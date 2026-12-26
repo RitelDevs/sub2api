@@ -1,62 +1,58 @@
 <template>
   <BaseDialog
-    :show="show" :title="t('supportTickets.form.title')" width="normal"
+    :show="show" :title="t('supportTickets.form.title')" width="normal" content-class="sm:!max-w-2xl"
     :close-on-escape="!submitting" :show-close-button="!submitting" @close="emit('close')"
   >
     <form
-      id="support-ticket-create-form" class="space-y-5" data-testid="ticket-create-form"
+      id="support-ticket-create-form" class="grid grid-cols-1 gap-4" data-testid="ticket-create-form"
       @submit.prevent="submit" @dragover.prevent @drop.prevent="picker?.handleDrop($event)"
     >
-      <p
-        v-if="summary?.notice"
-        class="card-tone-blue whitespace-pre-wrap break-words rounded-[22px] px-5 py-3.5"
-        data-testid="ticket-notice"
-      >{{ summary.notice }}</p>
-      <p v-if="blocked" role="alert" class="card-tone-orange rounded-[22px] px-5 py-3.5">
-        {{ summary?.banned ? t('supportTickets.errors.SUPPORT_TICKET_BANNED') : t('supportTickets.errors.SUPPORT_TICKET_TEMP_BANNED', { temp_banned_until: formatTimestamp(tempBanUntil) }) }}
+      <TicketRestrictionNotice :banned="summary?.banned" :until="tempBanUntil" />
+      <p v-if="!blocked && limitReached" role="alert" class="card-tone-orange rounded-[22px] px-5 py-3" data-testid="ticket-open-limit">
+        {{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}
       </p>
-      <p
-        v-else-if="limitReached"
-        role="alert" class="card-tone-orange rounded-[22px] px-5 py-3.5"
-        data-testid="ticket-open-limit"
-      >{{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}</p>
 
-      <div v-if="categories.length">
-        <label class="input-label" for="support-ticket-category">{{ t('supportTickets.form.category') }}</label>
-        <select id="support-ticket-category" v-model="category" class="input" :disabled="submitting" data-testid="ticket-category">
-          <option disabled value="">{{ t('supportTickets.form.categoryPlaceholder') }}</option>
-          <option v-for="name in categories" :key="name" :value="name">{{ name }}</option>
-        </select>
+      <div class="grid grid-cols-1 gap-4" :class="{ 'sm:grid-cols-[minmax(0,1fr)_12rem]': categories.length }">
+        <div>
+          <label class="input-label" for="support-ticket-title">{{ t('supportTickets.form.subject') }}</label>
+          <input
+            id="support-ticket-title" v-model="title" class="input" :disabled="submitting" required
+            :autofocus="!title && !blocked && !limitReached" :aria-invalid="titleTooLong || undefined"
+            :aria-describedby="titleTooLong ? 'ticket-title-error' : undefined"
+            :placeholder="t('supportTickets.form.subjectPlaceholder')" data-testid="ticket-title"
+          />
+          <p v-if="titleTooLong" id="ticket-title-error" class="input-error-text" role="alert">
+            {{ t('supportTickets.errors.SUPPORT_TICKET_TITLE_TOO_LONG', { max: maxChars }) }}
+          </p>
+        </div>
+        <div v-if="categories.length" class="min-w-0">
+          <label class="input-label" for="support-ticket-category">{{ t('supportTickets.form.category') }}</label>
+          <select id="support-ticket-category" v-model="category" class="input" :disabled="submitting" required data-testid="ticket-category">
+            <option disabled value="">{{ t('supportTickets.form.categoryPlaceholder') }}</option>
+            <option v-for="name in categories" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </div>
       </div>
       <div>
-        <label class="input-label" for="support-ticket-title">{{ t('supportTickets.form.subject') }}</label>
-        <input
-          id="support-ticket-title" v-model="title" class="input" :disabled="submitting"
-          :aria-invalid="titleTooLong || undefined"
-          :placeholder="t('supportTickets.form.subjectPlaceholder')" data-testid="ticket-title"
-        />
-        <p v-if="titleTooLong" class="mt-2 text-sm text-[var(--ritel-danger)]" role="alert">
-          {{ t('supportTickets.errors.SUPPORT_TICKET_TITLE_TOO_LONG', { max: maxChars }) }}
-        </p>
-      </div>
-      <div>
-        <label class="input-label" for="support-ticket-body">{{ t('supportTickets.form.body') }}</label>
+        <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+          <label class="input-label mb-0" for="support-ticket-body">{{ t('supportTickets.form.body') }}</label>
+          <span id="ticket-body-counter" class="text-sm tabular-nums" :class="tooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-body-counter">
+            {{ t('supportTickets.form.counter', { count: length, max: maxChars }) }}
+          </span>
+        </div>
         <textarea
-          id="support-ticket-body" v-model="body" rows="7" class="input resize-y" :disabled="submitting"
-          :placeholder="t('supportTickets.form.bodyPlaceholder')" :aria-invalid="tooLong || undefined"
+          id="support-ticket-body" v-model="body" rows="5" class="input block resize-y" :disabled="submitting" required
+          :placeholder="t('supportTickets.form.bodyPlaceholder')" :aria-invalid="tooLong || undefined" aria-describedby="ticket-body-counter"
           data-testid="ticket-body" @paste="picker?.handlePaste($event)"
         ></textarea>
-        <p class="mt-2 text-right text-sm tabular-nums" :class="tooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-body-counter">
-          {{ t('supportTickets.form.counter', { count: length, max: maxChars }) }}
-        </p>
       </div>
       <TicketAttachmentPicker
-        ref="picker"
-        :max-bytes="summary?.attachment_max_bytes"
-        :max-per-message="summary?.attachment_max_per_message"
-        :binding="submitting"
-        :disabled="!summary || submitting || blocked || limitReached"
+        ref="picker" :max-bytes="summary?.attachment_max_bytes" :max-per-message="summary?.attachment_max_per_message"
+        :binding="submitting" :disabled="!summary || submitting || blocked || limitReached"
       />
+      <p v-if="summary?.notice" class="flex items-start gap-2 whitespace-pre-wrap text-sm text-ink-muted [overflow-wrap:anywhere]" data-testid="ticket-notice">
+        <Icon name="infoCircle" size="sm" class="mt-0.5 shrink-0" aria-hidden="true" />{{ summary.notice }}
+      </p>
     </form>
     <template #footer>
       <button type="button" class="btn btn-secondary" :disabled="submitting" @click="emit('close')">{{ t('common.cancel') }}</button>
@@ -79,7 +75,9 @@ import {
   type SupportTicketUserSummary,
 } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
-import { formatTimestamp } from '@/utils/consoleDisplay'
+import Icon from '@/components/icons/Icon.vue'
+import TicketRestrictionNotice from './TicketRestrictionNotice.vue'
+import { ticketLimitReached } from './ticketDraft'
 import { supportTicketErrorMessage } from './supportTickets'
 import TicketAttachmentPicker from './TicketAttachmentPicker.vue'
 import { useTicketComposer } from './useTicketComposer'
@@ -98,7 +96,7 @@ let session = 0
 const { blocked, tempBanUntil } = useTicketRestriction(() => props.summary?.banned, () => props.summary?.temp_banned_until)
 const { picker, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () => props.summary?.max_message_chars)
 const categories = computed(() => props.summary?.categories ?? [])
-const limitReached = computed(() => !!props.summary && props.summary.open_count >= props.summary.max_open)
+const limitReached = computed(() => ticketLimitReached(props.summary))
 // HTML maxlength counts UTF-16 units. The API counts Unicode code points, including in prefilled titles.
 const titleTooLong = computed(() => supportTicketLength(title.value) > maxChars.value)
 const canSubmit = computed(() =>

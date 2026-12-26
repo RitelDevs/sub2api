@@ -163,14 +163,40 @@ it('shows the key suffix and revokes only the selected user grant', async () => 
   await flushPromises()
   expect(page.get('h1').text()).toBe('apps.grants')
   expect(page.find('nav').exists()).toBe(false)
+  const details = page.get<HTMLDetailsElement>('article details')
+  expect(details.element.open).toBe(false)
+  await details.get('summary').trigger('click')
+  expect(details.element.open).toBe(true)
+  expect(details.text()).toContain('apps.scopes.profile')
   expect(page.text()).toContain('****abcd')
   expect(page.get('article img').attributes('src')).toBe('https://example.com/icon.png')
   await page.get('article button').trigger('click')
   expect(api.delete).not.toHaveBeenCalled()
+  expect(page.get('[role=dialog]').text()).toContain('mcp.revokeConfirm')
+  expect(page.get('[role=dialog]').text()).toContain('****abcd')
   await page.get('[data-testid="revoke-grant"]').trigger('click')
   await flushPromises()
   expect(api.delete).toHaveBeenCalledWith('/user/app-grants/9')
   expect(page.find('article').exists()).toBe(false)
+})
+
+it('keeps long-lived key and billing risks visible with permissions closed and cancels without revoking', async () => {
+  api.get.mockResolvedValue({ data: [
+    { id: 3, name: 'Channel', client_id: 'channel', scope: 'profile channel:read offline_access' },
+    { id: 4, name: 'Report', client_id: 'report', scope: 'profile usage:read' }
+  ] })
+  const page = mountPage(false)
+  await flushPromises()
+  const [channel, report] = page.findAll('article')
+  expect(channel.get<HTMLDetailsElement>('details').element.open).toBe(false)
+  expect(channel.get('.channel-warning').text()).toBe('apps.scopes.channel:read')
+  expect(channel.get('[data-status=warning]').exists()).toBe(true)
+  expect(channel.get('[data-status=offline]').text()).toBe('apps.scopes.offline_access')
+  expect(report.find('[data-status=warning]').exists()).toBe(false)
+  await channel.get('button').trigger('click')
+  await page.get('[role=dialog] .btn-secondary').trigger('click')
+  expect(page.find('[role=dialog]').exists()).toBe(false)
+  expect(api.delete).not.toHaveBeenCalled()
 })
 
 it('keeps failed revocations retryable and never shows the admin user ID in a personal grant', async () => {

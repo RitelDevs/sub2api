@@ -44,9 +44,11 @@ vi.mock('@/stores/payment', () => ({
   }),
 }))
 
+const publicSettings = vi.hoisted(() => ({ support_ticket_enabled: true, payment_enabled: true }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: publicSettings }) }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    user: { id: 9, balance: 120 }, refreshUser,
+    user: { id: 9, role: 'user', balance: 120 }, refreshUser,
   }),
 }))
 
@@ -98,7 +100,7 @@ const recoverySnapshotFactory = (resumeToken: string) => ({
   createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
 })
 
-const mountView = () => mount(PaymentResultView, { global: { stubs: { OrderStatusBadge: true, RouterLink: true } } })
+const mountView = () => mount(PaymentResultView, { global: { stubs: { RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' } } } })
 
 async function mountResult() {
   const wrapper = mountView()
@@ -109,6 +111,7 @@ async function mountResult() {
 beforeEach(() => {
   vi.resetAllMocks()
   routeState.query = {}
+  publicSettings.payment_enabled = true
   refreshUser.mockResolvedValue({ balance: 120 })
   refreshSubscriptions.mockResolvedValue([])
   window.localStorage.clear()
@@ -119,6 +122,70 @@ afterEach(() => {
 })
 
 describe('PaymentResultView', () => {
+  it('offers support for a charged failure without prompting payment or claiming credit', async () => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('FAILED'), paid_at: '2026-04-20T12:01:00Z', pay_url: 'https://pay.example.com/42' })
+    const wrapper = await mountResult()
+    expect(wrapper.get('h1').text()).toBe('paidFailure')
+    expect(wrapper.text()).toContain('paidHint')
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('payment.orders.creditedAmount')
+    expect(wrapper.getComponent({ name: 'RouterLink' }).props('to')).toEqual({ path: '/support-tickets', query: { order_id: '42' } })
+  })
+
+  it.each([['okx_pay', '/payment/okx'], ['binance_pay', '/payment/binance']])('shows the exact %s transfer and opens it only on explicit action', async (type, path) => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z', payment_type: type,
+      currency: 'USDT', [type]: { exact_amount: '88.13', receiver_id: '12345' } })
+    const wrapper = await mountResult()
+    expect(wrapper.text()).toContain('88.13 USDT')
+    expect(wrapper.text()).not.toContain('88.00 USDT')
+    expect(routerPush).not.toHaveBeenCalled()
+    await wrapper.get('[data-test=continue-payment]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path, query: { order_id: '42' } })
+  })
+
+  it('rechecks the current QR order before returning to its checkout', async () => {
+    routeState.query = { order_id: '42' }
+    const saved = { ...recoverySnapshotFactory('qr'), qrCode: 'qr' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    pollOrderStatus.mockResolvedValue({ ...orderFactory('PENDING'), expires_at: saved.expiresAt })
+    const wrapper = await mountResult()
+    await wrapper.get('[data-test=continue-payment]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/purchase')
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({ ...saved, orderId: 43 }))
+    await wrapper.get('[data-test=continue-payment]').trigger('click')
+    expect(routerPush).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps lookup available without offering a hosted checkout when payments are disabled', async () => {
+    publicSettings.payment_enabled = false
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z', pay_url: 'https://pay.example.com/42' })
+    const wrapper = await mountResult()
+    expect(wrapper.text()).toContain('#42')
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('pendingHint')
+  })
+
+  it('keeps a coupon conflict out of the payment flow even when a checkout URL is present', async () => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z',
+      pay_url: 'https://pay.example.com/42', coupon: { name: 'Coupon', review_required: true } })
+    const wrapper = await mountResult()
+    expect(wrapper.text()).toContain('coupon.reviewRequired')
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+  })
+
+  it('does not reuse an unrelated QR checkout or a URL from the query string', async () => {
+    routeState.query = { order_id: '42', pay_url: 'https://pay.example.com/42' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({ ...recoverySnapshotFactory('other'), qrCode: 'qr', outTradeNo: 'unrelated' }))
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z' })
+    const wrapper = await mountResult()
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('pendingHint')
+  })
+
   it('offers receipt claim for an authenticated owned order even after its quote expired, then trusts only completed status', async () => {
     routeState.query = { order_id: '42' }
     const owned = { ...orderFactory('EXPIRED'), payment_type: 'squarespace', payment_claim_mode: 'receipt_otp', expires_at: '2020-01-01T00:00:00Z' }

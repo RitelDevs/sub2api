@@ -1,6 +1,6 @@
 <template>
   <AdminUsageView v-if="authStore.isObserver" observer-mode />
-  <UserUsageView v-else />
+  <UserUsageView v-else :key="authStore.user?.id" />
 </template>
 
 <script setup lang="ts">

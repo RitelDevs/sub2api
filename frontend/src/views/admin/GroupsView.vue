@@ -44,8 +44,10 @@
         </div>
       </template>
       <template #table>
-        <div v-if="summaryFailed && !simple" role="alert" class="flex flex-wrap items-center gap-2 text-sm">
-          {{ local('summaryFailed') }} <button type="button" class="btn btn-secondary" @click="retrySummaries">{{ t('common.retry') }}</button>
+        <div v-if="usageIssue || capacityFailed" role="alert" class="mb-2 flex flex-wrap items-center gap-2 text-sm">
+          <span v-if="usageIssue">{{ local(usageIssue) }}</span>
+          <span v-if="capacityFailed">{{ local('capacityFailed') }}</span>
+          <button type="button" class="btn btn-secondary" @click="retrySummaries">{{ t('common.retry') }}</button>
         </div>
         <DataTable :columns="columns" :data="groups" :loading="loading" :actions-count="simple ? 2 : 5" row-key="id"
           server-side-sort default-sort-key="sort_order" default-sort-order="asc" @sort="sort" @column-reorder="setColumnOrder">
@@ -61,7 +63,7 @@
           <template #cell-platform="{ value }">
             <GroupBadge :name="t(`admin.groups.platforms.${value}`, platformLabel(value))" :platform="value" :show-rate="false" :truncate="false" />
           </template>
-          <template #cell-billing_type="{ row }"><GroupBillingCell :group="row" :usage="usage.get(row.id)" :loading="usageLoading" /></template>
+          <template #cell-billing_type="{ row }"><GroupBillingCell :group="row" :usage="usage?.get(row.id)" :loading="usageLoading" /></template>
           <template #cell-rate_multiplier="{ value }">{{ value }}x</template>
           <template #cell-is_exclusive="{ value }">
             <StatusBadge :status="value ? 'exclusive' : 'public'" :tone="value ? 'primary' : 'neutral'" :label="t(value ? 'admin.groups.exclusive' : 'admin.groups.public')" />
@@ -76,16 +78,18 @@
             </dl>
           </template>
           <template #cell-capacity="{ row }">
-            <GroupCapacityBadge v-if="capacity.has(row.id)" :concurrency-used="capacity.get(row.id)!.concurrency_used" :concurrency-max="capacity.get(row.id)!.concurrency_max"
+            <GroupCapacityBadge v-if="capacity?.has(row.id)" :concurrency-used="capacity.get(row.id)!.concurrency_used" :concurrency-max="capacity.get(row.id)!.concurrency_max"
               :sessions-used="capacity.get(row.id)!.sessions_used" :sessions-max="capacity.get(row.id)!.sessions_max"
               :rpm-used="capacity.get(row.id)!.rpm_used" :rpm-max="capacity.get(row.id)!.rpm_max" />
             <span v-else>—</span>
           </template>
           <template #cell-usage="{ row }">
             <span v-if="usageLoading">—</span>
+            <span v-else-if="!usage?.has(row.id)">{{ t('common.notAvailable') }}</span>
             <dl v-else class="space-y-1 text-xs text-ink-muted">
               <div v-for="[field, key] in usageRows" :key="field" class="flex flex-wrap gap-1">
-                <dt>{{ t(`admin.groups.${key}`) }}</dt><dd class="font-medium tabular-nums">${{ formatAmount(usage.get(row.id)?.[field] ?? 0) }}</dd>
+                <dt>{{ t(`admin.groups.${key}`) }}</dt>
+                <dd class="font-medium tabular-nums">{{ formatGroupCost(usage.get(row.id)?.[field]) ?? t('common.notAvailable') }}</dd>
               </div>
             </dl>
           </template>
@@ -133,7 +137,6 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { AdminGroup } from '@/types'
-import { formatAmount } from '@/utils/consoleDisplay'
 import { platformLabel } from '@/utils/platformColors'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
@@ -161,7 +164,7 @@ import GroupBillingCell from '@/features/admin-groups/GroupBillingCell.vue'
 import CompositeRoutesDialog from '@/features/admin-groups/CompositeRoutesDialog.vue'
 import { messages } from '@/features/admin-groups/messages'
 import type { GroupPayload } from '@/features/admin-groups/groupFormModel'
-import { useGroupColumns, useGroupList, useGroupSummaries } from '@/features/admin-groups/useGroupList'
+import { formatGroupCost, usageRows, useGroupColumns, useGroupList, useGroupSummaries } from '@/features/admin-groups/useGroupList'
 import { useCompositeRoutes } from '@/features/admin-groups/useCompositeRoutes'
 
 const { t } = useI18n()
@@ -172,14 +175,13 @@ const simple = computed(() => auth.isSimpleMode)
 const { columns, orderedColumns, hiddenColumns, toggleColumn, setColumnOrder, resetColumns } = useGroupColumns(() => simple.value)
 const { filters, list, hasFilters, reload, clear, search, sort } = useGroupList(() => simple.value)
 const { items: groups, loading } = list
-const { usage, capacity, loading: usageLoading, failed: summaryFailed, retry: retrySummaries } = useGroupSummaries(() => groups.value, () => simple.value)
+const { usage, usageLoading, usageIssue, capacity, capacityFailed, retry: retrySummaries } = useGroupSummaries(() => groups.value, () => simple.value)
 const platformOptions = computed(() => [{ value: '', label: t('admin.groups.allPlatforms') }, ...GROUP_PLATFORM_OPTIONS])
 const accountRows = [
   ['active_account_count', 'accountsAvailable', 'text-[var(--ritel-leaf-deep)]'],
   ['rate_limited_account_count', 'accountsRateLimited', 'text-[var(--ritel-gold-deep)]'],
   ['account_count', 'accountsTotal', 'text-ink'],
 ] as const
-const usageRows = [['today_cost', 'usageToday'], ['yesterday_cost', 'usageYesterday'], ['total_cost', 'usageTotal']] as const
 function focusSearch(event: FocusEvent) {
   const input = event.target as HTMLInputElement
   if (input.getBoundingClientRect().top < parseFloat(getComputedStyle(input).scrollMarginTop)) input.scrollIntoView({ block: 'start' })

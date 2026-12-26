@@ -12,10 +12,10 @@ export function useUsageColumns(query: Readonly<Ref<UsageQuery>>) {
 
   const allColumns = computed(() => [
     { key: 'created_at', label: t('usage.time'), width: 168, sortable: true },
-    { key: 'api_key', label: t('usage.apiKeyFilter'), width: 150, sortable: false },
-    { key: 'model', label: t('usage.model'), sortable: true },
-    { key: 'tokens', label: t('usage.tokens'), width: 190, sortable: false },
-    { key: 'cost', label: t('usage.cost'), width: 130, sortable: false },
+    { key: 'model', label: t('usage.model'), sortable: true, minWidth: 196 },
+    { key: 'api_key', label: t('usage.apiKeyFilter'), minWidth: 108 },
+    { key: 'cost', label: t('usage.personal.charged'), width: 152 },
+    { key: 'tokens', label: t('usage.tokens'), width: 196 },
     { key: 'latency', label: t('usage.latency'), width: 176, sortable: false },
     { key: 'group', label: t('admin.usage.group'), sortable: false },
     { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
@@ -27,20 +27,22 @@ export function useUsageColumns(query: Readonly<Ref<UsageQuery>>) {
     { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
   ])
 
+  const requestFields = ['created_at', 'model', 'api_key', 'cost', 'tokens']
   const usage = reactive({
+    defaultFields: requestFields,
     required: ALWAYS_VISIBLE,
     ...useTableColumns('table-columns:user-usage:v2', allColumns, {
       required: ALWAYS_VISIBLE,
-      primary: ['created_at', 'api_key', 'model', 'tokens', 'cost', 'latency'],
+      primary: requestFields,
     }),
   })
 
   const errAllColumns = computed(() => [
-    { key: 'created_at', label: t('usage.errors.time') },
-    { key: 'key_name', label: t('usage.errors.keyName') },
-    { key: 'model', label: t('usage.errors.model') },
-    { key: 'status', label: t('usage.errors.status') },
-    { key: 'message', label: t('usage.errors.message') },
+    { key: 'created_at', label: t('usage.errors.time'), width: 168, sortable: true },
+    { key: 'model', label: t('usage.errors.model'), sortable: true, minWidth: 184 },
+    { key: 'key_name', label: t('usage.apiKeyFilter'), minWidth: 96 },
+    { key: 'message', label: t('usage.personal.reason'), weight: 2.8, minWidth: 200 },
+    { key: 'status', label: t('usage.errors.status'), sortable: true, width: 174 },
     { key: 'category', label: t('usage.errors.category') },
     { key: 'group', label: t('admin.usage.group') },
     { key: 'type', label: t('usage.type') },
@@ -50,11 +52,13 @@ export function useUsageColumns(query: Readonly<Ref<UsageQuery>>) {
     { key: 'user_agent', label: t('usage.userAgent') },
   ])
 
+  const failureFields = ['created_at', 'model', 'key_name', 'message', 'status']
   const errors = reactive({
+    defaultFields: failureFields,
     required: ERR_ALWAYS_VISIBLE,
     ...useTableColumns('table-columns:user-errors:v1', errAllColumns, {
       required: ERR_ALWAYS_VISIBLE,
-      primary: ['created_at', 'key_name', 'model', 'status', 'message'],
+      primary: failureFields,
     }),
   })
   return computed(() => query.value.task === 'errors' ? errors : usage)

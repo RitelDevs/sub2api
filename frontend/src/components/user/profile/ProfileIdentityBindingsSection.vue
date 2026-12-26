@@ -1,26 +1,21 @@
 <template>
-  <div>
-    <AppHeading variant="section" class="mb-4">{{ t('profile.authBindings.title') }}</AppHeading>
+  <div class="bindings">
+    <AppHeading variant="section" class="mb-3">{{ copy.bindings }}</AppHeading>
     <div class="segmented">
-      <div v-for="item in providerItems" :key="item.provider">
-        <div class="segmented-row">
-          <span class="provider-mark"><Icon v-if="item.provider === 'email'" name="mail" size="md" aria-hidden="true" /><ProviderMark v-else :id="item.provider" :name="item.label" /></span>
+      <details id="email" :open="isEmailFormExpanded" @toggle="toggleEmailForm">
+        <summary class="segmented-row">
+          <BrandShape shape="cookie9" tone="blue" :size="44"><Icon name="mail" size="md" aria-hidden="true" /></BrandShape>
           <span class="min-w-0 flex-1">
-            <strong class="block [overflow-wrap:anywhere]">{{ item.label }}</strong>
-            <span v-for="line in bindingLines(item.provider, item.details)" :key="line" class="block text-sm text-ink-muted [overflow-wrap:anywhere]">{{ line }}</span>
+            <strong class="block" data-testid="profile-binding-email-toggle">
+              {{ emailBound ? t('profile.authBindings.manageEmailAction') : t('profile.authBindings.confirmEmailBindAction') }}
+            </strong>
+            <span data-testid="profile-binding-email-status" :class="emailBound ? 'sr-only' : 'text-sm text-ink-muted'">
+              {{ t(emailBound ? 'profile.authBindings.status.bound' : 'profile.authBindings.status.notBound') }}
+            </span>
+            <span v-for="line in emailLines" :key="line" class="block text-sm text-ink-muted">{{ line }}</span>
           </span>
-          <span :data-testid="`profile-binding-${item.provider}-status`" :class="item.canBind || item.canUnbind || (item.provider === 'email' && item.bound) ? 'sr-only' : ['badge', item.bound ? 'badge-success' : 'badge-gray']">{{ item.bound ? t('profile.authBindings.status.bound') : t('profile.authBindings.status.notBound') }}</span>
-          <button v-if="item.provider === 'email' && compact" data-testid="profile-binding-email-toggle" type="button" class="btn btn-secondary btn-sm" :aria-expanded="showEmailForm" @click="toggleEmailForm">
-            {{ showEmailForm ? t('profile.authBindings.hideEmailFormAction') : t('profile.authBindings.manageEmailAction') }}
-          </button>
-          <button v-if="item.canBind" :data-testid="`profile-binding-${item.provider}-action`" type="button" class="btn btn-tonal btn-sm" :aria-label="`${t('profile.authBindings.bindAction', { providerName: item.label })} ${item.label}`" @click="startBinding(item.provider)">
-            {{ t('profile.authBindings.bindAction', { providerName: item.label }) }}
-          </button>
-          <button v-if="item.canUnbind" :data-testid="`profile-binding-${item.provider}-unbind`" type="button" class="btn btn-ghost btn-sm" :disabled="unbindingProvider === item.provider" @click="handleUnbindForItem(item.provider, item.label)">
-            {{ unbindingProvider === item.provider ? t('common.loading') : t('profile.authBindings.unbindAction') }}
-          </button>
-        </div>
-        <div v-if="item.provider === 'email' && showEmailForm" data-testid="profile-binding-email-form" class="email-form">
+        </summary>
+        <form v-if="isEmailFormExpanded" data-testid="profile-binding-email-form" class="email-form" novalidate @submit.prevent="bindEmail">
           <div class="grid gap-2 sm:flex sm:items-end">
             <AuthField id="profile-binding-email" v-model.trim="emailBindingForm.email" class="min-w-0 flex-1" data-testid="profile-binding-email-input" type="email" autocomplete="email" :label="t('profile.authBindings.emailPlaceholder')" :disabled="isSendingEmailCode || isBindingEmail" @input="isEmailBindingFormDirty = true" />
             <button data-testid="profile-binding-email-send-code" type="button" class="btn btn-secondary"
@@ -29,22 +24,59 @@
             </button>
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
-            <AuthField id="profile-binding-code" v-model.trim="emailBindingForm.verifyCode" data-testid="profile-binding-email-code-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :label="t('profile.authBindings.codePlaceholder')" :disabled="isBindingEmail" @input="isEmailBindingFormDirty = true" @keyup.enter="bindEmail" />
-            <AuthField id="profile-binding-password" v-model="emailBindingForm.password" data-testid="profile-binding-email-password-input" type="password" :autocomplete="emailBound ? 'current-password' : 'new-password'" :label="emailPasswordLabel" :disabled="isBindingEmail" @input="isEmailBindingFormDirty = true" @keyup.enter="bindEmail" />
+            <AuthField id="profile-binding-code" v-model.trim="emailBindingForm.verifyCode" data-testid="profile-binding-email-code-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :label="t('profile.authBindings.codePlaceholder')" :disabled="isBindingEmail" @input="isEmailBindingFormDirty = true" />
+            <AuthField id="profile-binding-password" v-model="emailBindingForm.password" data-testid="profile-binding-email-password-input" type="password" :autocomplete="emailBound ? 'current-password' : 'new-password'" :label="emailPasswordLabel" :disabled="isBindingEmail" @input="isEmailBindingFormDirty = true" />
           </div>
-          <button data-testid="profile-binding-email-submit" type="button" class="btn btn-primary justify-self-start" :disabled="isBindingEmail" @click="bindEmail">{{ isBindingEmail ? t('common.loading') : emailSubmitActionLabel }}</button>
-        </div>
-      </div>
+          <button data-testid="profile-binding-email-submit" type="submit" class="btn btn-tonal justify-self-start" :disabled="isBindingEmail || isSendingEmailCode">{{ isBindingEmail ? t('common.loading') : emailSubmitActionLabel }}</button>
+        </form>
+      </details>
+      <details v-if="providerItems.length" id="bindings">
+        <summary class="segmented-row">
+          <BrandShape shape="clover" tone="violet" :size="44"><Icon name="link" size="md" aria-hidden="true" /></BrandShape>
+          <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <strong>{{ copy.providers }}</strong>
+            <StatusBadge class="max-w-full whitespace-normal" :status="linkedNames ? 'active' : 'unbound'"
+              :label="linkedNames ? copy.linked(linkedNames) : t('profile.authBindings.status.notBound')" />
+          </span>
+        </summary>
+        <ul class="pb-2">
+          <li v-for="item in providerItems" :key="item.provider" class="segmented-row">
+            <span class="provider-mark"><ProviderMark :id="item.provider" :name="item.label" /></span>
+            <span class="min-w-0 flex-1">
+              <strong>{{ item.label }}</strong>
+              <StatusBadge :data-testid="`profile-binding-${item.provider}-status`" :class="item.bound ? 'ml-2' : 'sr-only'"
+                :status="item.bound ? 'active' : 'unbound'" :label="t(item.bound ? 'profile.authBindings.status.bound' : 'profile.authBindings.status.notBound')" />
+              <span v-for="line in bindingLines(item.details)" :key="line" class="block text-sm text-ink-muted">{{ line }}</span>
+            </span>
+            <button v-if="item.canBind" :data-testid="`profile-binding-${item.provider}-action`" type="button" class="btn btn-tonal btn-sm"
+              :aria-label="`${t('profile.authBindings.bindAction', { providerName: item.label })} ${item.label}`" @click="startBinding(item.provider)">
+              {{ t('profile.authBindings.bindAction', { providerName: item.label }) }}
+            </button>
+            <button v-else-if="item.canUnbind" :data-testid="`profile-binding-${item.provider}-unbind`" type="button" class="btn btn-danger btn-sm"
+              :aria-label="`${t('profile.authBindings.unbindAction')} ${item.label}`" @click="handleUnbind(item.provider, item.label)">
+              {{ t('profile.authBindings.unbindAction') }}
+            </button>
+          </li>
+        </ul>
+      </details>
+      <slot />
     </div>
+    <ConfirmationPrompt :confirmation="unlink" />
   </div>
 </template>
 
 <script setup lang="ts">
+import BrandShape from '@/components/brand/BrandShape.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
+import { useConfirmation, useConfirmedAction } from '@/composables/useConfirmation'
+import { profileCopy } from '@/i18n/profileTasks'
+import { identityBinding, identityDefaults, profileEmail, type ProfileIdentityProps } from './profileIdentity'
 import { useProfileEmailCode } from './useProfileEmailCode'
 import AuthField from '@/components/auth/AuthField.vue'
 import ProviderMark from '@/components/auth/ProviderMark.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import {
@@ -60,44 +92,24 @@ import {
 } from '@/api/user'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore, useAuthStore } from '@/stores'
-import type { User, UserAuthBindingStatus, UserAuthProvider } from '@/types'
+import type { User, UserAuthBindingStatus } from '@/types'
 
-type BindableProvider = Exclude<UserAuthProvider, 'email'>
+const providers = ['linuxdo', 'dingtalk', 'oidc', 'qq', 'wechat'] as const
+type BindableProvider = typeof providers[number]
 
-const props = withDefaults(
-  defineProps<{
-    user: User | null
-    linuxdoEnabled?: boolean
-    dingtalkEnabled?: boolean
-    oidcEnabled?: boolean
-    oidcProviderName?: string
-    wechatEnabled?: boolean
-    wechatOpenEnabled?: boolean
-    wechatMpEnabled?: boolean
-    compact?: boolean
-  }>(),
-  {
-    linuxdoEnabled: false,
-    dingtalkEnabled: false,
-    oidcEnabled: false,
-    oidcProviderName: 'OIDC',
-    wechatEnabled: false,
-    wechatOpenEnabled: undefined,
-    wechatMpEnabled: undefined,
-    compact: false,
-  }
-)
-
-const { t } = useI18n()
+const props = withDefaults(defineProps<ProfileIdentityProps & { compact?: boolean }>(), identityDefaults)
+const { t, locale } = useI18n()
+const copy = computed(() => profileCopy(locale?.value))
 const route = useRoute()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 
 const localUser = ref<User | null>(null)
-const isBindingEmail = ref(false)
+const owner = computed(() => props.user?.id)
+const bindAction = useConfirmedAction(() => ({ active: owner.value != null, identity: owner.value }))
+const isBindingEmail = bindAction.busy
 const isEmailBindingFormDirty = ref(false)
 const isEmailFormExpanded = ref(!props.compact)
-const unbindingProvider = ref<BindableProvider | null>(null)
 const emailBindingForm = reactive({
   email: '',
   verifyCode: '',
@@ -120,7 +132,10 @@ watch(
   () => props.user,
   (user, previousUser) => {
     localUser.value = null
-    if (user?.id !== previousUser?.id) resetEmailCode()
+    if (user?.id !== previousUser?.id) {
+      resetEmailCode()
+      if (props.compact) isEmailFormExpanded.value = false
+    }
     // Profile polling must not overwrite an in-progress email verification flow.
     if (user?.id !== previousUser?.id || !isEmailBindingFormDirty.value) {
       resetEmailBindingForm(user)
@@ -129,20 +144,10 @@ watch(
   { immediate: true }
 )
 
-watch(
-  () => props.compact,
-  (value) => {
-    if (!value) {
-      isEmailFormExpanded.value = true
-    }
-  },
-  { immediate: true }
-)
-
 const currentUser = computed(() => localUser.value ?? props.user)
-const compact = computed(() => props.compact)
-const emailBound = computed(() => getBindingStatus('email'))
-const showEmailForm = computed(() => !compact.value || isEmailFormExpanded.value)
+const email = computed(() => identityBinding(currentUser.value, 'email'))
+const emailBound = computed(() => email.value.bound)
+const emailLines = computed(() => bindingLines(email.value.details, [profileEmail(currentUser.value)]))
 const emailPasswordLabel = computed(() =>
   emailBound.value
     ? t('profile.authBindings.replaceEmailPasswordPlaceholder')
@@ -201,143 +206,24 @@ const wechatOAuthSettings = computed<WeChatOAuthPublicSettings | null>(() => {
 
 const resolvedWeChatBinding = computed(() => resolveWeChatOAuthStartStrict(wechatOAuthSettings.value))
 
-function normalizeBindingStatus(binding: boolean | UserAuthBindingStatus | undefined): boolean | null {
-  if (typeof binding === 'boolean') {
-    return binding
+const providerItems = computed(() => {
+  const enabled = {
+    linuxdo: props.linuxdoEnabled, dingtalk: props.dingtalkEnabled, oidc: props.oidcEnabled,
+    qq: appStore.cachedPublicSettings?.qq_oauth_enabled, wechat: resolvedWeChatBinding.value.mode !== null
   }
-  if (!binding) {
-    return null
-  }
-  if (typeof binding.bound === 'boolean') {
-    return binding.bound
-  }
-  return Boolean(binding.provider_subject || binding.issuer || binding.provider_key)
-}
-
-function getBindingStatus(provider: UserAuthProvider): boolean {
-  return getBindingStatusForUser(currentUser.value, provider)
-}
-
-function getBindingStatusForUser(user: User | null | undefined, provider: UserAuthProvider): boolean {
-  if (provider === 'email') {
-    if (typeof user?.email_bound === 'boolean') {
-      return user.email_bound
-    }
-    const nested = user?.auth_bindings?.email ?? user?.identity_bindings?.email
-    const normalized = normalizeBindingStatus(nested)
-    return normalized ?? false
-  }
-
-  const directFlag = user?.[`${provider}_bound` as keyof User]
-  if (typeof directFlag === 'boolean') {
-    return directFlag
-  }
-
-  const nested = user?.auth_bindings?.[provider] ?? user?.identity_bindings?.[provider]
-  const normalized = normalizeBindingStatus(nested)
-  return normalized ?? false
-}
-
-function getBindingDetails(provider: UserAuthProvider): UserAuthBindingStatus | null {
-  const binding = currentUser.value?.auth_bindings?.[provider] ?? currentUser.value?.identity_bindings?.[provider]
-  if (!binding || typeof binding === 'boolean') {
-    return null
-  }
-  return binding
-}
-
-function getDisplayableEmail(user: User | null | undefined): string {
-  const email = user?.email?.trim() || ''
-  if (!email) {
-    return ''
-  }
-  if (email.endsWith('.invalid') && !getBindingStatusForUser(user, 'email')) {
-    return ''
-  }
-  return email
-}
-
-function isProviderEnabledForBinding(provider: BindableProvider): boolean {
-  if (provider === 'linuxdo') {
-    return props.linuxdoEnabled
-  }
-  if (provider === 'dingtalk') {
-    return props.dingtalkEnabled
-  }
-  if (provider === 'qq') {
-    return appStore.cachedPublicSettings?.qq_oauth_enabled ?? false
-  }
-  if (provider === 'oidc') {
-    return props.oidcEnabled
-  }
-  return resolvedWeChatBinding.value.mode !== null
-}
-
-const providerItems = computed(() => [
-  {
-    provider: 'email' as const,
-    label: t('profile.authBindings.providers.email'),
-    bound: getBindingStatus('email'),
-    canBind: false,
-    canUnbind: false,
-    details: getBindingDetails('email'),
-  },
-  {
-    provider: 'linuxdo' as const,
-    label: t('profile.authBindings.providers.linuxdo'),
-    bound: getBindingStatus('linuxdo'),
-    canBind:
-      !getBindingStatus('linuxdo') &&
-      isProviderEnabledForBinding('linuxdo') &&
-      (getBindingDetails('linuxdo')?.can_bind ?? true),
-    canUnbind: Boolean(getBindingStatus('linuxdo') && getBindingDetails('linuxdo')?.can_unbind),
-    details: getBindingDetails('linuxdo'),
-  },
-  {
-    provider: 'dingtalk' as const,
-    label: t('profile.authBindings.providers.dingtalk'),
-    bound: getBindingStatus('dingtalk'),
-    canBind:
-      !getBindingStatus('dingtalk') &&
-      isProviderEnabledForBinding('dingtalk') &&
-      (getBindingDetails('dingtalk')?.can_bind ?? true),
-    canUnbind: Boolean(getBindingStatus('dingtalk') && getBindingDetails('dingtalk')?.can_unbind),
-    details: getBindingDetails('dingtalk'),
-  },
-  {
-    provider: 'oidc' as const,
-    label: t('profile.authBindings.providers.oidc', { providerName: props.oidcProviderName }),
-    bound: getBindingStatus('oidc'),
-    canBind:
-      !getBindingStatus('oidc') &&
-      isProviderEnabledForBinding('oidc') &&
-      (getBindingDetails('oidc')?.can_bind ?? true),
-    canUnbind: Boolean(getBindingStatus('oidc') && getBindingDetails('oidc')?.can_unbind),
-    details: getBindingDetails('oidc'),
-  },
-  {
-    provider: 'qq' as const,
-    label: t('profile.authBindings.providers.qq'),
-    bound: getBindingStatus('qq'),
-    canBind:
-      !getBindingStatus('qq') &&
-      isProviderEnabledForBinding('qq') &&
-      (getBindingDetails('qq')?.can_bind ?? true),
-    canUnbind: Boolean(getBindingStatus('qq') && getBindingDetails('qq')?.can_unbind),
-    details: getBindingDetails('qq'),
-  },
-  {
-    provider: 'wechat' as const,
-    label: t('profile.authBindings.providers.wechat'),
-    bound: getBindingStatus('wechat'),
-    canBind:
-      !getBindingStatus('wechat') &&
-      isProviderEnabledForBinding('wechat') &&
-      (getBindingDetails('wechat')?.can_bind ?? true),
-    canUnbind: Boolean(getBindingStatus('wechat') && getBindingDetails('wechat')?.can_unbind),
-    details: getBindingDetails('wechat'),
-  },
-].filter(item => item.provider === 'email' || item.bound || item.canBind))
+  return providers.map(provider => {
+    const { bound, details } = identityBinding(currentUser.value, provider)
+    const label = t(`profile.authBindings.providers.${provider}`, { providerName: props.oidcProviderName })
+    const canBind = !bound && enabled[provider] && (details?.can_bind ?? true)
+    return { provider, label, bound, details, canBind, canUnbind: bound && details?.can_unbind === true }
+  }).filter(item => item.bound || item.canBind)
+})
+const linkedNames = computed(() => providerItems.value.filter(item => item.bound).map(item => item.label).join(' · '))
+// Balance polling replaces the user object. Only revoke a pending confirmation
+// when the owner, the linked identity or permission to unlink actually changes.
+const unlinkTargets = computed(() => JSON.stringify(providerItems.value.filter(item => item.canUnbind)
+  .map(({ provider, details }) => [provider, details?.provider_subject, details?.subject_hint])))
+const unlink = useConfirmation(() => ({ active: owner.value != null, identity: [owner.value, unlinkTargets.value] }))
 
 function bindingCountLabel(details: UserAuthBindingStatus | null): string {
   if (!details || typeof details.bound_count !== 'number' || details.bound_count <= 1) {
@@ -363,19 +249,25 @@ function bindingNote(details: UserAuthBindingStatus | null): string {
   return details.note?.trim() || ''
 }
 
-function bindingLines(provider: UserAuthProvider, details: UserAuthBindingStatus | null): string[] {
-  const identity = provider === 'email' ? [getDisplayableEmail(currentUser.value)] : [details?.display_name, details?.subject_hint]
+function bindingLines(details: UserAuthBindingStatus | null, identity = [details?.display_name, details?.subject_hint]): string[] {
   return [...new Set([...identity, bindingCountLabel(details), bindingNote(details)])].filter((line): line is string => Boolean(line))
 }
 
-function toggleEmailForm(): void {
-  isEmailFormExpanded.value = !isEmailFormExpanded.value
+async function toggleEmailForm(event: Event) {
+  const panel = event.currentTarget as HTMLDetailsElement
+  isEmailFormExpanded.value = panel.open
+  if (panel.open && props.compact) {
+    // The fields mount after the native disclosure opens. Keep the whole
+    // form in view above the mobile navigation, including its first label.
+    await nextTick()
+    if (panel.isConnected && panel.open) panel.scrollIntoView({ block: 'nearest' })
+  } else if (!panel.open) {
+    emailBindingForm.password = ''
+    emailBindingForm.verifyCode = ''
+  }
 }
 
-function startBinding(provider: UserAuthProvider): void {
-  if (provider === 'email') {
-    return
-  }
+function startBinding(provider: BindableProvider): void {
   startOAuthBinding(provider, {
     redirectTo: route.fullPath || '/profile',
     wechatOAuthSettings: provider === 'wechat' ? wechatOAuthSettings.value : null,
@@ -387,24 +279,20 @@ function applyUpdatedUser(user: User): void {
   authStore.user = user
 }
 
-async function handleUnbind(provider: BindableProvider, providerLabel: string): Promise<void> {
-  unbindingProvider.value = provider
+async function handleUnbind(provider: BindableProvider, providerLabel: string) {
+  const action = t('profile.authBindings.unbindAction')
   try {
-    const user = await unbindAuthIdentity(provider)
-    applyUpdatedUser(user)
-    appStore.showSuccess(t('profile.authBindings.unbindSuccess', { providerName: providerLabel }))
+    await unlink.run({
+      title: `${action} · ${providerLabel}`, message: copy.value.unlink(providerLabel), confirmText: action, danger: true
+    }, async isCurrent => {
+      const user = await unbindAuthIdentity(provider)
+      if (!isCurrent()) return
+      applyUpdatedUser(user)
+      appStore.showSuccess(t('profile.authBindings.unbindSuccess', { providerName: providerLabel }))
+    })
   } catch (error) {
     appStore.showError((error as { message?: string }).message || t('common.tryAgain'))
-  } finally {
-    unbindingProvider.value = null
   }
-}
-
-function handleUnbindForItem(provider: UserAuthProvider, providerLabel: string): void {
-  if (provider === 'email') {
-    return
-  }
-  void handleUnbind(provider, providerLabel)
 }
 
 function validateEmailBindingForm(requireCode: boolean): boolean {
@@ -437,40 +325,35 @@ async function sendEmailCode(): Promise<void> {
   await requestEmailCode()
 }
 
-async function bindEmail(): Promise<void> {
-  if (!validateEmailBindingForm(true)) {
-    return
-  }
-
+async function bindEmail() {
+  if (isSendingEmailCode.value || !validateEmailBindingForm(true)) return
+  const replacingBoundEmail = emailBound.value
   isEmailBindingFormDirty.value = true
-  isBindingEmail.value = true
   try {
-    const user = await bindEmailIdentity({
-      email: emailBindingForm.email,
-      verify_code: emailBindingForm.verifyCode,
-      password: emailBindingForm.password,
+    await bindAction.run(async isCurrent => {
+      const user = await bindEmailIdentity({
+        email: emailBindingForm.email,
+        verify_code: emailBindingForm.verifyCode,
+        password: emailBindingForm.password,
+      })
+      if (!isCurrent()) return
+      applyUpdatedUser(user)
+      resetEmailCode()
+      resetEmailBindingForm(user)
+      if (props.compact) isEmailFormExpanded.value = false
+      appStore.showSuccess(t(replacingBoundEmail ? 'profile.authBindings.replaceSuccess' : 'profile.authBindings.bindSuccess'))
     })
-    const replacingBoundEmail = emailBound.value
-    applyUpdatedUser(user)
-    resetEmailCode()
-    resetEmailBindingForm(user)
-    if (compact.value) {
-      isEmailFormExpanded.value = false
-    }
-    appStore.showSuccess(
-      replacingBoundEmail
-        ? t('profile.authBindings.replaceSuccess')
-        : t('profile.authBindings.bindSuccess')
-    )
   } catch (error) {
     appStore.showError((error as { message?: string }).message || t('common.tryAgain'))
-  } finally {
-    isBindingEmail.value = false
   }
 }
 </script>
 
 <style scoped>
+.bindings { overflow-wrap: anywhere; }
 .provider-mark { display: grid; width: 44px; height: 44px; flex: none; place-items: center; border-radius: 50%; background: var(--ritel-surface-1); }
-.email-form { display: grid; gap: 18px; padding: 8px 20px 22px; }
+.email-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 8px 20px 22px; }
+@media (max-width: 480px) {
+  .email-form { padding-inline: 12px; }
+}
 </style>

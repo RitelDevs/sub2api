@@ -7,17 +7,9 @@ import { invalidateViewCache } from '@/utils/viewCache'
 import type { TeamDetail, UpdateTeamRequest } from '@/types/teams'
 import { useTeamAction } from './useTeamAction'
 import { workspaceAccess } from './workspaceAccess'
+import { teamDraft, type TeamDraft } from './teamDraft'
 
-function snapshot(team: TeamDetail) {
-  return {
-    name: team.name, description: team.description || '', status: team.status,
-    allow_member_key_creation: team.allow_member_key_creation,
-    max_members: team.max_members, max_api_keys: team.max_api_keys,
-    daily_limit_usd: team.daily_limit_usd ?? '', monthly_limit_usd: team.monthly_limit_usd ?? '',
-  }
-}
-type Settings = ReturnType<typeof snapshot>
-type Field = keyof Settings
+type Field = keyof TeamDraft
 
 export function useTeamSettings(getTeam: () => TeamDetail, onSaved: () => void) {
   const { t } = useI18n()
@@ -25,8 +17,8 @@ export function useTeamSettings(getTeam: () => TeamDetail, onSaved: () => void) 
   const { submit, busy } = useTeamAction()
   const confirmation = useConfirmation()
   const access = computed(() => workspaceAccess(getTeam()))
-  const base = ref(snapshot(getTeam()))
-  const form = reactive(snapshot(getTeam()))
+  const base = ref(teamDraft(getTeam()))
+  const form = reactive(teamDraft(getTeam()))
   const fields = Object.keys(form) as Field[]
   function editable(key: Field) {
     if (!access.value.settings) return false
@@ -38,7 +30,7 @@ export function useTeamSettings(getTeam: () => TeamDetail, onSaved: () => void) 
   }
   const dirty = computed(() => fields.some(changed))
   watch(getTeam, team => {
-    const next = snapshot(team)
+    const next = teamDraft(team)
     // Only carry explicit, still-authorized edits across a detail refresh.
     for (const key of fields) {
       if (!changed(key)) Object.assign(form, { [key]: next[key] })

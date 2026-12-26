@@ -18,6 +18,8 @@ export interface KeyConnectionProps {
   keyRecord?: ApiKey | null
   publicSettings?: PublicSettings | null
   initialClient?: string
+  initialModel?: string
+  preferImport?: boolean
 }
 
 async function importPanel() {
@@ -32,4 +34,10 @@ export function loadKeyConnectionPanel() {
     throw error
   })
   return panel
+}
+
+export interface FileConfig {
+  path: string
+  content: string
+  hint?: string
 }

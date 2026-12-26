@@ -25,5 +25,5 @@ function qualifier(value: string) {
 
 <style scoped>
 .price-value { font-weight: 600; font-variant-numeric: tabular-nums; }
-.price-note { margin-left: 4px; color: var(--ritel-muted); font-size: .8125rem; white-space: nowrap; }
+.price-note { margin-left: 4px; color: var(--ritel-muted); font-size: .8125rem; overflow-wrap: anywhere; }
 </style>

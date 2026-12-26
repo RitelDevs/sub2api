@@ -5,10 +5,14 @@
 1. Register a route with translated metadata in `router/index.ts`.
 2. Add its destination to `navigation/useConsoleNavSource.ts`. Apply role, run-mode and feature gates there before grouping or search.
 3. Classify it in `navigation/consoleNavigation.ts`. Keep existing paths and meaningful query parameters so bookmarks and usage views retain their behaviour.
-4. Render content inside `AppLayout`. Use `#actions` for primary actions. Only set `:show-page-title="false"` when the page supplies its own `h1`.
-5. Exercise the entry through section tabs, the drawer and search for each permitted role.
+4. Render content inside `AppLayout`. Use `#actions` for page-wide actions. Keep choices and actions that depend on a selection next to the selected item. Only set `:show-page-title="false"` when the page supplies its own `h1`.
+5. Check the rail, mobile dock, drawer and search for each permitted role. Test the destination from a bookmark and with browser history.
 
-Do not add separate menu arrays in layout components. Each permitted destination gets a section tab. The personal and management workspaces have independent primary sections.
+Define each permitted destination once in the navigation source. The personal and management workspaces have independent primary sections.
+
+- On desktop the personal rail splits setup from key management and analysis from request history. The mobile dock groups both pairs. Use the account menu for personal settings and security records.
+- `ConsoleSectionTabs` adapts longer personal sections to a mobile selector when there are no badge controls. Personal usage and team details own their task switches to preserve filters and team context. Keep the observer workspace on its existing navigation.
+- Carry public IDs across steps. Validate a requested group against the account's available groups and a model against the selected key's catalog. A client hint never authorizes a key. If the specified group or model is unavailable, require a new choice before applying a different one.
 
 `AppLayout` calls `provideConsoleNav()` once; descendants use `useConsoleNav()`. Workspace restoration stores only permitted structural route parameters, scoped by identity, role and run mode. A saved route must still be granted. Never store credentials or free-text filters there.
 

@@ -1,8 +1,8 @@
 <template>
-  <details class="extra-groups" data-testid="key-additional-groups" :open="openAtFirst">
+  <details class="extra-groups" data-testid="key-additional-groups">
     <summary>
       <strong>{{ t('keys.additionalGroups') }}</strong>
-      <span aria-live="polite">{{ t('keys.groupSelectionSummary', { selected: selectedIDs.size, max: maxGroups }) }}</span>
+      <span aria-live="polite">{{ primaryGroupId && selectedIDs.size === 1 ? t('keys.primaryOnly') : t('keys.groupSelectionSummary', { selected: selectedIDs.size, max: maxGroups }) }}</span>
     </summary>
     <div class="extra-groups-body">
       <p class="text-ink-muted">{{ t('keys.multiGroupHint') }}</p>
@@ -47,8 +47,6 @@ const props = withDefaults(defineProps<{
 }>(), { maxGroups: 20 })
 const emit = defineEmits<{ 'update:modelValue': [value: number[]] }>()
 const { t } = useI18n()
-// 已经选了其他分组时直接展开。
-const openAtFirst = props.modelValue.some(id => id !== props.primaryGroupId)
 const platform = ref<GroupPlatform | ''>('')
 const sortOrder = ref<'default' | 'asc' | 'desc'>('default')
 const availableGroups = computed(() => props.groups.filter(group => group.id !== props.primaryGroupId))
@@ -78,11 +76,10 @@ const toggleGroup = (id: number, checked: boolean) => {
 </script>
 
 <style scoped>
-.extra-groups { margin-top: 10px; border-radius: 22px; background: var(--ritel-surface-2); }
 summary { min-height: 56px; flex-wrap: wrap; gap: 0 12px; padding-block: 8px; padding-inline-start: 20px; border-radius: inherit; }
-summary strong { flex: 1; font-weight: 600; }
-summary span { color: var(--ritel-muted); font-size: .9375rem; }
-.extra-groups-body { display: grid; gap: 12px; padding: 0 20px 18px; font-size: .9375rem; }
+summary strong { margin-right: auto; font-weight: 600; }
+summary span { color: var(--ritel-muted); font-size: .875rem; }
+.extra-groups-body { display: grid; gap: 12px; padding: 0 20px 18px; font-size: .875rem; }
 .extra-groups-body .input { background-color: var(--ritel-surface-3); }
 .choice-list .is-disabled { opacity: .65; }
 </style>

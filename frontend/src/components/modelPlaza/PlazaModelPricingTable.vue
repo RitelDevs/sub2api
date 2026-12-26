@@ -22,11 +22,10 @@
                 <div class="min-w-0" :class="{ 'sm:pl-[52px]': period }">
                   <span class="inline-flex max-w-full items-center gap-1">
                     <span data-model-name class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ m.profile?.display_name || m.name }}</span>
-                    <button type="button" class="workspace-icon-action" :title="t('modelPlaza.table.copyModelId', { model: m.name })" :aria-label="t('modelPlaza.table.copyModelId', { model: m.name })" @click="copyToClipboard(m.name)">
-                      <Icon name="copy" size="sm" aria-hidden="true" />
-                    </button>
+                    <ModelCopyButton :name="m.name" />
                   </span>
                   <code v-if="m.profile?.display_name" class="muted block [overflow-wrap:anywhere]">{{ m.name }}</code>
+                  <ModelSetupButton v-if="group && !period" :name="m.name" :platform="m.platform" :groups="[group]" :compact-status="m !== sortedModels[0]" />
                   <span v-if="period" class="muted block" :title="timePricingRowHint(m)">
                     <span v-if="m.time_pricing?.weekdays_only" class="mr-1">{{ t('modelPlaza.table.timePricingWeekdays') }}</span>{{ formatTimeWindow(period, m) }}
                   </span>
@@ -59,13 +58,19 @@
                 </template>
                 <template v-else>{{ paidTokenPrice(m.pricing?.[field], period) }}</template>
               </td>
-              <td :data-label="t('modelPlaza.table.cache')">
-                <template v-if="hasTierCachePricing(tokenIntervals(m))">
-                  <div v-for="(iv, idx) in tokenIntervals(m)" :key="idx" class="leading-5" :title="tierHint(m)">
-                    <CachePrices :prices="iv" :rates="m.token_rates" :format="value => paidTokenPrice(value, period)" :short="true" />
+              <td>
+                <details v-if="hasCache(m)">
+                  <summary class="text-sm text-ink-muted">{{ t('modelPlaza.table.cache') }}</summary>
+                  <div data-cache-amounts>
+                    <template v-if="hasTierCachePricing(tokenIntervals(m))">
+                      <div v-for="(iv, idx) in tokenIntervals(m)" :key="idx" class="leading-5" :title="tierHint(m)">
+                        <CachePrices :prices="iv" :rates="m.token_rates" :format="value => paidTokenPrice(value, period)" :short="true" />
+                      </div>
+                    </template>
+                    <CachePrices v-else :prices="m.pricing" :rates="m.token_rates" :format="value => paidTokenPrice(value, period)" />
                   </div>
-                </template>
-                <CachePrices v-else :prices="m.pricing" :rates="m.token_rates" :format="value => paidTokenPrice(value, period)" />
+                </details>
+                <span v-else class="muted">-</span>
               </td>
             </template>
 
@@ -133,7 +138,8 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { useClipboard } from '@/composables/useClipboard'
+import ModelCopyButton from './ModelCopyButton.vue'
+import ModelSetupButton from './ModelSetupButton.vue'
 import { explicitCacheWrites, isVisibleModel, plazaClock, priceSchedule, tierLabel, tokenIntervals } from './plazaCatalog'
 import { plazaPriceMultipliers, type PlazaPriceMultiplier } from '@/utils/plazaPriceMultipliers'
 import { formatPlazaPrice, plazaOfficialCurrency, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
@@ -145,7 +151,7 @@ import {
   REASONING_EFFORT_LEVELS,
   type BillingMode
 } from '@/constants/channel'
-import type { PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 
 function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
@@ -161,6 +167,7 @@ function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
 const props = defineProps<{
   priceDisplay?: PlazaPriceDisplay
   models: PlazaModel[]
+  group?: ModelPlazaGroup
   /** 分组平台，用于跨平台模型标记。 */
   platform?: string
   /** 分组默认倍率。 */
@@ -183,7 +190,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { copyToClipboard } = useClipboard()
 const expanded = ref(new Set<string>())
 function toggleExpanded(key: string) {
   const next = new Set(expanded.value)
@@ -192,7 +198,7 @@ function toggleExpanded(key: string) {
   expanded.value = next
 }
 function toggleRow(event: MouseEvent, key: string) {
-  if ((event.target as HTMLElement).closest('button, a, input, select') || window.getSelection()?.toString()) return
+  if ((event.target as HTMLElement).closest('button, a, input, select, details') || window.getSelection()?.toString()) return
   toggleExpanded(key)
 }
 
@@ -385,6 +391,13 @@ function hasTierCachePricing(intervals: UserPricingInterval[]): boolean {
   )
 }
 
+function hasCache(model: PlazaModel) {
+  const p = model.pricing
+  return p?.cache_read_price != null || p?.cache_write_price != null ||
+    (model.token_rates ? explicitCacheWrites(null, model.token_rates).length > 0 : p?.cache_write_1h_price != null || p?.cache_write_12h_price != null) ||
+    hasTierCachePricing(tokenIntervals(model))
+}
+
 /** 档位说明:整单按档计价,或(平台旧规则)仅超出部分按档计价。 */
 function tierHint(m: PlazaModel): string {
   return m.long_context_basis === 'marginal'
@@ -405,6 +418,9 @@ function requestIntervals(m: PlazaModel): UserPricingInterval[] {
 caption { padding: 0 18px 4px; color: var(--ritel-muted); font-size: .875rem; text-align: left; }
 .plaza-pricing-table :deep(.muted) { color: var(--ritel-muted); font-size: .875rem; font-weight: 400; }
 .pricing-main-row { cursor: pointer; }
+.pricing-main-row td, .pricing-details-row dd { overflow-wrap: anywhere; }
+.pricing-main-row details > summary { width: fit-content; }
+.pricing-main-row .leading-5, .pricing-details-row .leading-5 { white-space: normal; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .tags:not(:empty) { margin-top: 4px; }
 b { font-weight: 600; }

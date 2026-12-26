@@ -9,6 +9,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en' }, t: (key:
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copyToClipboardMock }) }))
 vi.mock('file-saver', () => ({ saveAs: saveAsMock }))
 import KeyConnectionPanel from '../KeyConnectionPanel.vue'
+import KeySetupSteps from '../KeySetupSteps.vue'
 
 enableAutoUnmount(afterEach)
 const approved = [
@@ -40,7 +41,11 @@ function render(platform: GroupPlatform = 'openai', extra: Record<string, unknow
   })
 }
 type Wrapper = ReturnType<typeof render>
-const code = (wrapper: Wrapper) => wrapper.findAll('pre code').map(item => item.text())
+// Previews mount only when requested. Assert the actual copy payloads for each platform.
+const code = (wrapper: Wrapper) => {
+  const steps = wrapper.findComponent(KeySetupSteps)
+  return steps.exists() ? steps.props('files').map(file => file.content) : []
+}
 const toml = (wrapper: Wrapper) => code(wrapper).find(value => value.includes('model_provider = "custom"'))!
 const importButton = (wrapper: Wrapper) => wrapper.get('[data-testid^="connection-ccs-"]')
 const chooseApp = (wrapper: Wrapper, app: string) => wrapper.get(`[data-app-tab="${app}"]`).trigger('click')
@@ -304,7 +309,9 @@ describe('UseKeyModal model roles and manual output', () => {
     await chooseApp(wrapper, 'claude')
     const roles = wrapper.get('[data-testid="model-role-table"]').text()
     for (const model of [fable, sonnet, haiku]) expect(roles).toContain(model)
-    if (wrapper.find('[data-testid="advanced-configuration"]').exists()) {
+    if (platform === 'gemini') {
+      expect(code(wrapper)).toEqual([])
+    } else {
       const settings = JSON.parse(code(wrapper).find(value => value.startsWith('{'))!)
       expect(settings.env.ANTHROPIC_DEFAULT_FABLE_MODEL).toBe(`${fable}[1M]`)
       expect(settings.env.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(`${sonnet}[1M]`)
@@ -524,20 +531,97 @@ describe('UseKeyModal model roles and manual output', () => {
 })
 
 describe('UseKeyModal connection interactions', () => {
+  it('opens the preferred setup first and lets users change the app or reveal manual steps', async () => {
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.get('[data-testid=setup-mode-magpie]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-testid=download-magpie]').attributes('href')).toBe('https://usemagpie.ai/#get')
+    const picker = wrapper.get<HTMLDetailsElement>('.app-picker')
+    picker.element.open = true
+    await picker.trigger('toggle')
+    expect(wrapper.get('.app-picker').attributes('open')).toBeDefined()
+    expect(wrapper.get<HTMLElement>('[data-application]').element.style.display).toBe('none')
+    await chooseApp(wrapper, 'codex')
+    expect(wrapper.get('.app-picker').attributes('open')).toBeUndefined()
+    expect(wrapper.get<HTMLElement>('[data-application]').element.style.display).not.toBe('none')
+    expect(wrapper.find('pre').exists()).toBe(false)
+    expect(wrapper.html()).not.toContain(record.key)
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    await wrapper.get('[data-testid="copy-step-0"]').trigger('click')
+    expect(copyToClipboardMock).toHaveBeenCalledWith(`export RITEL_API_KEY="${record.key}"`, 'keys.copied')
+    const preview = wrapper.get<HTMLDetailsElement>('.instruction')
+    preview.element.open = true
+    await preview.trigger('toggle')
+    expect(preview.get('pre code').text()).toBe(code(wrapper)[0])
+    preview.element.open = false
+    await preview.trigger('toggle')
+    expect(wrapper.html()).not.toContain(record.key)
+  })
+
+  it('limits a Claude Code only group to its allowed app and excludes Magpie', async () => {
+    const wrapper = render('anthropic', { keyRecord: { ...record, group: { platform: 'anthropic', claude_code_only: true } } })
+    await flushPromises()
+    expect(wrapper.find('.app-picker').exists()).toBe(false)
+    expect(wrapper.get('[data-application]').attributes('data-application')).toBe('claude')
+    expect(wrapper.find('[data-testid=connection-magpie]').exists()).toBe(false)
+    expect(code(wrapper)[0]).toContain('ANTHROPIC_AUTH_TOKEN')
+  })
+
+  it('skips the repeated picker for a hub target and hides incompatible manual commands', async () => {
+    const wrapper = render('openai', { initialClient: 'opencode', allowMessagesDispatch: false })
+    await flushPromises()
+    expect(wrapper.get('.app-picker').attributes('open')).toBeUndefined()
+    expect(wrapper.get('[data-application]').attributes('data-application')).toBe('opencode')
+    await chooseApp(wrapper, 'claude')
+    expect(code(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="copy-step-0"]').exists()).toBe(false)
+  })
+
   it('keeps copy feedback on the current file and ignores late clipboard results', async () => {
     const wrapper = render()
     await flushPromises()
     const previous = deferred<boolean>()
     copyToClipboardMock.mockReturnValueOnce(previous.promise)
-    const copyButtons = () => wrapper.findAll('.connection-advanced .relative button')
+    const copyButtons = () => wrapper.findAll('[data-testid^="copy-step-"]')
     await copyButtons()[0].trigger('click')
     await wrapper.get('[data-testid="codex-auth-mode-legacy"]').trigger('click')
     await copyButtons()[1].trigger('click')
     previous.resolve(true)
     await flushPromises()
-    expect(copyButtons().map(button => button.text())).toEqual(['keys.useKeyModal.copy', 'keys.useKeyModal.copied'])
+    expect(copyButtons().map(button => button.text())).toEqual(['Copy config', 'keys.useKeyModal.copied'])
     await wrapper.get('[data-testid="codex-auth-mode-api-key"]').trigger('click')
-    expect(copyButtons().every(button => button.text() === 'keys.useKeyModal.copy')).toBe(true)
+    expect(copyButtons().map(button => button.text())).toEqual(['Copy command', 'Copy config'])
+  })
+
+  it.each([
+    ['openai', 'claude', '', '/v1'],
+    ['anthropic', 'codex', '/v1', ''],
+  ] as const)('keeps manual %s → %s endpoints independent of the import button', async (platform, initialClient, suffix, importSuffix) => {
+    const root = 'https://gateway.example/proxy'
+    const wrapper = render(platform, { initialClient, baseUrl: `${root}/v1/` })
+    await flushPromises()
+    const url = () => wrapper.get('[data-testid=connection-url]').text()
+    await wrapper.get('[data-testid=setup-mode-ccswitch]').trigger('click')
+    expect(url()).toBe(root + importSuffix)
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    for (const hidden of [false, true, false]) {
+      await wrapper.setProps({ publicSettings: { hide_ccs_import_button: hidden } as PublicSettings })
+      const endpoint = root + suffix
+      expect(url()).toBe(endpoint)
+      await wrapper.get('[data-testid=copy-connection-url]').trigger('click')
+      expect(copyToClipboardMock).toHaveBeenLastCalledWith(endpoint)
+      await wrapper.get('[data-testid=copy-step-1]').trigger('click')
+      const file = copyToClipboardMock.mock.lastCall?.[0]
+      if (initialClient === 'claude') {
+        expect(JSON.parse(file).env.ANTHROPIC_BASE_URL).toBe(endpoint)
+        expect(code(wrapper)[0]).toContain(`ANTHROPIC_BASE_URL="${endpoint}"`)
+      } else {
+        expect(file).toContain(`base_url = "${endpoint}"`)
+        expect(file).toContain(`model_catalog_url = "${endpoint}/models"`)
+      }
+    }
+    await wrapper.get('[data-testid=setup-mode-ccswitch]').trigger('click')
+    expect(url()).toBe(root + importSuffix)
   })
 
   it('keeps explicit import, clipboard, keyboard tabs and advanced collapsing', async () => {
@@ -621,6 +705,21 @@ describe('UseKeyModal connection interactions', () => {
     expect(wrapper.text()).not.toContain('keys.ccSwitchNotInstalled')
   })
 
+  it('copies the same System One JSON as a single argument in CMD, Unix and PowerShell', async () => {
+    const wrapper = render('typesafe')
+    const sample = JSON.parse(code(wrapper)[0].split("--data '")[1].slice(0, -1))
+    expect(sample).toMatchObject({ model: 'jev-latest', state: 'Text to evaluate', questions: { safety: { type: 'noul' } } })
+    await wrapper.findAll('button').find(b => b.text().trim() === 'Windows CMD')!.trigger('click')
+    await wrapper.get('[data-testid=copy-step-0]').trigger('click')
+    const command = copyToClipboardMock.mock.lastCall?.[0] as string
+    // A single double-quoted CMD argument, with each inner quote escaped for curl.exe.
+    const argument = command.match(/--data "((?:[^"\\]|\\")*)"$/)?.[1]
+    expect(argument).toBeDefined()
+    expect(JSON.parse(argument!.replace(/\\"/g, '"'))).toEqual(sample)
+    await wrapper.findAll('button').find(b => b.text().trim() === 'PowerShell')!.trigger('click')
+    expect(JSON.parse(code(wrapper)[0].split("@'\n")[1].split("\n'@")[0])).toEqual(sample)
+  })
+
   it('retains SystemOne without fetching models or offering CCS apps', () => {
     const wrapper = render('typesafe')
     expect(fetchMock).not.toHaveBeenCalled()
@@ -631,6 +730,33 @@ describe('UseKeyModal connection interactions', () => {
 
 
 describe('UseKeyModal Magpie import', () => {
+  it('offers one setup method at a time without copying or launching anything on selection', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = render('openai', { initialClient: 'codex' })
+    await flushPromises()
+    const selected = () => wrapper.get('[data-testid^="setup-mode-"][aria-checked="true"]').attributes('data-testid')
+    expect(selected()).toBe('setup-mode-magpie')
+    expect(wrapper.findAll('[data-testid^="setup-mode-"]').map(item => item.attributes('data-testid')))
+      .toEqual(['setup-mode-magpie', 'setup-mode-ccswitch', 'setup-mode-manual'])
+    await wrapper.get('[data-testid=setup-mode-magpie]').trigger('keydown', { key: 'ArrowRight' })
+    expect(selected()).toBe('setup-mode-ccswitch')
+    const link = wrapper.get('[data-testid=download-ccswitch]')
+    expect(link.attributes('href')).toBe('https://ccswitch.io/en/download')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(wrapper.get('[aria-label="Magpie"]').isVisible()).toBe(false)
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    expect(selected()).toBe('setup-mode-manual')
+    await wrapper.setProps({ preferImport: true })
+    expect(selected()).toBe('setup-mode-ccswitch')
+    await wrapper.setProps({ publicSettings: { hide_ccs_import_button: true } as PublicSettings })
+    expect(selected()).toBe('setup-mode-magpie')
+    expect(wrapper.find('[data-testid=download-ccswitch]').exists()).toBe(false)
+    expect(open).not.toHaveBeenCalled()
+    expect(copyToClipboardMock).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid=magpie-copy-key]').trigger('click')
+    expect(copyToClipboardMock).toHaveBeenCalledWith(record.key)
+    expect(wrapper.html()).not.toContain(record.key)
+  })
   it('shares model discovery, waits for readiness, and opens only the fragment bridge on click', async () => {
     const pending = deferred<ReturnType<typeof response>>()
     fetchMock.mockReturnValueOnce(pending.promise)
@@ -649,11 +775,53 @@ describe('UseKeyModal Magpie import', () => {
     const url = new URL(String(target)), q = new URLSearchParams(url.hash.slice(1))
     expect(url.origin + url.pathname).toBe('https://usemagpie.ai/import')
     expect(url.search).toBe('')
-    expect(q.get('key')).toBe(record.key)
+    expect(q.has('key')).toBe(false)
+    expect(decodeURIComponent(url.href)).not.toContain(record.key)
     expect(q.get('models')).toBe('gpt-6-astra,gpt-6.1-sol')
     expect(disposition).toBe('_blank')
     expect(features).toBe('noopener,noreferrer')
   })
+  it.each(['magpie', 'ccswitch'])('keeps %s retryable without reporting success or dispatching twice on double-click', async tool => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+      .mockImplementationOnce(() => { throw new Error(record.key) })
+    const now = vi.spyOn(performance, 'now').mockReturnValue(2000)
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get(`[data-testid=setup-mode-${tool}]`).trigger('click')
+    const button = tool === 'magpie' ? wrapper.get('[data-testid=connection-magpie]') : importButton(wrapper)
+    await button.trigger('click')
+    expect(wrapper.get('[role=alert]').text()).not.toContain(record.key)
+    await button.trigger('click')
+    await button.trigger('click')
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid=import-follow-up]').text()).toContain(tool === 'magpie' ? 'Magpie' : 'CC Switch')
+    now.mockReturnValue(3000)
+    await button.trigger('click')
+    expect(open).toHaveBeenCalledTimes(3)
+    expect(open.mock.calls[1]).toEqual(open.mock.calls[2])
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    expect(wrapper.find('[data-testid=import-follow-up]').exists()).toBe(false)
+  })
+
+  it('copies only public selectors to continue on desktop from a phone', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)')
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = render('openai', { initialClient: 'codex', initialModel: 'gpt-6-astra' })
+    await flushPromises()
+    for (const tool of ['magpie', 'ccswitch']) {
+      await wrapper.get(`[data-testid=setup-mode-${tool}]`).trigger('click')
+      await wrapper.get('[data-testid=copy-desktop-link]').trigger('click')
+      const link = new URL(copyToClipboardMock.mock.lastCall?.[0])
+      expect(link.origin).toBe(window.location.origin)
+      expect(link.pathname).toBe('/connect')
+      expect(Object.fromEntries(link.searchParams)).toEqual({ key: '8', client: 'codex', tool, model: 'gpt-6-astra' })
+      expect(link.href).not.toContain(record.key)
+      expect(link.hash).toBe('')
+    }
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('remains available independently of the CC Switch visibility setting', async () => {
     const wrapper = render('openai', { publicSettings: { hide_ccs_import_button: true } })
     await flushPromises()
@@ -691,12 +859,66 @@ describe('connection hub requested client', () => {
       global: { stubs: { Icon: true } }
     })
     await flushPromises()
-    expect(wrapper.findAll('pre').map(node => node.text()).join('\n')).toContain('GEMINI_API_KEY')
+    expect(code(wrapper).join('\n')).toContain('GEMINI_API_KEY')
     await wrapper.setProps({ platform: 'openai', initialClient: 'gemini' })
     await flushPromises()
-    const config = wrapper.findAll('pre').map(node => node.text()).join('\n')
+    const config = code(wrapper).join('\n')
     expect(config).not.toContain('GEMINI_API_KEY')
     expect(config).toContain('wire_api = "responses"')
     wrapper.unmount()
+  })
+})
+
+describe('model selected in the plaza', () => {
+  it('uses the verified model in copied files and imports, then respects a manual choice', async () => {
+    const pending = deferred<ReturnType<typeof response>>()
+    fetchMock.mockReturnValueOnce(pending.promise)
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = render('openai', { initialClient: 'codex', initialModel: 'gpt-6-luna' })
+    expect(code(wrapper)).toEqual([])
+    expect(importButton(wrapper).attributes('disabled')).toBeDefined()
+    pending.resolve(response(catalog()))
+    await flushPromises()
+    expect(selectedModel(wrapper)).toBe('gpt-6-luna')
+    await wrapper.get('[data-testid=copy-step-1]').trigger('click')
+    expect(copyToClipboardMock.mock.lastCall?.[0]).toContain('model = "gpt-6-luna"')
+    await importButton(wrapper).trigger('click')
+    expect(new URL(String(open.mock.calls[0][0])).searchParams.get('model')).toBe('gpt-6-luna')
+    await chooseModel(wrapper, 'gpt-6-astra')
+    expect(toml(wrapper)).toContain('model = "gpt-6-astra"')
+    await wrapper.setProps({ initialModel: 'gpt-6.1-terra' })
+    expect(toml(wrapper)).toContain('model = "gpt-6.1-terra"')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['openai', 'codex', 'gpt-6-luna', ['gpt-6-astra']],
+    ['openai', 'codex', 'gpt-unknown', ['gpt-unknown', 'gpt-6-astra']],
+    ['gemini', 'gemini', 'gpt-6-luna', ['gpt-6-luna', 'gemini-4-argon']],
+    ['antigravity', 'opencode', 'gemini-4-argon', ['gemini-4-argon', 'claude-sonnet-5-5']],
+  ] as const)('requires explicit fallback for %s / %s / %s', async (platform, initialClient, initialModel, ids) => {
+    fetchMock.mockResolvedValue(response(catalog([...ids])))
+    const wrapper = render(platform, { initialClient, initialModel })
+    await flushPromises()
+    expect(wrapper.get('[data-testid=model-hint-unavailable] [role=alert]').text()).toContain(initialModel)
+    expect(wrapper.find('[data-testid=copy-step-0]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=selected-application-import]').exists()).toBe(false)
+    expect(wrapper.vm.quickConfigSelection).toBeUndefined()
+    await wrapper.get('[data-testid=use-default-model]').trigger('click')
+    expect(selectedModel(wrapper)).not.toBe(initialModel)
+    expect(code(wrapper).length).toBeGreaterThan(0)
+    expect(wrapper.find('[data-testid=model-hint-unavailable]').exists()).toBe(false)
+  })
+
+  it('rechecks the request against each key and keeps native Claude defaults unset', async () => {
+    const wrapper = render('anthropic', { initialClient: 'claude', initialModel: 'claude-sonnet-5-5' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid=model-hint-native]').text()).toContain('claude-sonnet-5-5')
+    expect(code(wrapper).join('')).not.toContain('ANTHROPIC_MODEL')
+    fetchMock.mockResolvedValue(response(catalog(['claude-opus-5-5'])))
+    await wrapper.setProps({ apiKey: 'second-key' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid=model-hint-unavailable]').text()).toContain('claude-sonnet-5-5')
+    expect(code(wrapper)).toEqual([])
   })
 })

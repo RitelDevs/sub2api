@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 
 import {createRouter, createMemoryHistory, type Router} from 'vue-router'
@@ -18,6 +18,7 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import ExportProgressDialog from '@/components/common/ExportProgressDialog.vue'
+import { presetRange } from '@/features/user-usage/usageQuery'
 import { EXPORT_PAGE_SIZE } from '@/utils/pagedExport'
 
 const {
@@ -75,8 +76,8 @@ const messages: Record<string, string> = {
   'usage.errors.allCategories': 'All categories',
   'usage.errors.categories.transport_error': 'Transport error',
   'usage.errors.http200StreamFailure': '200 — Stream failed after headers',
-  'usage.tabs.usage': 'Usage records',
-  'usage.tabs.errors': 'Error records',
+  'usage.personal.failures': 'Failures',
+  'usage.personal.withoutCompaction': 'Exclude compaction',
   'usage.apiKeyFilter': 'API Key',
   'usage.model': 'Model',
   'usage.type': 'Type',
@@ -117,13 +118,14 @@ vi.mock('@/api', () => ({
 
 const appStoreState = vi.hoisted(() => ({
   isAdmin: false,
+  isSimpleMode: false,
   session: undefined as { pending: boolean; identity?: string } | undefined,
   cachedPublicSettings: { allow_user_view_error_requests: true } as Record<string, unknown>,
 }))
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    isAdmin: appStoreState.isAdmin, isObserver: false, user: { id: 41 },
+    isAdmin: appStoreState.isAdmin, isSimpleMode: appStoreState.isSimpleMode, isObserver: false, user: { id: 41 },
     get sessionIdentity() { return appStoreState.session?.identity },
     get isSessionPending() { return appStoreState.session?.pending ?? false },
   }),
@@ -219,7 +221,7 @@ function mountUsageView(router?: Router, realSelect = false) {
 }
 
 async function usageRouter(url: string) {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/usage', component: simpleStub }, { path: '/teams', component: simpleStub }] })
   await router.push(url)
   return router
 }
@@ -236,12 +238,36 @@ function choose(select: { vm: unknown }, value: unknown) {
   vm.$emit('change', value)
 }
 
-function exportButton(wrapper: ReturnType<typeof mountUsageView>) {
-  return wrapper.get('button.btn-primary')
+async function openTools(wrapper: ReturnType<typeof mountUsageView>) {
+  await wrapper.get('.filter-bar-tools [data-testid="usage-tools"] button').trigger('click')
+  return new DOMWrapper(document.body).get('.more-actions-panel')
+}
+
+async function openGuide(wrapper: ReturnType<typeof mountUsageView>) {
+  const menu = await openTools(wrapper)
+  const guide = menu.get('[data-testid="open-api"]')
+  expect(guide.text()).toBe('usageApi.title')
+  await guide.trigger('click')
+}
+
+async function startExport(wrapper: ReturnType<typeof mountUsageView>) {
+  const menu = await openTools(wrapper)
+  const button = menu.get('[data-testid="export-csv"]')
+  expect(button.text()).toBe('Export CSV')
+  await button.trigger('click')
 }
 
 function compactionFilter(wrapper: ReturnType<typeof mountUsageView>) {
-  return wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Request Kind')!
+  return wrapper.get<HTMLSelectElement>('select[name="native_compaction_v2"]')
+}
+
+function recordActions(wrapper: ReturnType<typeof mountUsageView>) {
+  return ['usage', 'errors'].map(task => wrapper.get(`[data-testid="open-${task}"]`))
+}
+
+function choosePeriod(wrapper: ReturnType<typeof mountUsageView>, preset: string) {
+  const { start, end } = presetRange(preset)!
+  wrapper.getComponent(DateRangePicker).vm.$emit('change', { startDate: start, endDate: end, preset })
 }
 
 describe('user UsageView', () => {
@@ -250,6 +276,7 @@ describe('user UsageView', () => {
     getById.mockReset()
     getById.mockResolvedValue({...usageLog,id:42})
     appStoreState.isAdmin = false
+    appStoreState.isSimpleMode = false
     appStoreState.cachedPublicSettings = { allow_user_view_error_requests: true }
     query.mockReset()
     getStats.mockReset()
@@ -296,6 +323,96 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('uses a single task switch and carries the chart and filters across lists and reloads', async () => {
+    const router = await usageRouter('/usage?view=analysis&range=today&metric=total_tokens&api_key_id=2&group_id=1&billing_type=0')
+    let wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const metric = () => wrapper.get<HTMLSelectElement>('select[name="metric"]')
+      expect(wrapper.findAll('[role="radiogroup"]')).toHaveLength(1)
+      expect(metric().element.value).toBe('total_tokens')
+      await metric().setValue('requests')
+      await flushPromises()
+      expect(router.currentRoute.value.query.metric).toBe('requests')
+      expect(getStats).toHaveBeenCalledOnce()
+      await wrapper.get('[data-testid="open-errors"]').trigger('click')
+      await flushPromises()
+      const call = listMyErrorRequests.mock.lastCall![0]
+      expect(call.api_key_id).toBe(2)
+      expect(call).not.toHaveProperty('group_id')
+      expect(call).not.toHaveProperty('billing_type')
+      const url = router.currentRoute.value.fullPath
+      wrapper.unmount()
+      wrapper = mountUsageView(await usageRouter(url))
+      await wrapper.get('[data-testid="open-analysis"]').trigger('click')
+      await flushPromises()
+      expect(metric().element.value).toBe('requests')
+      expect(getStats.mock.lastCall![0]).toMatchObject({ api_key_id: 2, group_id: 1, billing_type: 0 })
+    } finally { wrapper.unmount() }
+  })
+
+  it('opens a specific failure without refreshing the rolling list and compares charges on its local day', async () => {
+    const router = await usageRouter('/usage?tab=errors&api_key_id=2&status_code=200&category=transport_error')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const failures = () => wrapper.getComponent(UserErrorRequestsTable)
+      failures().vm.$emit('inspect', 731)
+      await flushPromises()
+      expect(router.currentRoute.value.query.error_id).toBe('731')
+      expect(failures().props('linkedId')).toBe(731)
+      failures().vm.$emit('inspect')
+      await flushPromises()
+      expect(router.currentRoute.value.query.error_id).toBeUndefined()
+      expect(listMyErrorRequests).toHaveBeenCalledOnce()
+      router.forward()
+      await flushPromises()
+      expect(failures().props('linkedId')).toBe(731)
+      const failure = { id: 731, created_at: new Date(2026, 2, 8, 23, 50).toISOString(), model: 'gpt-5.4' }
+      failures().vm.$emit('compare', failure)
+      await flushPromises()
+      expect(query.mock.lastCall![0]).toMatchObject({ start_date: '2026-03-08', end_date: '2026-03-08', api_key_id: 2, model: failure.model })
+      for (const key of ['category', 'status_code', 'error_id', 'usage_id']) expect(router.currentRoute.value.query[key]).toBeUndefined()
+      router.back()
+      await flushPromises()
+      expect(failures().props('linkedId')).toBe(731)
+      expect(listMyErrorRequests.mock.lastCall![0]).toMatchObject({ status_code: 200, category: 'transport_error' })
+    } finally { wrapper.unmount() }
+  })
+
+  it('never offers diagnostics or reads failures when the feature is disabled, even from an error link', async () => {
+    appStoreState.cachedPublicSettings = { allow_user_view_error_requests: false }
+    const router = await usageRouter('/usage?tab=errors&error_id=99&usage_id=20')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(wrapper.find('[data-testid="open-errors"]').exists()).toBe(false)
+      expect(wrapper.findComponent(UserErrorRequestsTable).exists()).toBe(false)
+      expect(wrapper.getComponent(UsageRecordsPanel).props('allowErrors')).toBe(false)
+      expect(listMyErrorRequests).not.toHaveBeenCalled()
+      expect(getById).not.toHaveBeenCalled()
+      expect(query).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
+  })
+
+  it.each(['offline', 'mismatched ID'])('retries just the linked request without replacing the current results (%s)', async reason => {
+    if (reason === 'offline') getById.mockRejectedValueOnce(new Error('offline'))
+    else getById.mockResolvedValueOnce({ ...usageLog, id: 43 })
+    const router = await usageRouter('/usage?view=records&usage_id=42')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const table = wrapper.getComponent(UsageTable)
+      expect(table.props('data')).toEqual([usageLog])
+      await wrapper.get('[data-testid="retry-request"]').trigger('click')
+      await flushPromises()
+      expect(getById).toHaveBeenCalledTimes(2)
+      expect(query).toHaveBeenCalledOnce()
+      expect(table.props('expandRowKey')).toBe(42)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
   it('keeps a pending receipt in the URL through refresh and cancels it on back', async () => {
     const path = '/usage?view=records&start_date=2026-03-01&end_date=2026-03-08'
     const router = await usageRouter(`${path}#requests`)
@@ -307,7 +424,7 @@ describe('user UsageView', () => {
       await router.push(`${path}&usage_id=42#requests`)
       await flushPromises()
       const signal = getById.mock.calls[0][1].signal
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.query.usage_id).toBe('42')
       expect(router.currentRoute.value.hash).toBe('#requests')
@@ -338,7 +455,7 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       expect(current.mock.lastCall![0]).toMatchObject({ sort_by: sort, sort_order: 'asc' })
-      await wrapper.findAll('button.tab')[target === 'usage' ? 0 : 1].trigger('click')
+      await wrapper.get(`[data-testid="open-${target}"]`).trigger('click')
       await flushPromises()
       const defaults = { sort_by: 'created_at', sort_order: 'desc' }
       expect(other.mock.lastCall![0]).toMatchObject(defaults)
@@ -359,10 +476,10 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       getDashboardSnapshotV2.mockResolvedValueOnce(groups('original'))
-      await wrapper.findAll('.usage-by button')[1].trigger('click')
+      await wrapper.get('.usage-by').setValue('groups')
       await flushPromises()
       getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [] }).mockReturnValueOnce(previous.promise)
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       const signal = getDashboardSnapshotV2.mock.lastCall![1].signal
       await wrapper.get('.usage-ranking button').trigger('click')
@@ -396,7 +513,7 @@ describe('user UsageView', () => {
       await flushPromises()
       const modelSignal = getDashboardModels.mock.lastCall![1].signal
       const groupSignal = getAvailable.mock.lastCall![0]
-      await wrapper.findAll('button.tab')[2].trigger('click')
+      await openGuide(wrapper)
       await flushPromises()
       expect(modelSignal.aborted).toBe(true)
       expect(groupSignal.aborted).toBe(true)
@@ -424,9 +541,9 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      await wrapper.get('details.usage-advanced summary').trigger('click')
-      const granularity = wrapper.findAllComponents(Select).find(select => select.attributes('aria-label') === 'Granularity')!
-      granularity.vm.$emit('update:modelValue', 'hour')
+      const granularity = wrapper.get('select[name="granularity"]')
+      expect(granularity.attributes('aria-label')).toBe('Granularity')
+      await granularity.setValue('hour')
       await flushPromises()
       expect(router.currentRoute.value.query.granularity).toBe('hour')
       router.back()
@@ -501,19 +618,20 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const details = () => wrapper.get<HTMLDetailsElement>('.usage-advanced')
-      expect(details().element.open).toBe(true)
-      expect(details().get('summary').text()).toContain('2')
-      const [records, errors, guide] = wrapper.findAll('button.tab')
+      const details = () => wrapper.get('.filter-bar-toggle')
+      expect(details().attributes('aria-expanded')).toBe('true')
+      expect(compactionFilter(wrapper).element.value).toBe('false')
+      expect(wrapper.get<HTMLSelectElement>('select[name="billing_type"]').element.value).toBe('0')
+      const [records, errors] = recordActions(wrapper)
       await errors.trigger('click')
-      await guide.trigger('click')
+      await openGuide(wrapper)
       await records.trigger('click')
-      expect(details().element.open).toBe(true)
-      await details().get('summary').trigger('click')
-      await details().trigger('toggle')
+      expect(details().attributes('aria-expanded')).toBe('true')
+      await details().trigger('click')
       await errors.trigger('click')
       await records.trigger('click')
-      expect(details().element.open).toBe(false)
+      expect(details().attributes('aria-expanded')).toBe('false')
+      expect(wrapper.findAll('[data-filter]')).toHaveLength(2)
     } finally { wrapper.unmount() }
   })
 
@@ -536,7 +654,7 @@ describe('user UsageView', () => {
       expect(query.mock.lastCall![0].start_date).toBe(new Date(2026, 2, 2).toISOString())
       expect(query.mock.lastCall![0].end_date).toBe(new Date(2026, 2, 3).toISOString())
       expect(wrapper.get('.usage-tabs [role="status"]').text()).toBe('1 request')
-      await wrapper.findAll('.tab').find(btn => btn.text() === 'Error records')!.trigger('click')
+      await wrapper.get('[data-testid="open-errors"]').trigger('click')
       await flushPromises()
       expect(wrapper.get('.usage-tabs [role="status"]').text()).toBe('0 requests')
     } finally { wrapper.unmount() }
@@ -563,20 +681,20 @@ describe('user UsageView', () => {
       await wrapper.getComponent(InfiniteListSentinel).get('button').trigger('click')
       await flushPromises()
       expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ ...range, page: 2 })
-      await wrapper.findAll('button.tab')[1].trigger('click')
+      await wrapper.get('[data-testid="open-errors"]').trigger('click')
       await flushPromises()
       expect(listMyErrorRequests.mock.calls.at(-1)?.[0]).toMatchObject(range)
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       expect(listMyErrorRequests.mock.calls.at(-1)?.[0].end_date).toBe('2026-03-08T17:30:12.345Z')
-      await wrapper.findAll('button.tab')[0].trigger('click')
+      await wrapper.get('[data-testid="open-usage"]').trigger('click')
       await flushPromises()
       picker.vm.$emit('change', { startDate: '2026-03-01', endDate: '2026-03-08', preset: null })
       await flushPromises()
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       expect(query.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: '2026-03-01', end_date: '2026-03-08' })
-      await wrapper.findAll('.usage-filter-actions button')[1].trigger('click')
+      await wrapper.get('.filter-bar-actions button').trigger('click')
       await flushPromises()
       expect(query.mock.calls.at(-1)?.[0].start_date).toBe('2026-03-07T17:30:12.345Z')
     } finally {
@@ -607,8 +725,9 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(undefined, true)
     try {
       await flushPromises()
-      await wrapper.findAll('button').find(button => button.text() === 'Error records')!.trigger('click')
+      await wrapper.get('[data-testid="open-errors"]').trigger('click')
       await flushPromises()
+      await wrapper.get('.filter-bar-toggle').trigger('click')
       const selects = wrapper.findAllComponents(Select)
       const category = selects.find(select => (select.props('options') as SelectOption[]).some(option => option.value === 'transport_error'))!
       await category.get('button').trigger('click')
@@ -631,7 +750,7 @@ describe('user UsageView', () => {
       Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(option => option.textContent?.trim() === '502')!.click()
       await flushPromises()
       expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'transport_error', status_code: 502 }), { signal: expect.any(AbortSignal) })
-      await wrapper.findAll('button').find(button => button.text() === 'Usage records')!.trigger('click')
+      await wrapper.get('[data-testid="open-usage"]').trigger('click')
       expect(query.mock.calls.every(([params]) => params.status_code === undefined && params.category === undefined)).toBe(true)
     } finally {
       wrapper.unmount()
@@ -649,7 +768,7 @@ describe('user UsageView', () => {
     const table = wrapper.findComponent(UsageTable)
     const originalKeys = table.props('columns').map((column: { key: string }) => column.key)
     expect(originalKeys).toEqual([
-      'created_at', 'api_key', 'model', 'tokens', 'cost', 'latency', 'group',
+      'created_at', 'model', 'api_key', 'cost', 'tokens', 'latency', 'group',
       'reasoning_effort', 'endpoint', 'stream', 'billing_mode', 'request_id',
       'ip_address', 'user_agent',
     ])
@@ -668,19 +787,19 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView()
     await flushPromises()
     const usageKeys = wrapper.findComponent(UsageTable).props('columns').map((column: { key: string }) => column.key)
-    await wrapper.findAll('button').find(button => button.text() === 'Error records')!.trigger('click')
+    await wrapper.get('[data-testid="open-errors"]').trigger('click')
     await flushPromises()
     const table = wrapper.findComponent(UserErrorRequestsTable)
-    const errorKeys = table.props('visibleColumnKeys') as string[]
+    const errorKeys = table.props('columns').map(column => column.key)
     expect(errorKeys).toEqual([
-      'created_at', 'key_name', 'model', 'status', 'message', 'category', 'group',
+      'created_at', 'model', 'key_name', 'message', 'status', 'category', 'group',
       'type', 'platform', 'endpoint', 'client_ip', 'user_agent',
     ])
     table.vm.$emit('column-reorder', [...errorKeys].reverse())
     await nextTick()
-    expect(table.props('visibleColumnKeys')).toEqual([...errorKeys].reverse())
+    expect(table.props('columns').map(column => column.key)).toEqual([...errorKeys].reverse())
     expect(JSON.parse(localStorage.getItem('table-columns:user-errors:v1')!).order).toEqual([...errorKeys].reverse())
-    await wrapper.findAll('button').find(button => button.text() === 'Usage records')!.trigger('click')
+    await wrapper.get('[data-testid="open-usage"]').trigger('click')
     await flushPromises()
     expect(wrapper.findComponent(UsageTable).props('columns').map((column: { key: string }) => column.key)).toEqual(usageKeys)
     wrapper.unmount()
@@ -761,6 +880,7 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       const panel = wrapper.get('.usage-filters')
+      await panel.get('.filter-bar-toggle').trigger('click')
       const model = wrapper.findAllComponents(Select)[1]
       const trigger = model.get<HTMLButtonElement>('.select-trigger')
       await trigger.trigger('click')
@@ -801,12 +921,12 @@ describe('user UsageView', () => {
       wrapper.findAllComponents(Select)[1].vm.$emit('update:modelValue', 'beta')
       await flushPromises()
       expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'beta', api_key_id: 2 }), signalConfig)
-      await wrapper.findAll('button.tab')[1].trigger('click')
+      await wrapper.get('[data-testid="open-errors"]').trigger('click')
       await flushPromises()
       router.back()
       await flushPromises()
       expect(await openModel()).toEqual([null, 'alpha', 'beta'])
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       expect(getDashboardModels).toHaveBeenCalledOnce()
       getDashboardModels.mockResolvedValueOnce({ models: [row('gamma')] })
@@ -968,7 +1088,7 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       for (const fn of [getStats, getDashboardModels, getDashboardSnapshotV2]) fn.mockClear()
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ nocache: 1 }), undefined, signalConfig)
       expect(getDashboardModels).toHaveBeenCalledWith(expect.objectContaining({ nocache: 1 }), signalConfig)
@@ -1098,21 +1218,21 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const ranges = wrapper.findAll('.usage-range button')
-      await ranges[2].trigger('click')
+      const picker = wrapper.getComponent(DateRangePicker)
+      choosePeriod(wrapper, '30days')
       await flushPromises()
       const thirtyDays = router.currentRoute.value.query.start_date
       expect(router.currentRoute.value.query.range).toBe('30days')
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       expect(getStats).toHaveBeenCalledTimes(3)
       router.back()
       await flushPromises()
-      expect(ranges[1].attributes('aria-checked')).toBe('true')
+      expect(picker.props('preset')).toBe('7days')
       router.forward()
       await flushPromises()
       expect(router.currentRoute.value.query.range).toBe('30days')
-      expect(ranges[2].attributes('aria-checked')).toBe('true')
+      expect(picker.props('preset')).toBe('30days')
       for (const section of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
         expect(section.mock.calls.at(-1)?.[0]).toMatchObject({ start_date: thirtyDays, api_key_id: 2 })
       }
@@ -1121,7 +1241,7 @@ describe('user UsageView', () => {
     }
   })
 
-  it('keeps granularity and pending reads when reapplying the same range from either date control', async () => {
+  it('keeps granularity and pending reads when reapplying the same range from the date picker', async () => {
     const router = await usageRouter('/usage?view=analysis&granularity=hour')
     const models = pendingPage()
     getDashboardModels.mockReturnValueOnce(models.promise)
@@ -1129,7 +1249,7 @@ describe('user UsageView', () => {
     try {
       await flushPromises()
       const original = router.currentRoute.value.fullPath
-      await wrapper.get('.usage-range button[aria-checked="true"]').trigger('click')
+      choosePeriod(wrapper, '7days')
       const picker = wrapper.getComponent(DateRangePicker)
       picker.vm.$emit('change', picker.props())
       await flushPromises()
@@ -1162,7 +1282,7 @@ describe('user UsageView', () => {
       expect(getDashboardModels.mock.lastCall![0].group_id).toBeNull()
       const reads = [getStats, getDashboardModels, getDashboardSnapshotV2]
       for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
-      await wrapper.findAll('.usage-range button')[1].trigger('click')
+      choosePeriod(wrapper, '7days')
       await flushPromises()
       expect(router.currentRoute.value.query).toMatchObject({ range: '7days', granularity: 'hour' })
       for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
@@ -1188,7 +1308,8 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const [refresh, reset] = wrapper.findAll('.usage-filter-actions button')
+      const refresh = wrapper.get('.refresh-button')
+      const reset = wrapper.get('.filter-bar-actions button')
       await reset.trigger('click')
       await flushPromises()
       expect(getStats.mock.lastCall![0]).toMatchObject({ billing_type: null, native_compaction_v2: null })
@@ -1241,7 +1362,7 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const [records, errors, guide] = wrapper.findAll('button.tab')
+      const [records, errors] = recordActions(wrapper)
       await errors.trigger('click')
       await flushPromises()
       const [key, model] = wrapper.findAllComponents(Select)
@@ -1260,7 +1381,7 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(router.currentRoute.value.query).toMatchObject(scope)
       expect(listMyErrorRequests).toHaveBeenCalledTimes(count)
-      await guide.trigger('click')
+      await openGuide(wrapper)
       await flushPromises()
       expect(router.currentRoute.value.query).toMatchObject({ ...scope, tab: 'api' })
       await records.trigger('click')
@@ -1284,7 +1405,7 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const [records, errors] = wrapper.findAll('button.tab')
+      const [records, errors] = recordActions(wrapper)
       await errors.trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.query.usage_id).toBeUndefined()
@@ -1385,7 +1506,7 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const [records, errors] = wrapper.findAll('button.tab')
+      const [records, errors] = recordActions(wrapper)
       await errors.trigger('click')
       await flushPromises()
       const key = keySelect(wrapper)
@@ -1417,10 +1538,10 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(listMyErrorRequests).toHaveBeenCalledOnce()
       expect(listMyErrorRequests).toHaveBeenCalledWith(expect.objectContaining({ api_key_id: 1, status_code: 429 }), expect.anything())
-      await wrapper.get('.usage-filter-actions button').trigger('click')
+      await wrapper.get('.refresh-button').trigger('click')
       await flushPromises()
       expect(listMyErrorRequests).toHaveBeenCalledTimes(2)
-      await wrapper.findAll('.usage-filter-actions button')[1].trigger('click')
+      await wrapper.get('.filter-bar-actions button').trigger('click')
       await flushPromises()
       expect(listMyErrorRequests).toHaveBeenCalledTimes(3)
       expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({ api_key_id: undefined, status_code: undefined }), expect.anything())
@@ -1436,7 +1557,7 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     await flushPromises()
     expect(listMyErrorRequests).toHaveBeenLastCalledWith(expect.objectContaining({api_key_id:1,model:'gpt-6',status_code:429,category:'rate_limit',page:1,page_size:50,start_date:'2026-10-10'}), { signal: expect.any(AbortSignal) })
-    const button=wrapper.findAll('button').find(b=>b.text()==='Usage records')!
+    const button=wrapper.get('[data-testid="open-usage"]')
     await button.trigger('click'); await flushPromises()
     expect(router.currentRoute.value.query).toMatchObject({view:'records',tab:'usage',api_key_id:'1',model:'gpt-6'})
     expect(query).toHaveBeenLastCalledWith(expect.objectContaining({api_key_id:1,model:'gpt-6'}),expect.anything())
@@ -1523,7 +1644,7 @@ describe('user UsageView', () => {
     let newResolve!: (result: unknown) => void
     listMyErrorRequests.mockReturnValueOnce(new Promise(resolve => oldResolve=resolve)).mockReturnValueOnce(new Promise(resolve => newResolve=resolve))
     const wrapper=mountUsageView(); await flushPromises()
-    await wrapper.findAll('button').find(b=>b.text()==='Error records')!.trigger('click')
+    await wrapper.get('[data-testid="open-errors"]').trigger('click')
     const status = wrapper.findAllComponents(Select).find(select =>
       (select.props('options') as SelectOption[]).some(option => option.value === 502)
     )!
@@ -1545,7 +1666,7 @@ describe('user UsageView', () => {
       expect(getDashboardSnapshotV2.mock.calls[0][0]).toMatchObject({ include_trend: true, include_group_stats: false })
       const details = wrapper.get('.usage-distribution')
       const toggle = async (groups: boolean) => {
-        await wrapper.findAll('.usage-by button')[Number(groups)].trigger('click')
+        await wrapper.get('.usage-by').setValue(groups ? 'groups' : 'models')
         await flushPromises()
       }
       getDashboardSnapshotV2.mockRejectedValueOnce(new Error('groups unavailable'))
@@ -1572,13 +1693,13 @@ describe('user UsageView', () => {
       await flushPromises()
       const details = wrapper.get('.usage-distribution')
       const toggle = async (groups: boolean) => {
-        await wrapper.findAll('.usage-by button')[Number(groups)].trigger('click')
+        await wrapper.get('.usage-by').setValue(groups ? 'groups' : 'models')
         await flushPromises()
       }
       const pending = pendingPage()
       getDashboardSnapshotV2.mockReturnValueOnce(pending.promise)
       await toggle(true)
-      const refresh = wrapper.get('.usage-filter-actions button')
+      const refresh = wrapper.get('.refresh-button')
       expect(refresh.attributes('disabled')).toBeDefined()
       await toggle(false)
       expect(getDashboardSnapshotV2.mock.calls[1][1].signal.aborted).toBe(true)
@@ -1599,7 +1720,7 @@ describe('user UsageView', () => {
       await flushPromises()
       const previous = pendingPage()
       getDashboardSnapshotV2.mockReturnValueOnce(previous.promise)
-      await wrapper.findAll('.usage-by button')[1].trigger('click')
+      await wrapper.get('.usage-by').setValue('groups')
       await flushPromises()
       const [params, config] = getDashboardSnapshotV2.mock.calls[1]
       expect(params).toMatchObject({ api_key_id: 1, include_trend: false, include_group_stats: true })
@@ -1623,14 +1744,14 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      await wrapper.findAll('.usage-by button')[1].trigger('click')
+      await wrapper.get('.usage-by').setValue('groups')
       await flushPromises()
       const trend = wrapper.get('.usage-plot').element
       const group = wrapper.get('.usage-ranking').element
       const pending = pendingPage<unknown>()
       for (const request of [getDashboardModels, getStats, getDashboardSnapshotV2]) request.mockReturnValueOnce(pending.promise)
       getDashboardSnapshotV2.mockReturnValueOnce(pending.promise)
-      const refresh = wrapper.get('.usage-filter-actions button')
+      const refresh = wrapper.get('.refresh-button')
       await refresh.trigger('click')
       await flushPromises()
       expect(refresh.attributes('disabled')).toBeDefined()
@@ -1659,7 +1780,7 @@ describe('user UsageView', () => {
       expect(getStats).toHaveBeenCalledTimes(3)
       expect(getDashboardModels).toHaveBeenCalledTimes(2)
       expect(getDashboardSnapshotV2).toHaveBeenCalledTimes(4)
-      await wrapper.get('.usage-range button').trigger('click')
+      choosePeriod(wrapper, 'last24Hours')
       await flushPromises()
       expect(wrapper.find('.usage-plot').exists()).toBe(false)
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
@@ -1675,7 +1796,7 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      await wrapper.get('.usage-metrics [data-metric="actual_cost"]').trigger('click')
+      expect(wrapper.get<HTMLSelectElement>('select[name="metric"]').element.value).toBe('actual_cost')
       for (const selector of ['.usage-metrics [data-metric="actual_cost"] strong', '.usage-reading', '.usage-rank-value']) {
         expect(wrapper.get(selector).text()).toBe('<$0.00000001')
       }
@@ -1748,7 +1869,7 @@ describe('user UsageView', () => {
     }
   })
 
-  it.each(['[data-testid="open-records"]', '.usage-ranking button', '.usage-day-open'])('keeps the matching analysis while revalidating after a drill-down from %s', async selector => {
+  it.each(['[data-testid="open-usage"]', '.usage-ranking button', '.usage-day-open'])('keeps the matching analysis while revalidating after a drill-down from %s', async selector => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const router = await usageRouter('/usage?view=analysis&start_date=2026-03-01&end_date=2026-03-08&api_key_id=2')
     const point = { date: '2026-03-08', requests: 1, total_tokens: 30, actual_cost: 0.08 }
@@ -1757,8 +1878,9 @@ describe('user UsageView', () => {
     const cost = '.usage-metrics [data-metric="actual_cost"]'
     try {
       await flushPromises()
-      await wrapper.get(cost).trigger('click')
-      if (selector === '[data-testid="open-records"]') {
+      await wrapper.get('select[name="metric"]').setValue('total_tokens')
+      await wrapper.get('select[name="metric"]').setValue('actual_cost')
+      if (selector === '[data-testid="open-usage"]') {
         wrapper.findAllComponents(Select)[0].vm.$emit('update:modelValue', null)
         await flushPromises()
       }
@@ -1773,7 +1895,7 @@ describe('user UsageView', () => {
       expect(wrapper.get('.usage-metrics').attributes('aria-busy')).toBe('true')
       expect(wrapper.get(`${cost} strong`).text()).toBe('$0.08')
       expect(wrapper.find('.usage-chart-head [role="status"]').exists()).toBe(true)
-      expect(wrapper.get(cost).element.closest('button')!.getAttribute('aria-checked')).toBe('true')
+      expect(wrapper.get<HTMLSelectElement>('select[name="metric"]').element.value).toBe('actual_cost')
       expect(wrapper.get('.usage-reading').text()).toContain('$0.08')
       expect(wrapper.get('.usage-ranking').text()).toContain('gpt-5.4')
       refresh.reject(new Error('temporary outage'))
@@ -1824,7 +1946,7 @@ describe('user UsageView', () => {
       await flushPromises()
       expect(query.mock.calls[0][1].signal.aborted).toBe(true)
       records.reject(new Error('late list error'))
-      await wrapper.get('[data-testid="open-records"]').trigger('click')
+      await wrapper.get('[data-testid="open-usage"]').trigger('click')
       await flushPromises()
       for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
         expect(request).toHaveBeenCalledOnce()
@@ -1847,7 +1969,7 @@ describe('user UsageView', () => {
       expect(wrapper.getComponent(UsageApiGuide).exists()).toBe(true)
       expect(query).not.toHaveBeenCalled()
       expect(listMyErrorRequests).not.toHaveBeenCalled()
-      await wrapper.findAll('button.tab')[0].trigger('click')
+      await wrapper.get('[data-testid="open-usage"]').trigger('click')
       await flushPromises()
       expect(query).toHaveBeenCalledTimes(1)
       router.back()
@@ -1859,19 +1981,43 @@ describe('user UsageView', () => {
     }
   })
 
-  it.each([false, true])('opens the API guide tab without loading data (admin=%s)', async (admin) => {
+  it.each([
+    { enabled: true, simple: false, visible: true },
+    { enabled: false, simple: false, visible: false },
+    { enabled: true, simple: true, visible: false },
+  ])('gates the team shortcut and keeps export exclusive to records ($enabled, $simple)', async ({ enabled, simple, visible }) => {
+    appStoreState.isSimpleMode = simple
+    appStoreState.cachedPublicSettings.teams_enabled = enabled
+    const router = await usageRouter('/usage')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const menu = await openTools(wrapper)
+      expect(menu.find('[data-testid="export-csv"]').exists()).toBe(false)
+      const team = menu.find('[data-testid="team-usage-shortcut"]')
+      expect(team.exists()).toBe(visible)
+      if (visible) {
+        await team.trigger('click')
+        await flushPromises()
+        expect(router.currentRoute.value.fullPath).toBe('/teams?tab=usage')
+        expect(document.querySelector('.more-actions-panel')).toBeNull()
+      }
+    } finally { wrapper.unmount() }
+  })
+
+  it.each([false, true])('opens the API guide from the tools menu without loading data (admin=%s)', async (admin) => {
     appStoreState.isAdmin = admin
     const wrapper = mountUsageView()
     await flushPromises()
-    const tabs = wrapper.findAll('button.tab')
-    expect(tabs).toHaveLength(3)
-    expect(tabs[2].text()).toBe('usageApi.title')
+    const tabs = recordActions(wrapper)
+    expect(wrapper.findAll('[role="radio"]').map(button => button.text())).toEqual(['Analysis', 'Requests', 'Failures'])
+    expect(wrapper.find('[data-testid="open-api"]').exists()).toBe(false)
     const badge = wrapper.findComponent(NewFeatureBadge)
     expect(badge.exists()).toBe(admin)
     if (admin) expect(badge.props()).toMatchObject({ noticeId: NEW_FEATURE_NOTICES.usageRecordsApi, userId: 41 })
     const calls = query.mock.calls.length
     const statCalls = getStats.mock.calls.length
-    await tabs[2].trigger('click')
+    await openGuide(wrapper)
     expect(wrapper.findComponent(UsageApiGuide).exists()).toBe(true)
     expect(wrapper.findComponent(UsageTable).exists()).toBe(false)
     expect(wrapper.findComponent(DateRangePicker).exists()).toBe(false)
@@ -1893,12 +2039,12 @@ describe('user UsageView', () => {
     listMyErrorRequests.mockReturnValueOnce(new Promise((_, reject) => { failErrors = reject }))
     const wrapper = mountUsageView()
     wrapper.findAllComponents(Select)[0].vm.$emit('open')
-    const tabs = wrapper.findAll('button.tab')
+    const tabs = recordActions(wrapper)
     await flushPromises()
     expect(query.mock.calls[0][1].signal.aborted).toBe(false)
     await tabs[1].trigger('click')
     expect(query.mock.calls[0][1].signal.aborted).toBe(true)
-    await tabs[2].trigger('click')
+    await openGuide(wrapper)
     expect(wrapper.findComponent(UsageApiGuide).exists()).toBe(true)
     expect(list.mock.calls[0][3].signal.aborted).toBe(true)
     expect(listMyErrorRequests.mock.calls[0][1].signal.aborted).toBe(true)
@@ -1922,7 +2068,7 @@ describe('user UsageView', () => {
     const reload = pendingPage()
     query.mockResolvedValue(page1)
     const wrapper = mountUsageView()
-    const [usage, , guide] = wrapper.findAll('button.tab')
+    const [usage] = recordActions(wrapper)
     const table = () => wrapper.getComponent(UsageTable)
     try {
       await flushPromises()
@@ -1935,7 +2081,7 @@ describe('user UsageView', () => {
       expect(sentinel.props('hasMore')).toBe(true)
       query.mockReturnValueOnce(stale.promise).mockReturnValueOnce(reload.promise)
       await sentinel.get('button').trigger('click')
-      await guide.trigger('click')
+      await openGuide(wrapper)
       expect(query.mock.calls[1][1].signal.aborted).toBe(true)
       await usage.trigger('click')
       await flushPromises()
@@ -1978,7 +2124,7 @@ describe('user UsageView', () => {
       .mockReturnValueOnce(new Promise(resolve => { finishStale = resolve }))
       .mockReturnValueOnce(new Promise(resolve => { finishCurrent = resolve }))
     const wrapper = mountUsageView()
-    const [usage, errors, guide] = wrapper.findAll('button.tab')
+    const [usage, errors] = recordActions(wrapper)
     const table = () => wrapper.getComponent(UserErrorRequestsTable)
     try {
       await errors.trigger('click')
@@ -1986,7 +2132,7 @@ describe('user UsageView', () => {
       expect(table().props()).toMatchObject({ hasMore: true, rows: [{ id: 1 }], loading: false })
       table().vm.$emit('load-more')
       await flushPromises()
-      await guide.trigger('click')
+      await openGuide(wrapper)
       expect(listMyErrorRequests.mock.calls[1][1].signal.aborted).toBe(true)
       if (viaUsage) await usage.trigger('click')
       await errors.trigger('click')
@@ -2011,7 +2157,7 @@ describe('user UsageView', () => {
       .mockReturnValueOnce(new Promise(resolve => { finishStale = resolve }))
       .mockResolvedValueOnce({ items: [{ id: 3 }], total: 1 })
     const wrapper = mountUsageView()
-    const [usage, errors, guide] = wrapper.findAll('button.tab')
+    const [usage, errors] = recordActions(wrapper)
     try {
       await errors.trigger('click')
       const status = wrapper.findAllComponents(Select).find(select =>
@@ -2021,7 +2167,7 @@ describe('user UsageView', () => {
       await flushPromises()
       await usage.trigger('click')
       expect(listMyErrorRequests.mock.calls[1][1].signal.aborted).toBe(true)
-      await guide.trigger('click')
+      await openGuide(wrapper)
       await errors.trigger('click')
       await nextTick()
       expect(listMyErrorRequests.mock.calls.map(([params]) => params.status_code)).toEqual([undefined, 502, 502])
@@ -2041,7 +2187,7 @@ describe('user UsageView', () => {
     const errors = wrapper.getComponent(UsageRecordsPanel).props('errors')
     let signal: AbortSignal
     try {
-      await wrapper.findAll('button.tab')[1].trigger('click')
+      await wrapper.get('[data-testid="open-errors"]').trigger('click')
       signal = listMyErrorRequests.mock.calls[0][1].signal
       expect(httpGet).toHaveBeenCalledWith('/usage/errors', { params: expect.objectContaining({ page: 1 }), signal })
       expect(signal.aborted).toBe(false)
@@ -2061,8 +2207,8 @@ describe('user UsageView', () => {
 
   it('scrolls the tab row into view after rendering the guide only', async () => {
     const wrapper = mountUsageView()
-    const [usage, errors, guide] = wrapper.findAll('button.tab')
-    const row = usage.element.parentElement!
+    const [usage, errors] = recordActions(wrapper)
+    const row = wrapper.get('.usage-tabs').element
     const scrollIntoView = vi.fn(() => {
       expect(wrapper.findComponent(UsageApiGuide).exists()).toBe(true)
       expect(wrapper.findComponent(DateRangePicker).exists()).toBe(false)
@@ -2072,7 +2218,7 @@ describe('user UsageView', () => {
       await errors.trigger('click')
       await usage.trigger('click')
       expect(scrollIntoView).not.toHaveBeenCalled()
-      await guide.trigger('click')
+      await openGuide(wrapper)
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
       await errors.trigger('click')
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
@@ -2122,7 +2268,7 @@ describe('user UsageView', () => {
       .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
       .mockReturnValueOnce(new Promise((_, reject) => { rejectSecond = reject }))
       .mockReturnValueOnce(new Promise((resolve) => { resolveLatest = resolve }))
-    await wrapper.findAll('button').find((button) => button.text() === 'Error records')!.trigger('click')
+    await wrapper.get('[data-testid="open-errors"]').trigger('click')
     const table = wrapper.getComponent({ name: 'UserErrorRequestsTable' })
     const keys = keySelect(wrapper)
     for (const key of [1, 2]) {
@@ -2172,7 +2318,7 @@ describe('user UsageView', () => {
       expect.anything()
     )
 
-    await wrapper.findAll('button').find((button) => button.text() === 'Error records')!.trigger('click')
+    await wrapper.get('[data-testid="open-errors"]').trigger('click')
     await flushPromises()
 
     const errorKeySelect = keySelect(wrapper)
@@ -2241,19 +2387,19 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      await wrapper.get('.usage-advanced summary').trigger('click')
+      await wrapper.get('.filter-bar-toggle').trigger('click')
       const compaction = compactionFilter(wrapper)
-      expect(compaction.props('options')).toEqual([
-        { value: null, label: 'All Requests' },
-        { value: true, label: 'Compaction Only' },
+      expect(compaction.attributes('aria-label')).toBe('Request Kind')
+      expect(Array.from(compaction.element.options, option => [option.value, option.label])).toEqual([
+        ['', 'All Requests'], ['true', 'Compaction Only'], ['false', 'Exclude compaction'],
       ])
       for (const value of [true, null]) {
         for (const request of [query, getStats, getDashboardModels, getDashboardSnapshotV2]) request.mockClear()
-        if (value) compaction.vm.$emit('update:modelValue', true)
-        else await wrapper.findAll('.usage-filter-actions button')[1].trigger('click')
+        if (value) await compaction.setValue('true')
+        else await wrapper.get('.filter-bar-actions button').trigger('click')
         await flushPromises()
         const params = expect.objectContaining({ native_compaction_v2: value })
-        expect(compaction.props('modelValue')).toBe(value)
+        expect(compaction.element.value).toBe(value ? 'true' : '')
         if (view === 'records') {
           expect(query).toHaveBeenCalledWith(params, signalConfig)
           expect(getDashboardModels).not.toHaveBeenCalled()
@@ -2299,11 +2445,11 @@ describe('user UsageView', () => {
       query.mockResolvedValue({ items: [{ ...usageLog, actual_cost: 0.001953125 }], total: 1, pages: 1 })
       const wrapper = mountUsageView()
       await flushPromises()
-      await wrapper.get('.usage-advanced summary').trigger('click')
-      compactionFilter(wrapper).vm.$emit('update:modelValue', true)
+      await wrapper.get('.filter-bar-toggle').trigger('click')
+      await compactionFilter(wrapper).setValue('true')
       await flushPromises()
 
-      await exportButton(wrapper).trigger('click')
+      await startExport(wrapper)
       await flushPromises()
 
       expect(window.URL.createObjectURL).toHaveBeenCalled()
@@ -2330,7 +2476,7 @@ describe('user UsageView', () => {
       const wrapper = mountUsageView()
       await flushPromises()
 
-      await exportButton(wrapper).trigger('click')
+      await startExport(wrapper)
       await flushPromises()
 
       expect(csvContent).toContain('Cache Rate')
@@ -2348,7 +2494,7 @@ describe('user UsageView', () => {
       const wrapper = mountUsageView()
       await flushPromises()
 
-      await exportButton(wrapper).trigger('click')
+      await startExport(wrapper)
       await flushPromises()
 
       expect(csvContent).toContain('Upstream Response Model')
@@ -2365,7 +2511,7 @@ describe('user UsageView', () => {
       const wrapper = mountUsageView()
       await flushPromises()
 
-      await exportButton(wrapper).trigger('click')
+      await startExport(wrapper)
       await flushPromises()
 
       expect(csvContent).toContain(',"\'-1+1",gpt-5.4,-,')
@@ -2394,7 +2540,7 @@ describe('user UsageView', () => {
         params.page_size === EXPORT_PAGE_SIZE && params.page === 1 ? firstPage : Promise.resolve(pageResponse)
       )
       try {
-        await wrapper.findAll('button').find((button) => button.text() === 'Export CSV')!.trigger('click')
+        await startExport(wrapper)
         const initialParams = { ...query.mock.calls[0][0] }
         expect(initialParams).toMatchObject({
           page: 1, page_size: EXPORT_PAGE_SIZE, start_date: '2026-03-01', end_date: '2026-03-08',
@@ -2446,7 +2592,7 @@ describe('user UsageView', () => {
       vi.useFakeTimers()
 
       try {
-        await exportButton(wrapper).trigger('click')
+        await startExport(wrapper)
         await vi.advanceTimersByTimeAsync(0)
         expect(wrapper.getComponent(ExportProgressDialog).props()).toMatchObject({
           show: true,
@@ -2482,7 +2628,7 @@ describe('user UsageView', () => {
       vi.useFakeTimers()
 
       try {
-        await exportButton(wrapper).trigger('click')
+        await startExport(wrapper)
         await vi.advanceTimersByTimeAsync(0)
         expect(wrapper.getComponent(ExportProgressDialog).props('notice')).toBe('usage.exportRateLimitedWait')
 
@@ -2494,8 +2640,9 @@ describe('user UsageView', () => {
         expect(clickSpy).not.toHaveBeenCalled()
         expect(showError).not.toHaveBeenCalled()
         expect(showInfo).toHaveBeenCalledWith('usage.exportCancelled')
-        expect(exportButton(wrapper).attributes('disabled')).toBeUndefined()
-        expect(exportButton(wrapper).text()).toBe('Export CSV')
+        const exportButton = (await openTools(wrapper)).get('[data-testid="export-csv"]')
+        expect(exportButton.attributes('disabled')).toBeUndefined()
+        expect(exportButton.text()).toBe('Export CSV')
         expect(wrapper.getComponent(ExportProgressDialog).props('show')).toBe(false)
       } finally {
         wrapper.unmount()
@@ -2531,7 +2678,7 @@ describe('user UsageView', () => {
       const wrapper = mountUsageView()
       await flushPromises()
 
-      await exportButton(wrapper).trigger('click')
+      await startExport(wrapper)
       await flushPromises()
 
       expect(csvContent).toContain('Billing Mode')
@@ -2547,9 +2694,7 @@ describe('UsageView subscription feature flag', () => {
   })
 
   function billingTypeSelect(wrapper: ReturnType<typeof mountUsageView>) {
-    return wrapper.findAllComponents(Select).find((select) =>
-      select.props('options').some((option: SelectOption) => option.label === 'Subscription')
-    )
+    return wrapper.findAll('select[name="billing_type"]').find(select => select.text().includes('Subscription'))
   }
 
   it.each([true, false])('offers the balance / subscription billing-type filter only when subscriptions are enabled (%s)', async (enabled) => {

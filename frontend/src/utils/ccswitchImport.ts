@@ -2,6 +2,7 @@ import type { GroupPlatform } from '@/types'
 import type { CcsImportApp, CcsImportConfig, CcsImportProfile } from '@/types/ccswitch'
 import { ccSwitchModelFamily, ccSwitchApiFormat, ccSwitchContextWindow, ccSwitchReasoningEffort, ccSwitchRoleModels, selectCcSwitchModel, type CcSwitchImportContext, type CcsRoleModels } from './ccsModelSelection'
 import { buildCodexImportConfig } from './codexImportConfig'
+import { sanitizeUrl } from './url'
 export type { CcSwitchImportContext } from './ccsModelSelection'
 
 export type CcSwitchApplicationProfile = Omit<CcsImportProfile, 'platform'> & {
@@ -64,6 +65,8 @@ export const CC_SWITCH_SUPPORTED_APPS = [
   'claude', 'codex', 'gemini', 'agy', 'grokbuild', 'opencode', 'openclaw', 'hermes', 'pi',
   'claude-desktop', 'mcode', 'kimi', 'dsh', 'omp'
 ] as const
+
+const ADDITIVE_APPS = new Set<CcsImportApp>(['opencode', 'openclaw', 'hermes', 'pi', 'mcode', 'kimi', 'dsh', 'omp'])
 
 export function createDefaultCcSwitchImportConfig(): CcsImportConfig {
   return {
@@ -198,7 +201,7 @@ function encodeUtf8Base64(value: string): string {
 }
 
 function defaultProfileEndpoint(input: Pick<CcSwitchImportDeeplinkInput, 'baseUrl' | 'platform'>, profile: CcSwitchApplicationProfile, apiFormat: string): string {
-  let root = input.baseUrl.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
+  let root = input.baseUrl.trim().replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
   if (input.platform === 'antigravity' && !root.endsWith('/antigravity')) root += '/antigravity'
   if (apiFormat === 'openai_chat' || apiFormat === 'openai_responses') return `${root}/v1`
   if (apiFormat === 'anthropic' && profile.app === 'opencode') return `${root}/v1`
@@ -217,12 +220,16 @@ const DEFAULT_IMPORT_PARAMETERS = {
 
 function defaultProfileApiFormat(profile: CcSwitchApplicationProfile): string {
   if (profile.app === 'opencode' && profile.platform === 'gemini') return 'openai_chat'
-  if (['opencode', 'openclaw', 'hermes', 'pi', 'mcode', 'kimi', 'dsh', 'omp'].includes(profile.app)) {
+  if (ADDITIVE_APPS.has(profile.app)) {
     return profile.platform === 'gemini' ? (['mcode', 'dsh'].includes(profile.app) ? 'openai_responses' : 'gemini_native')
       : profile.platform === 'anthropic' || profile.platform === 'antigravity' ? 'anthropic'
         : profile.platform === 'grok' ? 'openai_chat' : 'openai_responses'
   }
   return ['claude', 'claude-desktop'].includes(profile.app) ? 'anthropic' : profile.app === 'gemini' || profile.app === 'agy' ? 'gemini_native' : 'openai_responses'
+}
+
+function splitEndpoints(value: string): string[] {
+  return value.split(',').map(endpoint => endpoint.trim()).filter(Boolean)
 }
 
 /** Current inherited values for the editor; viewing them must not create overrides. */
@@ -232,19 +239,35 @@ export function getCcSwitchImportParameterDefaults(profile: CcsImportProfile, ba
     ...DEFAULT_IMPORT_PARAMETERS,
     model: getCcSwitchDefaultModel(profile.platform, profile.app),
     endpoint: defaultProfileEndpoint({ baseUrl, platform: profile.platform }, profile, apiFormat),
-    enabled: ['opencode', 'openclaw', 'hermes', 'pi', 'mcode', 'kimi', 'dsh', 'omp'].includes(profile.app),
+    enabled: ADDITIVE_APPS.has(profile.app),
     usageApiKey: '{{apiKey}}',
   }
   // CCS inherits its provider's current first endpoint when no query URL is set.
-  defaults.usageBaseUrl = String(profile.parameters.endpoint || defaults.endpoint).split(',')[0]!.trim().replace(/\/+$/, '')
+  defaults.usageBaseUrl = splitEndpoints(String(profile.parameters.endpoint || defaults.endpoint))[0]?.replace(/\/+$/, '') ?? ''
   // Gemini / Hermes requires an explicit compatible format, not an implicit native default.
   if (!(profile.app === 'hermes' && apiFormat === 'gemini_native')) defaults.apiFormat = apiFormat
   return defaults
 }
 
+function hasDynamicReference(value: string): boolean {
+  return value.includes('${') || /\{(?:env|file):/.test(value)
+}
+
 export function isCcSwitchOmpKeyReference(apiKey: string): boolean {
   return apiKey.trimStart().startsWith('!') || /^[A-Z_][A-Z0-9_]*$/.test(apiKey)
-    || apiKey.includes('${') || /\{(?:env|file):/.test(apiKey)
+    || hasDynamicReference(apiKey)
+}
+
+// CC Switch checks these fields after decoding the URL, including template values.
+function validateAdditiveLink(app: CcsImportApp, params: URLSearchParams): void {
+  if (['pi', 'mcode', 'kimi', 'dsh', 'omp'].includes(app) && !params.get('model')?.trim()) {
+    throw new Error('A model is required for this CC Switch application')
+  }
+  for (const field of ['name', 'endpoint', 'apiKey', 'model']) {
+    const value = params.get(field) ?? ''
+    const piReference = app === 'pi' && (/\$[A-Za-z_]/.test(value) || (field === 'apiKey' && value.trimStart().startsWith('!')))
+    if (hasDynamicReference(value) || piReference) throw new Error(`CC Switch requires a literal ${field}`)
+  }
 }
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
@@ -255,7 +278,17 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   if (!profile || !CC_SWITCH_SUPPORTED_APPS.includes(profile.app) || profile.platform !== (input.platform || 'anthropic')) {
     throw new Error('No CC Switch import profile is available for this platform')
   }
-  if (input.context && profile.unavailableReason) throw new Error('No compatible model is available for this key and application')
+  if (input.context) {
+    // A profile retained across key changes must not reintroduce an old model
+    // or fall through to a platform default outside the new key's catalog.
+    const current = profiles.find(item => item.app === profile.app)
+    const models = [profile.parameters.model, ...Object.values(profile.roleModels ?? {})]
+    if (!current || current.unavailableReason || profile.unavailableReason ||
+      (!current.nativeClaude && !profile.parameters.model) ||
+      models.some(model => model && !current.modelOptions?.includes(String(model)))) {
+      throw new Error('No compatible model is available for this key and application')
+    }
+  }
   const family = ccSwitchModelFamily(String(profile.parameters.model || ''))
     ?? selectCcSwitchModel(profile.platform, profile.app, input.context).family
   const nativeClaude = profile.app === 'claude' && family === 'anthropic'
@@ -295,17 +328,15 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     ...profile.parameters
   }
   // An empty/whitespace-only override is the cleared-template path.
-  if (profile.app === 'codex' && input.context) delete parameters.config
+  if (typeof parameters.config === 'string' && !parameters.config.trim()) delete parameters.config
   if (nativeClaude) {
     for (const field of ['model', 'haikuModel', 'sonnetModel', 'opusModel']) delete parameters[field]
   } else if (!String(parameters.model || '').trim()) parameters.model = getCcSwitchDefaultModel(profile.platform, profile.app)
-  if (profile.app === 'opencode' && family === 'gemini') {
-    parameters.apiFormat = 'openai_chat'
-    if (typeof parameters.endpoint === 'string') parameters.endpoint = parameters.endpoint.replace(/\/v1beta\/?$/, '/v1')
-  }
+  const geminiInOpenCode = profile.app === 'opencode' && family === 'gemini'
+  if (geminiInOpenCode) parameters.apiFormat = 'openai_chat'
   // Additive clients default to OpenAI Chat in CCS. Select the platform's
   // native format unless the administrator explicitly chose another one.
-  if (!parameters.apiFormat && ['opencode', 'openclaw', 'hermes', 'pi', 'mcode', 'kimi', 'dsh', 'omp'].includes(profile.app)) {
+  if (!parameters.apiFormat && ADDITIVE_APPS.has(profile.app)) {
     parameters.apiFormat = defaultProfileApiFormat(profile)
   }
   const apiFormat = String(parameters.apiFormat || defaultProfileApiFormat(profile))
@@ -315,8 +346,7 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   if (apiFormat === 'gemini_native' && ['codex', 'grokbuild', 'hermes', 'mcode', 'dsh'].includes(profile.app)) {
     throw new Error('This application does not support the Gemini Native API format')
   }
-  const defaultEndpoint = defaultProfileEndpoint(input, profile, String(parameters.apiFormat || defaultProfileApiFormat(profile)))
-  if (!parameters.endpoint) parameters.endpoint = defaultEndpoint
+  const defaultEndpoint = defaultProfileEndpoint(input, profile, apiFormat)
   if (profile.app === 'claude' || profile.app === 'claude-desktop') {
     const config = typeof parameters.config === 'string' && parameters.config ? JSON.parse(parameters.config) : {}
     const env: Record<string, unknown> = { ...(config.env ?? {}) }
@@ -330,8 +360,7 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
       for (const [role, model] of Object.entries(profile.roleModels)) env[`ANTHROPIC_DEFAULT_${role.toUpperCase()}_MODEL`] = mark(model)
       for (const [field, role] of [['sonnetModel', 'sonnet'], ['opusModel', 'opus'], ['haikuModel', 'haiku']] as const) parameters[field] = mark(profile.roleModels[role])
       if (parameters.model) parameters.model = mark(String(parameters.model))
-      // Desktop has no fableModel query field: its fourth route inherits model.
-      // Keep all three named roles explicit and use this field for Fable only.
+      // Desktop versions before 4.0.52 inherit the fourth route from model.
       // Desktop's selected/default menu item is chosen in the client.
       if (profile.app === 'claude-desktop') parameters.model = profile.roleModels.fable
     }
@@ -356,15 +385,24 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   }
   // Empty metadata fields mean "use the site's current value", not a broken link.
   if (!result.get('name')) result.set('name', input.providerName)
-  if (!result.get('endpoint')) result.set('endpoint', defaultEndpoint)
   if (!result.get('homepage')) result.set('homepage', input.baseUrl)
+  // CC Switch stores the first URL in the provider and the rest as alternatives.
+  const endpoints = splitEndpoints(result.get('endpoint') || defaultEndpoint)
+  if (!endpoints.length || endpoints.some(url => !sanitizeUrl(url))) throw new Error('Invalid CC Switch endpoint URL')
+  for (const field of ['homepage', 'usageBaseUrl']) {
+    const value = result.get(field)
+    if (value && !sanitizeUrl(value)) throw new Error(`Invalid CC Switch ${field} URL`)
+  }
+  result.set('endpoint', geminiInOpenCode
+    ? endpoints.map(url => url.replace(/\/v1beta\/*$/, '/v1')).join(',')
+    : endpoints.join(','))
   if (profile.app === 'codex' && !result.has('config')) {
-    const endpoint = result.get('endpoint')!
+    const endpoint = endpoints[0]!.replace(/\/+$/, '')
     const config = buildCodexImportConfig({
-      apiKey: input.apiKey, endpoint, model: String(parameters.model),
+      apiKey: input.apiKey, endpoint, model: result.get('model') ?? '',
       useProviderBearerToken: true,
       contextWindow: profile.contextWindow,
-      modelCatalogUrl: `${endpoint.replace(/\/+$/, '')}/models`,
+      modelCatalogUrl: `${endpoint}/models`,
       reasoningEffort: profile.reasoningEffort
     })
     result.set('configFormat', 'json')
@@ -372,5 +410,6 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   }
   // No administrator setting can replace the key chosen by this user.
   result.set('apiKey', input.apiKey)
+  if (ADDITIVE_APPS.has(profile.app)) validateAdditiveLink(profile.app, result)
   return `ccswitch://v1/import?${result.toString()}`
 }

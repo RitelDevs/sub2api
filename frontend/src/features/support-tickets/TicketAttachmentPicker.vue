@@ -9,14 +9,21 @@
   >
     <div class="flex flex-wrap items-center gap-3">
       <button
-        type="button" class="btn btn-secondary btn-md"
+        type="button" class="btn btn-secondary btn-md" :class="{ 'btn-icon': compact }"
+        :aria-label="compact ? t('supportTickets.attachments.add') : undefined"
+        :title="compact ? t('supportTickets.attachments.add') : undefined"
         :disabled="disabled || items.length >= maxPerMessage"
         data-testid="ticket-attachment-add" @click="fileInput?.click()"
       >
-        <Icon name="upload" size="sm" aria-hidden="true" />{{ t('supportTickets.attachments.add') }}
+        <Icon :name="admin ? 'upload' : 'image'" :size="admin ? 'sm' : 'md'" aria-hidden="true" />
+        <template v-if="!compact">{{ t('supportTickets.attachments.add') }}</template>
       </button>
-      <span class="min-w-0 flex-1 basis-48 text-sm text-ink-muted">
+      <span v-if="admin" class="min-w-0 flex-1 basis-48 text-sm text-ink-muted">
         {{ t('supportTickets.attachments.hint', { max: maxPerMessage, size: maxSizeLabel }) }}
+      </span>
+      <span v-else class="min-w-0 flex-1 text-sm text-ink-muted">
+        <span class="max-sm:sr-only">{{ t('supportTickets.attachments.paste') }} · </span>
+        {{ t('supportTickets.attachments.limits', { max: maxPerMessage, size: maxSizeLabel }) }}
       </span>
       <input
         ref="fileInput" type="file" class="hidden" :disabled="disabled"
@@ -28,15 +35,16 @@
       <li
         v-for="item in items" :key="item.key"
         class="flex min-w-0 items-center gap-3 rounded-[18px] bg-surface-2 p-2"
+        :class="{ 'max-sm:gap-1.5': !admin }"
         data-testid="ticket-attachment-item" :data-status="item.status"
       >
-        <img :src="item.previewUrl" alt="" class="h-14 w-14 shrink-0 rounded-[14px] object-cover" />
+        <img :src="item.previewUrl" alt="" class="h-14 w-14 shrink-0 rounded-[14px] object-cover" :class="{ 'max-sm:h-11 max-sm:w-11': !admin }" />
         <div class="min-w-0 flex-1 text-sm">
           <p class="truncate" :title="item.file.name">{{ item.file.name }}</p>
           <span v-if="item.status === 'uploading'" class="text-ink-muted" role="status">{{ t('supportTickets.attachments.uploading') }}</span>
           <span v-else-if="item.status === 'error'" class="text-[var(--ritel-danger)]">{{ t('supportTickets.attachments.failed') }}</span>
         </div>
-        <button v-if="item.status === 'error'" type="button" class="btn btn-ghost btn-md" :disabled="disabled" data-testid="ticket-attachment-retry" @click="upload(item)">
+        <button v-if="item.status === 'error'" type="button" class="btn btn-ghost btn-md" :class="{ 'max-sm:px-2': !admin }" :disabled="disabled" data-testid="ticket-attachment-retry" @click="upload(item)">
           {{ t('common.retry') }}
         </button>
         <button
@@ -82,6 +90,7 @@ interface PickerItem {
 
 const props = withDefaults(defineProps<{
   admin?: boolean
+  compact?: boolean
   maxBytes?: number
   maxPerMessage?: number
   disabled?: boolean

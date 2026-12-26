@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
 
 const copyToClipboard = vi.hoisted(() => vi.fn())
-vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: false, copyToClipboard }) }))
+vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copied: ref(false), copyToClipboard }) }))
 
 const { appStore, authStore } = vi.hoisted(() => ({
   appStore: {
@@ -60,9 +61,9 @@ function mountHome(settings: Record<string, unknown> = {}) {
 }
 
 function compactDestination(wrapper: ReturnType<typeof mountHome>) {
-  // The header action and the hero button have to agree; the logo and models links are not actions.
+  // With registration closed, the hero is the sole sign-in or dashboard link.
   const actions = wrapper.get('[data-testid="compact-home"]').findAllComponents(RouterLinkStub).map(link => link.props('to')).filter(to => !['/home', '/model-plaza'].includes(to as string))
-  expect(new Set(actions).size).toBe(1)
+  expect(actions).toHaveLength(1)
   return actions[0]
 }
 
@@ -95,9 +96,15 @@ describe('HomeView compact mode', () => {
     expect(mountHome({ compact_home_enabled: true }).find('.home-api-copy').exists()).toBe(false)
   })
 
-  it('links directly to key usage and copies the selected sample without changing the endpoint', async () => {
+  it('links to key usage and copies each tool’s endpoint and code with the tenant prefix', async () => {
     const wrapper = mountHome({ api_base_url: 'https://example.invalid/tenant/v1/' })
     expect(wrapper.get('.developer-text').getComponent(RouterLinkStub).props('to')).toBe('/key-usage')
+    await wrapper.findAll('.sample [role="radio"]')[1]!.trigger('click')
+    expect(wrapper.get('.endpoint code').text()).toBe('https://example.invalid/tenant')
+    await wrapper.get('.home-api-copy').trigger('click')
+    expect(copyToClipboard).toHaveBeenLastCalledWith('https://example.invalid/tenant')
+    await wrapper.get('.copy-code').trigger('click')
+    expect(copyToClipboard).toHaveBeenLastCalledWith(expect.stringContaining('ANTHROPIC_BASE_URL="https://example.invalid/tenant"'))
     await wrapper.get('.sample button:last-child[role="radio"]').trigger('click')
     await wrapper.get('.copy-code').trigger('click')
     expect(copyToClipboard).toHaveBeenLastCalledWith(expect.stringContaining('curl https://example.invalid/tenant/v1/models'))
@@ -149,12 +156,35 @@ describe('HomeView compact mode', () => {
     expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
   })
 
-  it('sends observers to accounts from every primary home action', () => {
+  it.each([true, false])('offers each enabled destination once, with registration as the primary action (compact=%s)', compact => {
+    const wrapper = mountHome({
+      compact_home_enabled: compact, registration_enabled: true, model_plaza_enabled: true,
+      public_transit_page_enabled: true, doc_url: 'https://docs.example.test/'
+    })
+    const links = wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))
+    expect(links.sort()).toEqual(['/home', '/login', '/register', '/model-plaza', '/public/transit', ...(compact ? [] : ['/key-usage'])].sort())
+    expect(wrapper.get('.hero-actions').getComponent(RouterLinkStub).props('to')).toBe('/register')
+    expect(wrapper.findAll('.btn-primary')).toHaveLength(1)
+    expect(wrapper.findAll('a[href="https://docs.example.test/"]')).toHaveLength(1)
+    expect(wrapper.find('a[href="https://images.ritel.si"]').exists()).toBe(!compact)
+    expect(wrapper.get('.hero-text p').text()).toBe('Test subtitle')
+    wrapper.unmount()
+  })
+
+  it('keeps registration out of backend mode and suppresses unsafe documentation URLs', () => {
+    const wrapper = mountHome({ compact_home_enabled: true, backend_mode_enabled: true, registration_enabled: true, doc_url: 'javascript:alert(1)' })
+    expect(compactDestination(wrapper)).toBe('/login')
+    expect(wrapper.find('a[href]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('sends observers directly to accounts from the single primary action', () => {
     authStore.isAuthenticated = true
     authStore.isObserver = true
-    const wrapper = mountHome({ model_plaza_enabled: false })
+    const wrapper = mountHome({ registration_enabled: true, model_plaza_enabled: false })
     const actions = wrapper.findAllComponents(RouterLinkStub).filter(link => link.classes().includes('btn-primary')).map(link => link.props('to'))
-    expect(actions).toHaveLength(3)
+    expect(actions).toHaveLength(1)
+    expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(['/home', '/admin/accounts', '/key-usage'])
     expect(new Set(actions)).toEqual(new Set(['/admin/accounts']))
   })
 

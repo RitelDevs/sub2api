@@ -1,22 +1,24 @@
 <template>
   <!-- ?embedded=1 且已登录时放进控制台外壳，否则用公开页头 -->
   <AppLayout v-if="isEmbedded">
-    <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded @retry="load" />
+    <ModelPlazaContent :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded @retry="load" />
   </AppLayout>
   <template v-else>
     <PlazaNavBar />
     <main class="mx-auto w-full max-w-[1600px] px-3.5 pb-12 sm:px-6">
-      <ModelPlazaContent :mode="mode" :response="data" :loading="loading" :error="loadFailed" @retry="load" />
+      <ModelPlazaContent :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" @retry="load" />
     </main>
   </template>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, shallowRef, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'
+import userGroupsAPI from '@/api/groups'
+import { plazaGroupAccess } from '@/components/modelPlaza/plazaAccess'
 import { getModelPlaza, type ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -28,25 +30,52 @@ const authStore = useAuthStore()
 // embedded=1 但未登录(如转发的链接)自动降级为独立形态。
 const isEmbedded = computed(() => route.query.embedded === '1' && authStore.isAuthenticated)
 
-const data = ref<ModelPlazaResponse | null>(null)
+const target = computed(() => {
+  const { model, platform } = route.query
+  return typeof model === 'string' && model && typeof platform === 'string' && platform ? { name: model, platform } : undefined
+})
+
+const available = shallowRef<ReadonlySet<number> | null>(null)
+provide(plazaGroupAccess, available)
+const accessFailed = ref(false)
+const data = shallowRef<ModelPlazaResponse | null>(null)
 const mode = computed(() => (data.value?.mode ?? appStore.cachedPublicSettings?.model_plaza_mode) === 'v2' ? 'v2' : 'v1')
 const loading = ref(true)
 const loadFailed = ref(false)
 
+let request: AbortController | undefined
 async function load() {
+  request?.abort()
+  const current = request = new AbortController()
+  data.value = null
+  available.value = null
+  accessFailed.value = false
+  if (authStore.isAuthenticated && authStore.user?.id) {
+    // Keep the catalogue readable even if binding eligibility cannot be confirmed.
+    void userGroupsAPI.getAvailable(current.signal).then(groups => {
+      if (current.signal.aborted) return
+      if (!Array.isArray(groups)) throw new Error('Invalid group list')
+      available.value = new Set(groups.map(group => group.id))
+    }).catch(() => {
+      if (current.signal.aborted) return
+      accessFailed.value = true
+      available.value = new Set<number>()
+    })
+  }
   loading.value = true
   loadFailed.value = false
   try {
-    data.value = await getModelPlaza()
+    const response = await getModelPlaza({ signal: current.signal })
+    if (!current.signal.aborted) data.value = response
   } catch {
-    loadFailed.value = true
+    if (!current.signal.aborted) loadFailed.value = true
   } finally {
-    loading.value = false
+    if (!current.signal.aborted) loading.value = false
   }
 }
 
-onMounted(() => {
-  void appStore.fetchPublicSettings()
-  void load()
-})
+onMounted(() => { void appStore.fetchPublicSettings() })
+// Anonymous prices and personal offers must never outlive the session that requested them.
+watch([() => authStore.sessionIdentity, () => authStore.user?.id, () => authStore.isAuthenticated], load, { immediate: true })
+onBeforeUnmount(() => request?.abort())
 </script>

@@ -165,8 +165,8 @@ describe('create ticket dialog', () => {
     expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
   })
 
-  it('shows the server reason when submitting fails', async () => {
-    mocks.createTicket.mockRejectedValue({ reason: 'SUPPORT_TICKET_TOO_FAST', metadata: { max: '5' }, message: 'fast' })
+  it('shows the server reason and keeps the question editable for retry', async () => {
+    mocks.createTicket.mockRejectedValueOnce({ reason: 'SUPPORT_TICKET_TOO_FAST', metadata: { max: '5' }, message: 'fast' })
     const wrapper = mount(CreateTicketDialog, { props: { show: true, summary: summary({ categories: [] }) }, global: { stubs } })
     await wrapper.get('[data-testid="ticket-title"]').setValue('t')
     await wrapper.get('[data-testid="ticket-body"]').setValue('b')
@@ -174,5 +174,13 @@ describe('create ticket dialog', () => {
     await flushPromises()
     expect(mocks.error).toHaveBeenCalledWith('supportTickets.errors.SUPPORT_TICKET_TOO_FAST:{"max":"5"}')
     expect(wrapper.emitted('created')).toBeUndefined()
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('b')
+    const created = { ticket: { id: 7 }, messages: [] }
+    mocks.createTicket.mockResolvedValueOnce(created)
+    await wrapper.get('textarea').setValue('updated')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.createTicket).toHaveBeenLastCalledWith({ title: 't', category: '', body: 'updated', attachment_ids: [] })
+    expect(wrapper.emitted('created')).toEqual([[created]])
   })
 })

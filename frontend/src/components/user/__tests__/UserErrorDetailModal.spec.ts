@@ -15,7 +15,7 @@ function deferred() {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej })
   return { promise, resolve, reject }
 }
-const detail = (model: string) => ({ model, status_code: 500, category: 'upstream', created_at: '2026-09-20' })
+const detail = (model: string, id = 1) => ({ id, model, status_code: 500, category: 'upstream', created_at: '2026-09-20' })
 async function open() {
   const wrapper = mount(UserErrorDetailModal, {
     props: { show: false, errorId: 1 },
@@ -68,7 +68,7 @@ describe('user error detail requests', () => {
   })
 
   it('loads an initially open detail and retries a failed request', async () => {
-    getDetail.mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce(detail('retry-model'))
+    getDetail.mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce(detail('retry-model', 42))
     const wrapper = mount(UserErrorDetailModal, {
       props: { show: true, errorId: 42 },
       global: { stubs: { UsageTroubleshooting: true, BaseDialog: { template: '<div><slot /></div>' } } },
@@ -85,7 +85,7 @@ describe('user error detail requests', () => {
     const wrapper = await open()
     await wrapper.setProps({ show: false })
     await wrapper.setProps({ show: true, errorId: 2 })
-    current.resolve(detail('current-model')); await flushPromises()
+    current.resolve(detail('current-model', 2)); await flushPromises()
     old.resolve(detail('old-model')); await flushPromises()
     expect(wrapper.text()).toContain('current-model')
     expect(wrapper.text()).not.toContain('old-model')
@@ -98,7 +98,7 @@ describe('user error detail requests', () => {
     await wrapper.setProps({ errorId: 2 })
     old.resolve(detail('old-model')); await flushPromises()
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
-    current.resolve(detail('current-model')); await flushPromises()
+    current.resolve(detail('current-model', 2)); await flushPromises()
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('current-model')
   })
@@ -112,6 +112,16 @@ describe('user error detail requests', () => {
     old.reject(new Error('obsolete')); await flushPromises()
     expect(wrapper.text()).toContain('current-model')
     expect(wrapper.text()).not.toContain('usage.errors.detail.loadFailed')
+  })
+
+  it('never offers a diagnosis or a ticket for a different request', async () => {
+    getDetail.mockResolvedValueOnce(detail('unrelated', 2)).mockResolvedValueOnce(detail('matched'))
+    const wrapper = await open(); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('usage.errors.detail.loadFailed')
+    expect(wrapper.find('usage-troubleshooting-stub').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('unrelated')
+    await wrapper.get('button').trigger('click'); await flushPromises()
+    expect(wrapper.text()).toContain('matched')
   })
 
   it('still reports a failure for the current record', async () => {

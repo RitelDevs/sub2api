@@ -1,6 +1,6 @@
 <template>
-  <details v-if="error || data.total" class="min-w-0 rounded-[22px] bg-surface-2 px-5 py-3 [&[open]]:space-y-3" :open="!!error" data-testid="team-invitations-panel">
-    <summary class="font-semibold">{{ t('teams.invitations.title') }} · {{ data.total }}</summary>
+  <details v-if="error || data.total || expanded" class="card min-w-0 px-5 py-3 [&[open]]:space-y-3" :open="expanded || !!error" @toggle="expanded = ($event.target as HTMLDetailsElement).open" data-testid="team-invitations-panel">
+    <summary class="min-h-11 font-semibold">{{ t('teams.invitations.title') }} · {{ data.total }}</summary>
     <TeamLoadError v-if="error" :message="error" @retry="refresh" />
     <DataTable v-else :columns="invitationColumns" :data="data.items" :loading="loading" :sticky-actions-column="false" row-key="id">
       <template #cell-invite_type="{ row }">
@@ -13,13 +13,13 @@
         <span class="font-semibold break-all">
           {{ row.invitee_email || `${row.token_prefix}...` }}
         </span>
-        <div class="mt-1 text-sm text-muted">
-          {{ (row.quota_limit ?? 0) > 0 ? formatTeamUsd(row.quota_limit) : t('teams.common.unlimited') }} · {{ t(`teams.members.${row.quota_period || 'lifetime'}`) }}
-          <template v-if="row.allowed_group_ids?.length"> · {{ t('teams.invitations.groupCount', { count: row.allowed_group_ids.length }) }}</template>
-        </div>
+        <p class="cell-note"><TeamInviteQuota :invitation="row" /></p>
+      </template>
+      <template #cell-delivery="{ row }">
         <p v-if="row.invite_type === 'direct'" class="max-w-60 whitespace-normal text-sm text-muted">
           {{ t(`teams.invitations.${row.delivery_status || 'not_requested'}`) }}
         </p>
+        <span v-else>—</span>
       </template>
 
       <template #cell-role="{ row }">
@@ -39,7 +39,7 @@
       </template>
 
       <template #cell-expires_at="{ row }">
-        <span class="tabular-nums text-muted">{{ formatTeamDateTime(row.expires_at) }}</span>
+        <span class="tabular-nums text-muted">{{ formatTimestamp(row.expires_at) }}</span>
       </template>
 
       <template #cell-actions="{ row }">
@@ -69,16 +69,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { teamsAPI } from '@/api/teams'
 import type { TeamDetail, TeamInvitation } from '@/types/teams'
-import { formatTeamRole, formatTeamDateTime, formatTeamUsd, teamInviteStatusColor, teamRoleColor } from '@/utils/teamFormat'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import { formatTeamRole, teamInviteStatusColor, teamRoleColor } from '@/utils/teamFormat'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import type { Column } from '@/components/common/types'
+import TeamInviteQuota from '../TeamInviteQuota.vue'
 import UBadge from '../Badge.vue'
 import UButton from '../Button.vue'
 import TeamLoadError from '../TeamLoadError.vue'
@@ -88,6 +90,8 @@ import { workspaceAccess } from './workspaceAccess'
 
 const props = defineProps<{ team: TeamDetail; active: boolean }>()
 const { t, te } = useI18n()
+const expanded = ref(false)
+watch(() => props.active, active => { if (!active) expanded.value = false })
 const access = computed(() => workspaceAccess(props.team))
 const { confirmation, confirm } = useTeamConfirmation()
 const { data, pagination, loading, error, refresh, goTo, resize } = useTeamPage(
@@ -97,6 +101,7 @@ const { data, pagination, loading, error, refresh, goTo, resize } = useTeamPage(
 const invitationColumns = computed<Column[]>(() => [
   { key: 'invite_type', label: t('teams.invitations.columns.type') },
   { key: 'target', label: t('teams.invitations.columns.target') },
+  { key: 'delivery', label: t('teams.invitations.delivery') },
   { key: 'role', primary: false, label: t('teams.invitations.columns.role') },
   { key: 'uses', label: t('teams.invitations.columns.uses') },
   { key: 'status', label: t('common.status') },
@@ -111,5 +116,5 @@ async function revoke(invite: TeamInvitation) {
     'teams.invitations.revoked', 'teams.invitations.revokeFailed')
   if (done) await refresh()
 }
-defineExpose({ refresh })
+defineExpose({ refresh, expand: () => { expanded.value = true } })
 </script>

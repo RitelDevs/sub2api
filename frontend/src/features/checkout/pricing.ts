@@ -1,4 +1,4 @@
-import type { CheckoutInfoResponse, MethodLimit } from '@/types/payment'
+import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { METHOD_ORDER } from '@/components/payment/providerConfig'
 import { gelvAlipayAmountRange } from '@/components/payment/gelvAlipay'
@@ -10,6 +10,10 @@ import {
 export interface PaymentChoice {
   method: string
   subtype: string
+}
+
+export function planAvailable(plan: SubscriptionPlan) {
+  return plan.for_sale !== false && (!plan.group_status || plan.group_status === 'active')
 }
 
 export function defaultChoice({ methods }: CheckoutInfoResponse): PaymentChoice {

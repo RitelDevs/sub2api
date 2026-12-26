@@ -106,31 +106,31 @@ type SectionKey = keyof ConsoleNavigationText['sections']
 
 const personalTable: Record<string, SectionKey> = {
   '/dashboard': 'overview',
-  '/usage?view=analysis': 'usage',
-  '/usage?view=records': 'records',
-  '/keys': 'keys',
   '/connect': 'keys',
-  '/settings/app-grants': 'keys',
-  '/settings/mcp': 'keys',
+  '/keys': 'keys',
   '/model-plaza': 'models',
   '/available-channels': 'models',
   '/pelican-showcase': 'models',
-  '/batch-image': 'create',
-  '/video-tasks': 'create',
+  '/usage?view=analysis': 'usage',
+  '/usage?view=records': 'usage',
+  '/billing': 'billing',
   '/purchase': 'billing',
   '/subscriptions': 'billing',
   '/orders': 'billing',
-  '/billing': 'billing',
-  '/coupons': 'billing',
-  '/affiliate': 'billing',
-  '/lottery': 'billing',
   '/catfk': 'billing',
+  '/coupons': 'rewards',
+  '/affiliate': 'rewards',
+  '/lottery': 'rewards',
+  '/batch-image': 'create',
+  '/video-tasks': 'create',
   '/teams': 'teams',
   '/my-sites': 'teams',
   '/monitor': 'status',
   '/support-tickets': 'support',
-  '/security-records': 'support',
+  '/settings/app-grants': 'integrations',
+  '/settings/mcp': 'integrations',
   '/profile': 'account',
+  '/security-records': 'account',
 }
 
 const managementTable: Record<string, SectionKey> = {
@@ -190,12 +190,12 @@ const managementTable: Record<string, SectionKey> = {
 }
 
 const sectionOrder: Record<ConsoleWorkspace, SectionKey[]> = {
-  personal: ['overview', 'usage', 'records', 'keys', 'models', 'create', 'billing', 'teams', 'status', 'support', 'account'],
+  personal: ['overview', 'keys', 'models', 'usage', 'billing', 'support', 'status', 'create', 'teams', 'rewards', 'integrations', 'account'],
   management: ['overview', 'upstream', 'pricing', 'requests', 'automation', 'users', 'revenue', 'affiliates', 'safety', 'messages', 'system'],
 }
 /** 导航栏里排在最前、手机底栏也显示的几项。 */
 export const primarySections: Record<ConsoleWorkspace, readonly SectionKey[]> = {
-  personal: ['overview', 'usage', 'records', 'keys'],
+  personal: ['overview', 'keys', 'models', 'usage'],
   management: ['overview', 'upstream', 'requests', 'users'],
 }
 // Reached through the avatar menu and search; a top-level link would duplicate them.
@@ -258,7 +258,7 @@ export function arrangeConsoleSections(
     if (!tabs.length) return []
     return [{
       key,
-      label: text.sections[key],
+      label: workspace === 'personal' && key === 'keys' && tabs.length === 1 ? tabs[0]!.label : text.sections[key],
       path: tabs[0]!.path,
       tabs,
       badge: () => tabs.reduce((sum, tab) => sum + tabBadge(tab), 0),

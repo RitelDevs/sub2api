@@ -1,11 +1,19 @@
 /** Channel Monitor V2 (user + admin passive monitor UI) */
 export default {
+  userChannelStatus: {
+    search: 'Search models or channels', noMatch: 'No matching models or channels', empty: 'No status data yet',
+    state: {
+      operational: 'Available', slow: 'Available · Slow', degraded: 'Unstable', down: 'Unavailable',
+      disruption: 'Frequent errors', failed: 'Invalid response', error: 'Check failed', unknown: 'No data',
+    },
+  },
   channelMonitorV2: {
+    recent: 'Last 90 min', history: 'More time ranges', channels: 'Channels',
     "cards": {
         "bucketDetails": "Samples in this time window",
         "sampleDetails": "{time} · Availability {availability} · Cache {cache} · TTFT P50 {ttft}",
-        "showCards": "Cards",
-        "showAnalytics": "Detailed data",
+        "showCards": "Model status",
+        "showAnalytics": "Analytics",
         "passive": "V2 passive traffic · cache and availability",
         "groupRate": "Group rate {value}x",
         "cache": "Cache rate",
@@ -19,7 +27,6 @@ export default {
             "windows": "Time windows",
             "samples": "Latest 18 samples"
         },
-        "refreshIn": "Refresh in {seconds}s",
         "trafficHistory": "Observed request health timeline",
         "health": {
             "healthy": "Healthy",

@@ -6,7 +6,10 @@ import { useSupportTicketStore } from '@/stores/supportTickets'
 import { supportTicketErrorMessage } from './supportTickets'
 
 /** A poll started before a write or route change must not replace its result. */
-export function useTicketDetail(ticketId: Ref<number>, fetchDetail: (id: number) => Promise<SupportTicketDetail>) {
+export function useTicketDetail(
+  ticketId: Ref<number>, fetchDetail: (id: number) => Promise<SupportTicketDetail>,
+  ownerId?: () => number | undefined,
+) {
   const { t } = useI18n()
   const appStore = useAppStore()
   const ticketStore = useSupportTicketStore()
@@ -68,12 +71,14 @@ export function useTicketDetail(ticketId: Ref<number>, fetchDetail: (id: number)
     }, isCurrent)
   }
 
-  watch(ticketId, () => {
+  function resetThread() {
     detail.value = null
     busy.value = false
     reply.value = ''
     void load()
-  }, { flush: 'sync' })
+  }
+  watch(ticketId, resetThread, { flush: 'sync' })
+  if (ownerId) watch(ownerId, resetThread, { flush: 'sync' })
   onMounted(() => {
     void load()
     timer = setInterval(() => {

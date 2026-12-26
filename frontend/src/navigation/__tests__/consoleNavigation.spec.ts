@@ -21,15 +21,14 @@ describe('console navigation organization', () => {
     expect(entries.find(entry => entry.path === '/admin/account-ops')?.group).toBe('Automation')
   })
   it('groups the personal workspace, resolves the active tab and searches multilingual aliases', () => {
-    const source = ['/profile', '/usage?view=records', '/keys', '/purchase', '/dashboard', '/usage?view=analysis', '/model-plaza?embedded=1', '/billing'].map(path => item(path))
+    const source = ['/profile', '/connect', '/usage?view=records', '/keys', '/purchase', '/dashboard', '/usage?view=analysis', '/model-plaza?embedded=1', '/billing'].map(path => item(path))
     const sections = arrangeConsoleSections(source, 'personal', consoleNavigationText('zh'))
     expect(sections.map(section => [section.key, section.label, section.tabs.map(tab => tab.path)])).toEqual([
       ['overview', '总览', ['/dashboard']],
-      ['usage', '用量分析', ['/usage?view=analysis']],
-      ['records', '请求记录', ['/usage?view=records']],
-      ['keys', 'API 密钥', ['/keys']],
+      ['keys', '接入', ['/connect', '/keys']],
       ['models', '模型', ['/model-plaza?embedded=1']],
-      ['billing', '充值和订阅', ['/purchase', '/billing']],
+      ['usage', '用量', ['/usage?view=analysis', '/usage?view=records']],
+      ['billing', '账务', ['/billing', '/purchase']],
       ['account', '账户', ['/profile']],
     ])
     expect(sections.find(section => section.key === 'account')?.hidden).toBe(true)

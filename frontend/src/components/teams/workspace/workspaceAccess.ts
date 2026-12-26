@@ -13,6 +13,7 @@ export function workspaceAccess(team: TeamDetail) {
     owner, manager, active, create, settings,
     invite: manager && active && allowed('invite'),
     request: active && team.my_role === 'member' && !team.allow_member_key_creation && allowed('request_key'),
+    quota: active && !owner && team.my_quota_limit > 0 && allowed('request_quota'),
     ledger: manager && allowed('view_ledger'),
     activity: manager && allowed('view_activity'),
     deposit: manager && allowed('deposit') && (active || (owner && (team.balance ?? 0) < 0)),

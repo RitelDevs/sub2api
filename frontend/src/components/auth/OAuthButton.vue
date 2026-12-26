@@ -1,7 +1,7 @@
 <template>
   <button type="button" class="btn btn-secondary w-full" :disabled="disabled" :aria-label="compact ? label : undefined">
     <ProviderMark :id="provider" :name="name" />
-    <span class="truncate">{{ compact ? name : label }}</span>
+    <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ compact ? name : label }}</span>
   </button>
 </template>
 

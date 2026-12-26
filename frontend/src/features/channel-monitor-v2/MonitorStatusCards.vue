@@ -31,7 +31,7 @@
               @focus="openDetail($event, { kind: 'traffic', row, bar })" @click="openDetail($event, { kind: 'traffic', row, bar })"
               @mouseleave="scheduleClose" @blur="scheduleClose" />
           </div>
-          <p class="service-caption"><span>{{ timelineCaption(row) }}</span><span>{{ t('channelMonitorV2.cards.refreshIn', { seconds: countdown }) }}</span></p>
+          <p class="service-caption">{{ timelineCaption(row) }}</p>
         </div>
 
         <section class="service-candy" data-testid="candy-history">
@@ -93,7 +93,7 @@ import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 import { formatMonitorMs, formatMonitorPercent } from './monitorFormat'
 import { candyDisplayState, candyHistoryLimit, candyHistorySlots, hasMonitorSamples, MONITOR_CARD_SLOT_COUNT, monitorCandyHistories, monitorCardTimeline, monitorCardTimelineMode, type MonitorCardTimelineMode } from './monitorCards'
 
-const props = withDefaults(defineProps<{ items: MonitorMatrixRow[]; coverage?: MonitorCoverage; countdown: number; loading: boolean; now: number; platformOrder?: string[]; timelineMode?: MonitorCardTimelineMode; showGroupDetails?: boolean }>(), { showGroupDetails: true })
+const props = withDefaults(defineProps<{ items: MonitorMatrixRow[]; coverage?: MonitorCoverage; loading: boolean; now: number; platformOrder?: string[]; timelineMode?: MonitorCardTimelineMode; showGroupDetails?: boolean }>(), { showGroupDetails: true })
 function rowLabel(row: MonitorMatrixRow): string {
   return props.showGroupDetails !== false
     ? row.group_name || `#${row.group_id}`

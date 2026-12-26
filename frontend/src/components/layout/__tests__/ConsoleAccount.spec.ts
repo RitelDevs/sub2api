@@ -8,7 +8,7 @@ const locale = ref('en')
 const push = vi.hoisted(() => vi.fn())
 const app = reactive({ backendModeEnabled: false, siteVersion: 'test', contactInfo: '', showError: vi.fn() })
 const auth = reactive({ logout: vi.fn(), isAdmin: false, isObserver: false, user: { username: 'Preview', email: 'preview@example.invalid', balance: 20, frozen_balance: 5, avatar_url: '' } })
-const nav = { workspace: ref('personal'), canPurchase: ref(true) }
+const nav = { workspace: ref('personal'), sections: ref([]), canPurchase: ref(true) }
 vi.mock('@/stores', () => ({ useAppStore: () => app, useAuthStore: () => auth }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ currentRoute: ref({ fullPath: '/dashboard' }), push }) }))

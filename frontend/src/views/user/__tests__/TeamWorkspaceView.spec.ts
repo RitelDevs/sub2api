@@ -61,7 +61,7 @@ beforeEach(() => {
   mocks.access.mockResolvedValue({ items: [], total: 0, pending_review: 0, ready_to_claim: 0, my_pending: 0 })
   mocks.members.mockResolvedValue([])
   mocks.groups.mockResolvedValue([])
-  mocks.usage.mockResolvedValue({ actual_cost: 12 })
+  mocks.usage.mockResolvedValue({ actual_cost: 12, requests: 3, members: [] })
   mocks.attention.mockResolvedValue(null)
   mocks.refreshUser.mockResolvedValue(undefined)
 })
@@ -76,10 +76,16 @@ async function mountWorkspace(tab: string, id = '7') {
   })
   await router.push(`/teams/${id}?tab=${tab}`)
   const wrapper = shallowMount(RouterView, {
+    attachTo: document.body,
     global: {
       plugins: [router],
       stubs: {
         TeamWorkspaceView: false,
+        TeamOverviewPanel: false,
+        TeamFields: false,
+        FilterBar: false,
+        TablePageLayout: { template: '<div><slot name="filters"/><slot name="table"/><slot name="pagination"/></div>' },
+        RefreshButton: false,
         TeamRequestsPanel: false,
         TeamReceipts: false,
         TeamBillingPanel: false,
@@ -89,6 +95,7 @@ async function mountWorkspace(tab: string, id = '7') {
         TeamWorkspaceMembersPanel: false,
         TeamWorkspaceKeysPanel: false,
         TeamMemberDialog: false,
+        SegmentedControl: false,
         TeamInvitations: false,
         TeamKeyDialog: false,
         TeamSettingsPanel: false,
@@ -234,6 +241,84 @@ describe('one-time team key receipt', () => {
 })
 
 describe('workspace navigation and loading', () => {
+  it('keeps the compact picker in sync with permitted deep links and actionable member tasks', async () => {
+    mocks.access.mockResolvedValue({ items: [], total: 1, pending_review: 3, ready_to_claim: 1, my_pending: 2 })
+    const { wrapper, router } = await mountWorkspace('usage&source=report#focus')
+    const picker = wrapper.get<HTMLSelectElement>('[data-testid=workspace-view-picker]')
+    expect(picker.attributes('aria-label')).toBe('teams.workspace.tabsLabel')
+    expect(picker.element.value).toBe('usage')
+    expect(picker.find('option[value=billing]').exists()).toBe(false)
+    expect(picker.find('option[value=activity]').exists()).toBe(false)
+    expect(picker.get('option[value=requests]').text()).toBe('teams.overview.myTab (1)')
+    await wrapper.get('[data-testid=workspace-tasks]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(picker.element)
+    expect(picker.attributes('aria-controls')).toBe('team-workspace-panel-requests')
+    expect(picker.element.value).toBe('requests')
+    await picker.setValue('keys')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'keys', source: 'report' })
+    expect(router.currentRoute.value.hash).toBe('#focus')
+    expect(wrapper.get('#team-workspace-tab-keys').attributes('aria-selected')).toBe('true')
+  })
+
+  it('opens sent invitations from the overview and keeps member, wallet and settings work separate', async () => {
+    mocks.role = 'owner'
+    mocks.attention.mockResolvedValueOnce({ pending_invitations: 2, near_limit: [] })
+    mocks.invites.mockResolvedValue({ items: [], total: 2 })
+    const { wrapper, router } = await mountWorkspace('overview')
+    expect(mocks.ledger).not.toHaveBeenCalled()
+    expect(mocks.members).not.toHaveBeenCalled()
+    const click = async (selector: string) => {
+      await wrapper.get(selector).trigger('click')
+      await flushPromises()
+    }
+    await click('[data-testid=todo-invites]')
+    expect(router.currentRoute.value.query.tab).toBe('members')
+    expect(wrapper.get<HTMLDetailsElement>('[data-testid=team-invitations-panel]').element.open).toBe(true)
+    expect(mocks.invites).toHaveBeenCalledOnce()
+    await click('#team-workspace-tab-overview')
+    await click('[data-testid=overview-ledger]')
+    expect(mocks.ledger).toHaveBeenCalledOnce()
+    expect(wrapper.get('[data-testid=team-panel-settings]').isVisible()).toBe(false)
+    await click('#team-workspace-tab-settings')
+    expect(wrapper.find('[data-testid=team-panel-billing]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid=team-panel-settings]').isVisible()).toBe(true)
+  })
+
+  it('shows a claim instead of a competing request and respects explicit empty action lists', async () => {
+    mocks.access.mockResolvedValue({ items: [], total: 1, ready_to_claim: 1, pending_review: 0, my_pending: 0 })
+    mocks.detail.mockResolvedValueOnce({ ...detail(7), my_quota_limit: 50, allowed_actions: [] })
+    const { wrapper, router } = await mountWorkspace('overview')
+    expect(wrapper.get('[data-testid=overview-requests]').text()).not.toContain('teams.access.quota')
+    expect(wrapper.find('[data-testid=overview-key]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=create-invite-btn]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=overview-ledger]').exists()).toBe(false)
+    await wrapper.get('[data-testid=todo-claim]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('requests')
+  })
+
+  it('opens the invite editor from overview and never carries an admin role or email into a shared link', async () => {
+    mocks.role = 'owner'
+    mocks.createInvite.mockResolvedValueOnce({ token: 'share' })
+    const { wrapper, router } = await mountWorkspace('overview')
+    await wrapper.get('[data-testid=create-invite-btn]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('members')
+    await wrapper.get('[data-testid=invite-email-input]').setValue('person@test.invalid')
+    await wrapper.get('#create-team-invite-form select').setValue('admin')
+    await wrapper.get('[data-testid=invite-type-link]').trigger('click')
+    const form = wrapper.get('#create-team-invite-form')
+    expect(form.text()).toContain('teams.invitations.linkHint')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.createInvite).toHaveBeenCalledWith(7, expect.objectContaining({
+      invite_type: 'link', role: 'member', send_email: false, invitee_email: undefined, max_uses: 5,
+    }))
+    expect(wrapper.get('[data-testid=created-invite-token-panel]').text()).toContain('teams.invitations.createdOnceHint')
+  })
+
   it('opens a permitted deep link once, preserves unrelated query and hash, and clears usage drill-down on history changes', async () => {
     mocks.role = 'owner'
     mocks.keys.mockResolvedValue({ items: [{ id: 71, name: 'Night', allowed_actions: [] }], total: 1 })
@@ -321,6 +406,10 @@ describe('workspace navigation and loading', () => {
     expect(wrapper.get('#team-workspace-tab-overview').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('#team-workspace-tab-keys').exists()).toBe(false)
     expect(wrapper.findComponent(TeamRequestsPanel).exists()).toBe(false)
+    const picker = wrapper.get<HTMLSelectElement>('[data-testid=workspace-view-picker]')
+    expect(picker.element.value).toBe('overview')
+    expect(picker.find('option[value=requests], option[value=keys]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=workspace-tasks]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workspace-disabled-alert"]').exists()).toBe(true)
   })
 

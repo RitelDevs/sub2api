@@ -1,5 +1,10 @@
 <template>
   <AppLayout>
+    <template #actions>
+      <button v-if="!trade" type="button" class="btn btn-secondary" :aria-expanded="lookup" aria-controls="catfk-lookup" :disabled="creating" @click="toggleLookup">
+        {{ t('billing.catfk.recover') }}
+      </button>
+    </template>
     <section v-if="trade" class="trade">
       <template v-if="credited !== null">
         <PaymentState kind="success"><h2 role="status" class="text-2xl font-bold">{{ t('billing.catfk.success', { amount: `$${credited.toFixed(4)}` }) }}</h2></PaymentState>
@@ -31,55 +36,69 @@
       <p class="break-all text-sm">{{ t('billing.catfk.order') }} {{ trade }}</p>
     </section>
 
-    <div v-else class="grid gap-[var(--ritel-gap)]">
-      <div v-if="loading" class="cards" role="status" :aria-label="t('common.loading')"><i v-for="n in 4" :key="n" class="skeleton h-56" /></div>
+    <div v-else class="open-page">
+      <CheckoutBalance v-if="!auth.isSimpleMode" :balance="auth.user?.balance" />
+      <form v-show="lookup" id="catfk-lookup" class="card card-body recover" @submit.prevent="recover">
+        <label for="catfk-trade">{{ t('billing.catfk.order') }}</label>
+        <input id="catfk-trade" ref="tradeField" v-model.trim="previousTrade" class="input min-w-0 flex-1 basis-52" autocomplete="off" maxlength="128" />
+        <button class="btn btn-secondary" :disabled="creating || !validTrade(previousTrade)">{{ t('billing.catfk.retry') }}</button>
+      </form>
+      <div v-if="loading" class="segmented" role="status" :aria-label="t('common.loading')"><i v-for="n in 4" :key="n" class="skeleton h-16" /></div>
       <EmptyState v-else-if="!products.length" class="card" :title="t(loadError ? 'billing.catfk.loadError' : 'billing.catfk.empty')" :action-text="t('common.retry')" :action-icon="false" @action="loadProducts" />
-      <div v-else class="cards">
-        <article v-for="(item, index) in products" :key="item.goods_key" class="card card-body product" :data-off="!item.available || undefined">
-          <header>
-            <BrandShape v-bind="shapeAt(index)" :size="48"><Icon name="dollar" size="md" /></BrandShape>
-            <h2>{{ item.name }}</h2>
-          </header>
-          <p class="ritel-number-display product-price">¥{{ item.price.toFixed(2) }}</p>
-          <label class="flex items-center justify-between gap-3">
-            <span>{{ t('billing.catfk.quantity') }}<small>{{ item.stock != null ? t('billing.catfk.stock', { count: item.stock }) : t(`billing.catfk.stockStatus.${item.stock_status}`) }}</small></span>
-            <input v-model.number="item.quantity" type="number" class="input product-count" :min="item.minimum" :max="item.stock" :disabled="creating || !item.available" @input="resetQuote(item)" />
-          </label>
-          <div v-if="item.coupon_enabled && item.available" class="flex gap-2">
-            <input v-model.trim="item.coupon" class="input min-w-0 flex-1" type="text" autocomplete="off" maxlength="128" :placeholder="t('billing.catfk.coupon')" :aria-label="t('billing.catfk.coupon')" :disabled="creating" @input="resetQuote(item)" @keydown.enter.prevent="applyCoupon(item)" />
-            <button v-if="item.quote" class="btn btn-secondary" :disabled="creating" @click="item.coupon = ''; resetQuote(item)">{{ t('billing.catfk.remove') }}</button>
-            <button v-else class="btn btn-secondary" :disabled="creating || item.quoting || !item.coupon || !validQuantity(item)" @click="applyCoupon(item)">{{ item.quoting ? t('billing.catfk.checking') : t('billing.catfk.apply') }}</button>
+      <div v-else class="shop">
+        <section class="card card-body grid min-w-0 gap-4" aria-labelledby="cards-title">
+          <AppHeading id="cards-title" as="h2" variant="subsection">{{ t('billing.catfk.choose') }}</AppHeading>
+          <div class="segmented" role="radiogroup" aria-labelledby="cards-title">
+            <label v-for="item in products" :key="item.goods_key" class="segmented-row is-interactive product" :data-selected="selected === item">
+              <input v-model="selected" type="radio" name="catfk-card" :value="item" :disabled="creating || !item.available" />
+              <span class="min-w-0 flex-1">
+                <strong>{{ item.name }}</strong>
+                <small>{{ item.stock != null ? t('billing.catfk.stock', { count: item.stock }) : t(`billing.catfk.stockStatus.${item.stock_status}`) }}</small>
+              </span>
+              <strong class="tabular-nums">{{ formatMoney(item.price, 'CNY') }}</strong>
+            </label>
           </div>
-          <p v-if="item.quote" role="status" class="flex flex-wrap justify-between gap-2 tabular-nums">
-            <span class="text-ink-muted">{{ t('billing.catfk.original') }} ¥{{ item.quote.original_amount.toFixed(2) }}</span>
-            <strong>{{ t('billing.catfk.discount') }} −¥{{ item.quote.coupon_price.toFixed(2) }}</strong>
+        </section>
+        <article v-if="selected" :key="selected.goods_key" class="card card-body purchase">
+          <AppHeading as="h2" variant="subsection">{{ selected.name }}</AppHeading>
+          <label class="flex items-center justify-between gap-3">
+            <span>{{ t('billing.catfk.quantity') }}<small v-if="selected.minimum > 1">{{ t('billing.catfk.minimum', { count: selected.minimum }) }}</small></span>
+            <input v-model.number="selected.quantity" type="number" class="input product-count" :min="selected.minimum" :max="selected.stock" :disabled="creating" @input="resetQuote(selected)" />
+          </label>
+          <p v-if="!validQuantity(selected)" role="alert" class="input-error-text">{{ t('billing.catfk.invalidQuantity') }}</p>
+          <div v-if="selected.coupon_enabled" class="coupon flex flex-wrap gap-2">
+            <input v-model.trim="selected.coupon" class="input min-w-0 flex-1 basis-36" type="text" autocomplete="off" maxlength="128" :placeholder="t('billing.catfk.coupon')" :aria-label="t('billing.catfk.coupon')" :disabled="creating" @input="resetQuote(selected)" @keydown.enter.prevent="applyCoupon(selected)" />
+            <button v-if="selected.quote" class="btn btn-secondary" :disabled="creating" @click="selected.coupon = ''; resetQuote(selected)">{{ t('billing.catfk.remove') }}</button>
+            <button v-else class="btn btn-secondary" :disabled="creating || selected.quoting || !selected.coupon || !validQuantity(selected)" @click="applyCoupon(selected)">{{ selected.quoting ? t('billing.catfk.checking') : t('billing.catfk.apply') }}</button>
+          </div>
+          <p v-if="selected.quote" role="status" class="flex flex-wrap justify-between gap-2 tabular-nums">
+            <span class="text-ink-muted">{{ t('billing.catfk.original') }} {{ formatMoney(selected.quote.original_amount, 'CNY') }}</span>
+            <strong>{{ t('billing.catfk.discount') }} −{{ formatMoney(selected.quote.coupon_price, 'CNY') }}</strong>
           </p>
-          <p v-if="item.error" role="alert" class="input-error-text">{{ item.error }}</p>
-          <button class="btn btn-alipay btn-lg mt-auto w-full" data-testid="catfk-pay" :disabled="creating || !canPay(item)" @click="create(item)">
-            {{ t(!item.available ? 'billing.catfk.soldOut' : item.quote?.total_amount === 0 ? 'billing.catfk.confirm' : 'billing.catfk.pay') }}
-            <span v-if="canPay(item)">¥{{ (item.quote?.total_amount ?? item.price * item.quantity).toFixed(2) }}</span>
+          <p v-if="selected.error" role="alert" class="input-error-text">{{ selected.error }}</p>
+          <p class="flex flex-wrap items-baseline justify-between gap-2 font-semibold" aria-live="polite">
+            {{ t('billing.payable') }}<strong class="ritel-number-display text-3xl">{{ total }}</strong>
+          </p>
+          <button class="btn btn-primary btn-lg" data-testid="catfk-pay" :disabled="creating || !canPay(selected)" :aria-busy="creating" @click="create(selected)">
+            {{ t(creating ? 'common.processing' : selected.quote?.total_amount === 0 ? 'billing.catfk.confirm' : 'billing.catfk.pay') }}
+            <span v-if="canPay(selected)">{{ total }}</span>
           </button>
         </article>
+        <EmptyState v-else class="card" :title="t('billing.catfk.soldOut')" :action-text="t('common.retry')" :action-icon="false" @action="loadProducts" />
       </div>
-      <form class="card card-body recover" @submit.prevent="recover">
-        <label for="catfk-trade">{{ t('billing.catfk.recover') }}</label>
-        <div class="flex min-w-0 flex-1 flex-wrap gap-2">
-          <input id="catfk-trade" v-model.trim="previousTrade" class="input min-w-0 flex-1 basis-52" :placeholder="t('billing.catfk.order')" maxlength="128" />
-          <button class="btn btn-secondary" :disabled="creating || !validTrade(previousTrade)">{{ t('billing.catfk.retry') }}</button>
-        </div>
-      </form>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import BrandShape from '@/components/brand/BrandShape.vue'
-import Icon from '@/components/icons/Icon.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import CheckoutBalance from '@/features/checkout/CheckoutBalance.vue'
+import { formatMoney } from '@/utils/consoleDisplay'
 import PaymentAccountUpdate from '@/components/payment/PaymentAccountUpdate.vue'
 import PaymentState from '@/components/payment/PaymentState.vue'
 import QrFrame from '@/components/payment/QrFrame.vue'
@@ -87,13 +106,14 @@ import { catfk, type CatfkPayment, type CatfkProduct, type CatfkQuote } from '@/
 import { useAuthStore } from '@/stores/auth'
 
 type Card = CatfkProduct & { available: boolean; quantity: number; coupon: string; quote?: CatfkQuote; quoting?: boolean; error?: string }
-const shapes = [{ shape: 'cookie9', tone: 'primary' }, { shape: 'clover8', tone: 'blue' }, { shape: 'sunny', tone: 'orange' }, { shape: 'gem', tone: 'violet' }] as const
-const shapeAt = (index: number) => shapes[index % shapes.length]
 const { t } = useI18n()
 const auth = useAuthStore()
 const ownerId = auth.user?.id
 const storageKey = `catfk:trade:${auth.user?.id}`
 const products = ref<Card[]>([])
+const selected = ref<Card>()
+const lookup = ref(false)
+const tradeField = ref<HTMLInputElement>()
 const loading = ref(false)
 const loadError = ref(false)
 const creating = ref(false)
@@ -117,15 +137,28 @@ const validTrade = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value)
 const validQuantity = (item: Card) => item.available && Number.isSafeInteger(item.quantity) && item.quantity >= item.minimum && (item.stock == null || item.quantity <= item.stock)
 const canPay = (item: Card) => validQuantity(item) && !item.quoting && (!item.coupon || !!item.quote)
 
+const total = computed(() => {
+  const item = selected.value
+  return item && canPay(item) ? formatMoney(item.quote?.total_amount ?? item.price * item.quantity, 'CNY') : '—'
+})
+
+async function toggleLookup() {
+  lookup.value = !lookup.value
+  await nextTick()
+  if (lookup.value) tradeField.value?.focus()
+}
+
 async function loadProducts() {
   loading.value = true
   loadError.value = false
+  selected.value = undefined
   products.value = []
   try {
     products.value = (await catfk.products()).map(item => ({
       ...item, quantity: item.minimum, coupon: '',
       available: item.stock != null ? item.stock >= item.minimum : item.stock_status !== 'unavailable',
     }))
+    selected.value = products.value.find(item => item.available)
   } catch {
     loadError.value = true
   } finally {
@@ -163,7 +196,7 @@ async function applyCoupon(item: Card) {
 }
 
 async function create(item: Card) {
-  if (creating.value || !canPay(item)) return
+  if (creating.value || item !== selected.value || !canPay(item)) return
   creating.value = true
   item.error = undefined
   try {
@@ -273,7 +306,8 @@ function backToShop() {
   checkoutGeneration++
   checkoutLoading.value = false
   forgetTrade()
-  previousTrade.value = credited.value === null ? trade.value : ''
+  lookup.value = credited.value === null
+  previousTrade.value = lookup.value ? trade.value : ''
   trade.value = ''
   payment.value = undefined
   paid.value = false
@@ -295,19 +329,30 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--ritel-gap); }
-.product { display: flex; flex-direction: column; gap: 16px; }
-.product header { display: flex; align-items: center; gap: 14px; }
-.product h2 { font-size: 1.125rem; font-weight: 700; overflow-wrap: anywhere; }
-.product-price { font-size: 2.75rem; line-height: 1.15; }
-.product small { display: block; color: var(--ritel-muted); font-size: .875rem; }
+.shop { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ritel-gap); overflow-wrap: anywhere; }
+.product { cursor: pointer; }
+.product:has(:disabled) { cursor: not-allowed; opacity: .6; }
+.product input { flex: none; }
+.product > strong { max-width: 44%; }
+.purchase { display: grid; gap: 16px; }
+.purchase .btn { white-space: normal; flex-wrap: wrap; }
+.shop small { display: block; font-size: .875rem; color: var(--ritel-muted); }
 .product-count { width: 96px; text-align: center; }
-.product[data-off] :is(header, .product-price) { opacity: .55; }
 .recover { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .recover label { font-weight: 600; }
-@media (max-width: 639px) { .recover label { flex-basis: 100%; } }
-.trade { display: grid; width: 100%; max-width: 580px; justify-items: center; gap: 18px; margin-inline: auto; padding: 30px; border-radius: 40px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); text-align: center; }
+@media (max-width: 760px) {
+  .shop { grid-template-columns: minmax(0, 1fr); }
+  .shop .card-body { padding: 20px; }
+  .product { gap: 10px; padding-inline: 14px; }
+  .recover label { flex-basis: 100%; }
+}
+@media (max-width: 399px) {
+  .coupon:lang(en) > .input { flex-basis: 100%; }
+  .coupon:lang(en) > .btn { width: 100%; }
+}
+.trade { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 580px; justify-items: center; gap: 18px; margin-inline: auto; padding: 30px; border-radius: 40px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); text-align: center; }
 .trade-amount { font-size: clamp(2.75rem, 9vw, 4rem); line-height: 1.15; }
+.trade .btn { white-space: normal; overflow-wrap: anywhere; }
 .trade .btn-secondary { background: var(--ritel-primary-mid); color: var(--ritel-on-primary-container); }
 .trade-notice { padding: 14px 20px; border-radius: 22px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
 </style>

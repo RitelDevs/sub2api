@@ -1,13 +1,11 @@
 <template>
   <div ref="table" class="error-table">
     <div>
-      <IpGeoBatchToolbar class="!border-0 !p-0" :ips="rows.map((r) => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
-
-      <DataTable :primary-columns="['created_at', 'key_name', 'model', 'status', 'message']"
+      <DataTable
         :toolbar-target="toolbarTarget"
         :columns="columns"
         @column-reorder="emit('column-reorder', $event)"
-        :data="rows"
+        :data="entries"
         :loading="loading"
         clickable-rows
         server-side-sort
@@ -24,10 +22,7 @@
         <template #cell-key_name="{ row }">
           <div>
             <span>{{ row.key_name || '-' }}</span>
-            <span
-              v-if="row.key_deleted"
-              class="badge badge-danger ml-1"
-            >{{ t('usage.errors.keyDeleted') }}</span>
+            <StatusBadge v-if="row.key_deleted" class="ml-1" status="deleted" tone="danger" :label="t('usage.errors.keyDeleted')" />
           </div>
         </template>
 
@@ -36,22 +31,20 @@
         </template>
 
         <template #cell-status="{ row }">
-          <span class="badge" :class="statusClass(row.status_code)">
-            {{ formatErrorStatusLabel(row.status_code, t) }}
-          </span>
+          <button type="button" class="btn btn-ghost btn-sm error-detail-trigger" :data-error-detail="row.id" aria-haspopup="dialog"
+            :aria-label="[t('usage.personal.diagnose'), row.failure.title, row.status_code || '', formatTimestamp(row.created_at), `#${row.id}`].filter(Boolean).join(' · ')"
+            @click.stop="openDetail(row.id)">
+            <StatusBadge :status="String(row.status_code)" :tone="row.failure.tone" :label="String(row.status_code || '—')" />
+            <span class="diagnose-label">{{ t('usage.personal.diagnose') }}</span>
+            <Icon name="arrowRight" size="sm" aria-hidden="true" />
+          </button>
         </template>
 
-        <template #cell-category="{ row }">
-          <span>{{ t('usage.errors.categories.' + row.category) }}</span>
-        </template>
+        <template #cell-category="{ row }">{{ row.failure.classification }}</template>
 
         <template #cell-message="{ row }">
-          <span
-            v-if="row.message || row.status_code === 499"
-            class="block max-w-[420px] truncate"
-            :title="formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t)"
-          >{{ formatErrorMessageForStatus(row.status_code, userErrorMessage(row, t), t) }}</span>
-          <span v-else class="text-ink-muted">-</span>
+          <strong>{{ row.failure.title }}</strong>
+          <span v-if="row.failure.warning" class="cell-note">{{ row.failure.warning }}</span>
         </template>
 
         <template #cell-group="{ row }">
@@ -86,12 +79,7 @@
         </template>
 
         <template #cell-created_at="{ row }">
-          <button type="button" class="error-detail-trigger"
-            :data-error-detail="row.id" aria-haspopup="dialog"
-            :aria-label="`${t('usage.errors.detail.title')} · ${formatDateTime(row.created_at)} · #${row.id}`"
-            @click.stop="openDetail(row.id)">
-            {{ formatDateTime(row.created_at) }}
-          </button>
+          <time class="text-ink-muted" :datetime="row.created_at">{{ formatTimestamp(row.created_at) }}</time>
         </template>
 
         <template #cell-user_agent="{ row }">
@@ -103,14 +91,11 @@
           <span v-else class="text-ink-muted">-</span>
         </template>
 
-        <template #cell-actions="{ row }">
-          <button type="button" class="btn btn-sm btn-secondary" data-testid="error-open-detail" @click.stop="openDetail(row.id)">{{ t('usage.errors.detail.title') }}</button>
-        </template>
-
         <template #empty>
           <EmptyState :role="error ? 'alert' : undefined" :message="error ? t('usage.errors.failedToLoad') : t('usage.errors.empty')" />
         </template>
       </DataTable>
+      <IpGeoBatchToolbar class="!border-0 !p-0" :ips="rows.map(r => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
     </div>
 
     <InfiniteListSentinel
@@ -121,12 +106,14 @@
       @retry="emit('retry')"
     />
 
-    <UserErrorDetailModal v-model:show="showDetail" :error-id="selectedId" />
+    <UserErrorDetailModal :show="linkedId != null" :error-id="linkedId ?? null" @update:show="emit('inspect')" @compare="emit('compare', $event)" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { userErrorMessage } from '@/utils/userErrorMessage'
+import { failurePresentation } from '@/features/user-usage/failurePresentation'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BrandShape from '@/components/brand/BrandShape.vue'
@@ -138,15 +125,12 @@ import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import UserErrorDetailModal from '@/components/user/UserErrorDetailModal.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'
-import { formatDateTime } from '@/utils/format'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import {
-  formatErrorStatusLabel,
-  formatErrorMessageForStatus,
   mapErrorSortKey,
   numericRequestTypeKind,
   requestTypeBadgeClass,
   requestTypeLabelKey,
-  statusCodeBadgeClass,
 } from '@/utils/errorBadges'
 import type { UserErrorRequest } from '@/types'
 import type { Column } from '@/components/common/types'
@@ -158,15 +142,16 @@ const props = defineProps<{
   loadingMore?: boolean
   hasMore?: boolean
   error?: unknown
-  /** Ordered fields and their main-row placement from the page's column settings. */
-  visibleColumnKeys?: string[]
-  primaryColumnKeys?: string[]
+  columns: Column[]
+  linkedId?: number
   sortBy?: string
   sortOrder?: 'asc' | 'desc'
 }>()
 
 const emit = defineEmits<{
   (e: 'load-more'): void
+  (e: 'compare', row: UserErrorRequest): void
+  (e: 'inspect', id?: number): void
   (e: 'retry'): void
   (e: 'column-reorder', keys: string[]): void
   (e: 'ipGeoBatchFailed'): void
@@ -179,31 +164,7 @@ function onSort(key: string, order: 'asc' | 'desc') {
 
 const { t } = useI18n()
 
-const allColumns = computed<Column[]>(() => [
-  { key: 'created_at', label: t('usage.errors.time'), sortable: true },
-  { key: 'key_name', label: t('usage.errors.keyName') },
-  { key: 'model', label: t('usage.errors.model'), sortable: true },
-  { key: 'status', label: t('usage.errors.status'), sortable: true },
-  { key: 'message', label: t('usage.errors.message') },
-  { key: 'category', label: t('usage.errors.category') },
-  { key: 'group', label: t('admin.usage.group') },
-  { key: 'type', label: t('usage.type') },
-  { key: 'platform', label: t('usage.errors.platform') },
-  { key: 'endpoint', label: t('usage.errors.endpoint') },
-  { key: 'client_ip', label: 'IP' },
-  { key: 'user_agent', label: t('usage.userAgent') },
-  { key: 'actions', label: t('usage.errors.detail.title') },
-])
-
-const columns = computed<Column[]>(() => {
-  const ordered = props.visibleColumnKeys
-    ? props.visibleColumnKeys.flatMap(key => allColumns.value.find(column => column.key === key) ?? [])
-    : allColumns.value
-  return ordered.map(column => ({
-    ...column,
-    primary: props.primaryColumnKeys?.includes(column.key)
-  }))
-})
+const entries = computed(() => props.rows.map(row => ({ ...row, failure: failurePresentation(row, t) })))
 
 function requestTypeBadge(row: UserErrorRequest): { label: string; className: string } | null {
   const kind = numericRequestTypeKind(row.request_type, row.stream)
@@ -211,8 +172,6 @@ function requestTypeBadge(row: UserErrorRequest): { label: string; className: st
   return { label: t(requestTypeLabelKey(kind)), className: requestTypeBadgeClass(kind) }
 }
 
-const showDetail = ref(false)
-const selectedId = ref<number | null>(null)
 const table = ref<HTMLElement>()
 
 function focusDetail(id: number) {
@@ -221,23 +180,24 @@ function focusDetail(id: number) {
 
 function openDetail(id: number) {
   focusDetail(id)
-  selectedId.value = id
-  showDetail.value = true
+  emit('inspect', id)
 }
 
 // Resizing between desktop and mobile replaces the original opener while the dialog is open.
-watch(showDetail, open => {
-  if (!open && selectedId.value != null) focusDetail(selectedId.value)
+watch(() => props.linkedId, (id, previous) => {
+  if (!id && previous) focusDetail(previous)
 }, { flush: 'post' })
-
-const statusClass = statusCodeBadgeClass
 </script>
 
 <style scoped>
 .error-table { min-width: 0; }
 .error-model { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.error-detail-trigger { border-radius: 0; color: var(--ritel-muted); text-align: inherit; }
-.error-detail-trigger:hover { color: var(--ritel-fg); }
+.error-detail-trigger { min-height: 44px; padding-inline: 6px; }
+.error-detail-trigger svg { display: none; }
+.cell-note { display: block; color: var(--ritel-orange-deep); font-size: .875rem; white-space: normal; }
 @media (max-width: 767px) { .error-model { flex-direction: row-reverse; } }
-@media (pointer: coarse) { .error-detail-trigger { min-height: 44px; } }
+@media (max-width: 380px) {
+  .diagnose-label { display: none; }
+  .error-detail-trigger svg { display: block; }
+}
 </style>

@@ -33,11 +33,13 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
   watch(logs.error, error => { if (error && rows.value.length) app.showError(t('usage.failedToLoad')) })
   watch(errors.error, error => { if (error && errors.items.value.length) app.showError(t('usage.errors.failedToLoad')) })
 
+  const detailFailed = shallowRef(false)
   let detailRequest: AbortController | undefined
   function clearDetail() {
     detailRequest?.abort()
     detailRequest = undefined
     selected.value = undefined
+    detailFailed.value = false
   }
   onScopeDispose(clearDetail)
 
@@ -55,9 +57,11 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
     detailRequest = controller
     try {
       const result = await usageAPI.getById(id, { signal: controller.signal })
-      if (!controller.signal.aborted) selected.value = result
+      if (controller.signal.aborted) return
+      if (result?.id === id) selected.value = result
+      else detailFailed.value = true
     } catch {
-      if (!controller.signal.aborted) app.showError(t('usage.failedToLoad'))
+      if (!controller.signal.aborted) detailFailed.value = true
     } finally {
       if (detailRequest === controller) detailRequest = undefined
     }
@@ -70,7 +74,10 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
   }
 
   return {
-    logs: reactive({ ...tableState(logs), items: rows, selectedId: computed(() => selected.value?.id) }),
+    logs: reactive({
+      ...tableState(logs), items: rows, selectedId: computed(() => selected.value?.id),
+      detailFailed, retryDetail: () => showDetail(query.value.usageId),
+    }),
     errors: reactive(tableState(errors)),
     total: computed(() => current.value.total.value),
     pending: computed(() => current.value.loading.value || current.value.refreshing.value),

@@ -5,114 +5,117 @@
         <a class="btn btn-icon btn-ghost" :href="docUrl" target="_blank" rel="noopener noreferrer" :aria-label="t('home.viewDocs')" :title="t('home.viewDocs')"><Icon name="book" size="md" /></a>
       </template>
     </PublicHeader>
-    <main class="key-usage-workspace open-page" :class="{ 'is-empty': !resultData && !isQuerying }">
-      <section class="card card-tone-primary key-query">
+    <main ref="workspace" class="key-usage-workspace open-page" :class="{ 'is-empty': !resultData }">
+      <header v-if="resultData" class="key-section-title">
+        <AppHeading variant="page">{{ words.title }}</AppHeading>
+        <button type="button" class="btn btn-secondary" @click="resetPage">{{ words.change }}</button>
+      </header>
+      <section v-else class="card card-tone-primary key-query">
         <div class="key-title">
-          <BrandShape shape="cookie9" :size="56" aria-hidden="true"><Icon name="key" size="lg" /></BrandShape>
-          <AppHeading variant="page">{{ t('keyUsage.title') }}</AppHeading>
+          <BrandShape shape="cookie9" :size="48" aria-hidden="true"><Icon name="key" size="lg" /></BrandShape>
+          <AppHeading variant="page">{{ words.title }}</AppHeading>
         </div>
-        <form class="key-form" autocomplete="off" @submit.prevent="queryKey()">
+        <form class="key-form" autocomplete="off" @submit.prevent="queryKey">
           <div class="key-field">
-            <input ref="keyField" v-model="apiKey" :type="keyVisible ? 'text' : 'password'" class="input"
-              :aria-label="t('keyUsage.enterApiKey')" :placeholder="t('keyUsage.placeholder')" autocomplete="off" autocapitalize="none" spellcheck="false"
-              @keydown.enter.prevent="queryKey()" />
-            <button v-if="apiKey" type="button" class="btn btn-icon btn-ghost" :aria-label="t('common.clear')" @click="clearKey"><Icon name="x" size="sm" /></button>
-            <button type="button" class="btn btn-icon btn-ghost" :aria-label="t(keyVisible ? 'keyUsage.hideKey' : 'keyUsage.showKey')" :aria-pressed="keyVisible" @click="keyVisible = !keyVisible">
-              <Icon :name="keyVisible ? 'eyeOff' : 'eye'" size="md" />
-            </button>
+            <input ref="keyField" type="password" class="input" :aria-label="t('keyUsage.enterApiKey')"
+              :placeholder="t('keyUsage.placeholder')" autocomplete="off" autocapitalize="none" spellcheck="false"
+              @keydown.enter.prevent="queryKey" @input="onInput" />
+            <button v-if="hasInput" type="button" class="btn btn-icon btn-ghost" :aria-label="t('common.clear')" @click="clearKey"><Icon name="x" size="sm" /></button>
           </div>
           <button type="submit" :disabled="isQuerying" class="btn btn-primary">
             <Icon name="search" size="md" />{{ t(isQuerying ? 'keyUsage.querying' : 'keyUsage.query') }}
           </button>
         </form>
-        <p class="key-privacy"><Icon name="lock" size="sm" />{{ t('keyUsage.privacyNote') }}</p>
-        <p v-if="errors.all" class="key-error" role="alert">{{ errors.all }}<button type="button" class="btn btn-secondary" @click="queryKey()">{{ t('common.retry') }}</button></p>
-      </section>
-
-      <LoadingRegion v-if="isQuerying && !resultData" class="open-page">
-        <div class="skeleton h-40" /><div class="skeleton h-64" />
-      </LoadingRegion>
-      <span class="sr-only" role="status">{{ resultData && !isQuerying ? t('keyUsage.querySuccess') : '' }}</span>
-      <template v-if="resultData">
-        <div class="key-summary">
-          <section v-if="statusInfo" class="card card-tone-blue key-account">
-            <div class="key-section-title">
-              <AppHeading variant="section">{{ statusInfo.label }}</AppHeading>
-              <span class="badge" :class="statusInfo.isActive ? 'badge-success' : 'badge-warning'">{{ statusInfo.statusText }}</span>
-            </div>
-            <dl class="key-facts">
-              <div v-for="row in detailRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
-            </dl>
-            <div v-for="(ring, index) in ringItems" :key="ring.title" class="key-quota">
-              <div><span>{{ ring.title }}</span><strong class="ritel-number-display">{{ ring.amount }}</strong></div>
-              <template v-if="!ring.isBalance">
-                <QuotaBar role="meter" :label="ring.title" :value="ring.pct" :tone="ring.pct >= 100 ? 'danger' : ring.pct >= 90 ? 'orange' : 'blue'" />
-                <p>{{ displayPcts[index] ?? ring.pct }}% {{ t('keyUsage.used') }}<span v-if="ring.resetAt">{{ formatResetTime(ring.resetAt) }}</span></p>
-              </template>
-            </div>
-          </section>
-          <section v-if="usageStatCells.length" class="open-section">
-            <AppHeading variant="section">{{ t('keyUsage.tokenStats') }}</AppHeading>
-            <dl class="key-usage-statistics">
-              <div v-for="cell in usageStatCells" :key="cell.label"><dt>{{ cell.label }}</dt><dd>{{ cell.value }}</dd></div>
-            </dl>
-          </section>
+        <div class="key-options">
+          <p class="key-privacy"><Icon name="lock" size="sm" />{{ t('keyUsage.privacyNote') }}</p>
+          <label>{{ words.day }}<input class="input" type="date" v-model="day" :max="today" :disabled="isQuerying" /></label>
         </div>
-        <section class="key-history" :aria-busy="pending === 'models'">
-          <header class="key-section-title">
-            <AppHeading variant="section">{{ t('keyUsage.modelStats') }}</AppHeading>
-            <SegmentedControl :model-value="currentRange" :options="dateRanges" :label="t('keyUsage.dateRange')" :disabled="isQuerying" @update:model-value="setDateRange" />
-          </header>
-          <form v-if="currentRange === 'custom'" class="key-custom" novalidate @submit.prevent="applyCustomRange">
-            <label><span class="input-label">{{ t('dates.startDate') }}</span><input v-model="customStartDate" class="input" type="date" required :max="customEndDate || undefined" /></label>
-            <label><span class="input-label">{{ t('dates.endDate') }}</span><input v-model="customEndDate" class="input" type="date" required :min="customStartDate || undefined" /></label>
-            <button type="submit" class="btn btn-secondary" :disabled="isQuerying">{{ t('keyUsage.apply') }}</button>
-            <p v-if="invalidRange" class="input-error-text" role="alert">{{ t('keyUsage.invalidRange') }}</p>
-          </form>
-          <p v-if="errors.models" class="key-error" role="alert">{{ errors.models }}<button type="button" class="btn btn-secondary" @click="queryKey('models')">{{ t('common.retry') }}</button></p>
-          <LoadingRegion v-else-if="pending === 'models'" class="skeleton h-40" />
-          <DataTable v-else-if="modelStats.length" :data="modelStats" :columns="modelColumns" :primary-columns="['model', 'requests', 'total_tokens', 'cost']" row-key="model" column-order-key="public-key-usage-models:v1">
-            <template #cell-model="{ value }"><span v-if="value" class="key-model"><BrandShape v-bind="markFor(value)" :size="36" aria-hidden="true"><ModelIcon :model="value" /></BrandShape>{{ value }}</span><span v-else>—</span></template>
-            <template #cell-requests="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-input_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-output_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-cache_creation_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-cache_read_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-total_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-cost="{ row }">{{ usd(row.actual_cost ?? row.cost) }}</template>
-          </DataTable>
-          <EmptyState v-else :title="t('keyUsage.noModelUsage')" description="" icon="chart" />
+        <p v-if="prompt" role="status">{{ prompt }}</p>
+        <p v-if="failure" class="key-error" role="alert">{{ failure }}<button type="button" class="btn btn-secondary" @click="queryKey">{{ t('common.retry') }}</button></p>
+      </section>
+      <span class="sr-only" role="status">{{ resultData ? t('keyUsage.querySuccess') : '' }}</span>
+      <template v-if="resultData">
+        <section class="key-summary card card-tone-primary">
+          <div class="key-overview">
+            <div class="balance">
+              <div class="flex flex-wrap items-center gap-3">{{ balance.label }}
+                <StatusBadge v-if="statusInfo" :status="statusInfo.state" :label="statusInfo.statusText" :tone="statusInfo.isActive ? 'success' : 'warning'" />
+              </div>
+              <strong class="ritel-number-display">{{ balance.value }}</strong>
+            </div>
+            <dl v-if="resultData.usage" class="key-costs">
+              <div v-for="cell in costs" :key="cell.label"><dt>{{ cell.label }}</dt><dd>{{ cell.value }}</dd></div>
+            </dl>
+            <p v-else>{{ t('usage.statsUnavailable') }}</p>
+          </div>
+          <dl v-if="detailRows.length" class="key-facts" :class="{ 'sr-only': resultData.balance != null && !resultData.subscription }">
+            <div v-for="row in detailRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+          </dl>
+          <div v-if="ringItems.length" class="key-limits">
+            <div v-for="(ring, index) in ringItems" :key="ring.title" class="key-quota">
+              <div><span>{{ ring.title }}</span><strong>{{ ring.amount }}</strong></div>
+              <QuotaBar role="meter" :label="ring.title" :value="ring.pct" :tone="ring.pct >= 100 ? 'danger' : ring.pct >= 90 ? 'orange' : 'primary'" />
+              <p>{{ displayPcts[index] ?? ring.pct }}% {{ t('keyUsage.used') }}<span v-if="ring.resetAt">{{ formatResetTime(ring.resetAt) }}</span></p>
+            </div>
+          </div>
         </section>
-        <section class="key-history" :aria-busy="pending === 'daily'">
-          <header class="key-section-title">
-            <AppHeading variant="section">{{ t('keyUsage.dailyDetail') }}</AppHeading>
-            <SegmentedControl :model-value="dailyUsageDays" :options="dailyUsageOptions" :label="t('keyUsage.dailyDetail')" :disabled="isQuerying" @update:model-value="setDailyUsageDays" />
-          </header>
-          <p v-if="errors.daily" class="key-error" role="alert">{{ errors.daily }}<button type="button" class="btn btn-secondary" @click="queryKey('daily')">{{ t('common.retry') }}</button></p>
-          <LoadingRegion v-else-if="pending === 'daily'" class="skeleton h-40" />
-          <DataTable v-else-if="dailyUsageRows.length" :data="dailyUsageRows" :columns="dailyColumns" :primary-columns="['date', 'requests', 'input_tokens', 'output_tokens', 'cost']" row-key="date" column-order-key="public-key-usage-daily:v1">
-            <template #cell-requests="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-input_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-output_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-cache_read_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-cache_write_tokens="{ value }">{{ fmtNum(value) }}</template>
-            <template #cell-cost="{ row }">{{ usd(row.actual_cost ?? row.cost) }}</template>
-          </DataTable>
-          <EmptyState v-else-if="resultData.daily_usage" :title="t('keyUsage.noDailyUsage')" description="" icon="chart" />
-          <p v-else class="key-error" role="alert">{{ t('keyUsage.dailyUnavailable') }}<button type="button" class="btn btn-secondary" :disabled="isQuerying" @click="queryKey('daily')">{{ t('common.retry') }}</button></p>
-        </section>
+        <KeyCharges :day="day" :charges="charges" :error="chargesError" @retry="requestRange(t('usage.costDetails'))" />
+        <details v-if="usageStatCells.length" class="key-advanced">
+          <summary>{{ t('keyUsage.tokenStats') }}</summary>
+          <dl class="key-usage-statistics">
+            <div v-for="cell in usageStatCells" :key="cell.label"><dt>{{ cell.label }}</dt><dd>{{ cell.value }}</dd></div>
+          </dl>
+        </details>
+        <details class="key-advanced" :open="reopen === 'models'">
+          <summary>{{ t('keyUsage.modelStats') }}</summary>
+          <section class="key-history">
+            <header class="key-section-title">
+              <SegmentedControl :model-value="currentRange" :options="dateRanges" :label="t('keyUsage.dateRange')" :disabled="isQuerying" @update:model-value="setDateRange" />
+            </header>
+            <form v-if="currentRange === 'custom'" class="key-custom" novalidate @submit.prevent="applyCustomRange">
+              <label><span class="input-label">{{ t('dates.startDate') }}</span><input v-model="customStartDate" class="input" type="date" required :max="customEndDate || undefined" /></label>
+              <label><span class="input-label">{{ t('dates.endDate') }}</span><input v-model="customEndDate" class="input" type="date" required :min="customStartDate || undefined" /></label>
+              <button type="submit" class="btn btn-secondary" :disabled="isQuerying">{{ t('keyUsage.apply') }}</button>
+              <p v-if="invalidRange" class="input-error-text" role="alert">{{ t('keyUsage.invalidRange') }}</p>
+            </form>
+            <DataTable v-if="modelStats.length" :data="modelStats" :columns="modelColumns" :primary-columns="['model', 'requests', 'total_tokens', 'cost']" row-key="model" column-order-key="public-key-usage-models:v1">
+              <template #cell-model="{ value }"><span v-if="value" class="key-model"><BrandShape v-bind="markFor(value)" :size="36" aria-hidden="true"><ModelIcon :model="value" /></BrandShape>{{ value }}</span><span v-else>—</span></template>
+              <template #cell-requests="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-input_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-output_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cache_creation_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cache_read_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-total_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cost="{ row }">{{ usd(row.actual_cost ?? row.cost) }}</template>
+            </DataTable>
+            <EmptyState v-else :title="t('keyUsage.noModelUsage')" description="" icon="chart" />
+          </section>
+        </details>
+        <details class="key-advanced" :open="reopen === 'daily'">
+          <summary>{{ t('keyUsage.dailyDetail') }}</summary>
+          <section class="key-history">
+            <header class="key-section-title">
+              <SegmentedControl :model-value="dailyUsageDays" :options="dailyUsageOptions" :label="t('keyUsage.dailyDetail')" :disabled="isQuerying" @update:model-value="setDailyUsageDays" />
+            </header>
+            <DataTable v-if="dailyUsageRows.length" :data="dailyUsageRows" :columns="dailyColumns" :primary-columns="['date', 'requests', 'input_tokens', 'output_tokens', 'cost']" row-key="date" column-order-key="public-key-usage-daily:v1">
+              <template #cell-requests="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-input_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-output_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cache_read_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cache_write_tokens="{ value }">{{ fmtNum(value) }}</template>
+              <template #cell-cost="{ row }">{{ usd(row.actual_cost ?? row.cost) }}</template>
+            </DataTable>
+            <EmptyState v-else-if="resultData.daily_usage" :title="t('keyUsage.noDailyUsage')" description="" icon="chart" />
+            <p v-else class="key-error" role="alert">{{ t('keyUsage.dailyUnavailable') }}<button type="button" class="btn btn-secondary" :disabled="isQuerying" @click="requestRange(t('keyUsage.dailyDetail'), 'daily')">{{ t('common.retry') }}</button></p>
+          </section>
+        </details>
       </template>
     </main>
-    <footer class="key-footer">
-      <p>© {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}</p>
-      <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer">{{ t('home.docs') }}</a>
-      <a :href="githubUrl" target="_blank" rel="noopener noreferrer">GitHub</a>
-    </footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
+import { browserTimezone, formatTimestamp as formatDate } from '@/utils/consoleDisplay'
 import PublicHeader from '@/components/layout/PublicHeader.vue'
 import BrandShape from '@/components/brand/BrandShape.vue'
 import QuotaBar from '@/components/brand/QuotaBar.vue'
@@ -121,32 +124,27 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import { markFor } from '@/brand/shapes'
 import { usageCharge } from '@/components/user/dashboard/overviewRequests'
-import { getDatePresetRange } from '@/utils/dateRange'
+import { formatLocalDate, getDatePresetRange } from '@/utils/dateRange'
 import type { ModelStat } from '@/types'
-import LoadingRegion from '@/components/common/LoadingRegion.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
-import { ref, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, shallowRef, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import Icon from '@/components/icons/Icon.vue'
-import { buildGatewayUrl } from '@/api/client'
 import { sanitizeUrl } from '@/utils/url'
-import { BRAND_NAME } from '@/utils/branding'
-
-const DataTable = shallowRef<typeof import('@/components/common/DataTable.vue')['default']>()
+import DataTable from '@/components/common/DataTable.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import KeyCharges from '@/components/key-usage/KeyCharges.vue'
+import { keyUsageWords } from '@/components/key-usage/words'
+import { readUsage, readCharges, QueryFailure, type Charges } from '@/components/key-usage/requests'
 
 const { t, locale } = useI18n()
 const appStore = useAppStore()
 const subscriptionFeatureEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 
-// ==================== Site Settings (same as HomeView) ====================
-
-const siteName = BRAND_NAME
+const words = computed(() => keyUsageWords(locale.value))
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
-const githubUrl = 'https://github.com/Wei-Shaw/sub2api'
-
-const currentYear = computed(() => new Date().getFullYear())
 
 const dailyColumns = computed(() => [
   { key: 'date', label: t('keyUsage.date') },
@@ -170,13 +168,15 @@ const modelColumns = computed(() => [
 
 // ==================== Key Query State ====================
 
-const apiKey = ref('')
-const keyVisible = ref(false)
+const workspace = ref<HTMLElement>()
+const hasInput = ref(false)
 const keyField = ref<HTMLInputElement>()
-type Section = 'all' | 'daily' | 'models'
-const pending = ref<Section>()
-const isQuerying = computed(() => !!pending.value)
-const errors = ref<Partial<Record<Section, string>>>({})
+const isQuerying = ref(false)
+const charges = shallowRef<Charges>()
+const chargesError = ref('')
+const failure = ref('')
+const prompt = ref('')
+const reopen = ref<'models' | 'daily'>()
 let request: AbortController | undefined
 interface KeyTotals {
   requests: number; input_tokens: number; output_tokens: number; total_tokens: number
@@ -193,6 +193,8 @@ interface KeyUsage {
 }
 const resultData = shallowRef<KeyUsage>()
 const now = ref(new Date())
+const today = computed(() => formatLocalDate(now.value))
+const day = ref(today.value)
 let resetTimer: ReturnType<typeof setInterval> | null = null
 
 // ==================== Date Range State ====================
@@ -228,7 +230,7 @@ function setDateRange(key: DateRangeKey) {
     return
   }
   appliedRange.value = key
-  void queryKey('models')
+  requestRange(`${t('keyUsage.modelStats')} · ${modelDates().start} – ${modelDates().end}`, 'models')
 }
 
 function applyCustomRange() {
@@ -237,7 +239,7 @@ function applyCustomRange() {
   if (invalidRange.value) return
   appliedRange.value = 'custom'
   appliedDates.value = { start, end }
-  void queryKey('models')
+  requestRange(`${t('keyUsage.modelStats')} · ${modelDates().start} – ${modelDates().end}`, 'models')
 }
 
 // The gateway includes both calendar dates. Only model statistics use these bounds.
@@ -247,11 +249,11 @@ function modelDates() {
 }
 function getDateParams() {
   const { start, end } = modelDates()
-  return new URLSearchParams({ start_date: start, end_date: end, days: String(dailyUsageDays.value), timezone: getBrowserTimezone() })
+  return new URLSearchParams({ start_date: start, end_date: end, days: String(dailyUsageDays.value), timezone: browserTimezone() })
 }
 function setDailyUsageDays(days: 7 | 30 | 90) {
   dailyUsageDays.value = days
-  void queryKey('daily')
+  requestRange(`${t('keyUsage.dailyDetail')} · ${t(`keyUsage.dateRange${days}d`)}`, 'daily')
 }
 
 // ==================== Ring Animation ====================
@@ -275,7 +277,6 @@ interface RingItem {
   title: string
   pct: number
   amount: string
-  isBalance?: boolean
   resetAt?: string | null
 }
 
@@ -283,7 +284,7 @@ function triggerRingAnimation(items: RingItem[]) {
   if (viewDisposed) return
   cancelRingAnimation()
   const generation = ringGeneration
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || items.every(item => item.isBalance)) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !items.length) {
     displayPcts.value = items.map(item => item.pct)
     return
   }
@@ -301,7 +302,7 @@ function triggerRingAnimation(items: RingItem[]) {
         // Animate percentage numbers
         const duration = 1000
         const startTime = performance.now()
-        const targets = items.map(item => item.isBalance ? 0 : item.pct)
+        const targets = items.map(item => item.pct)
 
         function tick() {
           ringFrame = undefined
@@ -324,13 +325,14 @@ const statusInfo = computed(() => {
   const data = resultData.value
   if (!data) return null
 
-  const state = data.isValid === false ? 'inactive' : data.status ?? (data.mode === 'quota_limited' ? 'unknown' : 'active')
+  const state = data.status === 'expired' || data.status === 'quota_exhausted' ? data.status
+    : data.isValid === false ? 'inactive' : data.status ?? (data.mode === 'quota_limited' ? 'unknown' : 'active')
   const statuses: Record<string, string> = {
     active: t('keys.status.active'), inactive: t('keys.status.inactive'), expired: t('keys.status.expired'),
     quota_exhausted: t('keys.status.quota_exhausted'),
   }
   return {
-    label: data.mode === 'quota_limited' ? t('keyUsage.quotaMode') : t('keyUsage.detailInfo'),
+    state,
     statusText: statuses[state] ?? t('common.unknown'), isActive: state === 'active',
   }
 })
@@ -373,12 +375,20 @@ const ringItems = computed<RingItem[]>(() => {
         }
       }
     }
-    if (!data.subscription && data.balance != null) {
-      items.push({ title: t('keyUsage.walletBalance'), pct: 0, amount: usd(data.balance), isBalance: true })
-    }
   }
 
   return items
+})
+
+const balance = computed(() => {
+  const data = resultData.value
+  if (data?.balance != null && !data.subscription) return { label: t('keyUsage.walletBalance'), value: usd(data.balance) }
+  const remaining = data?.quota?.remaining ?? data?.remaining
+  if (remaining == null && data?.rate_limits?.length) {
+    const tightest = data.rate_limits.reduce((a, b) => a.limit - a.used < b.limit - b.used ? a : b)
+    return { label: `${t('keyUsage.remainingQuota')} · ${tightest.window}`, value: usd(Math.max(0, tightest.limit - tightest.used)) }
+  }
+  return { label: t('keyUsage.remainingQuota'), value: data?.subscription && remaining === -1 ? t('subscriptionProgress.unlimited') : usd(remaining) }
 })
 
 const detailRows = computed(() => {
@@ -386,7 +396,6 @@ const detailRows = computed(() => {
   const rows: { label: string; value: string }[] = []
   if (!data) return rows
   if (data.mode === 'quota_limited') {
-    if (data.quota) rows.push({ label: t('keyUsage.remainingQuota'), value: usd(data.quota.remaining) })
     if (data.expires_at) {
       const days = data.days_until_expiry
       const left = days === 0 ? t('keyUsage.todayExpires') : days != null && days > 0 ? t('keyUsage.daysLeft', { days }) : ''
@@ -398,7 +407,6 @@ const detailRows = computed(() => {
       label: t(subscriptionFeatureEnabled.value ? 'keyUsage.subscriptionType' : 'keyUsage.billingType'),
       value: wallet ? t('keyUsage.walletBalance') : data.planName || '—',
     })
-    if (!wallet && data.remaining != null) rows.push({ label: t('keyUsage.remainingQuota'), value: usd(data.remaining) })
     if (data.subscription?.expires_at) rows.push({ label: t('keyUsage.subscriptionExpires'), value: formatDate(data.subscription.expires_at) })
   }
   return rows
@@ -408,6 +416,11 @@ interface StatCell {
   label: string
   value: string
 }
+
+const costs = computed(() => [
+  { label: t('keyUsage.todayCost'), value: usd(resultData.value?.usage?.today?.actual_cost) },
+  { label: t('keyUsage.totalCost'), value: usd(resultData.value?.usage?.total?.actual_cost) },
+])
 
 const usageStatCells = computed<StatCell[]>(() => {
   const usage = resultData.value?.usage
@@ -423,7 +436,6 @@ const usageStatCells = computed<StatCell[]>(() => {
     { label: t('keyUsage.todayTokens'), value: fmtNum(today.total_tokens) },
     { label: t('keyUsage.todayCacheCreation'), value: fmtNum(today.cache_creation_tokens) },
     { label: t('keyUsage.todayCacheRead'), value: fmtNum(today.cache_read_tokens) },
-    { label: t('keyUsage.todayCost'), value: usd(today.actual_cost) },
     { label: t('keyUsage.rpmTpm'), value: `${fmtNum(usage.rpm)} / ${fmtNum(usage.tpm)}` },
     { label: t('keyUsage.totalRequests'), value: fmtNum(total.requests) },
     { label: t('keyUsage.totalInputTokens'), value: fmtNum(total.input_tokens) },
@@ -431,7 +443,6 @@ const usageStatCells = computed<StatCell[]>(() => {
     { label: t('keyUsage.totalTokensLabel'), value: fmtNum(total.total_tokens) },
     { label: t('keyUsage.totalCacheCreation'), value: fmtNum(total.cache_creation_tokens) },
     { label: t('keyUsage.totalCacheRead'), value: fmtNum(total.cache_read_tokens) },
-    { label: t('keyUsage.totalCost'), value: usd(total.actual_cost) },
     { label: t('keyUsage.avgDuration'), value: usage.average_duration_ms != null ? `${Math.round(usage.average_duration_ms)} ms` : '-' },
   ]
 })
@@ -463,82 +474,98 @@ function fmtNum(val: number | null | undefined): string {
   return val.toLocaleString(locale.value, { maximumFractionDigits: 0 })
 }
 
-function formatDate(iso: string | null | undefined): string { return displayTimestamp(iso) }
-
-function getBrowserTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  } catch {
-    return 'UTC'
-  }
-}
-
-// ==================== API Query ====================
-
 function clearKey() {
-  apiKey.value = ''
-  keyVisible.value = false
-  keyField.value?.focus()
+  if (keyField.value) keyField.value.value = ''
+  hasInput.value = false
 }
 
-watch(apiKey, () => {
+function cancelQuery() {
   request?.abort()
+  request = undefined
+  isQuerying.value = false
   cancelRingAnimation()
-  pending.value = undefined
   resultData.value = undefined
-  errors.value = {}
+  charges.value = undefined
+  chargesError.value = failure.value = ''
+}
+
+function onInput() {
+  if (isQuerying.value) cancelQuery()
+  hasInput.value = !!keyField.value?.value
+  failure.value = ''
+}
+
+function resetPage() {
+  clearKey()
+  cancelQuery()
+  prompt.value = ''
+  day.value = formatLocalDate(new Date())
+  reopen.value = undefined
   currentRange.value = appliedRange.value = 'today'
   dailyUsageDays.value = 30
   invalidRange.value = false
-}, { flush: 'sync' })
+  nextTick(() => keyField.value?.focus())
+}
 
-async function queryKey(section: Section = 'all') {
+function requestRange(label: string, target?: 'models' | 'daily') {
+  reopen.value = target
+  cancelQuery()
+  prompt.value = `${label} · ${words.value.again}`
+  nextTick(() => keyField.value?.focus())
+}
+
+function errorText(error: unknown, fallback: string) {
+  if (error instanceof QueryFailure) {
+    if (error.status === 401 || error.status === 403) return words.value.invalid
+    if (error.status === 429) return words.value.limited
+    return `${fallback} (${error.status})`
+  }
+  return fallback
+}
+
+async function queryKey() {
   if (isQuerying.value) return
-  const key = apiKey.value.trim()
+  const key = keyField.value?.value.trim()
+  clearKey()
   if (!key) {
     appStore.showInfo(t('keyUsage.enterApiKey'))
     keyField.value?.focus()
     return
   }
-  keyVisible.value = false
+  now.value = new Date()
+  if (!day.value) day.value = today.value
+  if (day.value > today.value) {
+    failure.value = `${words.value.day} ≤ ${today.value}`
+    return
+  }
+  cancelQuery()
   const controller = new AbortController()
   request = controller
-  pending.value = section
-  if (section === 'all') errors.value = {}
-  else delete errors.value[section]
+  isQuerying.value = true
+  const { signal } = controller
+  const summary = readUsage<KeyUsage>(key, getDateParams(), signal)
+  void readCharges(key, day.value, signal).then(data => {
+    if (!signal.aborted) charges.value = data
+  }).catch(error => {
+    if (!signal.aborted) chargesError.value = errorText(error, t('usage.failedToLoad'))
+  })
   try {
-    const res = await fetch(`${buildGatewayUrl('/v1/usage')}?${getDateParams()}`, {
-      headers: { Authorization: 'Bearer ' + key }, signal: controller.signal, cache: 'no-store',
+    const data = await summary
+    if (signal.aborted) return
+    if (!data?.mode) throw new Error()
+    resultData.value = data
+    prompt.value = ''
+    triggerRingAnimation(ringItems.value)
+    if (reopen.value) nextTick(() => {
+      if (!signal.aborted) workspace.value?.querySelector('details[open]')?.scrollIntoView?.({ block: 'start' })
     })
-    if (!res.ok) {
-      const body = await res.json().catch(() => null)
-      const message = body?.error?.message || body?.message
-      throw new Error(typeof message === 'string' && !message.includes(key) ? message : `${t('keyUsage.queryFailed')} (${res.status})`)
-    }
-    const data: KeyUsage = await res.json()
-    if (controller.signal.aborted) return
-    if (!data?.mode) throw new Error(t('keyUsage.queryFailedRetry'))
-    if (!DataTable.value && (data.daily_usage?.length || data.model_stats?.length)) {
-      DataTable.value = (await import('@/components/common/DataTable.vue')).default
-    }
-    if (controller.signal.aborted) return
-    // One history selector must not replace the other table, including on partial responses.
-    if (section === 'daily' && resultData.value) resultData.value = { ...resultData.value, daily_usage: data.daily_usage }
-    else if (section === 'models' && resultData.value) resultData.value = { ...resultData.value, model_stats: data.model_stats }
-    else {
-      resultData.value = data
-      now.value = new Date()
-      triggerRingAnimation(ringItems.value)
-    }
-  } catch (err) {
-    if (controller.signal.aborted) return
-    if (section === 'all') resultData.value = undefined
-    errors.value[section] = err instanceof Error && !(err instanceof TypeError || err instanceof SyntaxError) ? err.message : t('keyUsage.queryFailedRetry')
+  } catch (error) {
+    if (signal.aborted) return
+    cancelQuery()
+    failure.value = errorText(error, t('keyUsage.queryFailedRetry'))
+    keyField.value?.focus()
   } finally {
-    if (request === controller) {
-      pending.value = undefined
-      request = undefined
-    }
+    if (request === controller) isQuerying.value = false
   }
 }
 
@@ -560,10 +587,13 @@ onMounted(() => {
   if (!appStore.publicSettingsLoaded) {
     appStore.fetchPublicSettings()
   }
+  window.addEventListener('pagehide', resetPage)
   resetTimer = setInterval(() => { now.value = new Date() }, 60000)
 })
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', resetPage)
+  clearKey()
   request?.abort()
   viewDisposed = true
   cancelRingAnimation()
@@ -573,53 +603,49 @@ onUnmounted(() => {
 
 <style scoped>
 .key-page { display: flex; min-height: 100dvh; flex-direction: column; }
-.key-usage-workspace { width: min(100% - 48px, 1280px); margin: 32px auto; }
-.key-usage-workspace.is-empty { max-width: 760px; margin-block: auto; padding-block: 36px; }
-.key-query { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: clamp(24px, 4vw, 44px); }
-.key-title, .key-section-title, .key-privacy, .key-error, .key-model, .key-form, .key-custom, .key-footer { display: flex; align-items: center; gap: 12px; }
-.key-title { gap: 18px; margin-bottom: 10px; }
-.key-title h1 { font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.2; }
-.key-field { display: flex; min-width: 0; flex: 1; align-items: center; padding-right: 4px; border-radius: var(--ritel-radius-field); background: var(--ritel-bg); }
-.key-field:focus-within { outline: 2px solid var(--ritel-primary); outline-offset: 2px; }
-.key-field .input { min-width: 0; flex: 1; padding-right: 4px; background: transparent; color: var(--ritel-fg); }
-.key-field .btn { width: 44px; height: 44px; flex: none; }
-.key-privacy { gap: 8px; font-size: .875rem; }
-.key-privacy svg { flex: none; }
-.key-summary { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: var(--ritel-gap); }
-.key-summary > :only-child { grid-column: 1 / -1; }
-.key-account { display: grid; min-width: 0; align-content: start; gap: 22px; padding: 26px 28px; }
-.key-section-title, .key-error { flex-wrap: wrap; justify-content: space-between; }
-.key-error { padding: 14px 18px; border-radius: 22px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); overflow-wrap: anywhere; }
-.key-facts, .key-quota { display: grid; gap: 8px; }
-.key-facts:empty { display: none; }
-.key-facts > div, .key-quota > div, .key-quota p { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
-.key-quota strong { font-size: 1.25rem; overflow-wrap: anywhere; }
-.key-quota p { font-size: .875rem; }
-.key-usage-statistics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 14px; margin-top: 24px; }
+.key-usage-workspace { width: min(100% - 48px, 1060px); margin: 24px auto 60px; }
+.is-empty { max-width: 700px; margin-block: auto; padding-block: 28px 96px; }
+.key-query, .key-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: clamp(24px, 4vw, 36px); }
+.key-title, .key-section-title, .key-options, .key-options label, .key-privacy, .key-error, .key-model, .key-form, .key-custom, .key-overview, .key-facts, .key-facts > div { display: flex; align-items: center; gap: 12px; }
+.key-title h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.2; }
+.key-section-title h1 { font-size: clamp(1.6rem, 3vw, 2rem); }
+.key-field { display: flex; min-width: 0; flex: 1; align-items: center; border-radius: var(--ritel-radius-field); background: var(--ritel-bg); }
+.key-field .input { min-width: 0; flex: 1; background: transparent; color: var(--ritel-fg); }
+.key-field .btn { flex: none; }
+.key-options, .key-privacy { gap: 8px; font-size: .875rem; }
+.key-options input { width: auto; min-height: 44px; background: var(--ritel-bg); }
+.key-options, .key-section-title, .key-error, .key-overview { flex-wrap: wrap; justify-content: space-between; }
+.key-error { padding: 12px 16px; border-radius: var(--ritel-radius-tile); background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); overflow-wrap: anywhere; }
+.key-summary { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; gap: 12px; padding-block: 24px; }
+.balance strong { display: block; font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.2; }
+.key-costs, .key-limits, .key-usage-statistics { display: grid; gap: 16px 28px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.key-costs { width: min(100%, 440px); }
+.key-costs dd { font-size: 1.5rem; font-weight: 650; }
+.key-facts, .key-facts > div { flex-wrap: wrap; gap: 4px 12px; font-size: .875rem; }
+.key-facts dd { font-weight: 600; }
+.key-limits { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin-top: 8px; }
+.key-quota { display: grid; gap: 6px; align-content: end; font-size: .875rem; }
+.key-quota > div, .key-quota p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.key-records { margin-block: 10px; }
+.key-advanced { padding: 6px 18px; border-radius: var(--ritel-radius-menu); background: var(--ritel-surface); }
+.key-advanced summary { font-weight: 650; }
+.key-usage-statistics { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-block: 16px; overflow-wrap: anywhere; }
 .key-usage-statistics dt { color: var(--ritel-muted); font-size: .875rem; }
-.key-summary dd { font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.key-history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
-.key-history header { padding-inline: 16px; }
-.key-custom { align-items: flex-end; flex-wrap: wrap; justify-content: flex-end; padding-inline: 16px; }
+.key-history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 12px; }
+.key-custom { align-items: flex-end; flex-wrap: wrap; }
 .key-model { display: inline-flex; font-weight: 600; overflow-wrap: anywhere; }
-.key-footer { flex-wrap: wrap; justify-content: center; gap: 4px 20px; margin-top: auto; padding: 20px; color: var(--ritel-muted); font-size: .875rem; text-align: center; }
-.key-footer a { display: inline-flex; min-height: 44px; align-items: center; }
-.key-footer a:hover { color: var(--ritel-primary); }
-@media (max-width: 1080px) { .key-summary { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) {
-  .key-usage-workspace { width: calc(100% - 28px); margin-block: 16px; }
-  .key-page :deep(.public-logo img) { max-width: 100%; height: auto; }
-  .key-query, .key-account { padding: 24px 20px; }
-  .key-title { gap: 12px; }
+  .key-usage-workspace { width: calc(100% - 28px); }
+  .key-query, .key-summary { padding: 22px 20px; }
+  .key-options label { order: -1; width: 100%; justify-content: space-between; }
   .key-form { flex-direction: column; align-items: stretch; }
   .key-field { flex: auto; }
+  .key-costs dd { font-size: 1.125rem; }
+  .key-limits { gap: 10px; }
   .key-usage-statistics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .key-history header, .key-custom { padding-inline: 4px; }
   .key-custom label { flex: 1 1 146px; min-width: 0; }
   .key-custom .input { min-width: 0; padding-inline: 10px; }
-  .key-custom .btn { width: 100%; }
+  .key-custom .btn, .key-history :deep(.button-group) { width: 100%; }
   .key-history :deep(.button-group > button) { flex: 1 0 auto; padding-inline: 9px; }
-  .key-history :deep(.button-group) { width: 100%; }
-  .key-footer p { width: 100%; }
 }
 </style>

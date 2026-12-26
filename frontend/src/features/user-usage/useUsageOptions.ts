@@ -112,15 +112,6 @@ export function useUsageOptions(
   }
   watch(() => query.value.task, closeKeys, { flush: 'sync' })
 
-  // Retain the disclosure across records, errors and the API guide.
-  const expanded = shallowRef(false)
-  const advancedCount = computed(() => {
-    const { request_type, native_compaction_v2, billing_type, billing_mode } = query.value.filters
-    return [request_type, native_compaction_v2, billing_type, billing_mode].filter(value => value != null).length
-  })
-  watch(advancedCount, count => { if (count) expanded.value = true }, { immediate: true })
-  function toggleAdvanced(open: boolean) { expanded.value = open }
-
   const failures = computed(() => {
     const failed = []
     if (keys.error.value) failed.push({ field: 'key', message: 'keys.failedToLoad', retry: keys.retry } as const)
@@ -150,7 +141,7 @@ export function useUsageOptions(
       groups, groupsLoading: computed(() => !!groupRequest.value), loadGroups,
       modelNames, modelsLoading: computed(() => analyticsRequests.has('models')),
       openModels, closeModels: () => cancelSection('models'),
-      failures, retry, expanded, advancedCount, toggleAdvanced,
+      failures, retry,
     }),
     sync, clear, invalidateModels, rememberModels, retry,
   }

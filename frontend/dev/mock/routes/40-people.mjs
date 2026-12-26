@@ -47,7 +47,7 @@ const redeemCodes = Array.from({ length: 26 }, (_, index) => {
   const type = ['balance', 'subscription', 'concurrency', 'invitation', 'balance'][index % 5], used = index % 4 === 1, user = users[index % users.length]
   return {
     id: 900 - index, code: `DEMO-${(4096 + index * 377).toString(16).toUpperCase()}-${(9000 + index * 91).toString(16).toUpperCase()}`, type, value: type === 'balance' ? [10, 50, 100][index % 3] : type === 'concurrency' ? 5 : 0, status: used ? 'used' : index % 9 === 6 ? 'expired' : index % 11 === 8 ? 'disabled' : 'unused',
-    used_by: used ? user.id : null, used_at: used ? ago(index * 90) : null, user: used ? user : undefined, group_id: type === 'subscription' ? 21 : null, group: type === 'subscription' ? subscriptionGroups[0] : undefined, validity_days: type === 'subscription' ? 30 : undefined,
+    used_by: used ? user.id : null, used_at: used ? ago(index * 90) : null, user: used ? user : undefined, group_id: type === 'subscription' ? 21 : null, group: type === 'subscription' ? subscriptionGroups[0] : undefined, validity_days: type === 'subscription' ? 30 : 0,
     expires_at: index % 3 ? null : ago(-60 * 24 * 30), notes: index % 6 ? '' : '十二月活动', created_at: ago(index * 600 + 90),
   }
 })
@@ -104,7 +104,70 @@ const bundle = { version: 'v1', checkin, lottery: qqLottery, invite, ranking, bu
 const participant = index => ({ member_id: 'M-' + (200 + index), user_id: users[index % 12].id, email: users[index % 12].email, nickname: users[index % 12].username, bound: true, user_status: 'active', user_deleted: false })
 const setupGroups = groups.map(group => ({ id: group.id, name: group.name, platform: group.platform, models: ['gpt-6-astra', 'gpt-6.1-terra'], chat_protocols: ['responses', 'chat_completions'] }))
 
-const text = (response, body, type) => { response.writeHead(200, { 'content-type': type }).end(body) }
+// 历史试用码仍在库存中，但不能再生成或兑换。
+const redeemHistory = [...redeemCodes, {
+  id: 874, code: 'DEMO-TRIAL', type: 'trial', value: 0, status: 'unused',
+  used_by: null, used_at: null, expires_at: null, group_id: null, validity_days: 0, notes: '', created_at: ago(16_000),
+}]
+
+function redeemRows() {
+  const now = Date.now()
+  return redeemHistory.map(row => ({
+    ...row, user: row.user?.deleted_at ? undefined : row.user,
+    status: row.status === 'unused' && row.expires_at && Date.parse(row.expires_at) <= now ? 'expired' : row.status,
+  }))
+}
+
+function canRedeem(row) {
+  if (row.status !== 'unused' || row.type === 'trial') return false
+  if (row.type !== 'subscription') return true
+  if (!subscriptionGroups.some(group => group.id === row.group_id && !group.deleted_at)) return false
+  return row.validity_days >= 0 || subscriptions.some(sub => sub.group_id === row.group_id && !sub.deleted_at && !sub.user.deleted_at)
+}
+
+function redeemStats() {
+  const byType = { balance: 0, concurrency: 0, subscription: 0, invitation: 0, trial: 0 }
+  const stats = { total_codes: 0, active_codes: 0, unused_codes: 0, used_codes: 0, expired_codes: 0, disabled_codes: 0, total_value: 0, total_value_distributed: 0, by_type: byType }
+  for (const row of redeemRows()) {
+    if (!Object.hasOwn(byType, row.type) || orders.some(order => order.recharge_code === row.code)) continue
+    stats.total_codes++
+    byType[row.type]++
+    stats[`${row.status}_codes`]++
+    if (canRedeem(row)) stats.active_codes++
+    if (row.type === 'balance' && row.value > 0) {
+      stats.total_value += row.value
+      if (row.status === 'used') stats.total_value_distributed += row.value
+    }
+  }
+  return { ...stats, has_data: stats.total_codes > 0 }
+}
+
+function filteredRedeemCodes(query) {
+  const type = query.get('type'), status = query.get('status')
+  const term = Buffer.from((query.get('search') || '').trim()).subarray(0, 100).toString().toLowerCase()
+  const sort = query.get('sort_by')?.trim().toLowerCase()
+  const key = ['code', 'type', 'value', 'status', 'used_at', 'expires_at', 'created_at'].includes(sort) ? sort : 'id'
+  const direction = query.get('sort_order')?.trim().toLowerCase() === 'asc' ? 1 : -1
+  return redeemRows().filter(row => (!type || row.type === type) && (!status || row.status === status) &&
+    (!term || row.code.toLowerCase().includes(term) || row.user?.email.toLowerCase().includes(term))
+  ).sort((a, b) => {
+    const x = a[key], y = b[key]
+    // PostgreSQL 升序时空值排在最后，并列时按 ID 同向排序。
+    if (x === y) return direction * (a.id - b.id)
+    return x == null || (y != null && x > y) ? direction : -direction
+  })
+}
+
+function exportRedeemCodes(response, rows) {
+  const time = date => date?.slice(0, 19).replace('T', ' ')
+  const escape = value => /[",\r\n]/.test(value) ? `"${String(value).replaceAll('"', '""')}"` : value
+  const lines = ['id,code,type,value,status,used_by,used_by_email,used_at,expires_at,created_at']
+  for (const row of rows) lines.push([
+    row.id, row.code, row.type, row.value.toFixed(2), row.status, row.used_by, row.user?.email,
+    time(row.used_at), time(row.expires_at), time(row.created_at),
+  ].map(escape).join(','))
+  response.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename=redeem_codes.csv', 'cache-control': 'private, no-store' }).end(lines.join('\n') + '\n')
+}
 
 export default ({ path, method, query, body, response }) => {
   const get = method === 'GET'
@@ -143,9 +206,17 @@ export default ({ path, method, query, body, response }) => {
   if (path === '/admin/payment/coupons' && get) return paged(userCoupons.filter(item => !query.get('template_id') || item.template_id === Number(query.get('template_id'))), query)
   if (path === '/admin/payment/coupons/usage') return paged(userCoupons.filter(item => item.order_id).map(item => ({ order_id: item.order_id, coupon_id: item.id, user_id: item.user_id, user_email: item.user_email, name: item.snapshot.name, status: 'used', order_status: 'COMPLETED', original_amount: 200, discount_amount: 10, bonus_amount: 0, currency: 'CNY', created_at: item.created_at, used_at: item.used_at })), query)
   // 兑换码、优惠码
-  if (path === '/admin/redeem-codes' && get) return paged(redeemCodes.filter(item => !query.get('type') || item.type === query.get('type')), query, ['code', 'notes'])
+  if (path === '/admin/redeem-codes/stats' && get) return redeemStats()
+  if (path === '/admin/redeem-codes' && get) {
+    const page = query.get('page'), size = query.get('page_size') || query.get('limit')
+    const result = paged(filteredRedeemCodes(query), new URLSearchParams({
+      page: /^\d+$/.test(page) && Number.isSafeInteger(+page) ? page : '1',
+      page_size: /^\d+$/.test(size) && +size <= 1000 ? size : '20',
+    }))
+    return { ...result, pages: Math.max(1, result.pages) }
+  }
   if (path === '/admin/redeem-codes/generate') return redeemCodes.slice(0, body?.count || 3).map((item, index) => ({ ...item, id: 1000 + index, status: 'unused' }))
-  if (path === '/admin/redeem-codes/export') return text(response, 'code\n' + redeemCodes.map(item => item.code).join('\n'), 'text/csv')
+  if (path === '/admin/redeem-codes/export' && get) return exportRedeemCodes(response, filteredRedeemCodes(query))
   if (path === '/admin/promo-codes' && get) return paged(promoCodes, query, ['code', 'notes'])
   if (/^\/admin\/promo-codes\/\d+\/usages$/.test(path)) return paged(users.slice(0, 7).map((item, index) => ({ id: index + 1, promo_code_id: 60, user_id: item.id, bonus_amount: 10, used_at: ago(index * 600), user: item })), query, [])
   // 抽奖

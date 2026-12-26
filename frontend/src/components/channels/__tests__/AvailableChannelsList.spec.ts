@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import AvailableChannelsList from '../AvailableChannelsList.vue'
 import type { UserAvailableChannel } from '@/api/channels'
 
+vi.mock('@/navigation/useConsoleNavSource', () => ({ useConsoleNav: () => ({ sections: { value: [] } }) }))
+
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return {
@@ -60,6 +62,7 @@ function mountList(props = {}) {
       stubs: {
         Icon: { props: ['name'], template: '<i :data-icon="name" />' },
         PlatformIcon: true,
+        RouterLink: true,
         SupportedModelChip: {
           props: ['model', 'noPricingLabel'],
           template: '<span data-model-chip>{{ model.name }}:{{ noPricingLabel }}</span>',
@@ -89,13 +92,19 @@ describe('AvailableChannelsList', () => {
     expect(channel.get('[data-model-chip]').text()).toBe('claude-test:availableChannels.noPricing')
   })
 
-  it('keeps placeholders when a platform has no groups or models', () => {
+  it('shows missing access once per platform and keeps model prices available', async () => {
     const wrapper = mountList({ rows: [{ name: 'Fallback channel', description: '', platforms: [{ platform: 'openai', groups: [], supported_models: [] }] }] })
     expect(wrapper.text()).toContain('Fallback channel')
     expect(wrapper.text()).toContain('OpenAI')
     const [groups, models] = wrapper.findAll('dd')
-    expect(groups.text()).toBe('-')
+    expect(groups.text()).toBe('noGroup')
     expect(models.text()).toBe('availableChannels.noModels')
+
+    const platform = { ...rows[0].platforms[0], groups: [], supported_models: ['a', 'b'].map(name => ({ name, platform: 'anthropic', pricing: null })) }
+    await wrapper.setProps({ rows: [{ ...rows[0], platforms: [platform] }] })
+    expect(wrapper.text().match(/noGroup/g)).toHaveLength(1)
+    expect(wrapper.findAll('.base-price')).toHaveLength(2)
+    expect(wrapper.find('.model-setup, .model-actions').exists()).toBe(false)
   })
 
   it('provides loading and empty states', async () => {

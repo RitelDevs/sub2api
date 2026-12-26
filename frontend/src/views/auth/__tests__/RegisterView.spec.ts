@@ -46,7 +46,7 @@ const publicSettings = {
   google_oauth_enabled: false
 }
 
-const routeQuery = vi.hoisted(() => ({} as { redirect?: string }))
+const routeQuery = vi.hoisted(() => ({} as { redirect?: string; promo?: string; aff?: string }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
   useRoute: () => ({ query: routeQuery })
@@ -92,10 +92,7 @@ function mountRegister() {
           methods: { verifyAction: verifyActionMock, reset: vi.fn(), reportFailure: reportFailureMock }
         },
         LoginAgreementPrompt: true,
-        EmailOAuthButtons: true,
-        LinuxDoOAuthSection: true,
         WechatOAuthSection: true,
-        OidcOAuthSection: true,
         RouterLink: true,
         transition: false
       }
@@ -122,6 +119,8 @@ describe('RegisterView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     appStoreMock.cachedPublicSettings = null
+    localStorage.clear()
+    for (const key of Object.keys(routeQuery)) Reflect.deleteProperty(routeQuery, key)
     sessionStorage.removeItem('register_data')
     verifyActionMock.mockResolvedValue({ token: 'ticket', randstr: 'randstr' })
     getPublicSettingsMock.mockResolvedValue(publicSettings)
@@ -142,6 +141,60 @@ describe('RegisterView', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="affiliate-signup-bonus"]').exists()).toBe(visible)
+  })
+
+  it('expands prefilled codes and forwards them through email verification without the confirmation', async () => {
+    routeQuery.promo = ' SAVE '
+    routeQuery.aff = ' REFER '
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, promo_code_enabled: true, email_verify_enabled: true, turnstile_enabled: false })
+    validatePromoMock.mockResolvedValueOnce({ valid: true, bonus_amount: 5 })
+    const wrapper = await register()
+    expect(wrapper.get<HTMLDetailsElement>('.registration-codes').element.open).toBe(true)
+    expect(validatePromoMock).toHaveBeenCalledWith('SAVE')
+    expect(JSON.parse(sessionStorage.getItem('register_data')!)).toEqual({
+      email: 'user@example.com', password: 'secret-123', aff_code: 'REFER', promo_code: 'SAVE'
+    })
+    wrapper.unmount()
+  })
+
+  it('reopens a collapsed invalid promo before submission and keeps the email draft', async () => {
+    routeQuery.promo = 'EXPIRED'
+    validatePromoMock.mockResolvedValueOnce({ valid: false, error_code: 'PROMO_CODE_EXPIRED' })
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, promo_code_enabled: true })
+    const wrapper = mountRegister()
+    await flushPromises()
+    const details = wrapper.get<HTMLDetailsElement>('.registration-codes').element
+    details.open = false
+    await submitForm(wrapper)
+    expect(registerMock).not.toHaveBeenCalled()
+    expect(details.open).toBe(true)
+    expect(wrapper.get('#promo_code-error').text()).toBe('auth.promoCodeExpired')
+    await wrapper.get('#promo_code').setValue('')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(registerMock).toHaveBeenCalledWith(expect.objectContaining({ email: 'user@example.com', promo_code: undefined }))
+    wrapper.unmount()
+  })
+
+  it('keeps registration providers distinct from sign-in and forwards referral and promo data', async () => {
+    routeQuery.aff = 'REF'
+    routeQuery.promo = 'SAVE'
+    getPublicSettingsMock.mockResolvedValueOnce({
+      ...publicSettings, github_oauth_enabled: true, google_oauth_enabled: true, linuxdo_oauth_enabled: true,
+      oidc_oauth_enabled: true, qq_oauth_enabled: true, dingtalk_oauth_enabled: true, promo_code_enabled: true
+    })
+    validatePromoMock.mockResolvedValueOnce({ valid: true, bonus_amount: 5 })
+    const wrapper = mountRegister()
+    await flushPromises()
+    const providers = wrapper.getComponent({ name: 'AuthProviders' })
+    const direct = providers.get('.provider-grid').findAll('button')
+    const extra = providers.get('details').findAll('button')
+    expect(direct.map(button => button.text())).toEqual(['GitHub', 'Google'])
+    expect(extra.map(button => button.get('span:last-child').text())).toEqual(['Linux.do', 'OIDC'])
+    expect(providers.getComponent({ name: 'EmailOAuthButtons' }).props()).toMatchObject({ affCode: 'REF', promoCode: 'SAVE' })
+    expect(providers.getComponent({ name: 'LinuxDoOAuthSection' }).props()).toMatchObject({ affCode: 'REF', promoCode: 'SAVE' })
+    expect(providers.getComponent({ name: 'OidcOAuthSection' }).props()).toMatchObject({ affCode: 'REF', promoCode: undefined })
+    wrapper.unmount()
   })
 
   it('discards a late promo result and cancels validation when cleared', async () => {
@@ -290,6 +343,7 @@ describe('RegisterView', () => {
     const wrapper = mountRegister()
     await flushPromises()
 
+    expect(wrapper.get<HTMLDetailsElement>('.registration-codes').element.open).toBe(false)
     const invitationField = wrapper.get('[data-testid="affiliate-invitation-field"]')
     expect(invitationField.get('input').attributes('id')).toBe('affiliate_code')
     expect(invitationField.text()).toContain('common.optional')
@@ -306,6 +360,8 @@ describe('RegisterView', () => {
 
     expect(wrapper.find('[data-testid="affiliate-invitation-field"]').exists()).toBe(false)
     expect(wrapper.get('#invitation_code').exists()).toBe(true)
+    expect(wrapper.get('#invitation_code').element.closest('details')).toBeNull()
+    expect(wrapper.get('#invitation_code').attributes('required')).toBeDefined()
   })
 
   it.each([

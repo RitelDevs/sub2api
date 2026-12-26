@@ -490,7 +490,7 @@ describe('ticket navigation', () => {
     await nextTick()
     expect(navigation!.activeLocation.value?.tab.path).toBe('/support-tickets')
     expect(navigation!.activeLocation.value?.tab.item.noticeId).toBeUndefined()
-    expect(view.get('.section-tabs a[aria-current="page"] .section-badge').text()).toBe('99+')
+    expect(view.get('.nav-item[href="/support-tickets"][aria-current="page"] .nav-badge').text()).toBe('99+')
     expect(view.find('.section-tabs .tab-notice').exists()).toBe(false)
   })
 })

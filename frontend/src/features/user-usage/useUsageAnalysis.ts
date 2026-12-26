@@ -1,6 +1,6 @@
 import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { usageAPI } from '@/api'
-import { usageMetrics, type UsageMetric, type UsageSections } from '@/components/user/usageAnalytics'
+import { usageMetrics, type UsageSections } from '@/components/user/usageAnalytics'
 import { useUsageSections } from '@/composables/useUsageSections'
 import type { GroupStat, ModelStat, TrendDataPoint, UsageStatsResponse } from '@/types'
 import { parseDateBoundary } from '@/utils/dateRange'
@@ -22,7 +22,6 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
   const trend = shallowRef<TrendDataPoint[]>([])
   const models = shallowRef<ModelStat[]>([])
   const groups = shallowRef<GroupStat[]>()
-  const metric = ref<UsageMetric>('total_tokens')
   const distribution = ref<'models' | 'groups'>('models')
   let lastScope: string | undefined
   let trendGranularity: Granularity | undefined
@@ -41,10 +40,10 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
     return requests.has(section) ? 'loading' : errors.has(section) ? 'error' : 'ready'
   }
   const props = computed(() => {
-    const { start, end, preset, granularity, timezone } = query.value
+    const { start, end, granularity, timezone } = query.value
     const sections: UsageSections = { stats: status('stats'), trend: status('trend'), models: status('models'), groups: status('groups') }
     return {
-      start, end, preset, granularity, timezone, sections,
+      start, end, granularity, timezone, sections,
       stats: stats.value, trend: trend.value, models: models.value, groups: groups.value ?? [],
       canReadDate: (date: string) => !!recordRange.value(date),
     }
@@ -139,7 +138,7 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
   }
 
   return {
-    panel: reactive({ metric, distribution, props, retry }),
+    panel: reactive({ distribution, props, retry }),
     pending: computed(() => requests.size > 0),
     rangeFor: (date: string) => recordRange.value(date),
     load, retry, leave: cancelSections, clear,

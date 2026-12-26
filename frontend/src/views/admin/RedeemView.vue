@@ -1,23 +1,31 @@
 <template>
   <AppLayout>
     <template #actions>
-      <button type="button" class="btn btn-secondary max-sm:!w-12 max-sm:!px-0" :title="t('admin.redeem.exportCsv')" @click="handleExportCodes"><Icon name="download" size="sm" class="sm:hidden" /><span class="max-sm:sr-only">{{ t('admin.redeem.exportCsv') }}</span></button>
+      <button type="button" class="btn btn-secondary max-sm:!w-12 max-sm:!px-0" :title="t('admin.redeem.exportCsv')" :aria-busy="exporting" :disabled="exportDisabled" @click="handleExportCodes">
+        <LoadingSpinner v-if="exporting" size="sm" />
+        <Icon v-else name="download" size="sm" class="sm:hidden" />
+        <span class="max-sm:sr-only">{{ exporting ? local('exporting') : t('admin.redeem.exportCsv') }}</span>
+      </button>
       <button type="button" class="btn btn-primary" @click="showGenerateDialog = true"><Icon name="plus" size="sm" />{{ t('admin.redeem.generateCodes') }}</button>
     </template>
 
     <TablePageLayout open class="people-list">
       <template #filters>
-        <div class="filter-controls">
-          <SearchInput v-model="searchQuery" class="w-full sm:w-64" :label="t('admin.redeem.searchCodes')" :placeholder="t('admin.redeem.searchCodes')" @search="loadCodes" />
-          <Select v-model="filters.type" class="w-[calc(50%-4px)] sm:w-36" :aria-label="t('admin.redeem.codeType')" :options="filterTypeOptions" @change="loadCodes" />
-          <Select v-model="filters.status" class="w-[calc(50%-4px)] sm:w-36" :aria-label="t('common.status')" :options="filterStatusOptions" @change="loadCodes" />
-          <button v-if="filters.status === 'unused'" type="button" class="btn btn-ghost btn-md text-[var(--ritel-danger)]" @click="showDeleteUnusedDialog = true">{{ t('admin.redeem.deleteAllUnused') }}</button>
-          <TableToolbarTarget />
-          <span class="ml-auto flex items-center gap-1">
+        <RedeemStats :revision="statsRevision" />
+        <FilterBar @submit="applySearch">
+          <SearchInput v-model="searchQuery" class="filter-bar-search" :label="t('admin.redeem.searchCodes')" :placeholder="t('admin.redeem.searchCodes')" @search="applySearch" />
+          <select v-model="filters.type" class="input" :aria-label="t('admin.redeem.codeType')" @change="resetList">
+            <option v-for="option in filterTypeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+          <select v-model="filters.status" class="input" :aria-label="t('common.status')" @change="resetList">
+            <option v-for="option in filterStatusOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+          <button v-if="allUnusedScope" type="button" class="btn btn-ghost btn-md text-[var(--ritel-danger)]" @click="showDeleteUnusedDialog = true">{{ t('admin.redeem.deleteAllUnused') }}</button>
+          <template #tools>
             <RefreshButton :spinning="loading" :disabled="loading" @click="loadCodes" />
             <TableToolbarTarget kind="actions" />
-          </span>
-        </div>
+          </template>
+        </FilterBar>
       </template>
 
       <template #table>
@@ -37,7 +45,7 @@
           @sort="handleSort"
         >
           <template #header-select>
-            <input data-test="select-all-codes" type="checkbox" :checked="allVisibleSelected" :aria-label="t('consoleFields.selectAll')" @click.stop @change="toggleSelectAllVisible($event)" />
+            <SelectAll :state="allVisibleSelected || (selectedCount ? 'mixed' : false)" @toggle="toggleVisible" />
           </template>
           <template #cell-select="{ row }">
             <input data-test="select-code" type="checkbox" :checked="selectedCodeIds.has(row.id)" :aria-label="t('consoleFields.selectRow')" @click.stop @change="toggleSelectRow(row.id, $event)" />
@@ -53,34 +61,34 @@
             <span v-if="row.notes" class="block text-sm text-ink-muted">{{ row.notes }}</span>
           </template>
 
-          <template #cell-type="{ value }">{{ t('admin.redeem.types.' + value) }}</template>
+          <template #cell-type="{ value }">{{ typeLabel(value) }}</template>
 
           <template #cell-value="{ value, row }">
             <span class="block font-semibold">
-              <template v-if="row.type === 'balance'">${{ formatAmount(value) }}</template>
+              <template v-if="row.type === 'balance' || row.type === 'admin_balance'">{{ formatAdaptiveMoney(value) }}</template>
               <template v-else-if="row.type === 'subscription'">{{ row.validity_days || 30 }} {{ t('admin.redeem.days') }}</template>
               <template v-else-if="row.type === 'invitation'">{{ t('admin.redeem.types.invitation') }}</template>
               <template v-else>{{ value }}</template>
             </span>
-            <span v-if="row.type !== 'invitation'" class="block text-sm text-ink-muted">{{ row.type === 'subscription' && row.group ? row.group.name : t('admin.redeem.types.' + row.type) }}</span>
+            <span v-if="row.type !== 'invitation'" class="block text-sm text-ink-muted">{{ row.type === 'subscription' && row.group ? row.group.name : typeLabel(row.type) }}</span>
           </template>
 
           <template #cell-status="{ value }">
-            <span class="badge" :class="value === 'unused' ? 'badge-success' : value === 'used' ? 'badge-gray' : 'badge-danger'">{{ t('admin.redeem.status.' + value) }}</span>
+            <StatusBadge :status="value" :label="t('admin.redeem.status.' + value)" :tone="value === 'unused' ? 'success' : value === 'used' ? 'neutral' : 'danger'" />
           </template>
 
           <template #cell-used_by="{ value, row }">
             <template v-if="row.user || value">
               <span class="block">{{ row.user?.email || t('admin.redeem.userPrefix', { id: value }) }}</span>
-              <span v-if="row.used_at" class="block text-sm text-ink-muted">{{ formatDateTime(row.used_at) }}</span>
+              <span v-if="row.used_at" class="block text-sm text-ink-muted">{{ formatTimestamp(row.used_at) }}</span>
             </template>
             <span v-else class="text-ink-muted">-</span>
           </template>
 
-          <template #cell-used_at="{ value }">{{ value ? formatDateTime(value) : '-' }}</template>
+          <template #cell-used_at="{ value }">{{ value ? formatTimestamp(value) : '-' }}</template>
 
           <template #cell-expires_at="{ value, row }">
-            <span :class="row.status === 'expired' ? 'text-[var(--ritel-danger)]' : 'text-ink-muted'">{{ value ? formatDateTime(value) : t('admin.redeem.neverExpires') }}</span>
+            <span :class="row.status === 'expired' ? 'text-[var(--ritel-danger)]' : 'text-ink-muted'">{{ value ? formatTimestamp(value) : t('admin.redeem.neverExpires') }}</span>
           </template>
 
           <template #cell-actions="{ row }">
@@ -91,7 +99,7 @@
             </div>
           </template>
 
-          <template #empty><EmptyState icon="gift" :title="t('empty.noData')" /></template>
+          <template #empty><EmptyState icon="gift" :title="continuousList.error.value ? t('admin.redeem.failedToLoad') : t('empty.noData')" /></template>
         </DataTable>
       </template>
 
@@ -245,24 +253,28 @@
 
 <script setup lang="ts">
 import RefreshButton from '@/components/common/RefreshButton.vue'
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
+import { saveAs } from 'file-saver'
 import '@/components/admin/user/peopleList.css'
+import FilterBar from '@/components/common/FilterBar.vue'
+import SelectAll from '@/components/common/table/SelectAll.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import RedeemStats from '@/features/admin-redeem/RedeemStats.vue'
+import { messages } from '@/features/admin-redeem/messages'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onScopeDispose, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { adminAPI } from '@/api/admin'
-import { formatAmount } from '@/utils/consoleDisplay'
+import type { AdminRedeemCode, RedeemCodeFilters } from '@/api/admin/redeem'
+import { formatAdaptiveMoney, formatTimestamp } from '@/utils/consoleDisplay'
 import {
-  formatDateTime,
   getBrowserTimeZone,
   parseDateTimeLocalInput
 } from '@/utils/format'
@@ -287,7 +299,9 @@ import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import Icon from '@/components/icons/Icon.vue'
 
+const fieldLabelScope = useId()
 const { t } = useI18n()
+const { t: local } = useI18n({ useScope: 'local', messages })
 const appStore = useAppStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 const browserTimeZone = getBrowserTimeZone()
@@ -349,19 +363,12 @@ const copyGeneratedCodes = async () => {
 
 const downloadGeneratedCodes = () => {
   const blob = new Blob([generatedCodesText.value], { type: 'text/plain' })
-  const url = window.URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `redeem-codes-${new Date().toISOString().split('T')[0]}.txt`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  window.URL.revokeObjectURL(url)
+  saveAs(blob, `redeem-codes-${new Date().toISOString().split('T')[0]}.txt`)
 }
 
 const columns = computed<Column[]>(() => [
   { key: 'select', label: '', width: 52 },
-  { key: 'code', label: t('admin.redeem.columns.code'), minWidth: 230, weight: 1.6 },
+  { key: 'code', label: t('admin.redeem.columns.code'), sortable: true, minWidth: 230, weight: 1.6 },
   { key: 'value', label: t('admin.redeem.columns.value'), sortable: true, width: 150 },
   { key: 'status', label: t('admin.redeem.columns.status'), sortable: true, width: 116 },
   { key: 'used_by', label: t('admin.redeem.columns.usedBy'), minWidth: 190, weight: 1.2 },
@@ -378,12 +385,14 @@ const typeOptions = computed(() => [
   { value: 'invitation', label: t('admin.redeem.invitation') }
 ])
 
+function typeLabel(type: AdminRedeemCode['type']) {
+  return type === 'trial' ? local('trial') : t('admin.redeem.types.' + type)
+}
+
 const filterTypeOptions = computed(() => [
   { value: '', label: t('admin.redeem.allTypes') },
-  { value: 'balance', label: t('admin.redeem.balance') },
-  { value: 'concurrency', label: t('admin.redeem.concurrency') },
-  { value: 'subscription', label: t('admin.redeem.subscription') },
-  { value: 'invitation', label: t('admin.redeem.invitation') }
+  ...typeOptions.value,
+  { value: 'trial', label: local('trial') }
 ])
 
 const filterStatusOptions = computed(() => [
@@ -404,8 +413,8 @@ const batchExpiryModeOptions = computed(() => [
   { value: 'custom', label: t('admin.redeem.customExpiry') }
 ])
 
-const continuousList = useInfiniteList<RedeemCode>({
-  fetchPage: fetchListPage,
+const continuousList = useInfiniteList<AdminRedeemCode>({
+  fetchPage: (page, signal) => adminAPI.redeem.list(page, 50, query.value, { signal }),
   keyOf: row => row.id,
   pageSize: 50
 })
@@ -413,10 +422,8 @@ const { items: codes, loading } = continuousList
 const generating = ref(false)
 const batchUpdating = ref(false)
 const searchQuery = ref('')
-const filters = reactive({
-  type: '',
-  status: ''
-})
+const appliedSearch = ref('')
+const filters = reactive<{ type: RedeemCodeFilters['type'] | ''; status: RedeemCodeFilters['status'] | '' }>({ type: '', status: '' })
 const sortState = reactive({
   sort_by: 'id',
   sort_order: 'desc' as 'asc' | 'desc'
@@ -426,7 +433,7 @@ const sortState = reactive({
 const showDeleteDialog = ref(false)
 const showDeleteUnusedDialog = ref(false)
 const showBatchUpdateDialog = ref(false)
-const deletingCode = ref<RedeemCode | null>(null)
+const deletingCode = ref<AdminRedeemCode | null>(null)
 const copiedCode = ref<string | null>(null)
 
 const {
@@ -437,7 +444,7 @@ const {
   deselect,
   clear: clearSelectedCodes,
   toggleVisible
-} = useTableSelection<RedeemCode>({
+} = useTableSelection<AdminRedeemCode>({
   rows: codes,
   getId: (code) => code.id
 })
@@ -486,34 +493,40 @@ watch(
   }
 )
 
-const buildRedeemQueryFilters = () => ({
-  type: (filters.type || undefined) as RedeemCodeType | undefined,
-  status: (filters.status || undefined) as 'used' | 'expired' | 'unused' | 'disabled' | undefined,
-  search: searchQuery.value || undefined,
-  sort_by: sortState.sort_by,
-  sort_order: sortState.sort_order
-})
+const query = computed<RedeemCodeFilters>(() => ({
+  type: filters.type || undefined,
+  status: filters.status || undefined,
+  search: appliedSearch.value || undefined,
+  ...sortState
+}))
 
-async function fetchListPage(page: number, signal: AbortSignal) {
-  try {
-    return await adminAPI.redeem.list(page, 50, buildRedeemQueryFilters(), { signal })
-  } catch (error: unknown) {
-    if (!signal.aborted) appStore.showError(t('admin.redeem.failedToLoad'))
-    throw error
-  }
+function applySearch() {
+  const search = searchQuery.value.trim()
+  if (search === appliedSearch.value) return
+  appliedSearch.value = search
+  resetList()
 }
 
-const loadCodes = async () => {
+// The bulk deletion targets every unused code, regardless of list filters.
+const allUnusedScope = computed(() => query.value.status === 'unused' && !query.value.type && !query.value.search && !searchQuery.value.trim())
+watch(allUnusedScope, allowed => { if (!allowed) showDeleteUnusedDialog.value = false }, { flush: 'sync' })
+
+function resetList() {
   clearSelectedCodes()
-  await continuousList.reset()
+  void continuousList.reset()
 }
 
+const statsRevision = ref(0)
+function loadCodes() {
+  statsRevision.value++
+  resetList()
+}
 
 const handleSort = (key: string, order: 'asc' | 'desc') => {
   sortState.sort_by = key
   sortState.sort_order = order
 
-  loadCodes()
+  resetList()
 }
 
 const toggleSelectRow = (id: number, event: Event) => {
@@ -523,11 +536,6 @@ const toggleSelectRow = (id: number, event: Event) => {
     return
   }
   deselect(id)
-}
-
-const toggleSelectAllVisible = (event: Event) => {
-  const target = event.target as HTMLInputElement
-  toggleVisible(target.checked)
 }
 
 const getRedeemCodeExpiresInDays = () => {
@@ -659,28 +667,28 @@ const copyToClipboard = async (text: string) => {
   }
 }
 
-const handleExportCodes = async () => {
+const exporting = ref(false)
+const exportDisabled = computed(() => exporting.value || loading.value || searchQuery.value.trim() !== appliedSearch.value)
+const exportController = new AbortController()
+onScopeDispose(() => exportController.abort())
+
+async function handleExportCodes() {
+  if (exportDisabled.value) return
+  exporting.value = true
+  const { signal } = exportController
   try {
-    const blob = await adminAPI.redeem.exportCodes(buildRedeemQueryFilters())
-
-    // Create download link
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `redeem-codes-${new Date().toISOString().split('T')[0]}.csv`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
-
+    const blob = await adminAPI.redeem.exportCodes(query.value, signal)
+    if (signal.aborted) return
+    saveAs(blob, `redeem-codes-${new Date().toISOString().split('T')[0]}.csv`)
     appStore.showSuccess(t('admin.redeem.codesExported'))
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToExport'))
-    console.error('Error exporting codes:', error)
+  } catch {
+    if (!signal.aborted) appStore.showError(t('admin.redeem.failedToExport'))
+  } finally {
+    exporting.value = false
   }
 }
 
-const handleDelete = (code: RedeemCode) => {
+const handleDelete = (code: AdminRedeemCode) => {
   deletingCode.value = code
   showDeleteDialog.value = true
 }
@@ -782,7 +790,7 @@ const loadSubscriptionGroups = async () => {
 }
 
 onMounted(() => {
-  loadCodes()
+  resetList()
   loadSubscriptionGroups()
 })
 

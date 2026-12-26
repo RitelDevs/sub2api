@@ -18,10 +18,12 @@ import Pagination from '@/components/common/Pagination.vue'
 import type { PaginatedResponse } from '@/types'
 import AppEditor from './AppEditor.vue'
 import AppIcon from './AppIcon.vue'
+import PersonalGrant from './PersonalGrant.vue'
+import { profileCopy } from '@/i18n/profileTasks'
 import { appLists, appPayload, blank, type OAuthApp as App } from './appForm'
 
 const props = defineProps<{ admin?: boolean }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const stepUp = useStepUp()
 onBeforeUnmount(stepUp.onCancel)
 const base = '/admin/oauth-apps'
@@ -204,7 +206,11 @@ function revoke() {
         <div v-if="busy" role="status" class="skeleton h-28" :aria-label="t('common.loading')" />
         <EmptyState v-else icon="grid" shape="cookie9" tone="violet" :title="t(admin && !selected ? 'apps.empty' : 'apps.emptyGrants')" />
       </div>
-      <div v-if="(!admin || selected) && grants.items.length" class="segmented">
+      <div v-if="!admin && grants.items.length" class="segmented">
+        <PersonalGrant v-for="grant in grants.items" :key="grant.id" :grant="grant" :busy="busy" :cost="spend(grant.app_actual_cost)"
+          @revoke="error = ''; revokeTarget = grant" />
+      </div>
+      <div v-else-if="admin && selected && grants.items.length" class="segmented">
         <article v-for="g in grants.items" :key="g.id" class="grant-row">
           <div class="identity">
             <AppIcon :value="g.icon" />
@@ -224,11 +230,18 @@ function revoke() {
       </div>
       <Pagination v-if="(!admin || selected) && grants.total > pageSize" :page="grants.page" :total="grants.total" :page-size="pageSize"
         :show-page-size-selector="false" @update:page="showGrants(selected, $event)" />
-      <p class="text-sm text-ink-muted">{{ t('apps.retention') }}</p>
+      <p v-if="admin" class="text-sm text-ink-muted">{{ t('apps.retention') }}</p>
+      <details v-else-if="grants.items.length" class="text-sm text-ink-muted">
+        <summary class="w-fit font-semibold">{{ profileCopy(locale).retention }}</summary>
+        <p>{{ t('apps.retention') }}</p>
+      </details>
     </section>
     <ConfirmationPrompt v-if="admin" :confirmation="confirmation" />
     <BaseDialog :show="!!revokeTarget" :title="t('mcp.revokeTitle')" width="narrow" :close-on-escape="!busy" :show-close-button="!busy" @close="closeRevoke">
       <p class="break-words">{{ t('mcp.revokeConfirm', { name: revokeTarget?.name ?? '' }) }}</p>
+      <p v-if="!admin && revokeTarget" class="mt-3 text-sm text-ink-muted [overflow-wrap:anywhere]">
+        <code>{{ revokeTarget.client_id }}<template v-if="revokeTarget.key_last4"> · ****{{ revokeTarget.key_last4 }}</template></code>
+      </p>
       <p v-if="admin && revokeTarget">{{ t('apps.user') }} #{{ revokeTarget.user_id }}</p>
       <p v-if="error" role="alert" class="input-error-text">{{ error }}</p>
       <template #footer>

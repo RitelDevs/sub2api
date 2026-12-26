@@ -165,6 +165,55 @@ export interface CatalogPrice {
   suffix?: string
 }
 
+export function mediaTokenPrices(model: PlazaModel, rate: number, scale: number, display?: PlazaPriceDisplay): CatalogPrice[] {
+  return extraTokenRates(model).map(({ label, value }) => ({
+    label, lines: [{ value: formatPlazaPrice(value * rate, scale, 'credit', display) }]
+  }))
+}
+
+// Keep the two comparable token columns together. Only fall back to media or cache
+// when neither input nor output is priced. A quoted zero is still a price.
+export function previewPrices(model: PlazaModel, prices: CatalogPrice[], rate: number, scale: number, display?: PlazaPriceDisplay) {
+  const primary = prices.slice(0, 2)
+  const cache = prices.slice(2)
+  if (model.pricing?.billing_mode !== 'token' || primary.some(p => p.lines.length)) {
+    return { primary, additional: cache.some(p => p.lines.length) ? cache : [] }
+  }
+  const media = mediaTokenPrices(model, rate, scale, display)
+  const pricedCache = cache.filter(p => p.lines.length)
+  return media.length ? { primary: media, additional: pricedCache } : { primary: pricedCache, additional: [] }
+}
+
+// Choose one coherent quote for the preview, sorting and setup. Preserve server order
+// within each class. Never combine the input of one group with the output of another.
+export function previewOffer(entry: CatalogEntry) {
+  return entry.offers.find(offer => summarizeOffer(offer, 1).length)
+    ?? entry.offers.find(offer => offerMode(offer) === 'expression' || extraTokenRates(offer.model).length)
+    ?? entry.offers[0]
+}
+
+// Only a common positive currency conversion follows this calculation. Compare
+// unrounded rates, within the filtered offers, before formatting any amount.
+export function byTokenPrice(entries: CatalogEntry[], field: 'input_price' | 'output_price') {
+  return entries.map(entry => {
+    let best: PlazaOffer | undefined
+    let price = Infinity
+    for (const offer of entry.offers) {
+      if (offerMode(offer) !== 'token') continue
+      const base = (tokenIntervals(offer.model)[0] ?? offer.model.pricing)?.[field]
+      if (base == null) continue
+      const value = base * offerRate(offer)
+      if (Number.isFinite(value) && value < price) {
+        best = offer
+        price = value
+      }
+    }
+    const result = best && best !== entry.offers[0]
+      ? { ...entry, offers: [best, ...entry.offers.filter(offer => offer !== best)] } : entry
+    return { entry: result, price }
+  }).sort((a, b) => a.price - b.price).map(item => item.entry)
+}
+
 // Keep one group and one context tier throughout a quote. A duration is a
 // pricing condition, not a range between unrelated cache write prices.
 export function summarizeOffer(

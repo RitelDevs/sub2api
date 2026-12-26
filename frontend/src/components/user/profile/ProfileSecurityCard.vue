@@ -1,17 +1,18 @@
 <template>
-  <section class="card card-body">
-    <AppHeading variant="section" class="mb-4">{{ t('profile.securityTitle') }}</AppHeading>
+  <section id="security" tabindex="-1" class="card card-body [overflow-wrap:anywhere]">
+    <AppHeading variant="section" class="mb-3">{{ profileCopy(locale).security }}</AppHeading>
     <div class="segmented">
-      <div class="segmented-row">
+      <button id="password" type="button" class="segmented-row is-interactive font-semibold" aria-haspopup="dialog" @click="changing = true">
         <BrandShape shape="cookie9" tone="primary" :size="44"><Icon name="lock" size="md" aria-hidden="true" /></BrandShape>
-        <strong class="min-w-0 flex-1">{{ t('auth.passwordLabel') }}</strong>
-        <button type="button" class="btn btn-tonal btn-sm" :aria-label="t('profile.changePassword')" @click="changing = true">{{ t('common.edit') }}</button>
-      </div>
+        <span class="min-w-0 flex-1">{{ t('profile.changePassword') }}</span>
+        <Icon name="edit" size="md" aria-hidden="true" />
+      </button>
       <ProfileTotpCard />
       <ProfilePasskeyCard :enabled="passkeyEnabled" />
     </div>
-    <BaseDialog :show="changing" :title="t('profile.changePassword')" width="narrow" @close="changing = false">
-      <ProfilePasswordForm @success="changing = false" />
+    <BaseDialog :show="changing" :title="t('profile.changePassword')" width="narrow"
+      :show-close-button="!saving" :close-on-escape="!saving" @close="!saving && (changing = false)">
+      <ProfilePasswordForm @pending="saving = $event" @success="changing = false" />
     </BaseDialog>
   </section>
 </template>
@@ -26,8 +27,10 @@ import Icon from '@/components/icons/Icon.vue'
 import ProfilePasskeyCard from './ProfilePasskeyCard.vue'
 import ProfilePasswordForm from './ProfilePasswordForm.vue'
 import ProfileTotpCard from './ProfileTotpCard.vue'
+import { profileCopy } from '@/i18n/profileTasks'
 
 defineProps<{ passkeyEnabled: boolean }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const changing = ref(false)
+const saving = ref(false)
 </script>

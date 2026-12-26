@@ -1,11 +1,13 @@
-import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { AdminGroup, GroupPlatform } from '@/types'
+import { useDashboardRequest } from '@/composables/useDashboardRequest'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useTableColumns } from '@/composables/useTableColumns'
 import type { Column } from '@/components/common/types'
+import { formatAdaptiveMoney } from '@/utils/consoleDisplay'
 
 export function useGroupColumns(simple: () => boolean) {
   const { t } = useI18n()
@@ -75,28 +77,46 @@ export function useGroupList(simple: () => boolean) {
 }
 
 export type GroupUsage = Awaited<ReturnType<typeof adminAPI.groups.getUsageSummary>>[number]
-type Capacity = Awaited<ReturnType<typeof adminAPI.groups.getCapacitySummary>>[number]
+export const usageRows = [['today_cost', 'usageToday'], ['yesterday_cost', 'usageYesterday'], ['total_cost', 'usageTotal']] as const
+
+export function formatGroupCost(cost?: number) {
+  if (cost == null || !Number.isFinite(cost)) return null
+  return formatAdaptiveMoney(cost, 'USD', 2, Math.abs(cost) < 0.01 ? 10 : 2)
+}
+
+function byGroup<T extends { group_id: number }>(items: T[]) {
+  return new Map(items.filter(item => Number.isSafeInteger(item?.group_id)).map(item => [item.group_id, item]))
+}
 
 // Both main and expanded rows consume these summaries. Changing column order needs no refetch.
 export function useGroupSummaries(rows: () => AdminGroup[], simple: () => boolean) {
-  const usage = shallowRef(new Map<number, GroupUsage>())
-  const capacity = shallowRef(new Map<number, Capacity>())
-  const loading = ref(false)
-  const failed = ref(false)
-  const revision = ref(0)
-  watch([rows, simple, revision], ([groups, skip], _, cleanup) => {
-    let current = true
-    cleanup(() => { current = false })
-    if (!groups.length || skip) return
-    loading.value = true
-    failed.value = false
-    const fail = () => { if (current) failed.value = true }
-    void adminAPI.groups.getUsageSummary().then(items => {
-      if (current) usage.value = new Map(items.map(row => [row.group_id, row]))
-    }).catch(fail).finally(() => { if (current) loading.value = false })
-    void adminAPI.groups.getCapacitySummary().then(items => {
-      if (current) capacity.value = new Map(items.map(row => [row.group_id, row]))
-    }).catch(fail)
+  const usage = useDashboardRequest(async () => byGroup(await adminAPI.groups.getUsageSummary()))
+  const capacity = useDashboardRequest(async () => byGroup(await adminAPI.groups.getCapacitySummary()))
+  watch([rows, simple], ([groups, skip]) => {
+    if (!groups.length || skip) {
+      usage.reset()
+      capacity.reset()
+      return
+    }
+    void usage.load(true)
+    void capacity.load(true)
   })
-  return { usage, capacity, loading, failed, retry: () => { revision.value++ } }
+  const usageIssue = computed(() => {
+    if (usage.error.value) return 'usageFailed'
+    const totals = usage.data.value
+    // Usage includes every group, even at zero cost. Capacity only covers active groups.
+    const incomplete = totals && rows().some(({ id }) => {
+      const row = totals.get(id)
+      return !row || usageRows.some(([field]) => !Number.isFinite(row[field]))
+    })
+    return incomplete ? 'usageIncomplete' : null
+  })
+  function retry() {
+    if (usageIssue.value) void usage.load(true)
+    if (capacity.error.value) void capacity.load(true)
+  }
+  return {
+    usage: usage.data, usageLoading: usage.loading, usageIssue,
+    capacity: capacity.data, capacityFailed: capacity.error, retry
+  }
 }

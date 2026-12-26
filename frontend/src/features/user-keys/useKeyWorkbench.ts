@@ -2,7 +2,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ApiKey } from '@/types'
 import type { KeyWorkbenchRow } from '@/components/keys/keyWorkbenchTypes'
-import { formatDateTime } from '@/utils/format'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { maskApiKey } from '@/utils/maskApiKey'
 import { connectionStatus, dailyExhausted, isPersonalKey, isSwitchable, managedKeyLabel } from './keyAccess'
 import type { KeyDirectory } from './useKeyDirectory'
@@ -40,7 +40,8 @@ export function useKeyWorkbench(
       get busy() { return busyKeyIds.value.has(key.id) },
       get usagePending() { return pendingUsage.value.has(key.id) },
       get usageLabel() { return amount.value },
-      get expiryLabel() { return key.expires_at ? formatDateTime(key.expires_at) : t('keys.noExpiration') },
+      get lastUsedLabel() { return formatTimestamp(key.last_used_at) || '—' },
+      get expiryLabel() { return key.expires_at ? formatTimestamp(key.expires_at) : t('keys.noExpiration') },
     }
     directoryRows.set(key, row)
     return row

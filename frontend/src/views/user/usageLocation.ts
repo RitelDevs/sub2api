@@ -7,6 +7,14 @@ export const errorCategories = ['auth', 'rate_limit', 'quota', 'invalid_request'
 const first = (v: unknown): string => typeof v === 'string' ? v : ''
 const positive = (v: unknown): number | undefined => /^\d+$/.test(first(v)) && Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined
 export const usageIdFromQuery = (q: LocationQuery) => positive(q.usage_id)
+export const errorIdFromQuery = (q: LocationQuery) => isErrorLocation(q) ? positive(q.error_id) : undefined
+
+export function isErrorDetailChange(next: LocationQuery, previous: LocationQuery) {
+  if (!isErrorLocation(next) || !isErrorLocation(previous) || next.error_id === previous.error_id) return false
+  const withoutId = (query: LocationQuery) => JSON.stringify({ ...query, error_id: undefined })
+  return withoutId(next) === withoutId(previous)
+}
+
 const date = (v: unknown): string => {
   const s = first(v)
   if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(s)) return ''
@@ -28,7 +36,8 @@ export function parseUsageLocation(q: LocationQuery, defaults: {start: string; e
     billing_mode: ['token','per_request','image','video'].includes(first(q.billing_mode)) ? first(q.billing_mode) : null,
   }
   return {
-    usageId: usageIdFromQuery(q),
+    usageId: tab === 'usage' ? usageIdFromQuery(q) : undefined,
+    errorId: errorIdFromQuery(q),
     view: q.view === 'analysis' ? 'analysis' : 'records', tab,
     start: validRange ? start : defaults.start, end: validRange ? end : defaults.end, customRange: validRange,
     page: positive(q.page) ?? 1,
@@ -48,14 +57,14 @@ export function usageLocationQuery(state: ReturnType<typeof parseUsageLocation>)
     sort_by: state.sortBy, sort_order: state.sortOrder,
     api_key_id: state.filters.api_key_id ?? undefined, model: state.filters.model ?? undefined,
   }
-  if (state.tab === 'errors') {
-    if (state.category) q.category = state.category
-    if (state.statusCode) q.status_code = state.statusCode
-  } else {
-    for (const k of ['group_id','request_type','native_compaction_v2','billing_type','billing_mode'] as const) {
-      const v = state.filters[k]
-      if (v != null) q[k] = String(v)
-    }
+  // Keep each view’s filters through reload and history. Only the active list
+  // consumes its own fields (see usageParams and errorParams).
+  if (state.tab === 'errors') q.error_id = state.errorId
+  if (state.category) q.category = state.category
+  if (state.statusCode) q.status_code = state.statusCode
+  for (const k of ['group_id','request_type','native_compaction_v2','billing_type','billing_mode'] as const) {
+    const v = state.filters[k]
+    if (v != null) q[k] = String(v)
   }
   return q
 }

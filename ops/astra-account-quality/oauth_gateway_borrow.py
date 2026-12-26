@@ -495,6 +495,9 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
     if skip_reason:
         result.update(state='inconclusive', action='preserve', total=0, correct=0,
                       checked_at=candy.utcnow(), skipped=skip_reason)
+        baseline = result['baseline_policy'].get('quality_candy')
+        if skip_reason == 'already_degraded' and isinstance(baseline, dict) and baseline.get('state') == 'healthy':
+            result['model_conflict'] = True
         return result
     target = 4 if initial or bootstrap else 1
     probe_fn = probe_fn or candy.probe
@@ -534,6 +537,13 @@ def assess_model(account, model, *, initial, reasoning, expected_answer, run_id,
     if complete:
         result['state'] = ('healthy' if result['correct'] >= 3 else 'degraded') if target == 4 else result['samples'][0]['class']
         result['action'] = 'reconcile' if target == 4 else 'unchanged'
+    if model == candy.ASTRA_CANDY_MODEL and expected_answer == candy.SOL_LOW_ANSWER:
+        # Keep raw sample classes and the 3/4 contract. Never credit an outage as a correct answer.
+        negative = [s for s in result['samples'] if s['class'] == 'degraded']
+        overloads = sum(bool(s.get('overload_wrong_answer')) for s in negative)
+        result.update(overloads=overloads, wrong_answers=len(negative) - overloads)
+        if (complete and target == 4 and result['correct'] < 3 <= result['correct'] + overloads):
+            result.update(state='inconclusive', action='preserve', stopped='overload_review')
     return result
 
 
@@ -578,7 +588,7 @@ def initial_configuration(account):
         'model_mapping': (account.get('credentials') or {}).get('model_mapping')}
 
 
-def apply_account(account, results, key, backup_dir):
+def apply_account(account, results, key, backup_dir, *, restore_check=None):
     account_id = account['id']
     current = candy.legacy.admin('GET', f'/admin/accounts/{account_id}', key)
     if any(result.get('limited_audio') and not limited_gate_unchanged(account, current, result['baseline_recovery'])
@@ -603,6 +613,11 @@ def apply_account(account, results, key, backup_dir):
         return {'id': account_id, 'applied': False, 'skipped': 'initial_defaults_pending'}
     if pending and initial_configuration(current) != initial_configuration(account):
         return {'id': account_id, 'applied': False, 'skipped': 'initial_configuration_changed_during_probe'}
+    if restore_check:
+        blocked = restore_check(current)
+        if blocked:
+            return {'id': account_id, 'applied': False, 'skipped': 'restore_preflight',
+                    'error': blocked['skipped'], 'isolation': blocked}
     candy.legacy.save_private(backup_dir / f'account-{account_id}.borrow-before.json', current)
     if pending:
         # Ready is a completed defaults barrier, not a permanent freeze on user
@@ -836,6 +851,12 @@ def compact(summary):
         'accounts': len({r['id'] for r in results}), 'probes': sum(r['total'] for r in results),
         'quality_mode': QUALITY_MODE,
         'probe_skipped': dict(Counter(r['skipped'] for r in results if r.get('skipped'))),
+        'overloads': sum(r.get('overloads', 0) for r in results),
+        'wrong_answers': sum(r.get('wrong_answers', 0) for r in results),
+        'model_conflict': [r['id'] for r in results if r.get('model_conflict')],
+        'overload_review': [r['id'] for r in results if r.get('stopped') == 'overload_review'],
+        'sampled_inconclusive': sum(r['state'] == 'inconclusive' and r['total'] > 0 for r in results),
+        'isolation_changed': sum(bool(c.get('isolation', {}).get('applied')) for c in summary.get('changes', [])),
         'models': {model: {state: sum(r['model'] == model and r['state'] == state for r in results)
             for state in ('healthy', 'degraded', 'inconclusive')} for model in models},
         'changed': sum(bool(c.get('applied')) for c in summary.get('changes', [])),
@@ -993,23 +1014,33 @@ def run_borrow(*, state_dir, initial=False, apply=False, account_ids=(), reasoni
             return out
         def apply_fresh(account, results):
             limited = results[0].get('limited_audio')
+            change = {'id': account['id']}
             try:
-                if limited and results[0]['state'] == 'inconclusive':
+                if isolation and astra_candy and results[0]['state'] == 'healthy':
+                    def validate_restore(current):
+                        return isolator.check_restore(account, current, key, state_dir, results[0])
+                    change = apply_account(account, results, key, run_dir, restore_check=validate_restore)
+                elif limited and results[0]['state'] == 'inconclusive':
                     change = {'id': account['id'], 'applied': False,
                               'skipped': results[0].get('skipped') or 'incomplete_probe_set'}
                 else:
                     change = apply_account(account, results, key, run_dir)
-                if isolation and (not limited or change.get('applied') or change.get('skipped') == 'unchanged'):
-                    # Also reconcile an existing classification after an inconclusive
-                    # probe; failed probes must never return a degraded account to service.
-                    change['isolation'] = isolator.reconcile_account(account['id'], key, state_dir, run_dir)
+                should_check = not limited or change.get('applied') or change.get('skipped') == 'unchanged'
+                if isolation and should_check and not change.get('error'):
+                    # Reconcile existing degradation even on skips. Only fresh proof can release an account.
+                    options = {}
+                    if astra_candy:
+                        options['observed'] = account
+                        options['restore_result'] = results[0] if change.get('applied') else {}
+                    change['isolation'] = isolator.reconcile_account(account['id'], key, state_dir, run_dir, **options)
                     if change['isolation'].get('skipped') in (
                             'concurrent_account_change', 'isolation_marker_conflict',
-                            'isolation_membership_changed', 'isolation_groups_unavailable'):
+                            'isolation_membership_changed', 'isolation_groups_unavailable',
+                            'isolation_restore_needs_confirmation'):
                         change['error'] = change['isolation']['skipped']
-
             except Exception as exc:
-                change = {'id': account['id'], 'error': type(exc).__name__}
+                # A later group failure must not erase a confirmed policy receipt.
+                change['error'] = type(exc).__name__
             summary['changes'].append(change)
             verified = not change.get('error') and (
                 change.get('applied') or change.get('skipped') == 'unchanged')

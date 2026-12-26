@@ -106,9 +106,12 @@ func (s *replyScript) Do(req *http.Request, _ string, id int64, _ int) (*http.Re
 	if step.prefix == "429" || step.prefix == "ambiguous_429" {
 		msg := `{"error":{"code":"route_rate_limit_exceeded","type":"rate_limit_error","message":"Rate limit exceeded"}}`
 		if step.prefix == "ambiguous_429" {
-			msg = `{"error":{"type":"rate_limit_error"}}`
+			msg = `{"error":{"type":"unexpected_error","message":"unexpected upstream response"}}`
 		}
 		return poolCapacityResponse(429, "application/json", msg, ""), nil
+	}
+	if step.prefix == "401" {
+		return poolCapacityResponse(401, "application/json", `{"error":{"type":"invalid_api_key","message":"invalid api key"}}`, ""), nil
 	}
 	if step.prefix == "nested" {
 		if !service.TakeNestedResponsesRetry(req.Context()) {
@@ -119,6 +122,9 @@ func (s *replyScript) Do(req *http.Request, _ string, id int64, _ int) (*http.Re
 	}
 	if step.prefix == "overloaded" {
 		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"server_error","message":"temporarily unavailable"}}`))}, nil
+	}
+	if step.prefix == "503_account" {
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"server_error","code":"deactivated_workspace","message":"workspace unavailable"}}`))}, nil
 	}
 	closed := make(chan struct{})
 	wait := func(d time.Duration) bool {
@@ -204,13 +210,15 @@ func TestResponsesLongStreamRetry(t *testing.T) {
 		wantUsage     int
 		wantUnknown   bool
 		wantAnswer    bool
+		wantAccounts  []int64
 	}{
 		{name: "nested_then_reset", proof: "ok", steps: []replyAttempt{{prefix: "nested"}, success}, wantCalls: 2, wantUnknown: true},
 		{name: "two_rejections", steps: []replyAttempt{{prefix: "429"}, {prefix: "429"}, success}, wantCalls: 3, wantUsage: 1, wantAnswer: true},
 		{name: "route_then_failed_recovery", proof: "ok", steps: []replyAttempt{{prefix: "429"}, reset, quick, success}, wantCalls: 3, wantUnknown: true},
 		{name: "route_before_work", steps: []replyAttempt{{prefix: "429"}, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
-		{name: "ambiguous_429", steps: []replyAttempt{{prefix: "ambiguous_429"}, success}, wantCalls: 1, wantUnknown: true, wantJSON: true},
-		{name: "reset_then_reject", proof: "ok", steps: []replyAttempt{reset, {prefix: "429"}, success}, wantCalls: 2, wantUnknown: true},
+		{name: "ambiguous_429_failover", apiAccount: true, secondAccount: true, steps: []replyAttempt{{prefix: "ambiguous_429"}, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
+		{name: "401_failover", secondAccount: true, steps: []replyAttempt{{prefix: "401"}, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
+		{name: "reset_then_reject_then_success", proof: "ok", steps: []replyAttempt{reset, {prefix: "429"}, success}, wantCalls: 3, wantUsage: 1, wantAnswer: true},
 		{name: "baseline4", disabled: true, steps: []replyAttempt{reset}, cancelAt: 4, wantCalls: 4},
 		{name: "baseline8", disabled: true, steps: []replyAttempt{reset}, wantCalls: 8},
 		{name: "unknown", steps: []replyAttempt{reset, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
@@ -219,7 +227,7 @@ func TestResponsesLongStreamRetry(t *testing.T) {
 		{name: "staged", steps: []replyAttempt{{`data: {"type":"response.created","response":{"id":"resp_unfinished"}}` + "\n\n" + replyHeartbeat, long, io.ErrUnexpectedEOF}}, wantCalls: 2, wantUnknown: true},
 		{name: "other_key", otherKey: true, steps: []replyAttempt{reset, success}, wantCalls: 2, wantAnswer: true, wantUsage: 1},
 		{name: "uncertain_short", steps: []replyAttempt{quick, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
-		{name: "verified_twice", proof: "ok", steps: []replyAttempt{reset, reset, success}, wantCalls: 2, wantUnknown: true},
+		{name: "two_200_eof_stops", proof: "ok", steps: []replyAttempt{reset, reset, success}, wantCalls: 2, wantUnknown: true},
 		{name: "verified_mixed", proof: "ok", steps: []replyAttempt{reset, {replyHeartbeat, 771 * time.Second, io.ErrUnexpectedEOF}, success}, wantCalls: 2, wantUnknown: true},
 		{name: "outer_to_inner", proof: "ok", steps: []replyAttempt{clean, quick, success}, wantCalls: 2, wantUnknown: true},
 		{name: "inner_to_outer", proof: "ok", steps: []replyAttempt{quick, clean, success}, wantCalls: 2, wantUnknown: true},
@@ -232,7 +240,9 @@ func TestResponsesLongStreamRetry(t *testing.T) {
 		{name: "stale_same_id", proof: "old_dispatch", steps: []replyAttempt{reset, success}, wantCalls: 1, wantUnknown: true},
 		{name: "no_trace", steps: []replyAttempt{{prefix: "before_headers"}, success}, wantCalls: 1, wantUnknown: true, wantJSON: true},
 		{name: "written_no_headers", steps: []replyAttempt{{prefix: "posted"}, success}, wantCalls: 1, wantUnknown: true, wantJSON: true},
-		{name: "503_unknown", steps: []replyAttempt{{prefix: "overloaded"}, success}, wantCalls: 1, wantUnknown: true, wantJSON: true},
+		{name: "503_transient_success", steps: []replyAttempt{{prefix: "overloaded"}, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
+		{name: "503_failover", secondAccount: true, steps: []replyAttempt{{prefix: "503_account"}, success}, wantCalls: 2, wantUsage: 1, wantAnswer: true},
+		{name: "503_then_eof_recovery", secondAccount: true, steps: []replyAttempt{{prefix: "503_account"}, reset, success}, wantCalls: 3, wantUsage: 1, wantAnswer: true, wantAccounts: []int64{1, 2, 2}},
 		{name: "dead_reader", proof: "ok", writeFailed: true, steps: []replyAttempt{reset, success}, wantCalls: 1, noLookup: true},
 		{name: "canceled", proof: "ok", cancelAt: 1, steps: []replyAttempt{reset, success}, wantCalls: 1, noLookup: true},
 		{name: "proof_race", proof: "cancel", steps: []replyAttempt{reset, success}, wantCalls: 1},
@@ -313,7 +323,9 @@ func TestResponsesLongStreamRetry(t *testing.T) {
 				t.Logf("accounts=%v starts=%v elapsed=%s status=%d usage=%d answers=%d unknown=%t",
 					upstream.accounts, upstream.starts, time.Since(upstream.start), c.Writer.Status(), len(rows), deltas, unknown)
 				require.Len(t, upstream.accounts, tc.wantCalls)
-				if tc.secondAccount {
+				if len(tc.wantAccounts) > 0 {
+					require.Equal(t, tc.wantAccounts, upstream.accounts)
+				} else if tc.secondAccount {
 					require.Equal(t, []int64{1, 2}, upstream.accounts)
 				} else {
 					for _, id := range upstream.accounts {

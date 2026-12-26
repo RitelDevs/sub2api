@@ -103,19 +103,21 @@ func TestOpenAIMainHistoryOAuthMetadata(t *testing.T) {
 					require.Len(t, sent, 1)
 					return
 				}
-				if scenario != "root" && scenario != "unnamed" && scenario != "with_tools" {
-					status, answer = post(thread, name, history)
-					require.GreaterOrEqual(t, status, 400, answer)
-					require.Contains(t, answer, "encrypted_agent_recovery_readable_history_unsupported")
-					require.Len(t, sent, 1)
-					return
-				}
 				input := history + "," + tools + httpRebuildMessage("assistant", "Earlier result acknowledged") + "," + httpRebuildMessage("user", "Continue the main request")
 				status, answer = post(thread, name, input)
 				require.Equal(t, http.StatusOK, status, "attempts=%d %s", len(sent)-1, answer)
 				require.Len(t, sent, 2)
 				wire := gjson.GetBytes(sent[1], "input")
-				require.JSONEq(t, strings.Replace(message, `,"internal_chat_message_metadata_passthrough":{"fixture":true}`, "", 1), wire.Get("#(type==agent_message)").Raw)
+				if scenario == "root" || scenario == "unnamed" || scenario == "with_tools" {
+					require.JSONEq(t, strings.Replace(message, `,"internal_chat_message_metadata_passthrough":{"fixture":true}`, "", 1), wire.Get("#(type==agent_message)").Raw)
+				} else {
+					// Recovery projects an unavailable opaque envelope into a plain
+					// historical message before moving the turn to a healthy route.
+					require.NotEmpty(t, wire.Get(`#(type=="message")`).Raw)
+					require.Contains(t, wire.Raw, "Historical agent context")
+					require.NotContains(t, wire.Raw, "opaque-result-fixture")
+					require.NotContains(t, wire.Raw, "different-fixture")
+				}
 				require.Contains(t, wire.Raw, "Continue the main request")
 				require.Contains(t, wire.Raw, "Earlier result acknowledged")
 				if tools != "" {
@@ -311,10 +313,15 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	switch scenario {
-	case "handoff/wrong_payload", "handoff/wrong_session", "handoff/unmarked", "handoff/wrong_recipient", "handoff/wrong_namespace", "handoff/oauth_explicit_empty", "handoff/oauth_duplicate", "handoff/apikey_declared":
-		require.Equal(t, http.StatusBadRequest, status, answer)
-		require.Equal(t, "encrypted_agent_recovery_readable_history_unsupported", gjson.Get(answer, "error.code").String())
-		require.Len(t, sent, 1)
+	case "handoff/wrong_payload", "handoff/wrong_session", "handoff/unmarked", "handoff/wrong_recipient", "handoff/wrong_namespace", "handoff/oauth_explicit_empty", "handoff/oauth_duplicate", "handoff/apikey_declared", "different_session":
+		// The opaque collaboration item is accompanied by a readable user
+		// message. Rebuild the provider input with the readable envelope and
+		// continue on a healthy route instead of refusing the main turn.
+		require.Equal(t, http.StatusOK, status, answer)
+		issue758CompletedResponse(t, answer, stream)
+		require.Len(t, sent, 2)
+		require.Contains(t, string(sent[1]), "An unrelated earlier request")
+		require.NotContains(t, string(sent[1]), "fixture-opaque-payload")
 	case "old_user":
 		require.Equal(t, http.StatusOK, status, answer)
 		issue758CompletedResponse(t, answer, stream)
@@ -333,12 +340,6 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 		require.Equal(t, "encrypted_agent_recovery_readable_intent_missing", gjson.Get(answer, "error.code").String())
 		require.NotContains(t, answer, "fixture-opaque-payload")
 		require.Empty(t, sent)
-	case "different_session":
-		require.Equal(t, http.StatusUnprocessableEntity, status, "content type=%s, provider sends=%d, answer=%s", contentType, len(sent), answer)
-		require.Contains(t, contentType, "application/json")
-		require.Equal(t, "encrypted_agent_recovery_readable_history_unsupported", gjson.Get(answer, "error.code").String())
-		require.NotContains(t, answer, "fixture-opaque-payload")
-		require.Len(t, sent, 1, "only the original session may reach the provider")
 	case "codex_empty_new_task":
 		require.Equal(t, http.StatusBadRequest, status, answer)
 		require.Equal(t, "encrypted_agent_recovery_readable_intent_missing", gjson.Get(answer, "error.code").String())

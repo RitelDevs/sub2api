@@ -135,9 +135,18 @@ func TestOpenAI409OmitHistoryHTTP(t *testing.T) {
 					require.Contains(t, answer.Body.String(), "encrypted_agent_recovery_"+reason)
 					require.NotEmpty(t, answer.Header().Get("Retry-After"))
 					require.Len(t, bodies, 1)
-				case "current_task", "rate_limited_current_task", "overloaded_current_task":
+				case "current_task":
 					require.Equal(t, http.StatusUnprocessableEntity, answer.Code, answer.Body.String())
 					require.Contains(t, answer.Body.String(), "readable_intent_missing")
+					require.Len(t, bodies, 1)
+				case "rate_limited_current_task", "overloaded_current_task":
+					status, reason := http.StatusTooManyRequests, "owner_rate_limited"
+					if overloaded {
+						status, reason = http.StatusServiceUnavailable, "owner_overloaded"
+					}
+					require.Equal(t, status, answer.Code, answer.Body.String())
+					require.Contains(t, answer.Body.String(), "encrypted_agent_recovery_"+reason)
+					require.NotEmpty(t, answer.Header().Get("Retry-After"))
 					require.Len(t, bodies, 1)
 				case "no_accounts", "rate_limited_no_accounts", "overloaded_no_accounts":
 					require.GreaterOrEqual(t, answer.Code, 400)

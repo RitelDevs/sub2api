@@ -108,6 +108,23 @@ func (b *responsesReplayBudget) grant() bool {
 	return b.authorized
 }
 
+// A non-200 response never entered a long-lived Responses stream. Return the
+// reservation made before dispatch so the original account failover policy can
+// continue without spending the 200-stream recovery budget.
+func (b *responsesReplayBudget) releaseNonStreamAttempt() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.used == 0 {
+		return
+	}
+	b.used--
+	b.authorized = true
+	b.active = nil
+	if b.used == 0 {
+		b.admission = true
+	}
+}
+
 // Called only after existing TLS / proxy rules independently prove no send.
 func TakeNestedResponsesRetry(ctx context.Context) bool {
 	b, _ := ctx.Value(replayKey{}).(*responsesReplayBudget)
@@ -171,6 +188,9 @@ func (s *OpenAIGatewayService) dispatchResponsesHTTP(c *gin.Context, req *http.R
 	}
 
 	resp, err := send(req)
+	if resp != nil && resp.StatusCode != http.StatusOK {
+		b.releaseNonStreamAttempt()
+	}
 	if err != nil && resp == nil && req.GetBody != nil && tr.DefinitelyUnsent() && !d.consumed.Load() && !openAIUpstreamRequestMayHaveReachedUpstreamViaPlugin(err) && !OpenAIHeaderWaitDisconnected(c) {
 		b.grant()
 	}

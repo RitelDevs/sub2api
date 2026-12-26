@@ -705,6 +705,21 @@ describe('UseKeyModal connection interactions', () => {
     expect(wrapper.text()).not.toContain('keys.ccSwitchNotInstalled')
   })
 
+  it('copies the same System One JSON as a single argument in CMD, Unix and PowerShell', async () => {
+    const wrapper = render('typesafe')
+    const sample = JSON.parse(code(wrapper)[0].split("--data '")[1].slice(0, -1))
+    expect(sample).toMatchObject({ model: 'jev-latest', state: 'Text to evaluate', questions: { safety: { type: 'noul' } } })
+    await wrapper.findAll('button').find(b => b.text().trim() === 'Windows CMD')!.trigger('click')
+    await wrapper.get('[data-testid=copy-step-0]').trigger('click')
+    const command = copyToClipboardMock.mock.lastCall?.[0] as string
+    // A single double-quoted CMD argument, with each inner quote escaped for curl.exe.
+    const argument = command.match(/--data "((?:[^"\\]|\\")*)"$/)?.[1]
+    expect(argument).toBeDefined()
+    expect(JSON.parse(argument!.replace(/\\"/g, '"'))).toEqual(sample)
+    await wrapper.findAll('button').find(b => b.text().trim() === 'PowerShell')!.trigger('click')
+    expect(JSON.parse(code(wrapper)[0].split("@'\n")[1].split("\n'@")[0])).toEqual(sample)
+  })
+
   it('retains SystemOne without fetching models or offering CCS apps', () => {
     const wrapper = render('typesafe')
     expect(fetchMock).not.toHaveBeenCalled()
@@ -766,6 +781,47 @@ describe('UseKeyModal Magpie import', () => {
     expect(disposition).toBe('_blank')
     expect(features).toBe('noopener,noreferrer')
   })
+  it.each(['magpie', 'ccswitch'])('keeps %s retryable without reporting success or dispatching twice on double-click', async tool => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+      .mockImplementationOnce(() => { throw new Error(record.key) })
+    const now = vi.spyOn(performance, 'now').mockReturnValue(2000)
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get(`[data-testid=setup-mode-${tool}]`).trigger('click')
+    const button = tool === 'magpie' ? wrapper.get('[data-testid=connection-magpie]') : importButton(wrapper)
+    await button.trigger('click')
+    expect(wrapper.get('[role=alert]').text()).not.toContain(record.key)
+    await button.trigger('click')
+    await button.trigger('click')
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid=import-follow-up]').text()).toContain(tool === 'magpie' ? 'Magpie' : 'CC Switch')
+    now.mockReturnValue(3000)
+    await button.trigger('click')
+    expect(open).toHaveBeenCalledTimes(3)
+    expect(open.mock.calls[1]).toEqual(open.mock.calls[2])
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    expect(wrapper.find('[data-testid=import-follow-up]').exists()).toBe(false)
+  })
+
+  it('copies only public selectors to continue on desktop from a phone', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)')
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = render('openai', { initialClient: 'codex', initialModel: 'gpt-6-astra' })
+    await flushPromises()
+    for (const tool of ['magpie', 'ccswitch']) {
+      await wrapper.get(`[data-testid=setup-mode-${tool}]`).trigger('click')
+      await wrapper.get('[data-testid=copy-desktop-link]').trigger('click')
+      const link = new URL(copyToClipboardMock.mock.lastCall?.[0])
+      expect(link.origin).toBe(window.location.origin)
+      expect(link.pathname).toBe('/connect')
+      expect(Object.fromEntries(link.searchParams)).toEqual({ key: '8', client: 'codex', tool, model: 'gpt-6-astra' })
+      expect(link.href).not.toContain(record.key)
+      expect(link.hash).toBe('')
+    }
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('remains available independently of the CC Switch visibility setting', async () => {
     const wrapper = render('openai', { publicSettings: { hide_ccs_import_button: true } })
     await flushPromises()

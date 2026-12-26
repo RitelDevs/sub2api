@@ -57,7 +57,7 @@
                 {{ key.name }} · {{ key.group?.name || t('connectHub.noGroup') }}{{ isAvailable(key) ? '' : ` — ${t('connectHub.unavailable')}` }}
               </option>
             </select>
-            <button v-if="selectedKey && (client !== 'ccswitch' || modelHint)" type="button" class="btn btn-primary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">
+            <button v-if="selectedKey && (client !== 'ccswitch' || modelHint || onPhone)" type="button" class="btn btn-primary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">
               {{ t('connectHub.manual') }}
             </button>
           </div>
@@ -74,14 +74,23 @@
             </RouterLink>
           </template>
           <p v-if="selectedKey && (selectedKey.group_ids?.length || 0) > 1" class="text-ink-muted">{{ t('connectHub.multiGroup', { group: selectedKey.group?.name }) }}</p>
-          <template v-if="selectedKey && client === 'ccswitch' && !modelHint">
+          <template v-if="selectedKey && client === 'ccswitch' && !modelHint && !onPhone">
             <SegmentedControl v-if="selectedKey.group?.platform === 'antigravity' && !selectedKey.group.claude_code_only" v-model="ccClient" :options="ccClients" :label="t('connectHub.importClient')" />
-            <p>{{ kc.importConsent }}</p>
+            <div v-if="quickStatus" class="flex flex-wrap items-center gap-2">
+              <span v-if="checking" role="status">{{ quickStatus }}</span>
+              <template v-else>
+                <span role="alert" class="input-error-text">{{ quickStatus }}</span>
+                <button type="button" class="btn btn-secondary btn-sm" data-testid="models-retry" @click="retryQuick">{{ kc.modelsRetry }}</button>
+              </template>
+            </div>
+            <p v-else class="flex items-center gap-2"><Icon name="shield" size="sm" aria-hidden="true" />{{ kc.importConsent }}</p>
             <div class="flex flex-wrap gap-2">
-              <button type="button" class="btn btn-primary" data-testid="connect-import" @click="importKey">{{ t('connectHub.import') }}</button>
+              <button type="button" class="btn btn-primary" data-testid="connect-import" :disabled="!!quickStatus" @click="importKey">{{ attempt ? kc.retryImport : t('connectHub.import') }}</button>
               <button type="button" class="btn btn-secondary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">{{ t('connectHub.manualFallback') }}</button>
             </div>
-            <p v-if="importAttempted" role="status" data-testid="connect-import-help">{{ t('connectHub.importHelp') }}</p>
+            <p v-if="attempt" :role="attempt.failed ? 'alert' : 'status'" :class="{ 'input-error-text': attempt.failed }" data-testid="connect-import-help">
+              {{ attempt.failed ? t('keys.ccSwitchNotInstalled') : kc.ccsFollowUp }}
+            </p>
           </template>
         </template>
         <ConnectInstall v-if="hasAvailable" :key="client" :client="client" />
@@ -90,7 +99,7 @@
     <UseKeyModal v-if="showManual && selectedKey && settings" show
       :api-key="selectedKey.key" :key-record="selectedKey" :public-settings="settings" :base-url="settings.api_base_url || origin" :site-name="settings.site_name"
       :platform="selectedKey.group?.platform || null" :allow-messages-dispatch="selectedKey.group?.allow_messages_dispatch"
-      :initial-client="initialClient" :initial-model="modelHint" :prefer-import="client === 'ccswitch'" @close="showManual = false" />
+      :initial-client="initialClient" :initial-model="modelHint" :prefer-import="preferSwitch" @close="showManual = false" />
   </AppLayout>
 </template>
 
@@ -119,8 +128,10 @@ import {
   isSetupTool, readGroupHint, readModelHint, suggestedKey, supportsConnectClient, type Application, type ConnectClient,
 } from '@/data/connectHub'
 import { redactManagedKey } from '@/features/user-keys/keyAccess'
-import { buildCcSwitchImportDeeplink, CC_SWITCH_USAGE_SCRIPT, type CcSwitchClientType } from '@/utils/ccswitchImport'
-import { resolveSiteProviderName } from '@/utils/codexQuickConfig'
+import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, type CcSwitchClientType } from '@/utils/ccswitchImport'
+import { setupModelContext, useSetupCatalog } from '@/components/keys/useSetupCatalog'
+import { useToolImport } from '@/components/keys/useToolImport'
+import { needsDesktopLink } from '@/data/setupTools'
 
 const { t } = useI18n()
 const kc = useKeyConnectionCopy()
@@ -133,6 +144,9 @@ const origin = window.location.origin
 const keys = shallowRef<ApiKey[]>([])
 const settings = shallowRef<PublicSettings | null>(null)
 const client = ref<ConnectClient>()
+const onPhone = needsDesktopLink()
+const preferSwitch = computed(() => client.value === 'ccswitch' ||
+  (route.query.tool === 'ccswitch' && route.query.client === client.value && showSwitch.value))
 const more = ref<HTMLDetailsElement>()
 const setup = ref<HTMLElement>()
 const createLink = computed(() => ({
@@ -167,7 +181,6 @@ const initialClient = computed(() => {
   if (client.value === 'ccswitch' && group?.platform === 'antigravity' && !group.claude_code_only) return ccClient.value
   return firstManualClient(group)
 })
-const importAttempted = ref(false)
 const search = ref('')
 const searched = ref('')
 const missingReturnKey = ref(false)
@@ -205,7 +218,6 @@ async function loadKeys() {
   loading.value = true
   error.value = false
   showManual.value = false
-  importAttempted.value = false
   try {
     const configuration = settings.value ?? authAPI.getPublicSettings().catch(() => null)
     const result = await keysAPI.list(page.value, pageSize, { search: searched.value, group_id: groupHint.value }, { signal })
@@ -242,12 +254,10 @@ async function loadKeys() {
 
 watch([client, selectedKeyId], () => {
   showManual.value = false
-  importAttempted.value = false
   ccClient.value = 'claude'
   if (selectedKeyId.value) missingReturnKey.value = false
 })
-watch(ccClient, () => { importAttempted.value = false })
-watch([authorized, () => auth.user?.id, () => auth.sessionIdentity, () => route.query.key, () => route.query.client, groupHint, modelHint],
+watch([authorized, () => auth.user?.id, () => auth.sessionIdentity, () => route.query.key, () => route.query.client, groupHint, modelHint, () => route.query.tool],
   ([ready, , , rawId, requested], previous) => {
     controller?.abort()
     keys.value = []
@@ -255,7 +265,6 @@ watch([authorized, () => auth.user?.id, () => auth.sessionIdentity, () => route.
     pinnedId.value = null
     selectedKeyId.value = null
     showManual.value = false
-    importAttempted.value = false
     page.value = 1
     search.value = ''
     searched.value = ''
@@ -274,19 +283,39 @@ onUnmounted(() => controller?.abort())
 function openManual() {
   if (selectedKey.value && isAvailable(selectedKey.value)) showManual.value = true
 }
+// Prepare the selected key before the click. Custom protocols must launch during
+// the user gesture, and a previous key's model catalog must never be reused.
+const { state, models, reload: retryQuick } = useSetupCatalog(() => {
+  const key = selectedKey.value
+  if (onPhone || client.value !== 'ccswitch' || !showSwitch.value || modelHint.value || !key?.group) return
+  return { baseUrl: settings.value?.api_base_url || origin, apiKey: key.key, id: key.id, platform: key.group.platform }
+})
+const quickContext = computed(() => setupModelContext(selectedKey.value, models.value))
+const quickProfile = computed(() => {
+  const platform = selectedKey.value?.group?.platform
+  if (state.value !== 'ready' || !platform) return
+  const app = initialClient.value === 'grok' ? 'grokbuild' : initialClient.value
+  return getCcSwitchApplicationProfiles(platform, settings.value?.ccs_import_config, quickContext.value)
+    .find(profile => profile.app === app)
+})
+const checking = computed(() => state.value === 'idle' || state.value === 'loading')
+const quickStatus = computed(() => {
+  if (checking.value) return kc.value.modelsLoading
+  if (state.value === 'error') return kc.value.modelsError
+  if (quickProfile.value?.unavailableReason === 'protocol') return kc.value.protocolUnavailable
+  if (!quickProfile.value?.modelOptions?.length || quickProfile.value.unavailableReason) return kc.value.modelsUnavailable
+  return ''
+})
+const { attempt, launch } = useToolImport([selectedKey, initialClient, client, state])
 function importKey() {
   const key = selectedKey.value
-  if (modelHint.value || !key || !settings.value || !isAvailable(key) || client.value !== 'ccswitch' || !showSwitch.value) return
-  importAttempted.value = true
-  try {
-    const deeplink = buildCcSwitchImportDeeplink({
-      baseUrl: settings.value.api_base_url || origin, platform: key.group?.platform,
-      clientType: key.group?.platform === 'gemini' ? 'gemini' : ccClient.value,
-      providerName: resolveSiteProviderName(settings.value.site_name), apiKey: key.key,
-      usageScript: CC_SWITCH_USAGE_SCRIPT
-    })
-    window.open(deeplink, '_self')
-  } catch { /* Keep the manual fallback and help visible. */ }
+  const profile = quickProfile.value
+  const site = settings.value
+  if (quickStatus.value || !profile || !key || !site || !isAvailable(key) || client.value !== 'ccswitch' || !showSwitch.value || modelHint.value) return
+  launch('ccswitch', profile.id, () => buildCcSwitchImportDeeplink({
+    baseUrl: site.api_base_url || origin, platform: key.group?.platform, profile, settings: site.ccs_import_config,
+    context: quickContext.value, providerName: 'Ritel.SI API', apiKey: key.key, keyName: key.name, userId: key.user_id
+  }))
 }
 </script>
 

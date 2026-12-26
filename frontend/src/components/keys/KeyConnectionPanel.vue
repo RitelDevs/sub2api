@@ -62,20 +62,20 @@
           </template>
         </SegmentedControl>
         <div v-if="!modelMismatch && (selectedCcsProfiles.length || showMagpieImport)" v-show="mode !== 'manual'" class="connection" data-testid="selected-application-import">
-          <ToolSetupSteps v-if="showMagpieImport" v-show="mode === 'magpie'" tool="magpie" :app="activeApplication" :model="nativeClaude ? verifiedModel : selectedModel">
+          <ToolSetupSteps v-if="showMagpieImport" :desktop-link="mode === 'magpie' ? desktopLink : undefined" v-show="mode === 'magpie'" tool="magpie" :attempted="attempt?.tool === 'magpie' && !attempt.failed" :app="activeApplication" :model="nativeClaude ? verifiedModel : selectedModel">
             <button type="button" class="btn btn-secondary" :disabled="!canImportMagpie" data-testid="magpie-copy-key" @click="copyForMagpie(apiKey)">
               <Icon :name="copied ? 'check' : 'clipboard'" size="sm" aria-hidden="true" />{{ copied ? t('keys.useKeyModal.copied') : kc.copySecret }}
             </button>
-            <button type="button" class="btn btn-primary magpie-import" :aria-label="kc.magpieImport" :disabled="!canImportMagpie" data-testid="connection-magpie" @click="importMagpie">
-              <span class="long-label">{{ kc.magpieImport }}</span><span class="short-label">{{ kc.importShort }}</span><Icon name="externalLink" size="sm" aria-hidden="true" />
+            <button type="button" class="btn btn-primary magpie-import" :aria-label="magpieAction" :disabled="!canImportMagpie" data-testid="connection-magpie" @click="importMagpie">
+              <span class="long-label">{{ magpieAction }}</span><span class="short-label">{{ attempt?.tool === 'magpie' ? kc.retryImport : kc.importShort }}</span><Icon name="externalLink" size="sm" aria-hidden="true" />
             </button>
-            <template #error><p v-if="magpieImportFailed" role="alert" class="input-error-text" data-testid="magpie-import-error">{{ kc.magpieImportError }}</p></template>
+            <template #error><p v-if="attempt?.tool === 'magpie' && attempt.failed" role="alert" class="input-error-text" data-testid="magpie-import-error">{{ kc.magpieImportError }}</p></template>
           </ToolSetupSteps>
-          <ToolSetupSteps v-if="selectedCcsProfiles.length" v-show="mode === 'ccswitch'" tool="ccswitch" :app="activeApplication">
+          <ToolSetupSteps v-if="selectedCcsProfiles.length" :desktop-link="mode === 'ccswitch' ? desktopLink : undefined" v-show="mode === 'ccswitch'" tool="ccswitch" :attempted="attempt?.tool === 'ccswitch' && !attempt.failed" :app="activeApplication">
             <button v-for="(profile, index) in selectedCcsProfiles" :key="profile.id" type="button" class="btn" :class="index ? 'btn-tonal' : 'btn-primary'" :disabled="!canImportApplication(profile)" :title="unavailableMessage(profile) || undefined" :data-testid="`connection-ccs-${profile.id}`" @click="importConnection(profile)">
-              {{ kc.oneClickImport }}<template v-if="selectedCcsProfiles.length > 1"> · {{ profile.label }}</template><Icon name="externalLink" size="sm" aria-hidden="true" />
+              {{ attempt?.tool === 'ccswitch' && attempt.target === profile.id ? kc.retryImport : kc.oneClickImport }}<template v-if="selectedCcsProfiles.length > 1"> · {{ profile.label }}</template><Icon name="externalLink" size="sm" aria-hidden="true" />
             </button>
-            <template #error><p v-if="ccsImportFailed" role="alert" class="input-error-text">{{ t('keys.ccSwitchNotInstalled') }}</p></template>
+            <template #error><p v-if="attempt?.tool === 'ccswitch' && attempt.failed" role="alert" class="input-error-text">{{ t('keys.ccSwitchNotInstalled') }}</p></template>
           </ToolSetupSteps>
         </div>
         <div v-if="currentFiles.length || (activeClientTab === 'dsh' && modelSetupReady)" v-show="mode === 'manual'" class="connection">
@@ -183,16 +183,18 @@
 import AppHeading from '@/components/common/AppHeading.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
-import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useKeyConnectionCopy } from './keyConnectionCopy'
+import { setupModelContext, useSetupCatalog } from './useSetupCatalog'
+import { useToolImport } from './useToolImport'
 import KeyEffortControl from './KeyEffortControl.vue'
 import KeyModelPicker from './KeyModelPicker.vue'
 import CcsAppIcon from './CcsAppIcon.vue'
 import { saveAs } from 'file-saver'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
-import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, type CodexModelsManifestResult } from '@/api/codex'
+import { buildCodexModelCatalogUrl } from '@/api/codex'
 import { escapeTomlBasicString } from '@/utils/codexQuickConfig'
 import { APPLICATION_IDS, APPLICATIONS, manualClients, readModelHint } from '@/data/connectHub'
 import { maskApiKey } from '@/utils/maskApiKey'
@@ -200,13 +202,13 @@ import KeySetupSteps from './KeySetupSteps.vue'
 import SetupToolIcon from './SetupToolIcon.vue'
 import ToolSetupSteps from './ToolSetupSteps.vue'
 import HarnessSetup from './HarnessSetup.vue'
-import { setupTools, type SetupTool } from '@/data/setupTools'
+import { needsDesktopLink, setupTools, type SetupTool } from '@/data/setupTools'
 import type { CodexQuickConfigSelection, FileConfig, KeyConnectionProps } from './keyConnection'
 import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, isCcSwitchOmpKeyReference, type CcSwitchApplicationProfile } from '@/utils/ccswitchImport'
 import { buildCcSwitchProviderConfig } from '@/utils/ccsProviderConfig'
 import { buildCodexImportConfig } from '@/utils/codexImportConfig'
 import { buildMagpieImportUrl } from '@/utils/magpieImport'
-import { CODEX_PERSISTENT_MODEL, parseCcSwitchModels, ccSwitchContextWindow, ccSwitchEffortOptions, type CcSwitchImportContext, type CcsModelInfo } from '@/utils/ccsModelSelection'
+import { CODEX_PERSISTENT_MODEL, ccSwitchContextWindow, ccSwitchEffortOptions, type CcSwitchImportContext } from '@/utils/ccsModelSelection'
 
 const props = defineProps<KeyConnectionProps>()
 
@@ -215,29 +217,24 @@ const kc = useKeyConnectionCopy()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 const { copyToClipboard: copyForMagpie, copied } = useClipboard()
 
-const ccsImportFailed = ref(false)
-const magpieImportFailed = ref(false)
+const { selection: codexManifestContext, state: codexModelManifestState, models: availableModels, manifest: codexModelManifest, reload } = useSetupCatalog(() => {
+  if (!props.show || !props.apiKey || !props.platform || props.platform === 'typesafe') return
+  return { baseUrl: props.baseUrl, apiKey: props.apiKey, platform: props.platform, id: props.keyRecord?.id }
+})
 const showMagpieImport = computed(() => !!props.keyRecord && !!props.platform && props.platform !== 'typesafe' && !props.keyRecord.group?.claude_code_only)
 const canImportMagpie = computed(() => props.show && showMagpieImport.value && !!props.apiKey && modelSetupReady.value)
 function importMagpie() {
   if (!canImportMagpie.value || !props.keyRecord || !props.platform) return
-  magpieImportFailed.value = false
-  try {
-    const url = buildMagpieImportUrl({
-      baseUrl: props.baseUrl || window.location.origin, apiKey: props.apiKey,
-      dashboardOrigin: window.location.origin, keyId: props.keyRecord.id, keyName: props.keyRecord.name,
-      platform: props.platform,
-      app: profileApp.value,
-      context: importContext.value
-    })
-    window.open(url, '_blank', 'noopener,noreferrer')
-  } catch {
-    magpieImportFailed.value = true
-  }
+  const record = props.keyRecord
+  const platform = props.platform
+  launch('magpie', profileApp.value, () => buildMagpieImportUrl({
+    baseUrl: props.baseUrl || window.location.origin, apiKey: props.apiKey,
+    dashboardOrigin: window.location.origin, keyId: record.id, keyName: record.name,
+    platform, app: profileApp.value, context: importContext.value
+  }))
 }
 const codexEfforts = ref<Record<string, string>>({})
 const selectedModels = ref<Record<string, string>>({})
-const availableModels = ref<CcsModelInfo[]>([])
 const activeApplication = computed(() => activeClientTab.value)
 const profileApp = computed(() => activeApplication.value === 'grok' ? 'grokbuild' : activeApplication.value as CcSwitchApplicationProfile['app'])
 const requestedModel = computed(() => readModelHint(props.initialModel))
@@ -258,11 +255,8 @@ const verifiedModel = computed(() => {
 const modelMismatch = computed(() => !!requestedModel.value && codexModelManifestState.value === 'ready' &&
   !verifiedModel.value && !acceptDefault.value)
 const importContext = computed<CcSwitchImportContext>(() => ({
-  models: availableModels.value,
+  ...setupModelContext(props.keyRecord, availableModels.value),
   selectedModel: selectedModels.value[activeApplication.value] ?? verifiedModel.value,
-  allowLongContext: props.keyRecord?.allow_long_context,
-  contextTokenLimit: props.keyRecord?.context_token_limit,
-  maxReasoningEffort: props.keyRecord?.group?.max_reasoning_effort,
   allowCodexPersistent: activeApplication.value === 'codex' && props.platform === 'openai' &&
     props.keyRecord?.group?.platform === 'openai' && !props.keyRecord.reasoning_effort,
   requestedEfforts: activeApplication.value === 'codex' ? codexEfforts.value : undefined,
@@ -397,24 +391,14 @@ const connectionUrls = computed(() => {
 function importConnection(profile: CcSwitchApplicationProfile) {
   const record = props.keyRecord
   if (!props.show || !record || !canImportApplication(profile) || !selectedCcsProfiles.value.some(item => item.id === profile.id)) return
-  ccsImportFailed.value = false
-  try {
-    const deeplink = connectionDeeplink(profile, props.apiKey)
-    window.open(deeplink, '_self')
-  } catch {
-    ccsImportFailed.value = true
-  }
+  launch('ccswitch', profile.id, () => connectionDeeplink(profile, props.apiKey))
 }
-watch(() => [props.show, props.keyRecord?.id], () => { ccsImportFailed.value = false; magpieImportFailed.value = false })
 
 const activeTab = ref('unix')
 const activeClientTab = ref<string>('claude')
 const codexWebSocket = ref(true)
 type CodexAuthMode = 'legacy' | 'api-key'
 const codexAuthMode = ref<CodexAuthMode>('api-key')
-type CodexModelManifestState = 'idle' | 'loading' | 'ready' | 'error'
-const codexModelManifestState = ref<CodexModelManifestState>('idle')
-const codexModelManifest = ref<CodexModelsManifestResult>()
 const codexModelCatalogMode = ref<'remote' | 'file'>('remote')
 const codexModelCatalogOversized = computed(() => (codexModelManifest.value?.responseBytes ?? 0) > 1024 * 1024)
 const quickConfigSelection = computed<CodexQuickConfigSelection | undefined>(() => {
@@ -432,9 +416,6 @@ const codexModelCatalogUrl = computed(() => buildCodexModelCatalogUrl(props.base
 const codexLocalCatalogToml = computed(() => codexModelCatalogMode.value === 'file'
   ? `model_catalog_json = "${CODEX_MODEL_CATALOG_CONFIG_PATH}"\n`
   : '')
-let codexModelManifestController: AbortController | null = null
-let codexModelManifestRequestID = 0
-
 const showCodexModelCatalog = computed(() =>
   props.show && activeClientTab.value === 'codex'
 )
@@ -448,11 +429,6 @@ const codexModelCatalogPath = computed(() => {
 // Codex expands a leading ~/ on every platform but not %userprofile%, which it
 // resolves relative to the config directory, so config.toml always uses ~/.
 const CODEX_MODEL_CATALOG_CONFIG_PATH = '~/.codex/codex-models.json'
-
-const codexManifestContext = computed(() => {
-  if (!props.show || !props.apiKey || !props.platform || props.platform === 'typesafe') return ''
-  return JSON.stringify([props.platform, props.baseUrl, props.apiKey, props.keyRecord?.id])
-})
 
 const clientTabs = computed(() => {
   const clients = manualClients(props.platform, props.allowMessagesDispatch)
@@ -478,25 +454,18 @@ watch([() => props.initialClient, () => props.show, () => props.keyRecord?.id, c
 
 watch([requestedModel, activeApplication, codexManifestContext], () => { acceptDefault.value = false })
 watch(requestedModel, () => { selectedModels.value = {} })
-watch(codexManifestContext, (context, previousContext) => {
-  if (context !== previousContext) {
-    resetCodexModelManifest()
-    selectedModels.value = {}
-    codexEfforts.value = {}
-    codexModelCatalogMode.value = 'remote'
-    if (context) void loadCodexModelManifest()
-  }
-}, { immediate: true })
-
-onBeforeUnmount(resetCodexModelManifest)
+watch(codexManifestContext, () => {
+  selectedModels.value = {}
+  codexEfforts.value = {}
+  codexModelCatalogMode.value = 'remote'
+})
+watch(codexModelCatalogOversized, oversized => { if (oversized) codexModelCatalogMode.value = 'file' })
 
 const usesWindowsTab = (app: string) => ['codex', 'grok', 'opencode'].includes(app)
 watch(activeClientTab, app => {
   activeTab.value = /windows/i.test(navigator.userAgent)
     ? usesWindowsTab(app) ? 'windows' : 'powershell'
     : 'unix'
-  ccsImportFailed.value = false
-  magpieImportFailed.value = false
 }, { immediate: true })
 
 const shellTabs = [
@@ -528,6 +497,24 @@ const mode = computed<SetupMode>({
   set(value) { chosenMode.value = value },
 })
 watch([codexManifestContext, () => props.preferImport], () => { chosenMode.value = undefined })
+
+const onPhone = needsDesktopLink()
+const desktopLink = computed(() => {
+  const id = props.keyRecord?.id
+  if (!onPhone || !id || !Number.isSafeInteger(id) || id < 1 || !modelSetupReady.value || mode.value === 'manual') return
+  // Only carry public selectors. The desktop session must retrieve and authorize the key again.
+  const url = new URL(import.meta.env.BASE_URL + 'connect', window.location.origin)
+  url.searchParams.set('key', String(id))
+  url.searchParams.set('client', activeApplication.value)
+  url.searchParams.set('tool', mode.value)
+  const model = nativeClaude.value ? verifiedModel.value : selectedModel.value
+  if (model && readModelHint(model) && !model.includes(props.apiKey)) url.searchParams.set('model', model)
+  return url.href
+})
+
+const { attempt, launch } = useToolImport([codexManifestContext, codexModelManifestState, activeApplication, mode, selectedModel, requestedEffort])
+
+const magpieAction = computed(() => attempt.value?.tool === 'magpie' ? kc.value.retryImport : kc.value.magpieImport)
 
 function onApplicationTabKeydown(event: KeyboardEvent, current: string) {
   const tabs = applicationTabs.value
@@ -572,49 +559,9 @@ const platformNote = computed(() => {
 
 const showPlatformNote = computed(() => activeClientTab.value !== 'opencode')
 
-function resetCodexModelManifest() {
-  codexModelManifestController?.abort()
-  codexModelManifestController = null
-  codexModelManifestRequestID += 1
-  codexModelManifestState.value = 'idle'
-  codexModelManifest.value = undefined
-  availableModels.value = []
-}
-
 function retryModelManifest() {
   appSummary.value?.focus()
-  void loadCodexModelManifest()
-}
-
-async function loadCodexModelManifest() {
-  if (!codexManifestContext.value) return
-
-  const requestContext = codexManifestContext.value
-  codexModelManifestController?.abort()
-  const controller = new AbortController()
-  const requestID = ++codexModelManifestRequestID
-  codexModelManifestController = controller
-  codexModelManifestState.value = 'loading'
-
-  try {
-    const result = await fetchCodexModelsManifest(props.baseUrl, props.apiKey, controller.signal)
-    if (requestID !== codexModelManifestRequestID || requestContext !== codexManifestContext.value) return
-    const models = parseCcSwitchModels(result.content)
-    availableModels.value = models
-    codexModelManifest.value = result
-    if (codexModelCatalogOversized.value) codexModelCatalogMode.value = 'file'
-    codexModelManifestState.value = 'ready'
-  } catch (error) {
-    const errorName = error && typeof error === 'object' && 'name' in error
-      ? String((error as { name?: unknown }).name || '')
-      : ''
-    if (requestID !== codexModelManifestRequestID || requestContext !== codexManifestContext.value || errorName === 'AbortError') return
-    codexModelManifestState.value = 'error'
-  } finally {
-    if (requestID === codexModelManifestRequestID) {
-      codexModelManifestController = null
-    }
-  }
+  void reload()
 }
 
 function downloadCodexModelManifest() {
@@ -642,16 +589,12 @@ const currentFiles = computed((): FileConfig[] => {
 
 function generateSystemOneCurl(baseUrl: string, apiKey: string): FileConfig {
   const endpoint = `${baseUrl}/v1/systemone`
-  const payload = `{
-  "model": "jev-latest",
-  "state": "Text to evaluate",
-  "questions": {
-    "safety": {
-      "type": "noul",
-      "instructions": "Evaluate whether the text is unsafe"
-    }
+  const sample = {
+    model: 'jev-latest',
+    state: 'Text to evaluate',
+    questions: { safety: { type: 'noul', instructions: 'Evaluate whether the text is unsafe' } }
   }
-}`
+  const payload = JSON.stringify(sample, null, 2)
   if (activeTab.value === 'powershell') {
     return {
       path: 'PowerShell',
@@ -668,7 +611,7 @@ Invoke-RestMethod -Method Post -Uri "${endpoint}" -Headers $headers -ContentType
       content: `curl -X POST "${endpoint}" ^
   -H "Authorization: Bearer ${apiKey}" ^
   -H "Content-Type: application/json" ^
-  --data "{\"model\":\"jev-latest\",\"state\":\"Text to evaluate\",\"questions\":{\"safety\":{\"type\":\"noul\",\"instructions\":\"Evaluate whether the text is unsafe\"}}}"`
+  --data "${JSON.stringify(sample).replace(/"/g, '\\"')}"`
     }
   }
   return {

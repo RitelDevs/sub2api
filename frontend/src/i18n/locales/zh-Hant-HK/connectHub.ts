@@ -33,6 +33,5 @@ export default {
   page: '第 {page} / {pages} 頁',
   multiGroup: '按主分組「{group}」設定。',
   importClient: '匯入為',
-  importHelp: '沒有打開？請允許瀏覽器打開 CC Switch，或查看教學。',
   import: '匯入 CC Switch',
 }

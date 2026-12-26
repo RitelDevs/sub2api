@@ -11,9 +11,18 @@
       <BrandShape shape="cookie9" tone="primary" :size="34" aria-hidden="true">2</BrandShape>
       <div class="action-body">
         <strong>{{ magpie ? kc.addProvider : kc.confirmImport }}</strong>
-        <p v-if="!magpie" class="consent"><Icon name="shield" size="sm" aria-hidden="true" />{{ kc.importConsent }}</p>
-        <div class="actions"><slot /></div>
-        <p v-if="magpie">{{ kc.magpieHelp }}</p>
+        <p v-if="!magpie && !desktopLink" class="consent"><Icon name="shield" size="sm" aria-hidden="true" />{{ kc.importConsent }}</p>
+        <div class="actions">
+          <button v-if="desktopLink" type="button" class="btn btn-primary" data-testid="copy-desktop-link" @click="copyToClipboard(desktopLink)">
+            <Icon :name="copied ? 'check' : 'link'" size="sm" aria-hidden="true" />{{ copied ? t('keys.useKeyModal.copied') : kc.desktopLink }}
+          </button>
+          <slot v-else />
+        </div>
+        <p v-if="desktopLink">{{ kc.desktopHint }}</p>
+        <p v-else-if="attempted" class="consent" role="status" data-testid="import-follow-up">
+          <Icon name="infoCircle" size="sm" aria-hidden="true" />{{ magpie ? kc.magpieFollowUp : kc.ccsFollowUp }}
+        </p>
+        <p v-else-if="magpie">{{ kc.magpieHelp }}</p>
         <slot name="error" />
       </div>
     </li>
@@ -42,6 +51,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useClipboard } from '@/composables/useClipboard'
 import { APPLICATIONS, type Application } from '@/data/connectHub'
 import { setupDownload, setupTools, type SetupTool } from '@/data/setupTools'
 import BrandShape from '@/components/brand/BrandShape.vue'
@@ -49,8 +59,9 @@ import Icon from '@/components/icons/Icon.vue'
 import CcsAppIcon from './CcsAppIcon.vue'
 import { useKeyConnectionCopy } from './keyConnectionCopy'
 
-const props = defineProps<{ tool: SetupTool; app: string; model?: string }>()
-const { locale } = useI18n()
+const props = defineProps<{ tool: SetupTool; app: string; model?: string; attempted?: boolean; desktopLink?: string }>()
+const { locale, t } = useI18n()
+const { copyToClipboard, copied } = useClipboard()
 const kc = useKeyConnectionCopy()
 const download = computed(() => setupDownload(props.tool, locale?.value || 'en'))
 const magpie = computed(() => props.tool === 'magpie')

@@ -324,8 +324,7 @@ export default {
     ipBlacklistPlaceholder: '1.2.3.4\n5.6.0.0/16',
     ipBlacklistHint: '每行一個 IP 或 CIDR，它們不能用這個密鑰。',
     ipRestrictionEnabled: '已配置 IP 限制',
-    ccSwitchNotInstalled:
-      'CC-Switch 未安裝或協議處理程序未註冊。請先安裝 CC-Switch 或手動複製 API 密鑰。',
+    ccSwitchNotInstalled: '未能開啟 CC Switch，請檢查設定或瀏覽器權限。',
     ccsClientSelect: {
       title: '選擇用戶端',
       description: '請選擇您要導入到 CC-Switch 的用戶端類型：',

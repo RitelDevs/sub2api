@@ -33,6 +33,5 @@ export default {
   page: 'Page {page} of {pages}',
   multiGroup: 'Using the primary group, {group}.',
   importClient: 'Import as',
-  importHelp: 'If CC Switch did not open, allow the browser to open it or check the guide.',
   import: 'Import to CC Switch',
 }

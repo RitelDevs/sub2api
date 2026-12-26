@@ -97,6 +97,7 @@ type openAIAgentRecoveryRequest struct {
 	model                string
 	session              string
 
+	declaredHandoffs       map[string]bool
 	bodySession            string
 	agentName              string
 	handoffSession         string
@@ -168,6 +169,7 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 	}
 	if request.userID > 0 && !request.disableOwnerBinding && !request.disallowLearning {
 		request.agentName, request.handoffSession = codexHandoffIdentity(c, body)
+		request.captureCodexDeclarations(c, body)
 		if request.handoffSession != "" && openAIIdentityHeader(c, openAISessionIdentityHeaders).value == "" {
 			// A body-only session may be scheduled by a shared cache hint.
 			// Scope subsequent native ownership to the explicit session too.
@@ -615,6 +617,7 @@ func (s *OpenAIGatewayService) prepareOpenAIAgentRecoveryAttempt(ctx context.Con
 	}
 	s.prepareOpenAIReadableShadow(ctx, request, body)
 	delivery := newOpenAIAgentRecoveryDelivery(s, ctx, request, binding)
+	delivery.confirmCodexDeclarations(account, req, body)
 	// Reserve only after all immutable-source, final-wire and owner gates.
 	if err := delivery.bindDiscoveryResults(); err != nil {
 		delivery.finish(false)

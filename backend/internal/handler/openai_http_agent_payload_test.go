@@ -47,7 +47,7 @@ func (u *handoffOAuthLoopback) Do(req *http.Request, _ string, _ int64, _ int) (
 
 func TestOpenAICodexHandoff(t *testing.T) {
 	for _, stream := range []bool{false, true} {
-		for _, scenario := range []string{"spawn_agent", "followup_task", "send_message", "oauth", "beta_off", "inherited", "oauth_inherited", "wrong_payload", "wrong_session", "unmarked", "wrong_recipient", "wrong_namespace"} {
+		for _, scenario := range []string{"spawn_agent", "followup_task", "send_message", "oauth", "beta_off", "inherited", "oauth_inherited", "oauth_declared", "oauth_explicit_empty", "oauth_duplicate", "apikey_declared", "wrong_payload", "wrong_session", "unmarked", "wrong_recipient", "wrong_namespace"} {
 			t.Run(fmt.Sprintf("stream=%t/%s", stream, scenario), func(t *testing.T) {
 				kind := "NEW_TASK"
 				if scenario == "send_message" {
@@ -88,8 +88,11 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 			args["task_name"] = "other"
 		}
 		call := map[string]any{"type": "function_call", "name": tool, "namespace": "collaboration", "status": "completed", "call_id": "call_parent", "arguments": httpRebuildJSON(args), "encrypted_function_args": []string{"message"}}
-		if handoff == "unmarked" {
+		if handoff == "unmarked" || handoff == "oauth_declared" || handoff == "oauth_duplicate" || handoff == "apikey_declared" {
 			delete(call, "encrypted_function_args")
+		}
+		if handoff == "oauth_explicit_empty" {
+			call["encrypted_function_args"] = []string{}
 		}
 		if handoff == "wrong_namespace" {
 			call["namespace"] = "elsewhere"
@@ -129,7 +132,7 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 	var upstream service.HTTPUpstream = testutil.NewRealHTTPUpstream(cfg)
-	if handoff == "oauth" || handoff == "oauth_inherited" {
+	if strings.HasPrefix(handoff, "oauth") {
 		account = issue715AccountsOfType(service.AccountTypeOAuth)[0]
 		upstream = &handoffOAuthLoopback{provider: provider}
 	}
@@ -153,6 +156,13 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	post := func(session, input, instructions string) (int, string, string) {
 		t.Helper()
 		body := map[string]any{"model": "gpt-6.3-astra", "stream": stream, "store": false, "input": json.RawMessage("[" + input + "]")}
+		if handoff == "oauth_declared" || handoff == "oauth_explicit_empty" || handoff == "oauth_duplicate" || handoff == "apikey_declared" {
+			declaration := json.RawMessage(`{"type":"namespace","name":"collaboration","description":"Delegate","tools":[{"type":"function","name":"spawn_agent","parameters":{"type":"object","properties":{"message":{"type":"string","encrypted":true},"task_name":{"type":"string"}},"required":["task_name","message"],"additionalProperties":false}}]}`)
+			body["tools"] = []json.RawMessage{declaration}
+			if handoff == "oauth_duplicate" {
+				body["tools"] = []json.RawMessage{declaration, declaration}
+			}
+		}
 		if instructions != "" {
 			body["instructions"] = instructions
 		}
@@ -201,7 +211,7 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 		input = httpRebuildMessage("user", "An unrelated earlier request") + `,` + parentOutput + `,{"type":"function_call_output","call_id":"call_parent","output":"started"},` + agent
 	case "instructions":
 		input, instructions = agent, "Follow the project conventions"
-	case "bare_unreadable", "native_owner_only", "handoff/oauth":
+	case "bare_unreadable", "native_owner_only", "handoff/oauth", "handoff/oauth_declared":
 		input = agent
 	case "different_session", "handoff/wrong_session":
 		session = "fixture-http-agent-other"
@@ -210,7 +220,7 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	switch scenario {
-	case "handoff/wrong_payload", "handoff/wrong_session", "handoff/unmarked", "handoff/wrong_recipient", "handoff/wrong_namespace":
+	case "handoff/wrong_payload", "handoff/wrong_session", "handoff/unmarked", "handoff/wrong_recipient", "handoff/wrong_namespace", "handoff/oauth_explicit_empty", "handoff/oauth_duplicate", "handoff/apikey_declared":
 		require.Equal(t, http.StatusBadRequest, status, answer)
 		require.Equal(t, "encrypted_agent_recovery_readable_history_unsupported", gjson.Get(answer, "error.code").String())
 		require.Len(t, sent, 1)
@@ -230,7 +240,7 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 		require.Len(t, sent, 1)
 		require.Contains(t, gjson.GetBytes(sent[0], "input").Raw, payload)
 		require.NotContains(t, string(sent[0]), "fixture-opaque-payload")
-	case "native_owner", "native_owner_only", "handoff/spawn_agent", "handoff/send_message", "handoff/followup_task", "handoff/oauth", "handoff/beta_off", "handoff/inherited", "handoff/oauth_inherited":
+	case "native_owner", "native_owner_only", "handoff/spawn_agent", "handoff/send_message", "handoff/followup_task", "handoff/oauth", "handoff/beta_off", "handoff/inherited", "handoff/oauth_inherited", "handoff/oauth_declared":
 		require.Equal(t, http.StatusOK, status, answer)
 		issue758CompletedResponse(t, answer, stream)
 		require.Len(t, sent, 2)
@@ -242,7 +252,7 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 			// function namespace, keeping the encrypted child item intact.
 			input = strings.Replace(input, `,"namespace":"collaboration"`, "", 1)
 		}
-		if handoff == "oauth" || handoff == "oauth_inherited" {
+		if strings.HasPrefix(handoff, "oauth") {
 			input = strings.Replace(input, `,"internal_chat_message_metadata_passthrough":{"fixture":true}`, "", 1)
 		}
 		forwarded := gjson.GetBytes(sent[1], "input")

@@ -1,12 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -101,12 +104,92 @@ func (r *openAIAgentRecoveryRequest) handoffKey(kind, sender, recipient, opaque 
 	return principal + ":" + openAIToolHash([]any{r.groupID, r.session, r.handoffSession, r.model, kind, sender, recipient, opaque})
 }
 
-func (r *openAIAgentRecoveryRequest) outputHandoffKey(item gjson.Result) string {
+// Some native Codex OAuth responses omit encrypted_function_args, even
+// when message.encrypted=true was sent. Only this tested client interprets
+// such a call here. Require the declaration both at ingress and on the
+// actual native wire, including Responses Lite's additional_tools carrier.
+func codexHandoffDeclarations(body []byte) map[string]bool {
+	if !bytes.Contains(body, []byte("collaboration")) {
+		return nil
+	}
+	root := parseRawJSONView(body)
+	lists := []gjson.Result{root.Get("tools")}
+	root.Get("input").ForEach(func(_, item gjson.Result) bool {
+		if item.Get("type").Str == "additional_tools" {
+			lists = append(lists, item.Get("tools"))
+		}
+		return true
+	})
+	var encrypted map[string]bool
+	for _, list := range lists {
+		for _, ns := range list.Array() {
+			if ns.Get("name").Str != "collaboration" {
+				continue
+			}
+			if encrypted != nil || ns.Get("type").Str != "namespace" || !ns.Get("tools").IsArray() || !openAIEncryptedJSONUnambiguous([]byte(ns.Raw)) {
+				return nil
+			}
+			encrypted = make(map[string]bool)
+			for _, tool := range ns.Get("tools").Array() {
+				name := tool.Get("name").Str
+				target := "target"
+				switch name {
+				case "spawn_agent":
+					target = "task_name"
+				case "send_message", "followup_task":
+				default:
+					continue
+				}
+				if _, duplicate := encrypted[name]; duplicate {
+					return nil
+				}
+				params := tool.Get("parameters")
+				encrypted[name] = tool.Get("type").Str == "function" && params.Get("type").Str == "object" &&
+					params.Get("properties."+target+".type").Str == "string" && params.Get("properties.message.type").Str == "string" &&
+					params.Get("properties.message.encrypted").Type == gjson.True && params.Get(`required.#(=="message")`).Exists()
+			}
+		}
+	}
+	return encrypted
+}
+
+func (r *openAIAgentRecoveryRequest) captureCodexDeclarations(c *gin.Context, body []byte) {
+	if r.agentName == "" {
+		return
+	}
+	ua := c.Request.UserAgent()
+	if openai.IsCodexOfficialClientRequestStrict(ua) && openai.CodexUserAgentVersion(ua) == "0.180.0-alpha.5.1" {
+		r.declaredHandoffs = codexHandoffDeclarations(body)
+	}
+}
+
+func (d *openAIAgentRecoveryDelivery) confirmCodexDeclarations(account *Account, req *http.Request, body []byte) {
+	if len(d.request.declaredHandoffs) == 0 || !account.IsOpenAIOAuth() || account.IsOpenAIResponsesFlattenNamespacesEnabled() {
+		return
+	}
+	target := req.URL
+	endpoint := codexResponsesEndpoint()
+	if (target.Scheme != "https" && target.Scheme != "wss") || target.Host != endpoint.Host || strings.TrimSuffix(target.Path, "/") != endpoint.Path {
+		return
+	}
+	confirmed := codexHandoffDeclarations(body)
+	for name := range confirmed {
+		confirmed[name] = confirmed[name] && d.request.declaredHandoffs[name]
+	}
+	d.declaredHandoffs = confirmed
+}
+
+func (d *openAIAgentRecoveryDelivery) outputHandoffKey(item gjson.Result) string {
+	r := d.request
 	if r.agentName == "" || item.Get("type").Str != "function_call" || item.Get("namespace").Str != "collaboration" {
 		return ""
 	}
 	encrypted := item.Get("encrypted_function_args")
-	if !encrypted.IsArray() || len(encrypted.Array()) != 1 || encrypted.Get("0").Str != "message" {
+	if !encrypted.Exists() {
+		if !d.declaredHandoffs[item.Get("name").Str] {
+			return ""
+		}
+	} else if !encrypted.IsArray() || len(encrypted.Array()) != 1 || encrypted.Get("0").Str != "message" {
 		return ""
 	}
 	raw := item.Get("arguments").Str
@@ -223,13 +306,22 @@ func (d *openAIAgentRecoveryDelivery) observeHandoffs(body []byte, nested bool) 
 			continue
 		}
 		call := r.handoffKey("call", r.agentName, "", id)
-		key := r.outputHandoffKey(item)
-		if key == "" && h.calls[call] == "" {
-			seen[call] = true
+		key := d.outputHandoffKey(item)
+		if key == "" {
+			if prior := h.calls[call]; prior != "" && prior != "rejected" {
+				h.invalid = true
+			}
+			// An earlier explicit plaintext/invalid marker vetoes a later
+			// missing marker for this call, even in another event.
+			if len(h.calls) >= 64 && h.calls[call] == "" {
+				h.invalid = true
+				continue
+			}
+			h.calls[call] = "rejected"
 			continue
 		}
 		fingerprint, valid := openAIToolFingerprint(item)
-		if !valid || key == "" || seen[call] || (h.calls[call] != "" && h.calls[call] != key) {
+		if !valid || seen[call] || (h.calls[call] != "" && h.calls[call] != key) {
 			h.invalid = true
 			continue
 		}

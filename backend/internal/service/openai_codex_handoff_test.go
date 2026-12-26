@@ -236,3 +236,37 @@ func TestOpenAICodexHandoffDuplicateDelivery(t *testing.T) {
 		require.Error(t, r.lookupErr)
 	}
 }
+
+func TestOpenAICodexHandoffDeclaration(t *testing.T) {
+	const declaration = `{"type":"namespace","name":"collaboration","tools":[{"type":"function","name":"spawn_agent","parameters":{"type":"object","properties":{"message":{"type":"string","encrypted":true},"task_name":{"type":"string"}},"required":["message","task_name"]}}]}`
+	const standard = `{"tools":[` + declaration + `]}`
+	const lite = `{"input":[{"type":"additional_tools","tools":[` + declaration + `]}]}`
+	for _, body := range []string{standard, lite} {
+		require.True(t, codexHandoffDeclarations([]byte(body))["spawn_agent"])
+		for _, bad := range []string{
+			strings.Replace(body, `"encrypted":true`, `"encrypted":"true"`, 1),
+			strings.Replace(body, `"encrypted":true`, `"encrypted":false`, 1),
+			strings.Replace(body, `"encrypted":true`, `"encrypted":false,"encrypted":true`, 1),
+			strings.Replace(body, declaration, declaration+","+declaration, 1),
+			strings.Replace(body, `"required":["message",`, `"required":[`, 1),
+			strings.Replace(body, "collaboration", "unrelated", 1),
+		} {
+			require.False(t, codexHandoffDeclarations([]byte(bad))["spawn_agent"])
+		}
+	}
+	require.Empty(t, codexHandoffDeclarations([]byte(strings.Replace(lite, "additional_tools", "tool_search_output", 1))))
+	missing := strings.Replace(handoffCall, `"encrypted_function_args":["message"],`, "", 1)
+	require.NotEqual(t, handoffCall, missing)
+	for _, marker := range []string{"[]", "null", "false", `["unrelated"]`} {
+		explicit := strings.Replace(handoffCall, `["message"]`, marker, 1)
+		for _, order := range [][2]string{{explicit, missing}, {missing, explicit}} {
+			svc := &OpenAIGatewayService{cfg: &config.Config{}}
+			parent := handoffProducer(t, svc, t.Context(), 1)
+			parent.request.delivery.declaredHandoffs = codexHandoffDeclarations([]byte(standard))
+			require.NoError(t, parent.write([]byte(`{"type":"response.output_item.done","item":`+order[0]+`}`), func() error { return nil }))
+			require.NoError(t, parent.write(handoffTerminal(order[1]), func() error { return nil }))
+			child, _ := handoffManager(t, svc, t.Context(), "/root/worker", handoffChild)
+			require.Nil(t, openAIAgentRecoveryFromContext(child.ctx).owner)
+		}
+	}
+}

@@ -32,6 +32,7 @@ type OpenAIAgentRecoveryEpochCache interface {
 }
 
 type openAIAgentRecoveryDelivery struct {
+	declaredHandoffs                                         map[string]bool
 	handoffs                                                 *codexHandoffDelivery
 	discoveryLinks                                           map[string]string
 	linkEnabled                                              bool

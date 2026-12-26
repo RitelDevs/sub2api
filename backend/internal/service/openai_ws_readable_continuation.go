@@ -69,6 +69,12 @@ type openAIWSOwnerRouteError struct {
 func (e *openAIWSOwnerRouteError) Error() string { return e.cause.Error() }
 func (e *openAIWSOwnerRouteError) Unwrap() error { return e.cause }
 
+func openAIWSResultOnlyDelta(body []byte) bool {
+	counts, why := inspectOpenAIWSCompletedTools(body)
+	return why == "tool_unpaired" && counts.calls == 0 && counts.results > 0 &&
+		len(gjson.GetBytes(body, "input").Array()) == counts.results
+}
+
 // Called only before the current generation's first physical write. A guard
 // refusal on an internal retry is not proof that earlier work was unsent.
 func openAIWSUnsentAgentTurn(err error, body []byte, model string, turn int) error {
@@ -79,7 +85,21 @@ func openAIWSUnsentAgentTurn(err error, body []byte, model string, turn int) err
 	}
 	var route *openAIWSOwnerRouteError
 	var recovery *OpenAIAgentRecoveryError
-	if turn < 1 || !errors.As(err, &route) || !errors.As(err, &recovery) || !gjson.ValidBytes(body) {
+	if turn < 1 || !errors.As(err, &recovery) || !gjson.ValidBytes(body) {
+		return closed
+	}
+	// A store=false bridge can lose a previous response while preparing
+	// a result-only delta. Refuse the changed wire; ask for the client's
+	// canonical history without dispatching or replaying any result here.
+	if turn > 1 && recovery.Reason == "wire_changed" && recovery.InternalSubreason() == "ws_previous_removed" &&
+		recovery.diagnostic.owners.observed && recovery.diagnostic.owners.total == 0 &&
+		gjson.GetBytes(body, "store").Type == gjson.False && gjson.GetBytes(body, "previous_response_id").Str != "" &&
+		!gjson.GetBytes(body, "conversation").Exists() && openAIEncryptedJSONUnambiguous(body) && openAIWSResultOnlyDelta(body) {
+		missing := *recovery
+		missing.Reason = "continuation_history_missing"
+		return openAIWSAgentRecoveryClose(&openAIWSRecoveryBeforeSendError{cause: &missing})
+	}
+	if !errors.As(err, &route) {
 		return closed
 	}
 	switch recovery.Reason {
@@ -201,9 +221,7 @@ func (s *OpenAIGatewayService) RebuildOpenAIWSUnsentTurn(ctx context.Context, c 
 				gjson.GetBytes(originalBody, "previous_response_id").String() != "" &&
 				gjson.GetBytes(originalBody, "previous_response_id").Raw == gjson.GetBytes(unsent.body, "previous_response_id").Raw &&
 				openAIAgentRecoveryInputDigest(originalBody) == openAIAgentRecoveryInputDigest(unsent.body) {
-				counts, why := inspectOpenAIWSCompletedTools(originalBody)
-				if why == "tool_unpaired" && counts.calls == 0 && counts.results > 0 &&
-					len(gjson.GetBytes(originalBody, "input").Array()) == counts.results {
+				if openAIWSResultOnlyDelta(originalBody) {
 					copy := *recovery
 					copy.Reason = "continuation_history_missing"
 					resultErr = &copy

@@ -46,3 +46,37 @@ func TestOpenAIWSUnsentDeltaRequestsCanonicalHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAIWSUnsentRemovedResponseRequestsHistory(t *testing.T) {
+	const result = `{"type":"function_call_output","call_id":"call_a","output":"already done"}`
+	const second = `{"type":"custom_tool_call_output","call_id":"call_b","output":"also done"}`
+	const task = `{"role":"user","content":"new user intent"}`
+	for _, tc := range []struct {
+		name, input, stage string
+		turn               int
+		want               string
+	}{
+		{"one_result", result, "ws_previous_removed", 2, "previous_response_not_found"},
+		{"two_results", result + "," + second, "ws_previous_removed", 2, "previous_response_not_found"},
+		{"new_input", result + "," + task, "ws_previous_removed", 2, "encrypted_agent_recovery_wire_changed"},
+		{"first_turn", result, "ws_previous_removed", 1, "encrypted_agent_recovery_wire_changed"},
+		{"duplicate", result + "," + result, "ws_previous_removed", 2, "encrypted_agent_recovery_wire_changed"},
+		{"other_integrity_failure", result, "ws_projection_integrity", 2, "encrypted_agent_recovery_wire_changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"type":"response.create","store":false,"model":"gpt-6-astra","previous_response_id":"resp_fixture","input":[` + tc.input + `]}`)
+			r := &openAIAgentRecoveryRequest{}
+			r.diagnostics.owners.observed = true
+			failure := openAIRecoveryDiagnosticError("wire_changed", tc.stage, r)
+			unsent := openAIWSUnsentAgentTurn(failure, body, "gpt-6-astra", tc.turn)
+			var refusal *OpenAIAgentRecoveryError
+			require.ErrorAs(t, unsent, &refusal)
+			require.Equal(t, tc.want, refusal.ClientCode())
+			require.Equal(t, tc.stage, refusal.InternalSubreason())
+			_, _, _, retry := OpenAIWSUnsentTurnPayload(unsent)
+			require.False(t, retry)
+			require.ErrorAs(t, openAIWSAgentRecoveryClose(failure), &refusal)
+			require.Equal(t, "encrypted_agent_recovery_wire_changed", refusal.ClientCode())
+		})
+	}
+}

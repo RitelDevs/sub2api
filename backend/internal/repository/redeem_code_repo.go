@@ -150,7 +150,7 @@ func redeemCodeListPredicates(codeType, status, search string, now time.Time) []
 		filters = append(filters,
 			redeemcode.Or(
 				redeemcode.CodeContainsFold(search),
-				redeemcode.HasUserWith(user.EmailContainsFold(search)),
+				redeemcode.HasUserWith(user.And(user.EmailContainsFold(search), user.DeletedAtIsNil())),
 			),
 		)
 	}
@@ -158,7 +158,8 @@ func redeemCodeListPredicates(codeType, status, search string, now time.Time) []
 }
 
 func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, codeType, status, search string) ([]service.RedeemCode, *pagination.PaginationResult, error) {
-	q := r.client.RedeemCode.Query().Where(redeemCodeListPredicates(codeType, status, search, time.Now())...)
+	now := time.Now()
+	q := r.client.RedeemCode.Query().Where(redeemCodeListPredicates(codeType, status, search, now)...)
 
 	total, err := q.Count(ctx)
 	if err != nil {
@@ -178,6 +179,11 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 	}
 
 	outCodes := redeemCodeEntitiesToService(codes)
+	for i := range outCodes {
+		if outCodes[i].IsExpiredAt(now) {
+			outCodes[i].Status = service.StatusExpired
+		}
+	}
 
 	return outCodes, paginationResultFromTotal(int64(total), params), nil
 }
@@ -209,6 +215,23 @@ func redeemCodeListOrder(params pagination.PaginationParams) func(*entsql.Select
 	order := dbent.Desc
 	if sortOrder == pagination.SortOrderAsc {
 		order = dbent.Asc
+	}
+	if field == redeemcode.FieldStatus {
+		return func(s *entsql.Selector) {
+			s.OrderExprFunc(func(b *entsql.Builder) {
+				b.WriteString("CASE WHEN ").WriteString(s.C(redeemcode.FieldStatus)).
+					WriteString(" = 'unused' AND ").WriteString(s.C(redeemcode.FieldExpiresAt)).
+					WriteString(" IS NOT NULL AND ").WriteString(s.C(redeemcode.FieldExpiresAt)).
+					WriteString(" <= ").WriteString("CURRENT_TIMESTAMP THEN 'expired' ELSE ").
+					WriteString(s.C(redeemcode.FieldStatus)).WriteString(" END ").
+					WriteString(map[bool]string{true: "ASC", false: "DESC"}[sortOrder == pagination.SortOrderAsc])
+			})
+			if sortOrder == pagination.SortOrderAsc {
+				s.OrderBy(entsql.Asc(s.C(redeemcode.FieldID)))
+			} else {
+				s.OrderBy(entsql.Desc(s.C(redeemcode.FieldID)))
+			}
+		}
 	}
 	if field == redeemcode.FieldID {
 		return order(field)

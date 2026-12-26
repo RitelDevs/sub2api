@@ -8,7 +8,7 @@
 
 | 字段 | 来源与单位 |
 | --- | --- |
-| `active_requests` | 采样时未删除账号占用的并发槽位总数，包含 Live 租约，排除排队请求。各批次分别观测，缺少任一账号的读数时整项不可用。 |
+| `active_requests` | 采样时未删除账号占用的并发槽位总数，包含 Live 租约，排除排队请求。区域并发缓存无法提供全局实际占用时整项标为不可用，不把预留额度当成活跃请求。各批次分别观测，缺少任一账号的读数时整项不可用。 |
 | `requests_per_minute` | 窗口内 Ops 的成功数加终态错误总数。无请求时为可用的 0。历史仪表盘 `rpm` 使用不同的五分钟平均口径。 |
 | `average_response_time` | 窗口内用量记录的非空 `duration_ms` 平均值，单位为毫秒。 |
 | `error_rate` | Ops 按 SLA 计入的错误数除以 SLA 请求数，取值 0～1。分母为零时无样本。 |
@@ -31,12 +31,12 @@
 
 ## `GET /redeem-codes/stats`
 
-`total_codes` 和 `by_type` 统计余额、并发、订阅、邀请和历史 `trial` 码，排除管理员调账及通过 `payment_orders.recharge_code` 关联的支付履约码。`has_data` 表示该集合是否非空。`active_codes`（兼容别名 `unused_codes`）仅包含仍可使用的未用码。`expired_codes` 包含显式过期和已经到期的未用码。已使用和禁用码分别计入 `used_codes`、`disabled_codes`。
+`total_codes` 和 `by_type` 统计余额、并发、订阅、邀请和历史 `trial` 码，排除管理员调账及通过 `payment_orders.recharge_code` 关联的支付履约码。`has_data` 表示该集合是否非空。`unused_codes` 是未使用且未过期的库存总量。`active_codes` 是其中满足实际使用前提的数量。余额码、并发码和邀请码可以直接使用。订阅码还需要绑定未删除的订阅分组，负数天数的订阅码需要存在未删除用户的对应订阅。历史 `trial` 记录保留在分类统计中，但不会计入可用数量。`expired_codes` 包含显式过期和已经到期的未用码。已使用和禁用码分别计入 `used_codes`、`disabled_codes`。
 
 `total_value` 为集合内所有正值余额码的面额之和，`total_value_distributed` 仅累计其中已使用的部分。订阅天数、并发数量和负值扣减均不累加到分发金额。该金额不能当作支付实收。
 
 ## `GET /redeem-codes/export`
 
-与列表共用 `type`、`status`、`search`、`sort_by` 和 `sort_order`。忽略 `page`、`page_size`，默认按 ID 倒序，其他排序字段并列时按 ID 同向排序。所有行来自单条查询，过期判定使用同一时刻。空集合返回表头。列表和 CSV 保留原有记录范围，可能包含上述统计排除的内部记录。CSV 沿用原来的两位小数格式。
+与列表共用 `type`、`status`、`search`、`sort_by` 和 `sort_order`。忽略 `page`、`page_size`，默认按 ID 倒序，其他排序字段并列时按 ID 同向排序。所有行来自单条查询，过期判定使用同一时刻。空集合返回表头。状态排序按页面展示状态计算。未用但已到期的记录按 `expired` 排序，列表和 CSV 使用同一时刻判断。搜索不会匹配已软删除用户的邮箱。列表和 CSV 保留原有记录范围，可能包含上述统计排除的内部记录。CSV 沿用原来的两位小数格式。
 
 导出逐行读取并写入 `redeem_codes.csv`，慢速下载期间会占用数据库连接。写入开始前失败时返回 JSON 错误，开始后失败时中断下载。客户端应在完整接收后再保存文件，遇到流错误时丢弃残缺内容。

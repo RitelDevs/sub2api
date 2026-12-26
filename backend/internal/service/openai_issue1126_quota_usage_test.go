@@ -36,6 +36,7 @@ func TestIssue1126QuotaUsageEvidence(t *testing.T) {
 			}
 			require.NotNil(t, result)
 			require.True(t, result.ObservedUsageOnError)
+			require.True(t, result.SLAExcluded, "a metered rejection is not a successful request")
 			require.False(t, result.SucceededForScheduling(), "observed quota usage is still a failed attempt")
 			if tc.name == "explicit_zero" {
 				require.Zero(t, result.Usage.InputTokens)

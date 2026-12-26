@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/mihomo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -332,4 +333,29 @@ func TestRuntimeProxyChainTerminalErrorOpsUsesActualEgress(t *testing.T) {
 			require.Nil(t, account.TempUnschedulableUntil)
 		})
 	}
+}
+
+func TestProxyTraceUsesSelectedLeaseWithoutChangingFallbackPolicy(t *testing.T) {
+	s, account, backup := runtimeChainFixture(false)
+	account.Proxy, account.ProxyID = nil, nil
+	account.Platform, account.Type = PlatformOpenAI, AccountTypeOAuth
+	account.Extra = map[string]any{OpenAIProxyModeKey: OpenAIProxyModeRequest, OpenAIProxyIDsKey: []int64{backup.ID}}
+	lease := &mihomo.BPSLease{ProxyID: backup.ID, ProxyURL: backup.URL()}
+	route := &openAIRequestProxyRoute{accountID: account.ID, proxy: lease.ProxyURL, lease: lease}
+	collector := requesttiming.New(time.Now(), 8)
+	ctx := context.WithValue(requesttiming.With(t.Context(), collector), openAIRequestProxyContextKey{}, route)
+	s.httpUpstream = &runtimeFallbackUpstream{do: func(_ *http.Request, proxy string, _ int64, _ int) (*http.Response, error) {
+		require.Equal(t, lease.ProxyURL, proxy)
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.invalid", strings.NewReader("test"))
+	require.NoError(t, err)
+	resp, err := s.doOpenAIUpstream(req, "", account)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	collector.Finish(http.StatusOK, false)
+	collector.WhenFinished(func(snapshot requesttiming.Snapshot) {
+		require.Len(t, snapshot.Attempts, 1)
+		require.Equal(t, backup.ID, snapshot.Attempts[0].ProxyID)
+	})
 }

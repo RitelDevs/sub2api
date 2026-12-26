@@ -114,6 +114,8 @@ func TestRedeemExportMatchesList(t *testing.T) {
 		{"?type=balance&status=unused&search=%20sAmPle%20", 1},
 		{"?status=expired&sort_by=expires_at&sort_order=asc", 2},
 		{"?status=used&search=ReAdEr&sort_by=used_at", 1},
+		{"?status=used&search=deleted", 0},
+		{"?search=sample&sort_by=status&sort_order=asc", 6},
 		{"?status=used&sort_by=used_at&sort_order=desc", 2},
 		{"?type=invitation&status=used", 0},
 	} {

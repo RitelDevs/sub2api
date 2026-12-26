@@ -27,6 +27,12 @@ func StartResponseAttempt(ctx context.Context, accountID, proxyID int64, route t
 	return context.WithValue(ctx, attemptKey{}, t), t
 }
 
+// SetResponseProxyID binds a logical attempt after the actual WS egress is
+// selected. Before selection there is no evidence of a managed proxy.
+func (t *Trace) SetResponseProxyID(id int64) {
+	t.update(func(a *Attempt) { a.ProxyID = id })
+}
+
 // FinishResponseAttempt ends a logical response once, without inventing HTTP
 // response headers, EOF, or socket first-byte evidence. A deferred fallback can
 // safely call it after the terminal path has already completed the attempt.

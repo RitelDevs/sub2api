@@ -21,6 +21,16 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func observedWSProxyID(account *Account, proxyURL string) int64 {
+	if proxyURL == "" {
+		return 0
+	}
+	if id := opsUpstreamProxyID(account); id != nil && openAIAccountProxyURL(account) == proxyURL {
+		return *id
+	}
+	return -1
+}
+
 func validateOpenAIWSRegionalPayload(ctx context.Context, value any) error {
 	if regionalMeterAttemptFrom(ctx) == nil {
 		return nil
@@ -78,11 +88,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 	} else {
 		route.ResponseFormat = "json"
 	}
-	var timingProxyID int64
-	if proxyID := opsUpstreamProxyID(account); proxyID != nil {
-		timingProxyID = *proxyID
-	}
-	ctx, responseTrace := requesttiming.StartResponseAttempt(ctx, account.ID, timingProxyID, route)
+	ctx, responseTrace := requesttiming.StartResponseAttempt(ctx, account.ID, -1, route)
 	responseTerminal := ""
 	defer func() { responseTrace.FinishResponseAttempt(resultErr, responseTerminal) }()
 	responseModelObserver := &upstreamResponseModelObserver{search: newNativeSearchObservation(account)}
@@ -379,6 +385,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		ForcePreferredConn: anchor != nil && anchor.connID != "",
 		ProxyURL:           proxyURL,
 	})
+	// Ticket and connection pinning can replace the account's configured exit.
+	// An unrecognized URL must not be attributed to the configured proxy.
+	if responseTrace != nil {
+		responseTrace.SetResponseProxyID(observedWSProxyID(account, proxyURL))
+	}
 	if err != nil {
 		if IsOpenAITurnAdmissionError(err) {
 			return nil, err

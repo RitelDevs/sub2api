@@ -167,7 +167,16 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 	defer func() { observeAttempt(resp, err) }()
 	defer func() { s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err) }()
 	defer func() { controlledHTTPResponse(req.Context(), resp) }()
-	req, timingTrace := requesttiming.StartAttempt(req, account.ID, target.proxyID)
+	// The transport's fallback identity and the managed request lease are
+	// independent. Only the trace should use the latter for historical stats.
+	timingProxyID := target.proxyID
+	if selected, ok := openAIRequestProxyFromContext(req.Context(), account.ID); ok {
+		timingProxyID = -1
+		if selected.lease != nil && selected.lease.ProxyID > 0 {
+			timingProxyID = selected.lease.ProxyID
+		}
+	}
+	req, timingTrace := requesttiming.StartAttempt(req, account.ID, timingProxyID)
 	defer func() { timingTrace.Response(resp, err) }()
 	defer func() {
 		if err != nil && target.proxyID >= 0 {

@@ -478,3 +478,31 @@ func TestEmailCodeAuditOmitsTargetsAndUsesTrustedIP(t *testing.T) {
 		require.Equal(t, true, entry.Extra["degraded"])
 	}
 }
+
+func TestRedeemExportAuditSurvivesInterruptedDownload(t *testing.T) {
+	repo := &auditCaptureRepository{}
+	audit := service.NewAuditLogService(repo, nil)
+	audit.StartWriter()
+	r := gin.New()
+	r.Use(gin.HandlerFunc(NewAuditLogMiddleware(audit)))
+	const path = "/api/v1/admin/redeem-codes/export"
+	r.GET(path, func(c *gin.Context) {
+		c.String(200, "id,code\n")
+		if c.GetHeader("X-Test-Abort") != "" {
+			panic(http.ErrAbortHandler)
+		}
+	})
+	req := httptest.NewRequest(http.MethodGet, path+"?search=sensitive-value", nil)
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	req.Header.Set("X-Test-Abort", "1")
+	require.PanicsWithValue(t, http.ErrAbortHandler, func() { r.ServeHTTP(httptest.NewRecorder(), req) })
+	audit.Stop()
+	require.Len(t, repo.logs, 2)
+	for _, entry := range repo.logs {
+		require.Equal(t, "admin.redeem_codes.export", entry.Action)
+		require.NotContains(t, entry.Extra, "query")
+	}
+	require.Equal(t, 200, repo.logs[0].StatusCode)
+	require.Equal(t, 500, repo.logs[1].StatusCode)
+	require.Equal(t, "interrupted", repo.logs[1].Extra["result"])
+}

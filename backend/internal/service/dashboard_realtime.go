@@ -66,7 +66,8 @@ func (s *DashboardService) GetRealtimeMetrics(ctx context.Context) DashboardReal
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, dashboardRealtimeTimeout)
 	defer cancel()
-	if !s.ops.IsRealtimeMonitoringEnabled(checkCtx) || checkCtx.Err() != nil {
+	enabled, err := s.ops.readRealtimeMonitoringEnabled(checkCtx)
+	if err != nil || !enabled || checkCtx.Err() != nil {
 		return emptyDashboardRealtime(time.Now().UTC())
 	}
 	if cached := s.realtime.last.Load(); cached != nil && time.Since(cached.WindowEnd) < dashboardRealtimeTTL {
@@ -147,10 +148,20 @@ type dashboardAccountIDReader interface {
 	ListDashboardAccountIDs(ctx context.Context, after int64, limit int) ([]int64, error)
 }
 
+type dashboardAccountOccupancySource interface {
+	ReportsGlobalAccountOccupancy() bool
+}
+
 // Count account slots exactly once, including Live leases. The best-effort Ops
 // load map hides failed batches, and the Redis cleanup index omits Live leases.
 func (s *DashboardService) dashboardActiveRequests(ctx context.Context) (int64, string) {
 	if s.ops == nil || s.ops.concurrencyService == nil || s.ops.concurrencyService.cache == nil {
+		return 0, metricUnavailable
+	}
+	// Skip account enumeration when the cache can only report reserved
+	// capacity or local usage. Neither measures global active requests.
+	source, ok := s.ops.concurrencyService.cache.(dashboardAccountOccupancySource)
+	if ok && !source.ReportsGlobalAccountOccupancy() {
 		return 0, metricUnavailable
 	}
 	reader, ok := s.ops.accountRepo.(dashboardAccountIDReader)

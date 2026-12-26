@@ -74,7 +74,7 @@ func openAIWSQuotaRejectionUsageResult(raw []byte, model, upstreamModel string, 
 		duration = time.Since(started)
 	}
 	return &OpenAIForwardResult{
-		RequestID: requestID, Usage: usage, ObservedUsageOnError: true,
+		RequestID: requestID, Usage: usage, ObservedUsageOnError: true, SLAExcluded: true,
 		Model: model, UpstreamModel: openAIWSDifferentModel(model, upstreamModel),
 		Stream: true, OpenAIWSMode: true, UpstreamProtocol: "ws",
 		UpstreamTerminalEvent: "response.failed", ResponseHeaders: cloneHeader(headers), Duration: duration,

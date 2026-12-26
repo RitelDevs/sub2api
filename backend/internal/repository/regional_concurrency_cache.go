@@ -104,6 +104,11 @@ func (c *regionalConcurrencyCache) ReleaseTrackedUserSlot(ctx context.Context, i
 	}
 	return nil
 }
+
+// ReportsGlobalAccountOccupancy is false because primary counts include unused
+// grants and local counts only cover one region.
+func (*regionalConcurrencyCache) ReportsGlobalAccountOccupancy() bool { return false }
+
 func (c *regionalConcurrencyCache) GetAccountConcurrencyBatch(ctx context.Context, ids []int64) (map[int64]int, error) {
 	return c.counts(ctx, "account", ids)
 }

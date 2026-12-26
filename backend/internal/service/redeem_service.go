@@ -732,7 +732,8 @@ type RedeemCodeStatsReader interface {
 
 type RedeemCodeStats struct {
 	TotalCodes            int64
-	ActiveCodes           int64
+	UnusedCodes           int64 // Unused and unexpired, including unsupported or misconfigured codes.
+	ActiveCodes           int64 // Subset eligible for redemption or registration.
 	UsedCodes             int64
 	ExpiredCodes          int64
 	DisabledCodes         int64
@@ -759,7 +760,7 @@ func (s *RedeemService) GetStats(ctx context.Context) (map[string]any, error) {
 		"has_data":                stats.TotalCodes > 0,
 		"total_codes":             stats.TotalCodes,
 		"active_codes":            stats.ActiveCodes,
-		"unused_codes":            stats.ActiveCodes,
+		"unused_codes":            stats.UnusedCodes,
 		"used_codes":              stats.UsedCodes,
 		"expired_codes":           stats.ExpiredCodes,
 		"disabled_codes":          stats.DisabledCodes,

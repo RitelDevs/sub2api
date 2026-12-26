@@ -113,6 +113,8 @@ func truncateAuditExtraString(value string, limit int) string {
 	return string(runes[:limit])
 }
 
+const redeemExportAction = "admin.redeem_codes.export"
+
 // auditSensitiveReads 需要审计的敏感 GET 读取（method+FullPath → 动作名）。
 var auditSensitiveReads = map[string]string{
 	"GET /api/v1/admin/account-ops/relogin/config":                            "admin.relogin.config.read",
@@ -130,7 +132,7 @@ var auditSensitiveReads = map[string]string{
 
 	"GET /api/v1/admin/accounts/data":                   "admin.accounts.export",
 	"GET /api/v1/admin/proxies/data":                    "admin.proxies.export",
-	"GET /api/v1/admin/redeem-codes/export":             "admin.redeem_codes.export",
+	"GET /api/v1/admin/redeem-codes/export":             redeemExportAction,
 	"GET /api/v1/admin/backups/:id/download-url":        "admin.backups.download",
 	"GET /api/v1/admin/settings/admin-api-key":          "admin.admin_api_key.read",
 	"GET /api/v1/admin/settings/ip-risk":                "admin.ip_risk.config.read",
@@ -278,99 +280,118 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 		}
 
 		start := time.Now()
-		c.Next()
-
-		if c.GetBool(auditCtxKeySkip) {
-			return
-		}
-
-		status := c.Writer.Status()
-		// token 刷新成功属于高频常规操作，只记录失败（潜在攻击信号）。
-		if routeKey == "POST /api/v1/auth/refresh" && status < 400 {
-			return
-		}
-
-		entry := &service.AuditLog{
-			CreatedAt:   time.Now().UTC(),
-			Action:      action,
-			Method:      c.Request.Method,
-			Path:        c.FullPath(),
-			ClientIP:    SecurityClientIP(c),
-			UserAgent:   c.Request.UserAgent(),
-			RequestBody: bodyRedacted,
-			StatusCode:  status,
-			LatencyMs:   time.Since(start).Milliseconds(),
-		}
-		if entry.Path == "" {
-			entry.Path = c.Request.URL.Path
-		}
-		if entry.Action == "" {
-			entry.Action = deriveAuditAction(c.Request.Method, entry.Path)
-		}
-		if v, ok := c.Get(auditCtxKeyAction); ok {
-			if s, ok := v.(string); ok && s != "" {
-				entry.Action = s
+		export := action == redeemExportAction
+		// A streamed export may already have disclosed rows when the reader
+		// fails. Let the abort propagate to net/http after recording the attempt.
+		completed := false
+		defer func() {
+			if !completed && !export {
+				return
 			}
-		}
-		if requestID, ok := c.Request.Context().Value(ctxkey.RequestID).(string); ok {
-			entry.RequestID = requestID
-		}
-
-		// 操作者身份：优先取认证中间件写入的上下文，其次取 handler 覆写（登录等场景）。
-		if subject, ok := GetAuthSubjectFromContext(c); ok && subject.UserID > 0 {
-			uid := subject.UserID
-			entry.ActorUserID = &uid
-		}
-		if role, ok := GetUserRoleFromContext(c); ok {
-			entry.ActorRole = role
-		}
-		entry.ActorEmail = c.GetString(ContextKeyAuthEmail)
-		entry.AuthMethod = c.GetString("auth_method")
-		if entry.AuthMethod == "" && entry.ActorUserID != nil {
-			entry.AuthMethod = service.AuditAuthMethodJWT
-		}
-		if v, ok := c.Get(auditCtxKeyActorID); ok {
-			if id, ok := v.(int64); ok && id > 0 {
-				entry.ActorUserID = &id
+			if c.GetBool(auditCtxKeySkip) {
+				return
 			}
-		}
-		if v, ok := c.Get(auditCtxKeyActorEmail); ok {
-			if s, ok := v.(string); ok && s != "" {
-				entry.ActorEmail = s
-			}
-		}
 
-		// 请求头凭证掩码（仅保留首尾）。
-		if emailCode {
-			entry.ClientIP = ip.GetTrustedClientIP(c)
-			entry.ActorEmail = ""
-		} else {
-			entry.CredentialMasked = MaskedRequestCredential(c)
-		}
-
-		extra := map[string]any{}
-		if value, ok := c.Get(auditCtxKeyExtra); ok {
-			if details, ok := value.(map[string]any); ok {
-				for key, item := range details {
-					extra[key] = item
+			status := c.Writer.Status()
+			if !completed {
+				SetAuditExtra(c, map[string]any{"result": "interrupted", "http_status": status})
+				status = 500
+				if c.Request.Context().Err() != nil {
+					status = 499 // Client closed the request.
 				}
 			}
-		}
-		if len(c.Params) > 0 {
-			params := make(map[string]string, len(c.Params))
-			for _, p := range c.Params {
-				params[p.Key] = p.Value
+			// token 刷新成功属于高频常规操作，只记录失败（潜在攻击信号）。
+			if routeKey == "POST /api/v1/auth/refresh" && status < 400 {
+				return
 			}
-			extra["params"] = params
-		}
-		if q := service.RedactAuditQuery(c.Request.URL.RawQuery); !emailCode && q != "" {
-			extra["query"] = q
-		}
-		if len(extra) > 0 {
-			entry.Extra = extra
-		}
 
-		auditService.Record(entry)
+			entry := &service.AuditLog{
+				CreatedAt:   time.Now().UTC(),
+				Action:      action,
+				Method:      c.Request.Method,
+				Path:        c.FullPath(),
+				ClientIP:    SecurityClientIP(c),
+				UserAgent:   c.Request.UserAgent(),
+				RequestBody: bodyRedacted,
+				StatusCode:  status,
+				LatencyMs:   time.Since(start).Milliseconds(),
+			}
+			if entry.Path == "" {
+				entry.Path = c.Request.URL.Path
+			}
+			if entry.Action == "" {
+				entry.Action = deriveAuditAction(c.Request.Method, entry.Path)
+			}
+			if v, ok := c.Get(auditCtxKeyAction); ok {
+				if s, ok := v.(string); ok && s != "" {
+					entry.Action = s
+				}
+			}
+			if requestID, ok := c.Request.Context().Value(ctxkey.RequestID).(string); ok {
+				entry.RequestID = requestID
+			}
+
+			// 操作者身份：优先取认证中间件写入的上下文，其次取 handler 覆写（登录等场景）。
+			if subject, ok := GetAuthSubjectFromContext(c); ok && subject.UserID > 0 {
+				uid := subject.UserID
+				entry.ActorUserID = &uid
+			}
+			if role, ok := GetUserRoleFromContext(c); ok {
+				entry.ActorRole = role
+			}
+			entry.ActorEmail = c.GetString(ContextKeyAuthEmail)
+			entry.AuthMethod = c.GetString("auth_method")
+			if entry.AuthMethod == "" && entry.ActorUserID != nil {
+				entry.AuthMethod = service.AuditAuthMethodJWT
+			}
+			if v, ok := c.Get(auditCtxKeyActorID); ok {
+				if id, ok := v.(int64); ok && id > 0 {
+					entry.ActorUserID = &id
+				}
+			}
+			if v, ok := c.Get(auditCtxKeyActorEmail); ok {
+				if s, ok := v.(string); ok && s != "" {
+					entry.ActorEmail = s
+				}
+			}
+
+			// 请求头凭证掩码（仅保留首尾）。
+			if emailCode {
+				entry.ClientIP = ip.GetTrustedClientIP(c)
+				entry.ActorEmail = ""
+			} else {
+				entry.CredentialMasked = MaskedRequestCredential(c)
+			}
+
+			extra := map[string]any{}
+			if value, ok := c.Get(auditCtxKeyExtra); ok {
+				if details, ok := value.(map[string]any); ok {
+					for key, item := range details {
+						extra[key] = item
+					}
+				}
+			}
+			if len(c.Params) > 0 {
+				params := make(map[string]string, len(c.Params))
+				for _, p := range c.Params {
+					params[p.Key] = p.Value
+				}
+				extra["params"] = params
+			}
+			// The export search may be a complete code or an email address.
+			if !emailCode && !export {
+				if q := service.RedactAuditQuery(c.Request.URL.RawQuery); q != "" {
+					extra["query"] = q
+				}
+			}
+			if len(extra) > 0 {
+				entry.Extra = extra
+			}
+
+			auditService.Record(entry)
+		}()
+		c.Next()
+		completed = true
 	})
 }
 

@@ -61,7 +61,7 @@ func TestRedeemExportSortDefaults(t *testing.T) {
 }
 
 func TestRedeemExportFailureAndCancellation(t *testing.T) {
-	for _, scenario := range []string{"before first write", "cancelled", "after first write"} {
+	for _, scenario := range []string{"before first write", "cancelled", "after first write", "reader panic"} {
 		t.Run(scenario, func(t *testing.T) {
 			router, repo := setupRedeemExportRouter()
 			rec := httptest.NewRecorder()
@@ -75,14 +75,17 @@ func TestRedeemExportFailureAndCancellation(t *testing.T) {
 					require.ErrorIs(t, err, context.Canceled)
 					return err
 				}
-				if scenario == "after first write" {
+				if scenario == "after first write" || scenario == "reader panic" {
 					for i := 0; i < 256; i++ {
 						require.NoError(t, visit(service.RedeemCode{ID: int64(i + 1)}, ""))
 					}
 				}
+				if scenario == "reader panic" {
+					panic("synthetic reader panic")
+				}
 				return errors.New("private database detail")
 			}
-			if scenario == "after first write" {
+			if scenario == "after first write" || scenario == "reader panic" {
 				require.PanicsWithValue(t, http.ErrAbortHandler, func() { router.ServeHTTP(rec, req) })
 				require.Positive(t, rec.Body.Len())
 				require.False(t, strings.Contains(rec.Body.String(), "Failed to export"))

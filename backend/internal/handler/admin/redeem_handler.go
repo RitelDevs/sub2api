@@ -391,6 +391,18 @@ func (h *RedeemHandler) Export(c *gin.Context) {
 		response.InternalError(c, "redeem service not configured")
 		return
 	}
+	// Recovery cannot replace an already committed CSV with JSON. A panic
+	// after the first chunk must also interrupt the transport, never send EOF.
+	defer func() {
+		if failure := recover(); failure != nil {
+			if c.Writer.Written() {
+				panic(http.ErrAbortHandler)
+			}
+			c.Header("Content-Disposition", "")
+			c.Header("Content-Type", "")
+			panic(failure)
+		}
+	}()
 	c.Header("Content-Type", "text/csv")
 	c.Header("Content-Disposition", "attachment; filename=redeem_codes.csv")
 	c.Header("Cache-Control", "private, no-store")

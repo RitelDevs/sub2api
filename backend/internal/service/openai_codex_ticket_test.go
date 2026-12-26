@@ -1015,6 +1015,8 @@ func TestPinCodexTicketWSAcquireUsesHarvestProxy(t *testing.T) {
 	release()
 	require.Equal(t, harvest, proxy)
 	require.NotEqual(t, account.Proxy.URL(), proxy)
+	require.EqualValues(t, -1, observedWSProxyID(account, proxy), "a pinned exit is not the static account proxy")
+	require.Equal(t, account.Proxy.ID, observedWSProxyID(account, account.Proxy.URL()))
 	require.Equal(t, "harvest-session-sticky", h.Get("session_id"))
 	require.Empty(t, h.Get("session-id"))
 	require.Empty(t, h.Get("conversation_id"))

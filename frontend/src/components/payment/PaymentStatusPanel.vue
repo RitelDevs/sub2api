@@ -75,10 +75,13 @@
 
     <!-- ═══ Active States: QR or Popup waiting ═══ -->
 
-    <template v-else-if="retailSettlementPending">
+    <template v-else-if="confirmation || restoring">
       <div class="open-section space-y-4 text-center">
         <div role="status" :aria-label="t('common.loading')" class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
-        <p>{{ t('paymentRetail.creditProcessing') }}</p>
+        <p v-if="paidHold">{{ t('payment.result.paidReview') }}</p>
+        <p v-else-if="confirmation === 'paid'">{{ t('payment.status.paid') }} · {{ t('paymentRetail.creditProcessing') }}</p>
+        <p v-else>{{ t('payment.result.processingHint') }}</p>
+        <button class="btn btn-secondary" @click="emit('viewOrder')">{{ t('payment.result.viewOrders') }}</button>
       </div>
     </template>
     <template v-else-if="paymentType === 'squarespace' && retailQuote">
@@ -114,7 +117,7 @@
               v-if="deepLinkState === 'backgrounded'"
               data-test="reopen-alipay"
               class="btn btn-alipay inline-flex items-center gap-2 text-sm"
-              @click="reopenAlipay"
+              :disabled="reopening" @click="reopenAlipay"
             >
               <Icon name="externalLink" size="sm" />
               {{ t('payment.qr.reopenAlipay') }}
@@ -165,7 +168,7 @@
               <button
                 data-test="reopen-alipay"
                 class="btn btn-alipay inline-flex items-center justify-center gap-2"
-                @click="reopenAlipay"
+                :disabled="reopening" @click="reopenAlipay"
               >
                 <Icon name="externalLink" size="sm" />
                 {{ t('payment.qr.reopenAlipay') }}
@@ -203,7 +206,7 @@
             </div>
           </div>
           <p v-if="scanHint" class="text-center text-sm text-gray-500 dark:text-gray-400">{{ scanHint }}</p>
-          <button v-if="canOpenCheckout" class="btn btn-secondary text-sm" @click="reopenPopup">
+          <button v-if="canOpenCheckout" class="btn btn-secondary text-sm" :disabled="reopening" @click="reopenPopup">
             {{ t(paymentType === 'gelv_alipay' ? 'gelv.openAlipay' : 'payment.qr.openPayWindow') }}
           </button>
         </div>
@@ -225,7 +228,7 @@
         <div class="flex flex-col items-center space-y-4 py-4">
           <div role="status" :aria-label="t('common.loading')" class="h-10 w-10 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
           <p class="text-sm text-gray-500 dark:text-gray-400">{{ t(checkoutHeld ? 'gelv.alipayHoldHint' : paymentType === 'gelv_alipay' ? 'gelv.alipayWaitingHint' : 'payment.qr.payInNewWindowHint') }}</p>
-          <button v-if="canOpenCheckout" class="btn btn-secondary text-sm" @click="reopenPopup">
+          <button v-if="canOpenCheckout" class="btn btn-secondary text-sm" :disabled="reopening" @click="reopenPopup">
             {{ t(paymentType === 'gelv_alipay' ? 'gelv.openAlipay' : 'payment.qr.openPayWindow') }}
           </button>
         </div>
@@ -250,6 +253,8 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePaymentStore } from '@/stores/payment'
 import { useAppStore } from '@/stores'
+import { cancellationOutcome, hasOrderPayment, isPaidOrderOnHold } from './orderPaymentState'
+import { markPaymentConfirmation, PAYMENT_RECOVERY_STORAGE_KEY, readPaymentRecoverySnapshot, type PaymentRecoverySnapshot } from './paymentFlow'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
@@ -271,6 +276,8 @@ import {
 
 const props = defineProps<{
   orderId: number
+  restored?: boolean
+  confirmation?: PaymentRecoverySnapshot['confirmation']
   amount?: number
   payAmount?: number
   qrCode: string
@@ -289,7 +296,7 @@ const props = defineProps<{
 
 type PaymentOutcome = 'success' | 'cancelled' | 'expired'
 
-const emit = defineEmits<{ done: []; success: []; settled: [outcome: PaymentOutcome]; checkoutUnavailable: []; checkoutAvailable: [payUrl: string] }>()
+const emit = defineEmits<{ done: []; viewOrder: []; success: []; settled: [outcome: PaymentOutcome]; checkoutUnavailable: []; checkoutAvailable: [payUrl: string] }>()
 
 const i18n = useI18n()
 const { t } = i18n
@@ -301,7 +308,11 @@ const qrUrl = ref('')
 const remainingSeconds = ref(0)
 const cancelling = ref(false)
 const paidOrder = ref<PaymentOrder | null>(null)
-const retailSettlementPending = ref(false)
+// Local storage may suppress a checkout, but only a fresh response proves payment.
+const confirmation = ref<PaymentRecoverySnapshot['confirmation']>(props.confirmation ? 'checking' : undefined)
+const restoring = ref(!!props.restored && !props.confirmation)
+const reopening = ref(false)
+const paidHold = ref(false)
 const receiptOrderStatus = ref('PENDING')
 const hostedPayUrl = ref('')
 const checkoutHeld = ref(props.refundReconciliationPending === true)
@@ -386,21 +397,62 @@ function formatGatewayAmount(value: number, currency?: string | null): string {
   return formatPaymentAmount(value, currency || paymentCurrency.value, localeCode.value)
 }
 
-function isSuccessStatus(status: string | null | undefined): boolean {
-  if (isGelvPaymentType(props.paymentType) || props.retailQuote || props.paymentType === 'squarespace') return status === 'COMPLETED'
-  return status === 'COMPLETED' || status === 'PAID' || status === 'RECHARGING'
+function awaitConfirmation(state: 'checking' | 'paid') {
+  if (confirmation.value === 'paid' || confirmation.value === state) return
+  confirmation.value = state
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
+  alipayLauncher?.dispose()
+  alipayLauncher = null
+  markPaymentConfirmation(window.localStorage, props.orderId, state)
 }
 
-function reopenPopup() {
+function onRecoveryChanged(event: StorageEvent) {
+  if (event.key !== PAYMENT_RECOVERY_STORAGE_KEY || outcome.value || cancelling.value) return
+  const saved = readPaymentRecoverySnapshot(event.newValue)
+  if (!saved?.confirmation || saved.orderId !== props.orderId) return
+  awaitConfirmation('checking')
+  activeRead = null
+  void pollStatus()
+}
+
+async function checkBeforeReopening() {
+  if (reopening.value || cancelling.value || outcome.value || confirmation.value || checkoutHeld.value) return
+  reopening.value = true
+  // Supersede an older timer read with a read initiated by this click.
+  activeRead = null
+  try {
+    const order = await pollStatus()
+    if (unmounted || cancelling.value || outcome.value || confirmation.value || checkoutHeld.value) return
+    if (!order) {
+      appStore.showError(t('payment.result.processingHint'))
+      return
+    }
+    return order
+  } finally {
+    reopening.value = false
+  }
+}
+
+async function reopenPopup() {
+  const order = await checkBeforeReopening()
+  if (!order) return
   if (props.paymentType === 'gelv_alipay') {
     if (canOpenCheckout.value) openGelvAlipayCheckout(hostedPayUrl.value)
     return
   }
-  if (props.payUrl) {
-    const win = window.open(props.payUrl, 'paymentPopup', getPaymentPopupFeatures())
-    if (!win || win.closed) {
-      window.location.href = props.payUrl
-    }
+  // Stripe and Airwallex use an application route constructed at checkout.
+  // It may be reopened only for the matching original order on this origin.
+  let target = order.pay_url
+  if (!target && props.payUrl) {
+    const route = new URL(props.payUrl, window.location.origin)
+    if (route.origin === window.location.origin && ['/payment/stripe', '/payment/airwallex'].includes(route.pathname)
+      && route.searchParams.get('order_id') === String(order.id)) target = route.href
+  }
+  if (target) {
+    const win = window.open(target, 'paymentPopup', getPaymentPopupFeatures())
+    if (!win || win.closed) window.location.href = target
+  } else {
+    emit('viewOrder')
   }
 }
 
@@ -432,8 +484,8 @@ function updateDeepLinkState(state: AlipayDeepLinkState) {
   }
 }
 
-function reopenAlipay() {
-  alipayLauncher?.launch()
+async function reopenAlipay() {
+  if (await checkBeforeReopening()) alipayLauncher?.launch()
 }
 
 function saveQRCode() {
@@ -469,7 +521,8 @@ async function tryRecoverPendingOrder(order: PaymentOrder): Promise<PaymentOrder
 }
 
 function onClaimUpdated(order: PaymentOrder) {
-  if (order.id !== props.orderId) return
+  if (unmounted || order.id !== props.orderId || outcome.value === 'success') return
+  activeRead = null
   receiptOrderStatus.value = order.status
   if (order.status === 'COMPLETED') {
     cleanup()
@@ -478,21 +531,22 @@ function onClaimUpdated(order: PaymentOrder) {
     emit('success')
   } else {
     outcome.value = null
-    retailSettlementPending.value = ['PAID', 'RECHARGING', 'PENDING'].includes(order.status)
-    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
+    if (hasOrderPayment(order)) awaitConfirmation('paid')
+    else if (order.status === 'PENDING') awaitConfirmation('checking')
     if (!pollTimer) pollTimer = setInterval(pollStatus, paymentPollInterval(props.paymentType, 3000))
   }
 }
 
-let pollInFlight = false
+let activeRead: symbol | null = null
 async function pollStatus() {
   if (unmounted || !props.orderId || (outcome.value && !canClaimReceipt.value)) return
   // Timer and page-return reads share one in-flight guard, including legacy verification.
-  if (pollInFlight) return
-  pollInFlight = true
+  if (activeRead) return
+  const read = Symbol()
+  activeRead = read
   try {
     let order = await paymentStore.pollOrderStatus(props.orderId)
-    if (unmounted || !order) return
+    if (unmounted || activeRead !== read || !order || order.id !== props.orderId) return
     // 已进入终态则不再处理迟到的响应。
     if (outcome.value && !canClaimReceipt.value) return
     if (props.paymentType === 'gelv_alipay') {
@@ -503,43 +557,56 @@ async function pollStatus() {
         if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
         return
       }
+      if (checkoutHeld.value && order.refund_reconciliation_pending !== false) return
       // Only an explicit authoritative false may release a previously held checkout.
       const wasHeld = checkoutHeld.value
       if (order.refund_reconciliation_pending === false) checkoutHeld.value = false
       // Recovery never opens a stored token until a fresh owned-order read permits it.
       hostedPayUrl.value = !checkoutHeld.value && isValidGelvAlipayPayURL(order.pay_url) ? order.pay_url : ''
-      if (hostedPayUrl.value) {
+      if (hostedPayUrl.value && !confirmation.value && order.status === 'PENDING' && !hasOrderPayment(order)) {
         if (wasHeld || props.payUrl !== hostedPayUrl.value) emit('checkoutAvailable', hostedPayUrl.value)
-        if (wasHeld && order.status === 'PENDING') {
+        if (wasHeld && !restoring.value && order.status === 'PENDING') {
           const remaining = Math.floor((Date.parse(order.expires_at || props.expiresAt) - Date.now()) / 1000)
           if (remaining > 0) startCountdown(remaining)
         }
-      } else if (!checkoutHeld.value) emit('checkoutUnavailable')
+      } else if (!checkoutHeld.value && !confirmation.value) emit('checkoutUnavailable')
     }
-    order = await tryRecoverPendingOrder(order)
-    if (unmounted) return
-    receiptOrderStatus.value = order.status
+    if (!confirmation.value && !hasOrderPayment(order)) order = await tryRecoverPendingOrder(order)
+    if (unmounted || activeRead !== read || order.id !== props.orderId) return
     if (outcome.value && !canClaimReceipt.value) return
-    if ((isGelvPaymentType(props.paymentType) || props.retailQuote || props.paymentType === 'squarespace') && ['PAID', 'RECHARGING'].includes(order.status)) {
-      outcome.value = null
-      retailSettlementPending.value = true
-      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
-      return
-    }
-    if (isSuccessStatus(order.status)) {
+    if (cancelling.value && !hasOrderPayment(order)) return
+    receiptOrderStatus.value = order.status
+    if (order.status === 'COMPLETED') {
       cleanup()
       paidOrder.value = order
       setOutcome('success')
       emit('success')
+    } else if (hasOrderPayment(order) || confirmation.value === 'paid') {
+      // A paid order can be held for review with a failed or cancelled status.
+      outcome.value = null
+      paidHold.value = isPaidOrderOnHold(order)
+      awaitConfirmation('paid')
     } else if (order.status === 'CANCELLED') {
       cleanup()
       setOutcome('cancelled')
     } else if (order.status === 'EXPIRED' || order.status === 'FAILED') {
       cleanup()
       setOutcome('expired')
+    } else if (order.status === 'PENDING' && !confirmation.value && !checkoutHeld.value
+      && !order.refund_reconciliation_pending && Date.parse(order.expires_at) > Date.now()
+      && (!props.outTradeNo || props.outTradeNo === order.out_trade_no)) {
+      if (restoring.value) {
+        restoring.value = false
+        startCountdown(Math.floor((Date.parse(order.expires_at) - Date.now()) / 1000))
+        if (isMobileAlipayDeepLink.value) deepLinkFallbackVisible.value = true
+        await nextTick()
+        if (unmounted || activeRead !== read || outcome.value || confirmation.value) return
+        void renderQR()
+      }
+      return order
     }
   } finally {
-    pollInFlight = false
+    if (activeRead === read) activeRead = null
   }
 }
 
@@ -554,22 +621,29 @@ function startCountdown(seconds: number) {
 }
 
 async function handleCancel() {
-  if (!props.orderId || cancelling.value) return
+  if (!props.orderId || cancelling.value || confirmation.value || outcome.value) return
   cancelling.value = true
-  try {
-    await paymentAPI.cancelOrder(props.orderId)
+  // Persist before dispatch so closing this tab cannot relaunch the checkout.
+  awaitConfirmation('checking')
+  const { message, error } = await cancellationOutcome(paymentAPI.cancelOrder(props.orderId))
+  cancelling.value = false
+  if (unmounted || outcome.value) return
+  // An earlier GET or provider verification can finish after the fresh read.
+  activeRead = null
+  if (message === 'cancelled' && confirmation.value !== 'paid') {
     cleanup()
     setOutcome('cancelled')
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally {
-    cancelling.value = false
+    return
   }
+  if (message === 'already_paid') awaitConfirmation('paid')
+  if (error) appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+  await pollStatus()
 }
 
 function handleDone() { cleanup(); emit('done') }
 
 function cleanup() {
+  window.removeEventListener('storage', onRecoveryChanged)
   removePageReturnListener()
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
@@ -585,19 +659,20 @@ let seconds = 30 * 60
 if (props.expiresAt) {
   seconds = Math.floor((new Date(props.expiresAt).getTime() - Date.now()) / 1000)
 }
-if (!checkoutHeld.value) startCountdown(seconds)
+if (!checkoutHeld.value && !confirmation.value && !restoring.value) startCountdown(seconds)
 pollTimer = setInterval(pollStatus, paymentPollInterval(props.paymentType, 3000))
 renderQR()
 
 watch([() => qrUrl.value, showQRCode], () => renderQR())
 onMounted(() => {
+  window.addEventListener('storage', onRecoveryChanged)
   if (isGelvPaymentType(props.paymentType)) {
     removePageReturnListener = onPaymentPageReturn(() => {
       if (!outcome.value) void pollStatus()
     })
   }
-  if (props.paymentType === 'gelv_alipay') void pollStatus()
-  if (!isMobileAlipayDeepLink.value) return
+  if (props.paymentType === 'gelv_alipay' || confirmation.value || restoring.value) void pollStatus()
+  if (confirmation.value || !isMobileAlipayDeepLink.value) return
   alipayLauncher = createAlipayDeepLinkLauncher({
     qrCode: qrUrl.value,
     document,
@@ -606,7 +681,7 @@ onMounted(() => {
     assignLocation: (url) => window.location.assign(url),
     onStateChange: updateDeepLinkState,
   })
-  alipayLauncher.launch()
+  if (!restoring.value) alipayLauncher.launch()
 })
 onUnmounted(() => { unmounted = true; cleanup() })
 </script>

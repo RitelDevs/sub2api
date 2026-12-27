@@ -66,8 +66,8 @@
 
 ## 扩展与检查
 
-1. `pnpm run check:design` 解析所有生产 Vue 模板和样式。`lint:check`、`verify:local`、生产构建和 CI 都会执行它。规则源为 `dev/checks/design.mjs`，反例测试在 `src/styles/__tests__/designContracts.spec.ts`。
-2. `dev/shot.mjs` 在实际页面上运行 `dev/checks/rendered.mjs`，检查可见下拉框、展开标记、复选框、标签对齐和通知容器。页面异常、整页溢出、损坏图片或控件不合规会返回失败状态。初始截图只覆盖当前显示的控件，弹层、切换项需要用 `--click` 或交互测试再打开。
+1. `pnpm run check:design` 解析所有生产 Vue 模板和样式。`lint:check`、`verify:local` 和生产构建都会执行它。规则源为 `dev/checks/design.mjs`，反例测试在 `src/styles/__tests__/designContracts.spec.ts`。
+2. `dev/shot.mjs` 在实际页面上运行 `dev/checks/rendered.mjs`，检查可见下拉框、展开标记、复选框、标签对齐和通知容器。页面异常、指定的 `--click` 操作失败、整页溢出、损坏图片或控件不合规会返回失败状态。初始截图只覆盖当前显示的控件，弹层、切换项需要用 `--click` 或交互测试再打开。
 3. 静态检查无法判断所有运行时绑定、服务端 HTML 或业务差异。发现新问题时，先补能暴露它的最小用例，修复共享实现，再用两个不同调用场景验证。不要给每个页面写一份补丁。
 
 ## 文字
@@ -90,7 +90,7 @@ node dev/mock/server.mjs 8911
 VITE_DISABLE_CHECKER=1 VITE_DEV_PROXY_TARGET=http://127.0.0.1:8911 node_modules/.bin/vite --port 3100 --host 127.0.0.1 --strictPort
 ```
 
-`all` 从路由定义读取页面，自动选择访客、用户或管理员，动态路由由本地样例填充。截图写到指定目录。逐行 JSON 记录实际落点、标题、主题、图片加载、溢出和运行时错误。检查 `keys` 时要区分未翻译的键、域名和代码示例。回调页缺少真实授权或订单时显示恢复流程。
+`all` 从路由定义读取页面，自动选择访客、用户、供应商或管理员，动态路由由本地样例填充。供应商四个入口会核对实际落点，防止把跳回的仪表盘当成供应商页面。截图写到指定目录。逐行 JSON 记录实际落点、标题、主题、图片加载、溢出和运行时错误。检查 `keys` 时要区分未翻译的键、域名和代码示例。回调页缺少真实授权或订单时显示恢复流程。
 
 ```bash
 node dev/shot.mjs /tmp/ritel-pages all --width=1440,390 --theme=light,dark > /tmp/ritel-pages.jsonl

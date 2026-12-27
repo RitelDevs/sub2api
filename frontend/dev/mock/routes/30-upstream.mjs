@@ -214,6 +214,9 @@ export default ({ path, method, query, body, response }) => {
   if (path === '/admin/account-quality-results') return Number(query.get('before_id')) ? { items: [], next_cursor: 0 } : { items: operations, next_cursor: 0 }
   const plan = path.match(/^\/admin\/scheduled-test-plans\/(\d+)\/results$/)
   if (plan) return operations.filter(item => item.plan_id === Number(plan[1]))
+  if (path === '/admin/proxies/native-ipv6' && method === 'GET') return {
+    configured: false, available: false, prefix: '', interface: '', ready: 0, pending: 0, auto_assign: false,
+  }
   if (path === '/admin/proxies' && method === 'GET') return paged(matches(proxies.filter(p => !query.get('protocol') || p.protocol === query.get('protocol')), query), query, ['name', 'host'])
   if (path === '/admin/proxies' && method === 'POST') {
     const row = { ...body, id: nextId(proxies), account_count: 0, status: 'active', created_at: ago(0), updated_at: ago(0) }

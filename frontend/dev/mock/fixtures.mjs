@@ -57,6 +57,7 @@ export const keys = [
   window_5h_start: ago(100), window_1d_start: ago(600), window_7d_start: ago(3000), reset_5h_at: ago(-200), reset_1d_at: ago(-800), reset_7d_at: ago(-7000), ...key,
 }))
 export const person = (role) => ({
+  ...(role === 'supplier' ? { supplier_id: 9 } : {}),
   id: role === 'admin' ? 1 : 37, role: role === 'admin' ? 'admin' : 'user', username: 'Ritel', email: 'demo@example.test', status: 'active', balance: 1284.6, frozen_balance: 0, concurrency: 8,
   allowed_groups: groups.map(group => group.id), balance_notify_enabled: false, balance_notify_extra_emails: [], created_at: ago(400_000), updated_at: ago(600), run_mode: 'standard',
 })

@@ -31,7 +31,7 @@ createServer(async (request, response) => {
   const token = request.headers.authorization?.replace(/^Bearer /, '')
   const context = {
     method: request.method, path: url.pathname.replace(/^\/api\/v1/, ''), query: url.searchParams, body, response,
-    role: token === 'mock-admin' ? 'admin' : token ? 'user' : 'public',
+    role: token === 'mock-admin' ? 'admin' : token === 'mock-supplier' ? 'supplier' : token ? 'user' : 'public',
   }
   try {
     for (const route of await routes()) {

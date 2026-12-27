@@ -5,7 +5,7 @@
 1. Register a route with translated metadata in `router/index.ts`.
 2. Add its destination to `navigation/useConsoleNavSource.ts`. Apply role, run-mode and feature gates there before grouping or search.
 3. Classify it in `navigation/consoleNavigation.ts`. Keep existing paths and meaningful query parameters so bookmarks and usage views retain their behaviour.
-4. Render content inside `AppLayout`. Use `#actions` for page-wide actions. Keep choices and actions that depend on a selection next to the selected item. Only set `:show-page-title="false"` when the page supplies its own `h1`.
+4. Render content inside `AppLayout`. Use `#actions` for page-wide actions. Keep choices and actions that depend on a selection next to the selected item. Keep `main` and `h1` in the layout. Use the `title` prop to override the heading.
 5. Check the rail, mobile dock, drawer and search for each permitted role. Test the destination from a bookmark and with browser history.
 
 Define each permitted destination once in the navigation source. The personal and management workspaces have independent primary sections.

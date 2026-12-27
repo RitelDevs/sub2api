@@ -4,18 +4,16 @@
 
 # Sub2API
 
-[![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](https://golang.org/)
+[![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8.svg)](https://golang.org/)
 [![Vue](https://img.shields.io/badge/Vue-3.4+-4FC08D.svg)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-336791.svg)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7+-DC382D.svg)](https://redis.io/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
 
 
-**tosky.io 维护的 Sub2API 独立分支**
+**Ritel.SI 网关与控制台**
 
-围绕智能运维、团队协作、用户体验、白标分站与多节点运行持续维护，按需同步上游并独立发布生产版本。
-
-[平台](https://tosky.io/) · [使用文档](https://tosky.io/docs/) · [版本下载](https://github.com/ranxi2001/sub2api/releases) · [问题反馈](https://github.com/ranxi2001/sub2api/issues)
+[开发指南](DEV_GUIDE.md) · [本地验证](TESTING.md) · [上游合并](docs/RITEL_MERGE.md) · [控制台设计](frontend/DESIGN.md)
 
 [维护方向](#本仓库的维护方向) · [快速开始](#快速开始) · [核心功能](#核心功能) · [贡献与协作](#贡献与协作)
 
@@ -31,7 +29,7 @@ Sub2API 是一个 AI API 网关平台，统一管理上游账号、模型接入�
 
 ## 本仓库的维护方向
 
-本仓库是 `ranxi2001/sub2api` 的独立生产 fork，基于 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 按需同步。应用功能和独立发布以 `production` 分支为准，重点维护以下方向：
+Ritel 主干为 `RitelDevs/sub2api` 的 `main`。业务更新跟随 [Ranxi](https://github.com/ranxi2001/sub2api) 的 `production` 分支，以选定的标签为基准。以下功能说明、社区和贡献记录沿用上游资料。
 
 | 方向 | 持续维护的能力 |
 | --- | --- |
@@ -51,7 +49,7 @@ AI 运维默认只读、生产控制默认关闭；诊断服务、部署开关�
 - **Mihomo 与账号出口**：订阅、动态代理、节点状态，以及从订阅节点或动态代理单条／批量添加静态代理，为账号配置固定业务出口。[操作说明](docs/mihomo-static-node-proxies.md)
 - **Excel / Basispoints**：模型级 BPS 路由、图片中转、结构化输出、工具历史和传输恢复；托管工具回退及加密任务续接按通道支持范围处理。[BPS 配置](docs/excel-bps.md) · [加密任务恢复](docs/openai-agent-continuation.md)
 
-上游更新按提交引入并保留 fork 定制，通过本机完整验收和 PR 审查后合并；不以 upstream tag 覆盖生产历史。安装、镜像和升级使用本仓库的 [Release](https://github.com/ranxi2001/sub2api/releases)，源码合并、正式发布与线上部署分别记录。
+本地构建和上线流程见 [Ritel 合并与验收](docs/RITEL_MERGE.md)。上游发布包不包含 Ritel 的定制。
 
 ## 社区交流群
 

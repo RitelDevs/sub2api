@@ -1,8 +1,8 @@
 # 贡献指南
 
-本指南适用于 [ranxi2001/sub2api](https://github.com/ranxi2001/sub2api)。欢迎提交可复现的 Bug、功能建议、文档修正、测试和代码改进。中文或英文均可，保留错误消息、字段名和命令的原文。
+本指南适用于 RitelDevs/sub2api。欢迎提交可复现的 Bug、功能建议、文档修正、测试和代码改进。中文或英文均可，保留错误消息、字段名和命令的原文。
 
-本 fork 以 `production` 为默认开发和 PR 目标分支，按需引入 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的更新。提交前核实仓库与 base 分支，避免把 PR 发到上游 `main`。运维 CLI、监控及生产部署脚本属于 [sub2api-operate](https://github.com/ranxi2001/sub2api-operate)，应用源码改动提交到本仓库。
+本项目的开发基线与 PR 目标为 `origin/main`。合入业务上游前核对 `upstream` 指向 Ranxi，并阅读[合并步骤](docs/RITEL_MERGE.md)。
 
 ## Agent 使用建议与披露
 
@@ -20,7 +20,7 @@
 
 ## 选择合适的入口
 
-从 [Issue 选择页](https://github.com/ranxi2001/sub2api/issues/new/choose) 选择表单：
+从 [Issue 选择页](https://github.com/RitelDevs/sub2api/issues/new/choose) 选择表单：
 
 | 类型 | 适用情况 | 重点提供 |
 | --- | --- | --- |
@@ -150,16 +150,7 @@ printf '证据保存在 %s；人工脱敏后只分享必要片段。\n' "$repro_
 
 ### 分支与范围
 
-Fork 本仓库后，下面示例中的 `origin` 是自己的 fork，`project` 指向本项目。已有 checkout 先检查 `git remote -v`；不要覆盖已有远端或未提交修改。
-
-```bash
-# 将 YOUR_GITHUB_LOGIN 替换为自己的 GitHub 用户名。
-git clone https://github.com/YOUR_GITHUB_LOGIN/sub2api.git
-cd sub2api
-git remote add project https://github.com/ranxi2001/sub2api.git
-git fetch project production
-git switch -c fix/describe-the-change project/production
-```
+核对 `git remote get-url origin` 和 `git status -sb`。新任务从已确认的 Ritel 基线创建分支，保留其他工作树和未提交文件。
 
 每个 PR 聚焦一个问题。说明请求路径、账号类型、配置默认值、兼容性和用户可见变化。协议、调度、计费、权限、重试和数据库改动需要对应的边界验证；不要顺手调整无关行为或格式。
 
@@ -191,7 +182,7 @@ git switch -c fix/describe-the-change project/production
 
 ### 环境与依赖
 
-工具链以当前 checkout 的 [backend/go.mod](backend/go.mod)、[CI](.github/workflows/backend-ci.yml)、[frontend/package.json](frontend/package.json) 和锁文件为准。本指南编写时，后端 CI 使用 Go 1.27.5 与 golangci-lint v2.14.0；前端要求 Node.js >=22，CI 使用 Node.js 22 和 pnpm 9，与锁定的 vue-i18n / @intlify/message-compiler 11.4.16（Node.js >=22）一致，frontend/package.json 的 engines 与所有前端工作流保持一致；Docker 前端构建阶段使用 Node.js 24。版本要求变化时一并更新说明，不沿用旧教程中的最低版本。
+工具链以 [backend/go.mod](backend/go.mod)、[frontend/package.json](frontend/package.json) 和锁文件为准。使用仓库声明的 pnpm 版本安装依赖。
 
 运行应用需要独立的 PostgreSQL/Redis 测试环境，配置与初始化方式见 [部署说明](deploy/README.md)。部分集成测试通过 testcontainers 启动依赖，需要可用的 Docker；缺少 Docker 或测试环境变量可能导致用例跳过，检查日志中的 skip 信息，不能仅凭退出码声称全部覆盖。
 
@@ -217,13 +208,9 @@ pnpm --dir frontend run dev
 
 前端默认代理到 `http://localhost:8080`；需要改动时使用 `frontend/vite.config.ts` 定义的 `VITE_DEV_PROXY_TARGET` 和 `VITE_DEV_PORT`。首次初始化参考部署说明，在隔离实例中完成。测试和联调优先使用 mock/离线输入；真实付费调用、支付、发邮件和生产操作不作为默认验证步骤。
 
-### CI 工作流维护
+### 本机验收
 
-主 CI、安全扫描和多机验收按各自工作流的改动路径执行，支持手动触发。主前端在 GitHub 托管的 `ubuntu-latest` 上执行 `make test-frontend`，后端执行 `make -C backend test-all`。触发路径与后端失败传播的本地验证见 [CI 维护说明](.github/ci/README.md)。
-
-主 CI 当前对 `main`、`production` 的相关推送及 PR 运行，同一 ref 的后续运行可取消旧运行。发布验收要求保留 `production` 和 `v*` 标签的验证结果。单独推送标签会进入适用的发布工作流；需要标签对应的主测试结果时，应核对同一 SHA 的记录或手动触发主测试。
-
-可复用的回归测试优先进入现有测试集或按路径触发的工作流。为单次 PR 添加的固定基线 RED/GREEN、截图和试用构建应在完成后移入[历史 CI 归档](.github/workflow-archive/README.md)，避免长期绑定已合并分支或为无关 PR 创建跳过的检查。归档只移走工作流入口，测试源码和取证脚本继续保留。
+按 [TESTING.md](TESTING.md) 执行，更新后重新验证受影响的行为。原有工作流仅作[历史归档](.github/workflow-archive/README.md)。
 
 ### 按改动范围验证
 
@@ -238,8 +225,8 @@ pnpm --dir frontend run dev
 | 前端 | 运行受影响功能的现有 Vitest 及适用的 lint/types；依赖不变时复用已安装依赖，只有需要交付构建时执行 `pnpm --dir frontend run build` |
 | 前端完整测试 | `make test-frontend` 已包含 lint、类型检查和完整保留套件；执行后不要再叠加 `test:run`。只需测试、无需 lint/types 时可单独运行 `pnpm --dir frontend run test:run` |
 | Ent schema / Wire | `make -C backend generate`，检查生成文件，按 [迁移说明](backend/migrations/README.md) 验证新旧数据和升级路径 |
-| 部署脚本 / Compose | 对修改的脚本执行 `bash -n` / `sh -n`，运行 CI 中对应的离线部署测试；不要用部署入口做语法测试 |
-| Release 辅助脚本 | 按 CI 安装其 requirements，执行 `python3 -m unittest discover -s .github/release-tools -p 'test_release_matrix.py'` 及对应 shell 语法检查 |
+| 部署脚本 / Compose | 对修改的脚本执行 `bash -n` / `sh -n`，运行对应的离线部署测试；不要用部署入口做语法测试 |
+| Release 辅助脚本 | 按脚本声明准备其 requirements，执行 `python3 -m unittest discover -s .github/release-tools -p 'test_release_matrix.py'` 及对应 shell 语法检查 |
 
 后端定向测试要使用文件对应的 build tags，例如 `(cd backend && go test -tags=unit ./internal/service -run 'Test具体名称' -count=1)`。更换为实际测试名称，确认输出中不是“no tests to run”。Bug 修复尽量验证同一回归用例在修改前失败、修改后通过；无法验证修复前行为时明确说明。
 
@@ -263,9 +250,9 @@ UI 改动补充可复核的前后截图、交互步骤与相关语言覆盖；�
 
 1. 标题概括用户可见的改动，可使用 `fix:`、`feat:`、`docs:` 或 `test:`。按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 填写问题、行为变化、复现/验收、实际验证、兼容性和文档变化；小型文档 PR 可简化不适用的小节。
 2. 完整解决某个 Issue 才写 `Fixes #编号`；部分修复、调查或补充文档用 `Refs #编号`。汇总 Issue 中的其他问题仍未解决时，不应自动关闭整个 Issue。
-3. 自查后只提交相关文件，推送自己的功能分支，在 GitHub 选择本项目 `production` 作为 base。不要直接向生产分支推送未经审查的改动。
+3. 自查后只提交相关文件，推送自己的功能分支，在 GitHub 选择本项目 `main` 作为 base。不要直接向生产分支推送未经审查的改动。
 4. 根据审查意见在原 PR head 追加修复提交，保留原作者提交及上下文。不要先合并再补修复来绕开分支权限；没有写权限时保留补丁并说明具体阻碍。
-5. 追加提交或解决冲突后重新运行受影响检查，CI 结果应对应当前 head。将失败、跳过和未运行项写清楚；没有真实验证过的结论不要标记为通过。
+5. 追加提交或解决冲突后重新运行受影响检查，本机结果应对应当前提交。将失败、跳过和未运行项写清楚；没有真实验证过的结论不要标记为通过。
 6. 涉及配置、API 或迁移时说明默认值、升级步骤、旧数据兼容和回滚限制。数据库迁移不能仅靠回退二进制撤销。
 
 使用代码生成或 AI 辅助时，贡献者仍需核对实现、依赖、命令和证据；不要提交虚构的复现、测试结果或不理解的生成代码。对无法验证的部分明确说明。

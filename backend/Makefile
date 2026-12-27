@@ -1,4 +1,4 @@
-.PHONY: build build-embedded build-linux build-windows build-darwin generate test test-unit test-unit-packages test-integration test-all test-collection test-e2e
+.PHONY: build build-embedded build-linux build-windows build-darwin generate verify-generated test test-unit test-unit-packages test-integration test-all test-collection test-e2e
 
 VERSION ?= $(shell ./scripts/resolve-version.sh)
 LDFLAGS ?= -s -w -X main.Version=$(VERSION)
@@ -22,7 +22,12 @@ build-darwin:
 
 generate:
 	go generate ./ent
-	go generate ./cmd/server
+	cd cmd/server && go run -mod=readonly github.com/google/wire/cmd/wire
+
+# Regenerate in a clean checkout and reject drift, including new untracked Ent files.
+verify-generated: generate
+	git diff --exit-code HEAD -- ent cmd/server/wire_gen.go go.mod go.sum
+	test -z "$$(git ls-files --others --exclude-standard -- ent cmd/server/wire_gen.go)"
 
 test: test-collection
 	go test ./...

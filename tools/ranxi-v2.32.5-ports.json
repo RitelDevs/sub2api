@@ -1,0 +1,11 @@
+{
+  "upstream": "08b75d9db3d49d9af95f06b6113ccb00c0670a38",
+  "reviewed": "19a16e8418df9078d8577cfb73bb81b22f6a045e",
+  "ports": {
+    "frontend/src/components/user/subsite/SubsiteLogoField.vue": "frontend/src/features/subsites/SubsiteLogoField.vue",
+    "frontend/src/components/user/subsite/SubsiteOpeningForm.vue": "frontend/src/features/subsites/SubsiteOpeningForm.vue",
+    "frontend/src/constants/settingsFieldLabels.ts": "frontend/src/utils/adminSettingsIndex.ts",
+    "frontend/src/utils/settingsFields.ts": "frontend/src/utils/adminSettingsIndex.ts",
+    "frontend/vite.settingsFields.ts": "frontend/vite.adminSettingsSearch.ts"
+  }
+}

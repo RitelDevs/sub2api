@@ -1,62 +1,14 @@
 # sub2api 项目开发指南
 
-> 本文档记录项目环境配置、常见坑点和注意事项，供 Claude Code 和团队成员参考。
+本仓库为 `RitelDevs/sub2api`，主干是 `origin/main`。业务上游是 `ranxi2001/sub2api` 的 `upstream/production`。`official` 指向 Wei-Shaw，仅供查阅。Go 模块保留原始路径。先读[本地验收](TESTING.md)和[合并步骤](docs/RITEL_MERGE.md)。
 
-## 一、项目基本信息
+## 一、开发环境
 
-| 项目 | 说明 |
-|------|------|
-| **上游仓库** | Wei-Shaw/sub2api |
-| **Fork 仓库** | bayma888/sub2api-bmai |
-| **技术栈** | Go 后端 (Ent ORM + Gin) + Vue3 前端 (pnpm) |
-| **数据库** | PostgreSQL 16 + Redis |
-| **包管理** | 后端: go modules, 前端: **pnpm**（不是 npm） |
+- 工具版本以 `backend/go.mod`、`frontend/package.json` 和 `pnpm-lock.yaml` 为准。当前使用 Go 1.27.5、Node.js 22 或更高版本和 pnpm 9.15.9。更改时同步检查各 Dockerfile。
+- 集成测试使用可丢弃的 PostgreSQL 与 Redis。下文的 Windows 示例仅供旧环境排查，不代表当前机器的安装位置或凭据。
+- GitHub Actions 已退出验收流程。历史定义保存在 `.github/workflow-archive`。
 
-## 二、本地环境配置
-
-### PostgreSQL 16 (Windows 服务)
-
-| 配置项 | 值 |
-|--------|-----|
-| 端口 | 5432 |
-| psql 路径 | `C:\Program Files\PostgreSQL\16\bin\psql.exe` |
-| pg_hba.conf | `C:\Program Files\PostgreSQL\16\data\pg_hba.conf` |
-| 数据库凭据 | user=`sub2api`, password=`sub2api`, dbname=`sub2api` |
-| 超级用户 | user=`postgres`, password=`postgres` |
-
-### Redis
-
-| 配置项 | 值 |
-|--------|-----|
-| 端口 | 6379 |
-| 密码 | 无 |
-
-### 开发工具
-
-```bash
-# golangci-lint（CI 用 v2.14.0，本地建议装同一版以免版本差异带来的噪音）
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
-
-# pnpm (前端包管理)
-npm install -g pnpm
-```
-
-## 三、本机验证与发布流程
-
-### 历史 GitHub Actions 说明
-
-GitHub Actions 已永久退出当前门禁。下表只记录历史工作流，开发和发布候选不等待、不触发、不依赖它们。
-
-| Workflow | 触发条件 | 检查内容 |
-|----------|----------|----------|
-| **backend-ci.yml** | push, pull_request | 单元测试 + 集成测试 + golangci-lint v2.14.0 |
-| **security-scan.yml** | push, pull_request, 每周一 | govulncheck + gosec + pnpm audit |
-| **release.yml** | tag `v*` | 构建发布（PR 不触发） |
-
-### CI 要求
-
-- Go 版本必须是 **1.27.5**：本机 从当前 checkout 的 `backend/go.mod` 取版本，随后校验 `go version` 输出包含 `go1.27.5`。升级 Go 时要同时改 `backend/go.mod`、`backend-ci.yml`（两处）、`release.yml`、`security-scan.yml` 及 `issue765-image-scheduler.yml`（两处）里的版本断言，**以及三个 Dockerfile 里的 Go 构建镜像**（`Dockerfile` / `deploy/Dockerfile` 的 `ARG GOLANG_IMAGE`、`backend/Dockerfile` 的 `FROM golang:`）。前者漏了 CI 会在版本校验步骤直接失败；**后者漏了 CI 不会报，而是等到有人用这些 Dockerfile 构建时才失败**（`go.mod requires go >= X (running Y; GOTOOLCHAIN=local)`）。
-- 前端使用 `pnpm install --frozen-lockfile`，必须提交 `pnpm-lock.yaml`
+## 二、本机验证
 
 ### 本地测试命令
 
@@ -74,13 +26,13 @@ cd backend && golangci-lint run ./...
 cd frontend && pnpm install
 ```
 
-## 四、常见坑点 & 解决方案
+## 三、常见坑点 & 解决方案
 
 ### 坑 1：pnpm-lock.yaml 必须同步提交
 
-**问题**：`package.json` 新增依赖后，CI 的 `pnpm install --frozen-lockfile` 失败。
+**问题**：`package.json` 新增依赖后，本地 `pnpm install --frozen-lockfile` 失败。
 
-**原因**：上游 CI 使用 pnpm，lock 文件不同步会报错。
+**原因**：仓库使用 pnpm，lock 文件不同步会报错。
 
 **解决**：
 ```bash
@@ -185,7 +137,7 @@ grep -r "type.*Mock.*struct" internal/
 
 ### 坑 8：Windows 没有 make 命令
 
-**问题**：CI 里用 `make test-unit`，本地 Windows 没有 make。
+**问题**：项目使用 `make test-unit`，本地 Windows 没有 make。
 
 **解决**：直接用 Makefile 里的原始命令：
 ```bash
@@ -258,7 +210,7 @@ git add ent/       # 生成的文件也要提交
 
 以上清单沿用当前浏览器、当前管理员 `localStorage` 的现有边界，不自动解析 Release，不承诺跨浏览器或服务端同步；这里只建立规范，不新增运行时功能。
 
-## 五、常用命令速查
+## 四、常用命令速查
 
 ### 数据库操作
 
@@ -278,20 +230,7 @@ psql -U sub2api -h 127.0.0.1 -d sub2api -f migration.sql
 
 ### Git 操作
 
-```bash
-# 同步上游
-git fetch upstream
-git checkout main
-git merge upstream/main
-git push origin main
-
-# 创建功能分支
-git checkout -b feature/xxx
-
-# Rebase 到最新 main
-git fetch upstream
-git rebase upstream/main
-```
+先用 `git status -sb`、`git worktree list` 和 `git remote get-url upstream` 确认当前分支、其他工作树和上游归属。按[合并步骤](docs/RITEL_MERGE.md)在独立候选分支核对版本和两侧改动。
 
 ### 前端操作
 
@@ -325,7 +264,7 @@ go test -tags=integration ./...
 golangci-lint run ./...
 ```
 
-## 六、项目结构速览
+## 五、项目结构速览
 
 ```
 sub2api-bmai/
@@ -349,13 +288,12 @@ sub2api-bmai/
 │   │   └── i18n/            # 国际化
 │   ├── package.json         # 依赖配置
 │   └── pnpm-lock.yaml       # pnpm 锁文件（必须提交）
-└── .claude/
-    └── CLAUDE.md            # 本文档
+└── DEV_GUIDE.md             # 本文档
 ```
 
-## 七、参考资源
+## 六、参考资源
 
-- [上游仓库](https://github.com/Wei-Shaw/sub2api)
+- [业务上游](https://github.com/ranxi2001/sub2api)
 - [Ent 文档](https://entgo.io/docs/getting-started)
 - [Vue3 文档](https://vuejs.org/)
 - [pnpm 文档](https://pnpm.io/)

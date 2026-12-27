@@ -20,28 +20,16 @@ cd ../backend
 go test -tags=unit ./internal/package -run TestRelevantBehavior
 ```
 
-Use integration tests when the change affects actual storage, transactions, or
-cross-process behavior. PostgreSQL/Redis tests require a local Docker daemon and
-create disposable fixtures. Never point tests at production.
+For storage and transaction changes, use disposable PostgreSQL and Redis instances.
+The repository harness accepts `SUB2API_TEST_POSTGRES_DSN` and `SUB2API_TEST_REDIS_URL`
+together. Without both, use Docker. Some other suites require Docker even with
+these variables. Report skips separately. Never use a production endpoint.
 
 ## 本机验收与发布
 
-- 本机运行保留的前端完整套件。后端本机运行
-  `make -C backend test-all` once (`unit,integration` together). Path filters
-  keep frontend-only changes from starting the backend suite. Untagged Go tests
-  are not rerun in separate full unit and integration passes.
-- Real multi-host and packaged re-login runtime checks have separate workflows
-  because they exercise deployment boundaries that unit tests cannot. Deployment
-  helpers and the Prism adapter also run only for their own paths. Superseded
-  runs are cancelled. Dependency audits run per language for relevant changes
-  and weekly; release packaging remains separate. Historical issue/screenshot
-  workflows live in Git rather than separate maintained entry points.
-- `pnpm --dir frontend run build` performs type checking and compilation. It does
-  not start test suites or custom source/style scanners. `check:i18n` remains an
-  explicit focused check, also discovered by the retained frontend test suite.
-- `pnpm --dir frontend run verify:release` is an explicit combined lint, test and
-  build command. Do not repeat its tests after successful unchanged validation.
-- Optional coverage reports are diagnostic; there is no arbitrary global target.
+- 本机执行 `pnpm --dir frontend run verify:local`、全量 Vitest 和 `pnpm --dir frontend run build`。前者检查设计、架构、三语、ESLint 和类型。生产构建也检查设计、架构和类型。
+- 后端按改动范围做 `go test -tags=unit`、`go vet ./...` 与重点包的 `-race`。完整环境使用 `make -C backend test-all`，检查 `integration` 的实际执行与跳过记录。
+- 发布前对嵌入前端执行 `go test -tags=embed ./internal/web` 和 `make -C backend build-embedded`，再用隔离数据库和真实浏览器验证。检查细节见[合并步骤](docs/RITEL_MERGE.md)。
 
 Inspect actual UI interactions when changing them. Reuse previous evidence while
 its code and relevant conditions remain unchanged. Stop after the changed behavior

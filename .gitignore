@@ -129,6 +129,7 @@ scripts
 #openspec/
 code-reviews/
 AGENTS.md
+!/AGENTS.md
 !/frontend/AGENTS.md
 backend/cmd/server/server
 deploy/docker-compose.override.yml
@@ -136,6 +137,7 @@ deploy/docker-compose.override.yml
 vite.config.js
 user-traffic-pending/
 docs/*
+!docs/RITEL_MERGE.md
 !docs/NETWORK_TOOLS.md
 !docs/ccs-import-settings.md
 !docs/gelv-miniapp-payments.md

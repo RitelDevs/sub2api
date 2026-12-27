@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppHeading from '@/components/common/AppHeading.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -11,11 +11,11 @@ const draft = defineModel<SchedulingDraft>({ required: true })
 const props = defineProps<{
   saving: boolean
   userId: number
-  initializing: boolean
   groupNames: Map<number, string>
 }>()
 defineEmits<{ save: [] }>()
 const { t } = useI18n()
+const scopeId = useId()
 const modes = [...Object.keys(presets), 'custom']
 const parsed = computed(() => parseGroups(draft.value.groups))
 const groupIds = computed({
@@ -72,6 +72,17 @@ const scopeOptions = computed(() => [...new Set([...props.groupNames.keys(), ...
               <option v-for="mode in modes" :key="mode" :value="mode">{{ t(`priorityScheduling.modes.${mode}`) }}</option>
             </select>
           </label>
+          <div v-if="draft.performance_scope" class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <label :for="scopeId">{{ t('priorityScheduling.performanceScope.title') }}</label>
+              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.priorityPerformanceScope" :user-id="userId" />
+            </div>
+            <select :id="scopeId" v-model="draft.performance_scope" class="input" data-testid="performance-scope" aria-describedby="priority-scope-hint">
+              <option value="model">{{ t('priorityScheduling.performanceScope.model') }}</option>
+              <option value="account">{{ t('priorityScheduling.performanceScope.account') }}</option>
+            </select>
+            <p id="priority-scope-hint" class="text-sm leading-6 text-muted">{{ t(`priorityScheduling.performanceScope.${draft.performance_scope}Hint`) }}</p>
+          </div>
           <div class="grid grid-cols-2 items-end gap-3">
             <label v-for="(weight, index) in weightKeys" :key="weight">
               {{ t(`priorityScheduling.${weight}`) }}
@@ -94,7 +105,7 @@ const scopeOptions = computed(() => [...new Set([...props.groupNames.keys(), ...
           </div>
           <details class="space-y-3 text-sm leading-6 text-muted">
             <summary>{{ t('priorityScheduling.reading.diagnostics') }}</summary>
-            <p data-testid="cache-weight-hint">{{ t('priorityScheduling.cacheWeightHint') }}</p>
+            <p data-testid="cache-weight-hint">{{ t(draft.performance_scope === 'model' ? 'priorityScheduling.performanceScope.modelCache' : 'priorityScheduling.cacheWeightHint') }}</p>
             <p>{{ t('priorityScheduling.rule') }}</p>
             <p>{{ t('priorityScheduling.costHint') }}</p>
             <p>{{ t('priorityScheduling.errorRateHint') }}</p>
@@ -119,7 +130,7 @@ const scopeOptions = computed(() => [...new Set([...props.groupNames.keys(), ...
                 :min="field.min" :max="field.max" :step="field.key === 'target_tps' ? 'any' : 1" required />
             </label>
           </div>
-          <p class="text-sm leading-6 text-muted">{{ t('priorityScheduling.latencyPenaltyModeHint') }}</p>
+          <p class="text-sm leading-6 text-muted">{{ t(draft.performance_scope === 'model' ? 'priorityScheduling.performanceScope.modelLatency' : 'priorityScheduling.latencyPenaltyModeHint') }}</p>
         </section>
       </div>
 
@@ -145,10 +156,15 @@ const scopeOptions = computed(() => [...new Set([...props.groupNames.keys(), ...
               :min="field.min" :max="field.max" required />
           </label>
         </div>
+        <p v-if="draft.performance_scope" class="mb-2 text-sm leading-6 text-muted">
+          {{ t(`priorityScheduling.performanceScope.${draft.performance_scope}Errors`) }}
+        </p>
         <p class="text-sm leading-6 text-muted">{{ t('priorityScheduling.measurementHint') }}</p>
         <p class="mt-2 text-sm leading-6 text-muted">{{ t('priorityScheduling.latencyPenaltyHint') }}</p>
       </details>
-      <button class="btn btn-primary" type="submit" :disabled="initializing">{{ t(saving ? 'priorityScheduling.saving' : 'priorityScheduling.save') }}</button>
+      <div class="flex flex-wrap items-center gap-3">
+        <slot name="actions" />
+      </div>
     </fieldset>
   </form>
 </template>

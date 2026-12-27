@@ -1,6 +1,15 @@
+import type { PriorityScopeFields } from './console.generated'
 import { apiClient } from '../client'
 import type { AccountPerformance } from '@/types/accountPerformance'
+
+export type PriorityPerformanceScope = NonNullable<PriorityScopeFields['performance_scope']>
+
+export function performanceScope(value: unknown): PriorityPerformanceScope | undefined {
+  return value === 'model' || value === 'account' ? value : undefined
+}
+
 export interface PrioritySchedulingConfig {
+  performance_scope?: PriorityPerformanceScope
   error_rate_weight?: number
   error_rate_window_minutes?: number
   error_rate_prior_samples?: number
@@ -93,6 +102,7 @@ export interface PriorityCandidate {
 }
 export interface PrioritySnapshot {
   performance_source?: string
+  performance_scope?: PriorityPerformanceScope
   latency_percentile?: number
   latency_measurement?: string
   latency_penalty_mode?: 'deprioritize' | 'stop'
@@ -201,8 +211,8 @@ export interface PriorityStickyClearResult {
   dry_run?: boolean
   by_account: PriorityStickyBindingRow[]
 }
-export async function getPriorityConfig(): Promise<PrioritySchedulingConfig> {
-  return (await apiClient.get('/admin/priority-scheduling/config')).data
+export async function getPriorityConfig(signal?: AbortSignal): Promise<PrioritySchedulingConfig> {
+  return (await apiClient.get('/admin/priority-scheduling/config', { signal })).data
 }
 export async function savePriorityConfig(config: PrioritySchedulingConfig): Promise<PrioritySchedulingConfig> {
   return (await apiClient.put('/admin/priority-scheduling/config', config)).data

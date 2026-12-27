@@ -38,7 +38,7 @@ const viewOptions = computed(() => [
 ] as const)
 
 const config = usePriorityConfig()
-const { draft, loading, saving, error, saved } = config
+const { draft, loading, saving, error, saved, pendingReadback } = config
 const analysis = usePriorityAnalysis((): boolean => recomputing.value || busy.value || confirmation.show.value)
 const {
   initialized, selectedGroup, selectedModel, financeMinutes, autoRefresh, windowOptions, groupNames,
@@ -56,9 +56,10 @@ const {
 
 async function load() {
   if (!adminId.value) return
+  const retryingSave = !!pendingReadback.value
   const initial = await config.load()
   if (initial === undefined || !adminId.value) return
-  if (initialized.value && initial) {
+  if ((initialized.value || retryingSave) && initial) {
     actions.invalidateReview()
     analysis.applySaved(initial)
     return
@@ -91,6 +92,11 @@ function reset() {
   view.value = 'candidates'
 }
 watch([selectedModel, selectedGroup, financeMinutes, contextAccountId], actions.invalidateReview, { flush: 'sync' })
+watch(pendingReadback, submitted => {
+  if (!submitted) return
+  actions.invalidateReview()
+  analysis.pauseForReadback(submitted.performance_scope)
+}, { flush: 'sync' })
 watch(view, current => {
   if (current === 'sticky' && initialized.value && !bindings.value && !busy.value) void actions.loadSticky()
 })
@@ -115,15 +121,25 @@ onBeforeUnmount(reset)
       </ConfirmationPrompt>
       <ConsoleObjectLinks v-if="contextAccountId" kind="account" :id="contextAccountId" context />
       <SegmentedControl v-model="view" :options="viewOptions" :label="t('priorityScheduling.title')" test-id-prefix="priority-view" />
-      <div v-if="error" role="alert" class="text-[var(--ritel-danger)]">
-        {{ t(error) }}
-        <button v-if="!draft" type="button" class="btn btn-secondary" @click="load">{{ t('priorityScheduling.retry') }}</button>
-      </div>
-      <p v-if="saved && view === 'configuration'" role="status" class="text-[var(--ritel-leaf-deep)]">{{ t('priorityScheduling.saved') }}</p>
-      <LoadingSpinner v-if="loading" class="mx-auto my-8" />
+      <LoadingSpinner v-if="loading && !draft" class="mx-auto my-8" />
       <PriorityConfigForm v-if="draft" v-show="view === 'configuration'" v-model="draft" :group-names="groupNames"
-        :initializing="!initialized" :user-id="adminId"
-        :saving="saving" @save="save" />
+        :user-id="adminId" :saving="saving" @save="save">
+        <template #actions>
+          <button v-if="!pendingReadback || saving" class="btn btn-primary" type="submit" :disabled="!initialized">
+            {{ t(saving ? 'priorityScheduling.saving' : 'priorityScheduling.save') }}
+          </button>
+          <span v-if="saved" role="status" class="text-sm text-[var(--ritel-leaf-deep)]">{{ t('priorityScheduling.saved') }}</span>
+          <LoadingSpinner v-else-if="loading" />
+          <div v-else-if="error && view === 'configuration'" role="alert" class="flex items-center gap-3 text-sm text-[var(--ritel-danger)]">
+            <button v-if="pendingReadback" type="button" class="btn btn-secondary shrink-0" @click="load">{{ t('priorityScheduling.retry') }}</button>
+            <span>{{ t(error) }}</span>
+          </div>
+        </template>
+      </PriorityConfigForm>
+      <div v-if="error && (!draft || view !== 'configuration')" role="alert" class="text-[var(--ritel-danger)]">
+        {{ t(error) }}
+        <button v-if="!draft || pendingReadback" type="button" class="btn btn-secondary" @click="load">{{ t('priorityScheduling.retry') }}</button>
+      </div>
       <div v-show="view === 'candidates'" class="open-page">
         <UpstreamPools :user-id="adminId" @changed="refresh" />
         <div v-if="recomputeError" role="alert" class="text-[var(--ritel-danger)]">
@@ -159,7 +175,7 @@ onBeforeUnmount(reset)
                 <span v-for="id in failedGroups" :key="id">{{ groupName(id) }} · {{ t('priorityScheduling.error') }}</span>
                 <button type="button" class="btn btn-secondary" :disabled="refreshing || catalogLoading" @click="refresh">{{ t('priorityScheduling.retry') }}</button>
               </div>
-              <div v-if="!loading && !snapshot && !failedGroups.length && !catalogError" data-testid="snapshot-initial-state">
+              <div v-if="!loading && !pendingReadback && !snapshot && !failedGroups.length && !catalogError" data-testid="snapshot-initial-state">
                 <LoadingSpinner v-if="!initialized || refreshing" class="mx-auto my-8" />
                 <EmptyState v-else :title="t('priorityScheduling.filters.choose')" />
               </div>

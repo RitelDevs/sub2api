@@ -79,6 +79,21 @@ class DrainTests(unittest.TestCase):
         self.drain({711})
         self.assertEqual(self.elapsed, 124)
 
+    @patch.object(Path, "exists", return_value=False)
+    def test_worker_exit_does_not_clear_other_or_unattributed_nginx_connections(self, _exists):
+        row = "0 0 127.0.0.1:50912 127.0.0.1:8081"
+
+        def snapshot(*args):
+            if self.elapsed < 6:
+                return row + ' users:(("nginx",pid=712,fd=11))'
+            if self.elapsed < 12:
+                return row  # process metadata unavailable
+            return row + ' users:(("other",pid=713,fd=12))'
+
+        rollout.output = snapshot
+        self.drain({711})
+        self.assertEqual(self.elapsed, 16)
+
     def test_connections_from_different_workers_cannot_cancel_out(self):
         self.connections = (
             '0 0 127.0.0.1:28444 127.0.0.1:42711 users:(("nginx",pid=711,fd=10))\n'

@@ -273,14 +273,18 @@ def gateway_pending(port, retiring):
     # all nginx connections to the retiring port to be gone.
     connections = output("ss", "-Hntp", "state", "established")
     counts = {pid: [0, 0] for pid in retiring}
+    destination = f"127.0.0.1:{port}"
     for row in connections.splitlines():
-        if '"nginx"' not in row:
+        nginx = '"nginx"' in row
+        if not nginx and ("users:" in row or destination not in row):
             continue
-        fields = row.split()
-        local = fields[2].rsplit(":", 1)[1]
-        remote = fields[3].rsplit(":", 1)[1]
-        if remote == str(port) and fields[3].startswith("127.0.0.1:"):
+        # Missing process metadata cannot rule out an nginx upstream.
+        fields = row.split(maxsplit=4)
+        if fields[3] == destination:
             return True
+        if not nginx:
+            continue
+        local = fields[2].rsplit(":", 1)[1]
         match = re.search(r'"nginx",pid=(\d+)', row)
         if match and int(match[1]) in counts:
             pair = counts[int(match[1])]
@@ -320,7 +324,8 @@ def drain(port, ident, next_port, next_id, retiring):
         check(owner == ident, "draining container changed identity")
         pending = sum(Path(f"/proc/{pid}").exists() for pid in retiring)
         idle = not active and (not pending or time.monotonic() - started >= 100)
-        if idle and pending:
+        # Another nginx generation can outlive every PID captured at switch.
+        if idle:
             idle = not gateway_pending(port, retiring)
         quiet = quiet + 1 if idle else 0
         if time.monotonic() >= next_report or quiet == 3:

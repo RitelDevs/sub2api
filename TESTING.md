@@ -41,6 +41,16 @@ these variables. Report skips separately. Never use a production endpoint.
 - 原生登录模式用 `pnpm --dir ritel-console run build`，再在 `ritel-console/` 运行 `node scripts/verify-responsive-console.mjs dist`。浏览器复核三语、明暗、桌面和 390px。用隔离后端检查接入、密钥、工单、分站、供应商权限、退订、统计和超过一万行的 CSV。统计需点击真实入口，检查样本、零值、部分失败和重试。
 - 统一账号另用 `./ritel build --console-only`，在同级 `site-navigation` 用 `DASH_DIST` 指向该制品的 `dist/` 运行 `node tools/check-journeys.mjs`。模拟会话不能证明真实 OIDC、生产代理或蓝绿切换可用。
 
+### 个人控制台跨页检查
+
+在 `ritel-console/` 执行 `node scripts/verify-personal-journey.mjs dist`。可在末尾加截图目录。使用本机已有的 Chrome 和 Playwright，`PLAYWRIGHT_MODULE` 可指定模块路径。统一账号版用交付制品的 `dist/` 复跑。脚本拦截所有 HTTP 请求，用合成账号和本地响应检查以下行为。
+
+- 在总览切换「只看失败」，从扣费回执进入对应密钥。金额应与分析页一致，日期按浏览器本地日历计算。
+- 选择 Token 用量和分组，重新加载后再打开记录。检查实际发出的密钥 ID、日期和分组，核对回执中的模型和当前报价入口。
+- 打开接入选择，核对模型与分组，取消并清除精确筛选。覆盖 1440、390、320 像素的三语组合，检查布局、导航文字和意外跳转。
+
+`UsageView.spec.ts` 另验快速切换后网址和读数一致、选中非峰值时段后返回、旧链接的默认分布、缺失原价和 CSV 标签。`KeysView.spec.ts` 覆盖跨午夜、换视图保留日期以及导航权限变化。真实交易、登录和请求走隔离环境联验。
+
 ### 接入应用与支付设置
 
 在 `ritel-console/` 使用本机已有的 Playwright 和 Chrome。若 Playwright 位于其他工作区，将 `PLAYWRIGHT_MODULE` 设为其绝对模块路径。可用 `BROWSER_EXECUTABLE` 指定 Chrome。原生与统一账号构建各跑一次，第二次用交付目录中的 `dist/` 替换下方路径。

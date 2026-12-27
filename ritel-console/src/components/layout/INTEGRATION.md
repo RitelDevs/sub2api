@@ -19,6 +19,10 @@ Use `features/user-keys/setupNavigation.ts` for `/connect` and `/keys?create=1&r
 
 `AppLayout` calls `provideConsoleNav()` once; descendants use `useConsoleNav()`. Workspace restoration stores only permitted structural route parameters, scoped by identity, role and run mode. A saved route must still be granted. Never store credentials or free-text filters there.
 
+Use `useConsoleDestination` in descendants of `AppLayout` for contextual links. Check `/usage?view=analysis` and `/usage?view=records` separately. Keep readouts visible when a link disappears. An independent public catalogue may offer setup through login when there is no shell.
+
+For usage links, keep the selected key ID, dates, `metric` and `breakdown` in the route. `breakdown` defaults to `models` when absent. A missing or mismatched key attachment on a historical receipt must not add an `api_key_id` filter. Open current prices by the public request model only. Never substitute the response model or infer a platform from its spelling.
+
 Feature gates control visibility, not server authorization. Register new public flags through `utils/featureFlags.ts` and preserve protected payment access checks.
 
 ## Responsive behaviour

@@ -15,6 +15,14 @@
 | A4 支付设置 | Mac 前端通过 | `SettingsView.spec.ts` 覆盖双接口核对、部分写入、丢失响应、重试及保留新编辑。支付页只提交实际变更，功能页成对提交计费模式。 |
 | A4 存储验证 | P0，WSL 联验 | 在隔离 PostgreSQL 中让系统设置成功、支付写入失败，再仅补交报价有效期。对照两次请求之间另一位管理员修改的 `catfk_enabled` 和 `catfk_shop_url`，检查值与 `updated_at`。`setting_handler_update.go` 的省略字段表跳过指针，`setting_update.go` 仍构造 Catfk 更新，`setting_repo.go` 批量写入会更新时间。前端省略字段无法单独保证数据库没有重复写或覆盖。 |
 
+### 个人控制台
+
+| 流程 | Mac 本地验证 | 合流时复核 |
+| --- | --- | --- |
+| 总览 → 回执 → 密钥 | `DashboardView.overview.spec.ts`、`UserDashboardRecentUsage.spec.ts`、`UsageReceiptDialog.spec.ts` 覆盖失败筛选、已删除或归属不符的密钥、额度缺失和入口撤权。 | 用普通用户与受限账号分别核对 `/usage` 中 `api_key` 的归属、脱敏和已删除密钥的历史回执。 |
+| 密钥 → 用量 → 请求 | [跨页浏览器检查](../TESTING.md#个人控制台跨页检查)和用量页单测覆盖日期、指标、分组、历史导航和金额精度。无分组汇总只展示读数，现有接口的 `group_id=0` 会返回全部分组。 | 在两个时区核对午夜前后的今日实扣、所选时段和限额重置，区分缺失原价与零元。 |
+| 回执 → 当前报价 → 接入 | `PlazaDeepLink.spec.ts`、`ModelSetupButton.spec.ts` 覆盖两版目录、同名多平台、空态和分组权限。 | 在有别名的分站核对公开模型、实际可用主分组及重新登录后的权限。当前报价不参与历史扣费计算。 |
+
 ## v2.32.6 升级前
 
 目标提交 `f66f69913`。以下是待审工作，尚未合入。

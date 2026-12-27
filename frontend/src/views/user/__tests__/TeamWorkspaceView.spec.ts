@@ -52,6 +52,7 @@ function detail(id: number) {
 }
 
 enableAutoUnmount(afterEach)
+afterEach(() => { vi.useRealTimers() })
 beforeEach(() => {
   clearViewCache()
   vi.clearAllMocks()
@@ -94,6 +95,8 @@ async function mountWorkspace(tab: string, id = '7') {
         TeamVerification: false,
         TeamWorkspaceMembersPanel: false,
         TeamWorkspaceKeysPanel: false,
+        SearchInput: false,
+        Pagination: false,
         TeamMemberDialog: false,
         SegmentedControl: false,
         TeamInvitations: false,
@@ -355,6 +358,42 @@ describe('workspace navigation and loading', () => {
     expect(mocks.access).toHaveBeenLastCalledWith(7, 1, 10)
     expect(wrapper.get<HTMLSelectElement>('[data-testid=request-group]').element.value).toBe('2')
     expect(wrapper.findAll('[data-testid=request-group] option')).toHaveLength(2)
+  })
+
+  async function pendingKeySearch() {
+    vi.useFakeTimers()
+    mocks.keys.mockResolvedValue({ items: [], total: 60 })
+    const { wrapper } = await mountWorkspace('keys')
+    const panel = wrapper.get('#team-workspace-panel-keys')
+    const input = panel.get<HTMLInputElement>('[placeholder="teams.keys.searchPlaceholder"]')
+    await input.setValue('Daily')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    await input.setValue('Nightly')
+    return { wrapper, panel, input }
+  }
+
+  it('pages and resizes team keys with the previous search until the new one settles', async () => {
+    const { wrapper, panel, input } = await pendingKeySearch()
+    wrapper.getComponent({ name: 'Pagination' }).vm.$emit('update:pageSize', 50)
+    await flushPromises()
+    expect(mocks.keys).toHaveBeenLastCalledWith(7, expect.objectContaining({ page: 1, page_size: 50, search: 'Daily' }))
+    await panel.get('[aria-label="pagination.next"]').trigger('click')
+    await flushPromises()
+    expect(mocks.keys).toHaveBeenLastCalledWith(7, expect.objectContaining({ page: 2, page_size: 50, search: 'Daily' }))
+    expect(input.element.value).toBe('Nightly')
+
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.keys).toHaveBeenLastCalledWith(7, expect.objectContaining({ page: 1, page_size: 50, search: 'Nightly' }))
+  })
+
+  it('stays on the unfiltered key page after clearing a pending search', async () => {
+    const { panel } = await pendingKeySearch()
+    await panel.findAll('button').find(button => button.text() === 'teams.usage.clear')!.trigger('click')
+    await flushPromises()
+    await panel.get('[aria-label="pagination.next"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.keys).toHaveBeenLastCalledWith(7, expect.objectContaining({ page: 2, search: undefined }))
   })
 
   it('retries only the failed key list and resets the page when a filter changes', async () => {

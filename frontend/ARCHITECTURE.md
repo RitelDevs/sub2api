@@ -16,7 +16,7 @@
 
 ### 列表和弹窗
 
-- 用户正在输入的筛选条件与已提交给接口的条件分开。下一页沿用上次提交的条件。切换账号、筛选和关闭弹窗时取消旧请求，或丢弃过期回包。参考 `admin-users/useUserFilters.ts`。
+- 用户正在输入的筛选条件与已提交给接口的条件分开。下一页沿用上次提交的条件。切换账号、筛选和关闭弹窗时取消旧请求，或丢弃过期回包。单关键词列表用 `useListSearch`，多字段筛选参考 `admin-users/useUserFilters.ts`。
 - 表格沿用 `DataTable`。数据查询、权限和操作目标由领域持有。列偏好、排序、行选择、明细和虚拟滚动由 `common/table/` 维护。需要额外布局时复用表头排序和全选控件。浅挂载下要测试表格内容时，使用 `src/__tests__/realDataTable.ts`。
 - 新建和编辑共享字段、校验、默认值和转换函数。必须区分空值、零和未修改。批量操作在确认前固定目标，范围变化使旧确认失效。
 - 低频大型弹窗在用户触发后加载。`useTaskDialogs` 配合 `DialogLoadError` 提供加载失败重试。一个宿主只管理当前任务，使用稳定的任务键隔离旧操作。需要在关闭后继续的队列单独保留，参考 `admin-accounts/AccountEditorHost.vue`。
@@ -24,7 +24,7 @@
 ### 给系统设置增加字段
 
 1. 先确认接口的读写类型。定位 `src/features/admin-settings/` 下的业务目录。普通字段在 `settingsSections.ts` 的所属分区 `direct` 登记。需要清洗的输入及只读状态放 `edited`，仅在对应的 `*Payload.ts` 里显式输出允许写回的值。
-2. 按需在 `settingsForm.ts` 补初值，在 `hydrateSettings.ts` 处理旧响应。未加载的数据不能用本地默认值覆盖。密钥不得持久化到浏览器，空值省略，只清除已成功提交的密钥。
+2. 兼容旧响应时，在 `settingsSections.ts` 的 `optionalPreferences` 登记可省略的字段，在 `hydrateSettings.ts` 区分缺失与明确的 `null`。按需在 `settingsForm.ts` 补初值，在 `hydrateSettings.ts` 处理旧响应。未加载的数据不能用本地默认值覆盖。密钥不得持久化到浏览器，空值省略，只清除已成功提交的密钥。
 3. 字段放进对应面板。重复字段的标识、单位、范围和展示顺序集中定义，渲染与提交校验读取同一份定义。参考 `gateway/schedulerWeights.ts`、`features/imageLimits.ts`。
 4. 需要独立接口时用 `useSettingsResources` 管理加载、只读、重试和保存基线。分区通过 `dirty`、`save()`、`discard()` 接入 `useSettingsSession`。保存中、验证失败和部分成功必须能区分。即时生效的操作要在按钮附近说明。确认提交之前不要产生无法随草稿撤销的副作用。
 5. 新增可搜索分组时给标题稳定的 `settings-section-*` 锚点，更新 `src/utils/settingsSearch.ts` 和三语文案。只有新增完整分区才需要在 `settingsTabRegistry.ts` 登记异步入口。`SettingsGroup` 使用原生展开语义。搜索和跳转会自动展开父分组并把焦点移到标题。

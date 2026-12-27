@@ -5,6 +5,7 @@ import { adminAPI } from '@/api/admin'
 import type { AdminGroup, GroupPlatform } from '@/types'
 import { useDashboardRequest } from '@/composables/useDashboardRequest'
 import { useInfiniteList } from '@/composables/useInfiniteList'
+import { useListSearch } from '@/composables/useListSearch'
 import { useTableColumns } from '@/composables/useTableColumns'
 import type { Column } from '@/components/common/types'
 import { formatAdaptiveMoney } from '@/utils/consoleDisplay'
@@ -32,11 +33,15 @@ const defaults = () => ({
 export function useGroupList(simple: () => boolean) {
   const app = useAppStore()
   const { t } = useI18n()
-  const filters = reactive(defaults())
+  let timer: ReturnType<typeof setTimeout>
+  const { search, appliedSearch, applySearch, onSearch } = useListSearch(() => {
+    clearTimeout(timer)
+    void list.reset()
+  })
+  const filters = reactive({ ...defaults(), search })
   const hasFilters = computed(() => Object.values(filters).some(value => value.trim()))
   let sortBy = 'sort_order'
   let sortOrder: 'asc' | 'desc' = 'asc'
-  let timer: ReturnType<typeof setTimeout>
   let toast: string | undefined
   const list = useInfiniteList<AdminGroup>({
     pageSize: 50, keyOf: row => row.id,
@@ -46,7 +51,7 @@ export function useGroupList(simple: () => boolean) {
         return await adminAPI.groups.list(page, 50, {
           platform: filters.platform || undefined, status: filters.status || undefined,
           is_exclusive: !simple() && filters.exclusive ? filters.exclusive === 'true' : undefined,
-          search: filters.search.trim() || undefined, sort_by: sortBy, sort_order: sortOrder,
+          search: appliedSearch.value || undefined, sort_by: sortBy, sort_order: sortOrder,
         }, { signal })
       } catch (error) {
         if (!signal.aborted) toast = app.showError(t('admin.groups.failedToLoad'))
@@ -54,26 +59,22 @@ export function useGroupList(simple: () => boolean) {
       }
     },
   })
-  function reload() {
+  function scheduleSearch() {
     clearTimeout(timer)
-    return list.reset()
-  }
-  function search() {
-    clearTimeout(timer)
-    timer = setTimeout(reload, 300)
+    timer = setTimeout(onSearch, 300, filters.search)
   }
   function sort(key: string, order: 'asc' | 'desc') {
     sortBy = key
     sortOrder = order
-    return reload()
+    return list.reset()
   }
   function clear() {
     Object.assign(filters, defaults())
-    return reload()
+    applySearch()
   }
-  onMounted(reload)
+  onMounted(list.reset)
   onScopeDispose(() => clearTimeout(timer))
-  return { filters, hasFilters, list, search, sort, clear, reload }
+  return { filters, hasFilters, list, scheduleSearch, applySearch, sort, clear, reload: list.reset }
 }
 
 export type GroupUsage = Awaited<ReturnType<typeof adminAPI.groups.getUsageSummary>>[number]

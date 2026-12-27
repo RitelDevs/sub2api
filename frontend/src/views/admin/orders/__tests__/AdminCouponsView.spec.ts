@@ -17,9 +17,17 @@ const users: SimpleUser[] = [
 ]
 let wrapper: VueWrapper
 
-async function mountView() {
-  wrapper = shallowMount(AdminCouponsView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' } } } })
+async function mountCoupons() {
+  wrapper = shallowMount(AdminCouponsView, { global: { stubs: {
+    AppLayout: { template: '<div><slot /></div>' },
+    BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
+    SegmentedControl: false, TablePageLayout: false, FilterBar: false, Pagination: false,
+  } } })
   await flushPromises()
+}
+
+async function mountView() {
+  await mountCoupons()
   await wrapper.get('[data-testid="coupon-issue"]').trigger('click')
   return wrapper.get('#coupon-issue-form')
 }
@@ -38,7 +46,7 @@ async function selectUser(id: number) {
   await option!.trigger('click')
 }
 
-describe('admin coupon issuance', () => {
+describe('admin coupons', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.resetAllMocks()
@@ -51,6 +59,30 @@ describe('admin coupon issuance', () => {
   afterEach(() => {
     wrapper?.unmount()
     vi.useRealTimers()
+  })
+
+  it('pages and retries coupon records with the submitted search until the next submit', async () => {
+    api.list.mockResolvedValue({ data: { items: [], total: 21 } })
+    await mountCoupons()
+    await wrapper.get('[data-testid="coupon-view-records"]').trigger('click')
+    const input = wrapper.get<HTMLInputElement>('[aria-label="coupon.search"]')
+    await input.setValue('alice')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    await input.setValue('bob')
+    api.list.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('[aria-label="pagination.next"]').trigger('click')
+    await flushPromises()
+    expect(api.list.mock.lastCall?.[0]).toMatchObject({ page: 2, search: 'alice' })
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(api.list.mock.lastCall?.[0]).toMatchObject({ page: 2, search: 'alice' })
+    expect(input.element.value).toBe('bob')
+
+    await wrapper.get('form').trigger('submit')
+    expect(api.list.mock.lastCall?.[0]).toMatchObject({ page: 1, search: 'bob' })
   })
 
   it('searches account information, selects multiple users and reuses the request identifier after uncertain delivery', async () => {

@@ -155,6 +155,7 @@ import { onClickOutside } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import { useListSearch } from '@/composables/useListSearch'
 import { adminCouponAPI, type CouponTemplate, type UserCoupon } from '@/api/coupons'
 import { searchUsers as searchUsageUsers, type SimpleUser } from '@/api/admin/usage'
 const { t, te } = useI18n()
@@ -182,12 +183,12 @@ function showRecords(id: number) {
   view.value = 'records'
   searchRecords()
 }
-function searchRecords() {
+const templates = ref<CouponTemplate[]>([]), items = ref<UserCoupon[]>([]), form = ref<CouponTemplate | null>(null)
+const issueTemplate = ref(0), quantity = ref(1), filterTemplate = ref(0), status = ref(''), page = ref(1), total = ref(0)
+const { search, appliedSearch, applySearch: searchRecords } = useListSearch(() => {
   page.value = 1
   void loadRecords()
-}
-const templates = ref<CouponTemplate[]>([]), items = ref<UserCoupon[]>([]), form = ref<CouponTemplate | null>(null)
-const issueTemplate = ref(0), quantity = ref(1), filterTemplate = ref(0), search = ref(''), status = ref(''), page = ref(1), total = ref(0)
+})
 const busy = ref(false), error = ref(''), notice = ref('')
 const userSearchRef = ref<HTMLElement | null>(null), userKeyword = ref(''), selectedUsers = ref<SimpleUser[]>([]), userResults = ref<SimpleUser[]>([])
 const showUserDropdown = ref(false), userSearchLoading = ref(false), userSearchFailed = ref(false)
@@ -253,7 +254,7 @@ async function loadRecords() {
   recordsLoading.value = true
   recordError.value = ''
   try {
-    const { data } = await adminCouponAPI.list({ page: page.value, page_size: 20, search: search.value, status: status.value, template_id: filterTemplate.value || undefined })
+    const { data } = await adminCouponAPI.list({ page: page.value, page_size: 20, search: appliedSearch.value, status: status.value, template_id: filterTemplate.value || undefined })
     if (version !== recordsVersion) return
     items.value = data.items
     total.value = data.total

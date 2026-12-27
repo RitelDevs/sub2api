@@ -2,7 +2,7 @@
   <section v-show="active" id="team-workspace-panel-keys" role="tabpanel" aria-labelledby="team-workspace-tab-keys" class="card card-body" data-testid="team-panel-keys">
     <template v-if="active">
       <div class="filter-controls mb-4">
-        <SearchInput v-model="search" class="min-w-0 flex-1 basis-48 sm:max-w-80" :placeholder="t('teams.keys.searchPlaceholder')" @search="goTo()" />
+        <SearchInput v-model="search" class="min-w-0 flex-1 basis-48 sm:max-w-80" :placeholder="t('teams.keys.searchPlaceholder')" @search="onSearch" />
         <select v-model="status" class="input min-w-0 flex-1 basis-24 sm:max-w-44" :aria-label="t('common.status')" @change="goTo()">
           <option v-for="option in keyStatusOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
@@ -110,6 +110,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import MoreActions from '@/components/common/MoreActions.vue'
 import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import { useListSearch } from '@/composables/useListSearch'
 import Select from '@/components/common/Select.vue'
 import UIcon from '../Icon.vue'
 import UBadge from '../Badge.vue'
@@ -133,19 +134,19 @@ const access = computed(() => workspaceAccess(props.team))
 const toolbar = ref<HTMLElement>()
 const editor = ref<KeyEditor | null>(null)
 const { confirmation, confirm } = useTeamConfirmation()
-const search = ref('')
+const { search, appliedSearch, applySearch, onSearch } = useListSearch(() => goTo())
 const status = ref('')
 const groupId = ref<string | number>('')
 const filtered = computed(() => !!(search.value || status.value || groupId.value))
 const { data, loading, error, pagination, refresh, goTo, resize } = useTeamPage(
   () => props.team.id, () => props.active,
   (id, params) => teamsAPI.listTeamAPIKeys(id, {
-    ...params, search: search.value || undefined, status: status.value || undefined, group_id: groupId.value || undefined,
+    ...params, search: appliedSearch.value || undefined, status: status.value || undefined, group_id: groupId.value || undefined,
   }), 'teams.keys.loadFailed',
 )
 function clear() {
   search.value = status.value = groupId.value = ''
-  void goTo()
+  applySearch()
 }
 const holderGroups = computed(() => {
   const id = editor.value?.action === 'edit' ? editor.value.row.user_id : null

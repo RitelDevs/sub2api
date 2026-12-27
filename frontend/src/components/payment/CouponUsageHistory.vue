@@ -1,5 +1,5 @@
 <template>
-  <section v-if="admin || error || loading || total || search || status" class="grid gap-4" aria-labelledby="coupon-usage">
+  <section v-if="admin || error || loading || total || search || appliedSearch || status" class="grid gap-4" aria-labelledby="coupon-usage">
     <h2 id="coupon-usage" :class="admin ? 'sr-only' : 'px-5 text-xl font-bold'">{{ t('coupon.usage') }}</h2>
     <TablePageLayout>
       <template #filters>
@@ -38,10 +38,15 @@ import type { Column } from '@/components/common/types'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import { formatPaymentAmount } from './currency'
 import Pagination from '@/components/common/Pagination.vue'
+import { useListSearch } from '@/composables/useListSearch'
 import { adminCouponAPI, couponAPI, type CouponUsage } from '@/api/coupons'
 const props = defineProps<{ admin?: boolean }>()
 const { t } = useI18n()
-const rows = ref<CouponUsage[]>([]), page = ref(1), total = ref(0), search = ref(''), status = ref(''), error = ref(''), loading = ref(false)
+const rows = ref<CouponUsage[]>([]), page = ref(1), total = ref(0), status = ref(''), error = ref(''), loading = ref(false)
+const { search, appliedSearch, applySearch: find } = useListSearch(() => {
+  page.value = 1
+  void load()
+})
 const columns = computed<Column[]>(() => [
   { key: 'name', label: t('coupon.name') },
   ...(props.admin ? [{ key: 'user_email', label: t('coupon.user') }] : []),
@@ -49,11 +54,10 @@ const columns = computed<Column[]>(() => [
   { key: 'discount_amount', label: t('coupon.benefit') }, { key: 'used_at', label: t('coupon.usageTime') },
 ])
 let version = 0
-function find() { page.value = 1; void load() }
 async function load() {
   const v = ++version; loading.value = true; error.value = ''
   try {
-    const { data } = await (props.admin ? adminCouponAPI : couponAPI).usage({ page: page.value, page_size: 20, search: search.value, status: status.value })
+    const { data } = await (props.admin ? adminCouponAPI : couponAPI).usage({ page: page.value, page_size: 20, search: appliedSearch.value, status: status.value })
     if (v === version) { rows.value = data.items; total.value = data.total }
   } catch (e) { if (v === version) error.value = (e as Error).message }
   finally { if (v === version) loading.value = false }

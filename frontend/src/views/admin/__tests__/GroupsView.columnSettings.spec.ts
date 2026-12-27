@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from "pinia"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey } from 'vue-router'
 
 import type { AdminGroup } from '@/types'
 import GroupsView from '../GroupsView.vue'
@@ -191,6 +192,7 @@ const wrappers: ReturnType<typeof mount>[] = []
 const mountView = async () => {
   const wrapper = mount(GroupsView, {
     global: {
+      provide: { [routeLocationKey]: { query: {} } },
       stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
@@ -277,6 +279,7 @@ describe('admin GroupsView column settings', () => {
 
   afterEach(() => {
     wrappers.splice(0).forEach(wrapper => wrapper.unmount())
+    vi.useRealTimers()
     localStorage.clear()
   })
 
@@ -424,6 +427,42 @@ describe('admin GroupsView column settings', () => {
     await flushPromises()
     expect(listGroups.mock.lastCall?.[0]).toBe(1)
     expect(wrapper.get('[data-test="rows"]').text()).toBe('Third')
+  })
+
+  it('appends with the Enter search until the debounced group search replaces the first page', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountView()
+    const input = wrapper.get('input[type="search"]')
+    listGroups.mockResolvedValueOnce({ items: [createGroup()], pages: 2 })
+    await input.setValue('  Core  ')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+
+    await input.setValue('Studio')
+    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 2, name: 'Core Pro' })], pages: 2 })
+    await wrapper.getComponent({ name: 'InfiniteListSentinel' }).get('button').trigger('click')
+    await flushPromises()
+    expect(listGroups.mock.lastCall).toMatchObject([2, 50, { search: 'Core' }, expect.anything()])
+    expect(wrapper.get('[data-test="rows"]').text()).toBe('Core Anthropic,Core Pro')
+
+    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 3, name: 'Studio' })], pages: 1 })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(listGroups.mock.lastCall).toMatchObject([1, 50, { search: 'Studio' }, expect.anything()])
+    expect(wrapper.get('[data-test="rows"]').text()).toBe('Studio')
+  })
+
+  it('sorts and refreshes the current groups without consuming a pending search', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountView()
+    await wrapper.get('input[type="search"]').setValue('Studio')
+    wrapper.getComponent(DataTable).vm.$emit('sort', 'name', 'desc')
+    await flushPromises()
+    expect(listGroups.mock.lastCall?.[2]).toMatchObject({ sort_by: 'name', sort_order: 'desc', search: undefined })
+    await wrapper.get('[aria-label="common.refresh"]').trigger('click')
+    await flushPromises()
+    expect(listGroups.mock.lastCall?.[2].search).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(listGroups.mock.lastCall?.[2]).toMatchObject({ sort_by: 'name', sort_order: 'desc', search: 'Studio' })
   })
 
   it('keeps already loaded groups on append failure and retries the same batch', async () => {

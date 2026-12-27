@@ -17,7 +17,7 @@
           <label data-field-role="filter" class="relative col-span-full min-w-0 sm:w-64">
             <Icon name="search" size="md" class="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
             <span class="sr-only">{{ t('admin.groups.searchGroups') }}</span>
-            <input v-model="filters.search" type="search" :placeholder="t('admin.groups.searchGroups')" class="input scroll-mt-20 pl-10" @focus="focusSearch" @input="search" @keydown.enter.prevent="reload" />
+            <input v-model="filters.search" type="search" :placeholder="t('admin.groups.searchGroups')" class="input scroll-mt-20 pl-10" @focus="focusSearch" @input="scheduleSearch" @keydown.enter.prevent="applySearch" />
           </label>
           <label data-field-role="filter" class="min-w-0 sm:w-44">
             <span class="sr-only">{{ t('admin.groups.form.platform') }}</span>
@@ -180,7 +180,7 @@ const app = useAppStore()
 const auth = useAuthStore()
 const simple = computed(() => auth.isSimpleMode)
 const { columns, orderedColumns, hiddenColumns, toggleColumn, setColumnOrder, resetColumns } = useGroupColumns(() => simple.value)
-const { filters, list, hasFilters, reload, clear, search, sort } = useGroupList(() => simple.value)
+const { filters, list, hasFilters, reload, clear, scheduleSearch, applySearch, sort } = useGroupList(() => simple.value)
 const { items: groups, loading } = list
 const { canViewStats, statsTarget, openStats, closeStats } = useRowStats('group', groups)
 const { usage, usageLoading, usageIssue, capacity, capacityFailed, retry: retrySummaries } = useGroupSummaries(() => groups.value, () => simple.value)

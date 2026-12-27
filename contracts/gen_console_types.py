@@ -46,7 +46,8 @@ def render(document):
         f'export type RealtimeMetricStatus = {values}',
     ]
     for name in (retail, 'RealtimeAvailability', response_data(realtime['get']), cancel,
-                 'OrderReviewFlags', schema_name(refund['requestBody']), response_data(refund)):
+                 'OrderReviewFlags', schema_name(refund['requestBody']), response_data(refund),
+                 'PriorityScopeFields', 'ProviderMember', 'ProviderAccountResult', 'SupplierInvite', 'SupplierImportResult'):
         schema = schemas[name]
         fields = schema['properties']
         required = set(schema.get('required', []))
@@ -60,6 +61,17 @@ def render(document):
                 kind = ' | '.join(json.dumps(value) for value in field['enum'])
             lines.append(f'  {key}{optional}: {kind}')
         lines.append('}')
+    failover = document['paths']['/api/v1/admin/settings/request-failover']
+    patch = schema_name(failover['put']['requestBody'])
+    current = response_data(failover['get'])
+    if response_data(failover['put']) != current or schemas[current]['$ref'] != f'#/components/schemas/{patch}':
+        raise ValueError('Request failover must return the complete settings after a write')
+    if set(schemas[current]['required']) != set(schemas[patch]['properties']):
+        raise ValueError('Request failover readback must include every editable field')
+    lines.extend(['', f'export interface {current} {{'])
+    for key, field in schemas[patch]['properties'].items():
+        lines.append(f"  {key}: {SCALARS[field['type']]}")
+    lines.extend(['}', '', f'export type {patch} = Partial<{current}>'])
     return '\n'.join(lines) + '\n'
 
 

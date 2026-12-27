@@ -2,10 +2,532 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Ritel.SI 控制台接口",
-    "version": "1.1.0",
-    "description": "覆盖零售设置、实时指标、订单取消、订阅待核和退款审批。允许响应携带其他字段。"
+    "version": "1.2.0",
+    "description": "覆盖支付、实时指标及 v2.32.6 可选注册、调度、服务商和供应商字段。既有操作只列相关字段，其他字段继续遵循业务接口。"
   },
   "paths": {
+    "/api/v1/admin/settings/request-failover": {
+      "get": {
+        "operationId": "getRequestFailoverSettings",
+        "responses": {
+          "200": {
+            "description": "旧版本可能没有此接口。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestFailoverResponse"}}}
+          },
+          "404": {"description": "当前没有该接口。"}
+        }
+      },
+      "put": {
+        "operationId": "updateRequestFailoverSettings",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestFailoverPatch"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "保存并返回完整设置。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestFailoverResponse"}}}
+          },
+          "400": {"description": "等待时间、顺序或切换上限无效。"}
+        }
+      }
+    },
+    "/api/v1/settings/public": {
+      "get": {
+        "operationId": "getPublicSettings",
+        "responses": {
+          "200": {
+            "description": "仅明确关闭时原生注册可以省略邮箱验证码。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {"type": "object", "properties": {"email_verify_enabled": {"type": "boolean"}, "version": {"type": "string"}}}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "register",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": {"type": "string", "format": "email"},
+                  "password": {"type": "string", "writeOnly": true, "minLength": 6},
+                  "verify_code": {"type": "string"},
+                  "invitation_code": {"type": "string"},
+                  "promo_code": {"type": "string"},
+                  "aff_code": {"type": "string"},
+                  "supplier_invite_token": {"type": "string", "writeOnly": true, "minLength": 1}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "原生注册，供应商邀请与普通邀请码分别提交。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {"code": {"type": "integer", "const": 0}, "data": {"type": "object"}}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/priority-scheduling/config": {
+      "get": {
+        "operationId": "getPriorityConfig",
+        "responses": {
+          "200": {
+            "description": "仅覆盖可选的性能样本范围。旧版可以省略。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {"code": {"type": "integer", "const": 0}, "data": {"$ref": "#/components/schemas/PriorityScopeFields"}}
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "savePriorityConfig",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PriorityScopeFields"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "随完整调度表单提交。新配置默认 model，更新时省略保留当前值。旧版缺少该字段时不提交范围。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {"code": {"type": "integer", "const": 0}, "data": {"$ref": "#/components/schemas/PriorityScopeFields"}}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/priority-scheduling/snapshot": {
+      "get": {
+        "operationId": "getPrioritySnapshot",
+        "responses": {
+          "200": {
+            "description": "快照可为空，已计算的范围可以与编辑中设置不同。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {
+                      "type": "object",
+                      "required": ["snapshot"],
+                      "properties": {"snapshot": {"anyOf": [{"$ref": "#/components/schemas/PriorityScopeFields"}, {"type": "null"}]}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers": {
+      "get": {
+        "operationId": "listProviders",
+        "responses": {
+          "200": {
+            "description": "服务商列表只列出新增字段。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {
+                      "type": "object",
+                      "required": ["items"],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {"max_concurrency": {"type": ["integer", "null"], "description": "缺失为旧版，null 为不限。"}}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProvider",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "max_concurrency": {"type": "integer", "minimum": 0, "maximum": 1000000, "description": "写入 0 解除限制，省略则保留。"}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "仅列新增字段，创建仍需站点资料。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {
+                      "type": "object",
+                      "properties": {"max_concurrency": {"type": ["integer", "null"], "description": "缺失为旧版，null 为不限。"}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers/{id}": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "put": {
+        "operationId": "updateProvider",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision"],
+                "properties": {
+                  "revision": {"type": "integer", "minimum": 1},
+                  "max_concurrency": {"type": "integer", "minimum": 0, "maximum": 1000000, "description": "写入 0 解除限制，省略则保留。"}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新仍需完整资料和版本号。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {
+                      "type": "object",
+                      "properties": {"max_concurrency": {"type": ["integer", "null"], "description": "缺失为旧版，null 为不限。"}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers/usage": {
+      "parameters": [{"in": "query", "name": "ids", "required": true, "style": "form", "explode": false, "schema": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1, "maxItems": 100}}],
+      "get": {
+        "operationId": "getProviderUsage",
+        "responses": {
+          "200": {
+            "description": "并发读数为 null 表示未知。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {
+                      "type": "object",
+                      "required": ["items"],
+                      "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/ProviderUsage"}}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers/{id}/accounts": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "post": {
+        "operationId": "addProviderAccounts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["platform", "items"],
+                "properties": {
+                  "platform": {"type": "string", "enum": ["openai", "anthropic", "gemini", "grok"]},
+                  "group_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 200},
+                  "concurrency": {"type": "integer", "minimum": 0, "maximum": 1000000},
+                  "items": {
+                    "type": "array",
+                    "items": {"$ref": "#/components/schemas/ProviderAccountInput"},
+                    "minItems": 1,
+                    "maxItems": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "按零起始的 index 逐条核对结果，允许部分成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {
+                      "type": "object",
+                      "required": ["items"],
+                      "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/ProviderAccountResult"}}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers/{id}/accounts/{account_id}": {
+      "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "account_id", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+      "delete": {
+        "operationId": "removeProviderAccount",
+        "responses": {
+          "200": {
+            "description": "解除并发共享，保留账号和密钥。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code", "data"],
+                  "properties": {
+                    "code": {"type": "integer", "const": 0},
+                    "data": {
+                      "type": "object",
+                      "required": ["removed"],
+                      "properties": {"removed": {"type": "integer", "minimum": 1}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/suppliers": {
+      "get": {
+        "operationId": "listSuppliers",
+        "responses": {
+          "200": {
+            "description": "列表直接返回 items。旧版可省略来源与默认结算率，null 为未配置，数值 0 仍会触发自动审批。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object", "required": ["items"],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object", "required": ["id", "name", "status"],
+                        "properties": {
+                          "id": {"type": "integer", "minimum": 1},
+                          "name": {"type": "string"},
+                          "status": {"type": "string"},
+                          "source": {"type": "string"},
+                          "default_settlement_rate": {"type": ["number", "null"], "minimum": 0}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/supplier-board": {
+      "get": {
+        "operationId": "getSupplierBoard",
+        "responses": {
+          "200": {
+            "description": "按分组列出，未绑定单列。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["groups", "unbound"],
+                  "properties": {
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["group_id", "group_name", "accounts"],
+                        "properties": {
+                          "group_id": {"type": "integer", "minimum": 1},
+                          "group_name": {"type": "string"},
+                          "accounts": {"type": "array", "items": {"$ref": "#/components/schemas/SupplierBoardAccount"}}
+                        }
+                      }
+                    },
+                    "unbound": {"type": "array", "items": {"$ref": "#/components/schemas/SupplierBoardAccount"}}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/supplier-settings": {
+      "get": {
+        "operationId": "getSupplierSettings",
+        "responses": {
+          "200": {
+            "description": "读取自动绑定规则和覆盖项。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SupplierBindingSettings"}}}
+          }
+        }
+      },
+      "put": {
+        "operationId": "saveSupplierSettings",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SupplierBindingSettings"}}}
+        },
+        "responses": {"204": {"description": "要求二次验证。保存后重新 GET。"}}
+      }
+    },
+    "/api/v1/admin/supplier-invite": {
+      "get": {
+        "operationId": "getSupplierInvite",
+        "responses": {
+          "200": {
+            "description": "按需读取，仅在原生注册入口使用。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SupplierInvite"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/admin/supplier-invite/regenerate": {
+      "post": {
+        "operationId": "regenerateSupplierInvite",
+        "responses": {
+          "200": {
+            "description": "要求二次验证。会替换原邀请。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SupplierInvite"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/supplier/accounts": {
+      "get": {
+        "operationId": "listSupplierAccounts",
+        "responses": {
+          "200": {
+            "description": "Ranxi 2.32.6 仅返回 items。可选扩展位优先于公开版本推断。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object", "required": ["items"],
+                  "properties": {
+                    "items": {"type": "array", "items": {"type": "object"}},
+                    "supports_batch_import": {"type": "boolean"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "importSupplierAccounts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [{"$ref": "#/components/schemas/SupplierImportAccount"}, {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/SupplierImportAccount"}, "minItems": 1, "maxItems": 100}}}]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "单条返回对象，批量返回 items。整批事务，状态按实际审批结果显示。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [{"$ref": "#/components/schemas/SupplierImportResult"}, {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/SupplierImportResult"}, "minItems": 1, "maxItems": 100}}}]
+                }
+              }
+            }
+          },
+          "400": {"description": "请求结构无效。"},
+          "403": {"description": "当前用户无权提交。"},
+          "422": {"description": "模型读取或创建失败。"}
+        }
+      }
+    },
     "/api/v1/payment/orders/{id}/cancel": {
       "parameters": [{ "$ref": "#/components/parameters/OrderID" }],
       "post": {
@@ -87,6 +609,7 @@
               "schema": {
                 "$ref": "#/components/schemas/BalanceRetailSettings",
                 "properties": {
+                  "paofu_ops_enabled": { "$ref": "#/components/schemas/SupplierMenuEnabled" },
                   "balance_retail_fx_source": { "enum": ["manual", "ecb"] },
                   "balance_retail_fx_usd_per_gbp": { "exclusiveMinimum": 0 },
                   "balance_retail_fx_cny_per_gbp": { "exclusiveMinimum": 0 },
@@ -151,6 +674,139 @@
       "OrderID": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
     },
     "schemas": {
+      "RequestFailoverPatch": {
+        "type": "object",
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "first_output_seconds": {"type": "integer", "minimum": 5, "maximum": 1800},
+          "high_effort_first_output_seconds": {"type": "integer", "minimum": 5, "maximum": 1800},
+          "max_timeout_switches": {"type": "integer", "minimum": 0, "maximum": 5}
+        },
+        "description": "省略保留，0 只取消静默超时切换。高思考等待时长不得短于普通等待。",
+        "examples": [{"enabled": false, "max_timeout_switches": 0}]
+      },
+      "RequestFailoverSettings": {
+        "$ref": "#/components/schemas/RequestFailoverPatch",
+        "required": ["enabled", "first_output_seconds", "high_effort_first_output_seconds", "max_timeout_switches"]
+      },
+      "RequestFailoverResponse": {
+        "type": "object",
+        "required": ["code", "data"],
+        "properties": {"code": {"type": "integer", "const": 0}, "data": {"$ref": "#/components/schemas/RequestFailoverSettings"}}
+      },
+      "PriorityScopeFields": {"type": "object", "properties": {"performance_scope": {"type": "string", "enum": ["account", "model"]}}},
+      "ProviderMember": {
+        "type": "object",
+        "required": ["id", "name", "platform", "status", "schedulable", "concurrency", "in_use"],
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "name": {"type": "string"},
+          "platform": {"type": "string"},
+          "status": {"type": "string"},
+          "schedulable": {"type": "boolean"},
+          "concurrency": {"type": "integer"},
+          "in_use": {"type": "integer"},
+          "remote_group": {"type": "string"},
+          "key_id": {"type": "string"}
+        }
+      },
+      "ProviderUsage": {
+        "type": "object",
+        "required": ["provider_id", "in_use", "accounts"],
+        "properties": {
+          "provider_id": {"type": "integer", "minimum": 1},
+          "in_use": {"type": ["integer", "null"]},
+          "accounts": {"type": "array", "items": {"$ref": "#/components/schemas/ProviderMember"}}
+        }
+      },
+      "ProviderAccountInput": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "key_id": {"type": "string", "minLength": 1},
+          "api_key": {"type": "string", "writeOnly": true, "minLength": 1},
+          "concurrency": {"type": "integer", "minimum": 0, "maximum": 1000000}
+        },
+        "oneOf": [{"required": ["api_key"]}, {"required": ["key_id"]}]
+      },
+      "ProviderAccountResult": {
+        "type": "object",
+        "required": ["index", "status"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0},
+          "status": {"type": "string", "enum": ["created", "linked", "member", "failed"]},
+          "account_id": {"type": "integer", "minimum": 1},
+          "reason": {"type": "string"}
+        }
+      },
+      "SupplierInvite": {
+        "type": "object",
+        "required": ["token", "register_path"],
+        "properties": {"token": {"type": "string"}, "register_path": {"type": "string"}}
+      },
+      "SupplierBoardAccount": {
+        "type": "object",
+        "required": ["account_id", "supplier_id", "status", "schedulable", "supplier_paused", "effective_rate"],
+        "properties": {
+          "account_id": {"type": "integer", "minimum": 1},
+          "account_name": {"type": "string"},
+          "supplier_id": {"type": "integer", "minimum": 1},
+          "supplier_name": {"type": "string"},
+          "platform": {"type": "string"},
+          "status": {"type": "string"},
+          "schedulable": {"type": "boolean"},
+          "supplier_paused": {"type": "boolean"},
+          "effective_rate": {"type": ["number", "null"]},
+          "reason": {"type": "string"}
+        }
+      },
+      "SupplierBindingSettings": {
+        "type": "object",
+        "required": ["rules", "overrides"],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["platform", "model_pattern", "group_ids"],
+              "properties": {
+                "platform": {"type": "string"},
+                "model_pattern": {"type": "string"},
+                "group_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}}
+              }
+            }
+          },
+          "overrides": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "integer", "minimum": 1}}}
+        }
+      },
+      "SupplierImportAccount": {
+        "type": "object",
+        "required": ["name", "platform", "type", "credentials", "declared_rate"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "platform": {"type": "string", "enum": ["openai", "anthropic", "gemini"]},
+          "type": {"type": "string", "const": "apikey"},
+          "credentials": {
+            "type": "object",
+            "required": ["api_key"],
+            "properties": {"api_key": {"type": "string", "writeOnly": true, "minLength": 1}, "base_url": {"type": "string"}}
+          },
+          "declared_rate": {"type": "number", "minimum": 0},
+          "supply_allow_distillation_group": {"type": "boolean"},
+          "supply_forbid_distillation": {"type": "boolean"},
+          "supply_forbid_coding_annotation": {"type": "boolean"}
+        }
+      },
+      "SupplierImportResult": {
+        "type": "object",
+        "required": ["id", "review_status", "schedulable"],
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "review_status": {"type": "string", "enum": ["pending", "approved"]},
+          "schedulable": {"type": "boolean"}
+        }
+      },
       "CancellationResponse": {
         "type": "object", "required": ["code", "data"],
         "properties": {
@@ -206,13 +862,17 @@
           "subscription_days_deducted": { "type": "integer" }
         }
       },
+      "SupplierMenuEnabled": { "type": "boolean", "description": "供应商管理菜单偏好。省略保留旧值，旧版不返回时保留原管理入口。独立于角色授权。" },
       "SettingsResponse": {
         "type": "object",
         "required": ["code", "message", "data"],
         "properties": {
           "code": { "type": "integer", "const": 0 },
           "message": { "type": "string" },
-          "data": { "$ref": "#/components/schemas/BalanceRetailSettings" }
+          "data": {
+            "$ref": "#/components/schemas/BalanceRetailSettings",
+            "properties": { "paofu_ops_enabled": { "$ref": "#/components/schemas/SupplierMenuEnabled" } }
+          }
         }
       },
       "SettingsError": {

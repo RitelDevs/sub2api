@@ -73,6 +73,20 @@ function mountList(props = {}) {
 }
 
 describe('AvailableChannelsList', () => {
+  it('shows a markup at its actual rate and strikes the local price only for a genuine discount', async () => {
+    const wrapper = mountList({ userGroupRates: { 1: 1.5, 2: 0 } })
+    const [markedUp, free] = wrapper.findAll('[data-testid="channel-group"] b')
+    expect(markedUp.text()).toBe('1.5×')
+    expect(markedUp.find('del').exists()).toBe(false)
+    expect(free.get('del').text()).toBe('1×')
+    expect(free.text()).toBe('1×0×')
+
+    await wrapper.setProps({ userGroupRates: { 1: 1.2, 2: 1 - Number.EPSILON } })
+    expect(markedUp.text()).toBe('1.2×')
+    expect(wrapper.find('del').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows every group with its own rate, peak window and access, and every model with pricing', () => {
     const channel = mountList().get('[data-testid="channel"]')
     expect(channel.text()).toContain('Primary channel')

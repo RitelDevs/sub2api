@@ -15,7 +15,7 @@
         </template>
       </div>
       <p v-if="!statusOnly" class="group-rate">
-        <del v-if="group.user_rate_multiplier != null && group.user_rate_multiplier !== group.rate_multiplier">{{ group.rate_multiplier }}×</del>
+        <del v-if="hasRateDiscount(group.rate_multiplier, group.user_rate_multiplier)">{{ group.rate_multiplier }}×</del>
         <strong class="ritel-number-display">{{ group.user_rate_multiplier ?? group.rate_multiplier }}×</strong>
       </p>
       <button v-else type="button" data-plaza-performance class="btn btn-ghost btn-sm btn-icon p-0" :aria-expanded="showPerformance"
@@ -64,6 +64,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import PlazaModelPricingTable from './PlazaModelPricingTable.vue'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
+import { hasRateDiscount } from '@/utils/groupRate'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import type { GroupPlatform } from '@/types'
 import { hasPeakRate, formatPeakRateWindow, sourcePeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'

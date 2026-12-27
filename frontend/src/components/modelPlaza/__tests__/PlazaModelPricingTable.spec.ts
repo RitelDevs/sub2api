@@ -272,7 +272,7 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.findAll('[data-reasoning-effort]').map(badge => badge.attributes('data-reasoning-effort'))).toEqual(['low'])
   })
 
-  it('倍率 ≠ 1 时价格列为折后实付价,官方价列保持原价', () => {
+  it('未配置个人倍率时按分组倍率报价，官方参考价保持原值', () => {
     const wrapper = mountTable([tokenModel()], 0.5)
     const text = wrapper.text()
     // 实付 = 3 × 0.5 / 15 × 0.5
@@ -289,6 +289,20 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.text()).toContain('$4.50')
     expect(wrapper.text()).toContain('1.5x')
     expect(wrapper.find('td .line-through').exists()).toBe(false)
+  })
+
+  it.each([
+    { base: 0.5, paid: 0.8, price: '$2.40', caption: 'paidPriceByRate' },
+    { base: 0.5, paid: 0.5, price: '$1.50', caption: 'paidPriceByRate' },
+    { base: 0.5, paid: null, price: '$1.50', caption: 'paidPriceByRate' },
+    { base: 2, paid: 1.5, price: '$4.50', caption: 'paidPrice' },
+    { base: 0.5, paid: 0, price: '$0.00', caption: 'paidPrice' },
+  ])('按本站普通倍率 $base 与客户倍率 $paid 标注折扣，官方参考价独立展示', ({ base, paid, price, caption }) => {
+    const wrapper = mountTable([tokenModel()], base, paid)
+    expect(wrapper.get('caption').text()).toContain(`modelPlaza.table.${caption} ·`)
+    expect(wrapper.get('tbody tr').findAll('td')[1].text()).toBe(price)
+    expect(wrapper.get('[data-reference-field="input"]').text()).toBe('$3.00')
+    wrapper.unmount()
   })
 
   it('用户专属倍率覆盖分组倍率,并划线展示原倍率', () => {
@@ -396,7 +410,7 @@ describe('PlazaModelPricingTable', () => {
   it('主行保留实付比较，官方输入/输出/缓存放在详情行', () => {
     const wrapper = mountTable([tokenModel()], 1)
     const text = wrapper.text()
-    expect(text).toContain('modelPlaza.table.paidPrice')
+    expect(wrapper.get('caption').text()).toContain('modelPlaza.table.paidPriceByRate ·')
     expect(text).toContain('modelPlaza.table.officialPrice')
     // 主行：模型 + 实付 3 列 + 倍率；官方价格保持独立标记。
     expect(wrapper.findAll('tbody tr.pricing-main-row td')).toHaveLength(5)
@@ -985,7 +999,7 @@ describe('per-model base price tags', () => {
     wrapper.unmount()
   })
 
-  it('uses pool-rate header label instead of discounted label when effective rate > 1', () => {
+  it('uses the pool-rate caption for a 3× group without a personal rate', () => {
     const wrapper = mountTable([tokenModel()], 3)
     expect(wrapper.text()).toContain('modelPlaza.table.paidPriceByRate')
     expect(wrapper.text()).not.toContain('modelPlaza.table.paidPrice ·')

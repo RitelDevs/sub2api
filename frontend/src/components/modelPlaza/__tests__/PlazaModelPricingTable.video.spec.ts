@@ -51,6 +51,18 @@ describe.each([
     })
   }
 
+  it('keeps independent media outside the group discount in the caption and rate labels', async () => {
+    const video = mediaModel('video')
+    const wrapper = render(video, { userRateMultiplier: 0.25, videoRateIndependent: true, videoRateMultiplier: 2 })
+    const labels = language.locale === 'zh' ? zh.modelPlaza : en.modelPlaza
+    expect(wrapper.get('caption').text()).toContain(labels.catalog.sitePrice)
+    expect(wrapper.get('thead th:last-child').text()).toBe(labels.filters.rateLabel)
+    expect(wrapper.get('tbody tr td:last-child').attributes('data-label')).toBe(labels.filters.rateLabel)
+    await wrapper.setProps({ models: [video, mediaModel('per_request')] })
+    expect(wrapper.get('caption').text()).toContain(labels.catalog.sitePrice)
+    expect(wrapper.findAll('tbody .pricing-main-row td:last-child').map(cell => cell.text())).toEqual(['2x', '0.5x0.25x'])
+  })
+
   it.each([
     { name: 'base price', tiers: false, props: {}, prices: ['$0.27'], rate: '0.5x' },
     { name: 'user discount', tiers: false, props: { userRateMultiplier: 0.25 }, prices: ['$0.135'], rate: '0.25x' },

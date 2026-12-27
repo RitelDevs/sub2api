@@ -1,7 +1,7 @@
 <template>
   <div class="table-container plaza-pricing-table">
     <table class="table">
-      <caption>{{ t(effectiveRate > 1 ? 'modelPlaza.table.paidPriceByRate' : 'modelPlaza.table.paidPrice') }} · {{ paidCurrencyLabel }}<template v-if="hasTokenPricing"> {{ t('modelPlaza.table.unitPerMillion') }}</template></caption>
+      <caption>{{ priceCaption }} · {{ paidCurrencyLabel }}<template v-if="hasTokenPricing"> {{ t('modelPlaza.table.unitPerMillion') }}</template></caption>
       <colgroup><col class="w-[34%]" /><col class="w-[17%]" /><col class="w-[17%]" /><col class="w-[22%]" /><col class="w-[10%]" /></colgroup>
       <thead>
         <tr>
@@ -9,7 +9,7 @@
           <th>{{ t('modelPlaza.table.input') }}</th>
           <th>{{ t('modelPlaza.table.output') }}</th>
           <th>{{ t('modelPlaza.table.cache') }}</th>
-          <th class="!text-right">{{ t('modelPlaza.table.rate') }}</th>
+          <th class="!text-right">{{ t('modelPlaza.filters.rateLabel') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -84,7 +84,7 @@
             </td>
 
             <!-- 倍率：时段行是 生效×时段；生图、视频可独立；折扣时划线展示原倍率 -->
-            <td :data-label="t('modelPlaza.table.rate')" class="whitespace-nowrap text-right">
+            <td :data-label="t('modelPlaza.filters.rateLabel')" class="whitespace-nowrap text-right">
               <div class="flex items-center justify-end gap-1">
                 <span v-if="period" :title="t('modelPlaza.table.timePricingRateHint', { rate: effectiveRate, multiplier: period.multiplier })">{{ Number(periodRate(period).toPrecision(12)) }}x</span>
                 <span v-else-if="usesIndependentMediaRate(m)">{{ requestRate(m) }}x</span>
@@ -241,6 +241,11 @@ const effectiveRate = computed(() => props.userRateMultiplier ?? props.rateMulti
 const hasDiscount = computed(
   () => hasRateDiscount(props.rateMultiplier, props.userRateMultiplier)
 )
+const priceCaption = computed(() => {
+  // 独立计价的图片和视频不适用分组折扣，不能给整表标注折后价。
+  if (sortedModels.value.some(usesIndependentMediaRate)) return t('modelPlaza.catalog.sitePrice')
+  return t(hasDiscount.value ? 'modelPlaza.table.paidPrice' : 'modelPlaza.table.paidPriceByRate')
+})
 
 function billingMode(m: PlazaModel): BillingMode | 'expression' {
   return m.tariff_mode === 'expression' ? 'expression' : m.pricing?.billing_mode || BILLING_MODE_TOKEN

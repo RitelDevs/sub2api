@@ -92,6 +92,21 @@ function mountSection(g: ModelPlazaGroup) {
 
 const NOTE = 'modelPlaza.detail.longContextDisabledNote'
 
+describe('PlazaGroupSection 分组倍率', () => {
+  it.each([
+    { base: 1, paid: 0, displayed: '0×', struck: ['1×'] },
+    { base: 1, paid: 0.8, displayed: '0.8×', struck: ['1×'] },
+    { base: 1, paid: 1.5, displayed: '1.5×', struck: [] },
+    { base: 0.1 + 0.2, paid: 0.3, displayed: '0.3×', struck: [] },
+  ])('普通售价 $base×，实付 $paid× 时标题只为折扣划线', ({ base, paid, displayed, struck }) => {
+    const wrapper = mountSection(group({ rate_multiplier: base, user_rate_multiplier: paid }))
+    const header = wrapper.get('header')
+    expect(header.get('strong').text()).toBe(displayed)
+    expect(header.findAll('del').map(price => price.text())).toEqual(struck)
+    wrapper.unmount()
+  })
+})
+
 describe('PlazaGroupSection 长上下文说明', () => {
   it('passes display currency to the table without changing group rates', async () => {
     const wrapper = mountSection(group({ rate_multiplier: 0.5 }))

@@ -17,7 +17,10 @@
           <dd class="groups">
             <span v-for="group in sorted(section.groups)" :key="group.id" class="group" data-testid="channel-group" :title="t(group.is_exclusive ? 'availableChannels.exclusiveTooltip' : 'availableChannels.publicTooltip')">
               {{ group.name }}
-              <b><del v-if="customRate(group) !== null">{{ group.rate_multiplier }}×</del>{{ customRate(group) ?? group.rate_multiplier }}×</b>
+              <b>
+                <del v-if="hasRateDiscount(group.rate_multiplier, userGroupRates[group.id])">{{ group.rate_multiplier }}×</del>
+                <span>{{ userGroupRates[group.id] ?? group.rate_multiplier }}×</span>
+              </b>
               <StatusBadge v-if="group.is_exclusive" status="exclusive" tone="violet" :label="t('availableChannels.exclusive')" />
               <StatusBadge v-if="group.subscription_type === 'subscription'" status="subscription" tone="info" :label="t('modelPlaza.badges.subscription')" />
               <small v-if="hasPeakRate(group)" :title="peakRateTitle(group)"><Icon name="clock" size="xs" />{{ peakRateLabel(group) }}</small>
@@ -61,6 +64,7 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import type { GroupPlatform } from '@/types'
+import { hasRateDiscount } from '@/utils/groupRate'
 import { formatPeakRateWindow, hasPeakRate, serverTimezoneLabel, sourcePeakRateWindow } from '@/utils/peak-rate'
 import { platformLabel } from '@/utils/platformColors'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -70,7 +74,7 @@ import { useModelText } from '@/components/modelPlaza/useModelText'
 import ChannelModelPrice from './ChannelModelPrice.vue'
 import SupportedModelChip from './SupportedModelChip.vue'
 
-const props = defineProps<{
+defineProps<{
   rows: UserAvailableChannel[]
   loading: boolean
   /** 用户专属倍率（group_id → multiplier）；没有时只显示默认倍率。 */
@@ -84,10 +88,6 @@ const hasPlaza = computed(() => sections.value.some(section => section.tabs.some
 
 /** 专属分组排在前面。 */
 const sorted = (groups: UserAvailableGroup[]) => [...groups].sort((a, b) => Number(b.is_exclusive) - Number(a.is_exclusive))
-const customRate = (group: UserAvailableGroup) => {
-  const rate = props.userGroupRates[group.id]
-  return rate == null || rate === group.rate_multiplier ? null : rate
-}
 const zone = () => appStore.cachedPublicSettings?.server_timezone || serverTimezoneLabel(appStore.cachedPublicSettings?.server_utc_offset)
 const peakRateLabel = (group: UserAvailableGroup) => formatPeakRateWindow(group, zone())
 const peakRateTitle = (group: UserAvailableGroup) => t('common.peakRateTooltip', { window: peakRateLabel(group) }) + ' · ' + sourcePeakRateWindow(group, zone()) + t('common.peakRateImageNote')

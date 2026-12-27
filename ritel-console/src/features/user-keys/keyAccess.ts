@@ -1,4 +1,21 @@
-import type { ApiKey } from '@/types'
+import type { ApiKey, Group } from '@/types'
+
+type SetupGroup = Pick<ApiKey, 'group_id' | 'group'>
+
+// A key can outlive its subscription or its site's offer. Extra bindings
+// may still supply a model catalog, but cannot validate the primary group.
+export function requiresSetupGroup(key: SetupGroup) {
+  return key.group_id != null || key.group != null
+}
+
+export function hasAvailablePrimaryGroup(key: SetupGroup, available: { has(id: number): boolean } | null | undefined) {
+  const id = key.group_id
+  return id != null && Number.isSafeInteger(id) && id > 0 && key.group?.id === id && available?.has(id) === true
+}
+
+export function availableSetupGroupIds(groups: readonly Group[]) {
+  return new Set(groups.filter(group => group.status === 'active').map(group => group.id))
+}
 
 export function isPersonalKey(key: ApiKey) {
   return !key.pelican_self_test && Boolean(key.key?.trim())

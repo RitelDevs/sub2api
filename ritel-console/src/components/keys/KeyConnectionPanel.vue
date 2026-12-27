@@ -62,7 +62,7 @@
           </template>
         </SegmentedControl>
         <div v-if="!modelMismatch && (selectedCcsProfiles.length || showMagpieImport)" v-show="mode !== 'manual'" class="connection" data-testid="selected-application-import">
-          <ToolSetupSteps v-if="showMagpieImport" :desktop-link="mode === 'magpie' ? desktopLink : undefined" v-show="mode === 'magpie'" tool="magpie" :attempted="attempt?.tool === 'magpie' && !attempt.failed" :app="activeApplication" :model="nativeClaude ? verifiedModel : selectedModel">
+          <ToolSetupSteps v-if="showMagpieImport" :desktop-link="mode === 'magpie' ? desktopLink : undefined" v-show="mode === 'magpie'" tool="magpie" :attempted="attempt?.tool === 'magpie' && !attempt.failed" :app="activeApplication" :model="setupSelection?.model">
             <button type="button" class="btn btn-secondary" :disabled="!canImportMagpie" data-testid="magpie-copy-key" @click="copyForMagpie(apiKey)">
               <Icon :name="copied ? 'check' : 'clipboard'" size="sm" aria-hidden="true" />{{ copied ? t('keys.useKeyModal.copied') : kc.copySecret }}
             </button>
@@ -79,6 +79,7 @@
           </ToolSetupSteps>
         </div>
         <div v-if="currentFiles.length || (activeClientTab === 'dsh' && modelSetupReady)" v-show="mode === 'manual'" class="connection">
+          <DesktopSetupLink v-if="mode === 'manual' && desktopLink" :key="desktopLink" :link="desktopLink" secondary />
           <template v-if="currentFiles.length">
             <SegmentedControl v-model="activeTab" :options="currentTabs" :label="kc.operatingSystem" class="shell-tabs justify-self-start" />
             <div v-if="showCodexModelCatalog && codexModelCatalogMode === 'file'" class="flex flex-wrap items-center gap-2">
@@ -91,6 +92,7 @@
           <HarnessSetup v-if="activeClientTab === 'dsh' && modelSetupReady" :endpoint="dshConnectionUrl" :protocol="dshProtocol" @copy-key="clipboardCopy(apiKey)" />
         </div>
 
+        <SetupRequestCheck v-if="keyRecord?.id && modelSetupReady" :key-id="keyRecord.id" />
         <details v-if="modelSetupReady" class="connection-disclosure" :key="`options-${activeApplication}-${mode}`" data-testid="advanced-configuration">
           <summary tabindex="0">{{ kc.advanced }}<span v-if="!nativeClaude && mode !== 'magpie'" class="ml-auto min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{{ selectedModel }}</span></summary>
           <div class="connection-disclosure-body" data-testid="application-model-selection">
@@ -196,13 +198,16 @@ import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl } from '@/api/codex'
 import { escapeTomlBasicString } from '@/utils/codexQuickConfig'
-import { APPLICATION_IDS, APPLICATIONS, manualClients, readModelHint, supportsConnectClient } from '@/data/connectHub'
+import { APPLICATION_IDS, APPLICATIONS, manualClients, readModelHint, supportsConnectClient, type SetupMode } from '@/data/connectHub'
 import { maskApiKey } from '@/utils/maskApiKey'
+import SetupRequestCheck from './SetupRequestCheck.vue'
 import KeySetupSteps from './KeySetupSteps.vue'
 import SetupToolIcon from './SetupToolIcon.vue'
 import ToolSetupSteps from './ToolSetupSteps.vue'
+import DesktopSetupLink from './DesktopSetupLink.vue'
 import HarnessSetup from './HarnessSetup.vue'
-import { needsDesktopLink, setupTools, type SetupTool } from '@/data/setupTools'
+import { setupQuery } from '@/features/user-keys/setupNavigation'
+import { needsDesktopLink, setupTools } from '@/data/setupTools'
 import type { CodexQuickConfigSelection, FileConfig, KeyConnectionProps } from './keyConnection'
 import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, isCcSwitchOmpKeyReference, type CcSwitchApplicationProfile } from '@/utils/ccswitchImport'
 import { buildCcSwitchProviderConfig } from '@/utils/ccsProviderConfig'
@@ -403,7 +408,7 @@ const codexModelCatalogMode = ref<'remote' | 'file'>('remote')
 const codexModelCatalogOversized = computed(() => (codexModelManifest.value?.responseBytes ?? 0) > 1024 * 1024)
 const quickConfigSelection = computed<CodexQuickConfigSelection | undefined>(() => {
   if (!props.show || !modelSetupReady.value || !usesCodexPicker.value || !codexModelManifest.value ||
-    props.platform !== 'openai' || !selectedModel.value.startsWith('gpt-')) return
+    !modelOptions.value.includes(selectedModel.value) || (props.platform === 'openai' && !selectedModel.value.startsWith('gpt-'))) return
   return {
     model: selectedModel.value,
     reasoningEffort: effortOptions.value.includes(requestedEffort.value) ? requestedEffort.value : undefined,
@@ -411,7 +416,6 @@ const quickConfigSelection = computed<CodexQuickConfigSelection | undefined>(() 
     catalog: codexModelManifest.value,
   }
 })
-defineExpose({ quickConfigSelection })
 const codexModelCatalogUrl = computed(() => buildCodexModelCatalogUrl(props.baseUrl))
 const codexLocalCatalogToml = computed(() => codexModelCatalogMode.value === 'file'
   ? `model_catalog_json = "${CODEX_MODEL_CATALOG_CONFIG_PATH}"\n`
@@ -443,11 +447,12 @@ const applicationTabs = computed(() => {
 })
 const activeLabel = computed(() => applicationTabs.value.find(tab => tab.id === activeApplication.value)?.label ?? 'System One')
 
-watch([() => props.initialClient, () => props.show, () => props.keyRecord?.id, clientTabs], () => {
+watch([() => props.initialClient, () => props.show, () => props.keyRecord?.id, () => props.initialMode,
+  () => props.platform, () => props.allowMessagesDispatch, () => props.keyRecord?.group?.claude_code_only], () => {
   const id = props.initialClient
   const requested = applicationTabs.value.find(tab => tab.id === id)?.id
-  const canResumeImport = requested && props.preferImport && props.keyRecord &&
-    supportsConnectClient(props.keyRecord, requested, props.publicSettings)
+  const canResumeImport = requested && props.initialMode && props.keyRecord &&
+    supportsConnectClient(props.keyRecord, requested, props.initialMode, props.publicSettings)
   activeClientTab.value = requested && (canResumeImport || !['claude', 'gemini'].includes(requested) || clientTabs.value.includes(requested))
     ? requested : clientTabs.value[0] ?? applicationTabs.value[0]?.id ?? ''
   choosing.value = false
@@ -482,7 +487,6 @@ const openaiTabs = [
 ]
 
 const hasManualConfiguration = computed(() => clientTabs.value.includes(activeClientTab.value))
-type SetupMode = SetupTool | 'manual'
 const modes = computed(() => {
   const items: { value: SetupMode; label: string }[] = []
   if (showMagpieImport.value) items.push({ value: 'magpie', label: setupTools.magpie.name })
@@ -493,24 +497,37 @@ const modes = computed(() => {
 const chosenMode = ref<SetupMode>()
 const mode = computed<SetupMode>({
   get() {
-    const preferred = chosenMode.value ?? (props.preferImport ? 'ccswitch' : 'magpie')
+    const preferred = chosenMode.value ?? props.initialMode ?? 'magpie'
     return modes.value.find(item => item.value === preferred)?.value ?? modes.value[0]?.value ?? 'manual'
   },
   set(value) { chosenMode.value = value },
 })
-watch([codexManifestContext, () => props.preferImport], () => { chosenMode.value = undefined })
+watch([codexManifestContext, () => props.initialMode], () => { chosenMode.value = undefined })
+
+// Both a phone link and a replacement draft resume the same verified application and method.
+const setupSelection = computed(() => {
+  const client = APPLICATION_IDS.find(id => id === activeApplication.value)
+  if (!client || !modelSetupReady.value) return
+  const model = nativeClaude.value ? importContext.value.selectedModel : selectedModel.value
+  return { client, tool: mode.value, model: model && !model.includes(props.apiKey) ? readModelHint(model) : undefined }
+})
+const editedSelection = computed(() => {
+  const next = setupSelection.value
+  if (!next) return
+  const changedModel = selectedModels.value[next.client] || acceptDefault.value
+  if (!changedModel && !chosenMode.value && next.client === props.initialClient) return
+  return { ...next, model: changedModel || requestedModel.value ? next.model : undefined }
+})
+defineExpose({ quickConfigSelection, editedSelection })
 
 const onPhone = needsDesktopLink()
 const desktopLink = computed(() => {
-  const id = props.keyRecord?.id
-  if (!onPhone || !id || !Number.isSafeInteger(id) || id < 1 || !modelSetupReady.value || mode.value === 'manual') return
-  // Only carry public selectors. The desktop session must retrieve and authorize the key again.
+  const record = props.keyRecord
+  if (!onPhone || !setupSelection.value || !record || !Number.isSafeInteger(record.id) || record.id < 1) return
+  const primary = record.group_id
+  const groupId = primary && Number.isSafeInteger(primary) && primary > 0 && primary === record.group?.id ? primary : undefined
   const url = new URL(import.meta.env.BASE_URL + 'connect', window.location.origin)
-  url.searchParams.set('key', String(id))
-  url.searchParams.set('client', activeApplication.value)
-  url.searchParams.set('tool', mode.value)
-  const model = nativeClaude.value ? verifiedModel.value : selectedModel.value
-  if (model && readModelHint(model) && !model.includes(props.apiKey)) url.searchParams.set('model', model)
+  url.search = new URLSearchParams(setupQuery({ ...setupSelection.value, groupId }, record.id)).toString()
   return url.href
 })
 
@@ -795,6 +812,7 @@ function generateOpenCodeConfig(): FileConfig {
 .connection-apps .chip { min-width: 0; min-height: 52px; padding-inline: 12px; justify-content: flex-start; white-space: normal; text-align: left; }
 .connection-note { color: var(--ritel-muted); font-size: .9375rem; font-weight: 400; }
 .connection-disclosure.app-picker { background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.app-picker summary > span:last-child { flex: none; }
 .app-picker[open] { background: var(--ritel-surface-1); color: var(--ritel-fg); }
 .connection :deep(.button-group) { max-width: 100%; }
 .connection .btn { min-width: 0; max-width: 100%; white-space: normal; }

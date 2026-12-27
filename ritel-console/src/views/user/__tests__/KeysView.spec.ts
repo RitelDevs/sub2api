@@ -349,6 +349,13 @@ const setKeys = (...keys: ApiKey[]) => listKeys.mockResolvedValue({
   items: keys, total: keys.length, page: 1, page_size: 20, pages: 2,
 })
 
+function setConnectionKey(platform: Group['platform'] = 'openai') {
+  const group = { id: 42, name: 'Personal', platform, status: 'active', subscription_type: 'standard' } as Group
+  getAvailableGroups.mockResolvedValue([group])
+  setKeys({ ...createApiKey(), group_id: group.id, group })
+  return group
+}
+
 const submitKeyForm = async (wrapper: VueWrapper) => {
   await wrapper.get('#key-form').trigger('submit')
   await flushPromises()
@@ -906,6 +913,41 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
   })
 
+  it('checks the primary subscription before opening a directory key and retries failed reads', async () => {
+    routeState.query = { connect: '1', key: '73' }
+    const group = { id: 7, status: 'active', subscription_type: 'subscription', platform: 'openai' } as Group
+    getKeyById.mockResolvedValue({ ...createApiKey(), id: 73, group_id: 7, group_ids: [7, 8], group })
+    getAvailableGroups.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([{ ...group, id: 8 }])
+      .mockResolvedValueOnce([group])
+    const view = await mountView()
+    const modal = view.getComponent({ name: 'UseKeyModal' })
+    expect(modal.props('apiKey')).toBe('')
+    expect(view.get('[role="alert"]').text()).toContain('Could not load available groups')
+    await view.get('[data-test="retry-page"]').trigger('click')
+    await flushPromises()
+    expect(modal.props('show')).toBe(false)
+    expect(view.get('[role="alert"]').text()).toContain('primary group is unavailable')
+    await view.get('[data-test="retry-page"]').trigger('click')
+    await flushPromises()
+    expect(modal.props('keyRecord').id).toBe(73)
+  })
+
+  it('discards an outstanding primary group check when the user switches accounts', async () => {
+    const group = setConnectionKey()
+    const view = await mountView()
+    const pending = deferred<Group[]>()
+    getAvailableGroups.mockReturnValueOnce(pending.promise)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    const signal = getAvailableGroups.mock.lastCall![0]
+    expect(view.getComponent({ name: 'UseKeyModal' }).props('apiKey')).toBe('')
+    reactive(auth).user = { id: 42 }
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    pending.resolve([group])
+    await flushPromises()
+    expect(view.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
+  })
+
   it('returns to the chosen client with only the new key ID after creating from Connect', async () => {
     routeState.query = { create: '1', returnTo: 'connect', client: 'codex', preserved: 'yes' }
     getAvailableGroups.mockResolvedValue([{ id: 42, name: 'Everyday', platform: 'openai', status: 'active' }])
@@ -921,11 +963,12 @@ describe('user KeysView column settings', () => {
   })
 
   it('navigates with only the saved ID and waits for an explicit action before opening setup', async () => {
+    const group = setConnectionKey()
     const saved = { ...createApiKey(), id: 27, group_id: 42, name: 'Created by server', key: 'sk-real-response' }
     createKey.mockResolvedValue(saved)
     const wrapper = await mountView()
     await fillNewKey(wrapper, 'New key')
-    setKeys(saved)
+    setKeys({ ...saved, group })
     await submitKeyForm(wrapper)
     expect(createKey).toHaveBeenCalledOnce()
     expect(copyToClipboard).not.toHaveBeenCalled()
@@ -1074,7 +1117,7 @@ describe('user KeysView column settings', () => {
   it('preserves metadata while native Claude follows client defaults', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ models: [{ slug: 'claude-opus-5-5' }] }) }))
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'Claude', platform: 'anthropic' } as Group })
+    setConnectionKey('anthropic')
     getPublicSettings.mockResolvedValue({
       api_base_url: 'https://api.example.com', site_name: 'Ritel SI',
       ccs_import_config: { profiles: [{
@@ -1099,7 +1142,7 @@ describe('user KeysView column settings', () => {
   it('offers every application tab and imports only the chosen app with the exact selected key', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6.1-sol' }] }) }))
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
+    setConnectionKey()
     getPublicSettings.mockResolvedValue({
       ccs_import_config: { profiles: [
         { id: 'claude', label: 'Claude Code', platform: 'openai', app: 'claude', parameters: { model: 'model-b' } },
@@ -1133,6 +1176,92 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
   })
 
+  it('keeps an authorized quick setup on focus but withdraws the script if the primary group disappears', async () => {
+    const read = vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6-luna' }] }) })
+    vi.stubGlobal('fetch', read)
+    const group = setConnectionKey()
+    const view = await mountView(true)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await view.get('[data-testid="quick-config-button"]').trigger('click')
+    await flushPromises()
+    await view.get('[data-testid="quick-config-windows-tab"]').trigger('click')
+    const checking = deferred<Group[]>()
+    getAvailableGroups.mockReturnValueOnce(checking.promise)
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(view.get('[data-testid="quick-config-download"]').attributes('disabled')).toBeDefined()
+    expect(view.get('[data-testid="quick-config-copy"]').attributes('disabled')).toBeDefined()
+    checking.resolve([group])
+    await flushPromises()
+    expect(view.get('[data-testid="quick-config-download"]').attributes('disabled')).toBeUndefined()
+    expect(view.get('[data-testid="quick-config-windows-tab"]').attributes('aria-selected')).toBe('true')
+    getAvailableGroups.mockResolvedValue([])
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(view.find('[data-testid="quick-config-download"]').exists()).toBe(false)
+    expect(view.get('[role="alert"]').text()).toContain('primary group is unavailable')
+    expect(read).toHaveBeenCalledOnce()
+  })
+
+  it('blocks quick configuration until the selected key has a verified Codex model, including after a 403', async () => {
+    const pending = deferred<Response>()
+    const fetchModels = vi.fn().mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ok: true, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6-luna' }] }) })
+    vi.stubGlobal('fetch', fetchModels)
+    setConnectionKey()
+    const view = await mountView(true)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const quick = () => view.get<HTMLButtonElement>('[data-testid="quick-config-button"]')
+    expect(quick().element.disabled).toBe(true)
+    pending.resolve(new Response(null, { status: 403 }))
+    await flushPromises()
+    expect(quick().element.disabled).toBe(true)
+    expect(view.find('[data-testid="quick-config-download"]').exists()).toBe(false)
+    await view.get('[data-testid="models-retry"]').trigger('click')
+    await flushPromises()
+    expect(quick().element.disabled).toBe(false)
+    await quick().trigger('click')
+    await flushPromises()
+    expect(view.get('[data-testid="quick-config-selection"]').text()).toBe('gpt-6-luna')
+    expect(fetchModels).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a non-default routed Codex model and file catalog in both quick setup scripts', async () => {
+    const models = [{ slug: 'claude-opus-5-5' }, { slug: 'claude-sonnet-5-5' }]
+    const read = vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models }) })
+    vi.stubGlobal('fetch', read)
+    setConnectionKey('anthropic')
+    const view = await mountView(true)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await view.get('[data-app-tab="codex"]').trigger('click')
+    await view.get('[data-testid="application-model-picker"] input[value="claude-sonnet-5-5"]').setValue()
+    await view.get('[data-testid="codex-model-catalog-mode"]').setValue('file')
+    await view.get('[data-testid="quick-config-button"]').trigger('click')
+    await flushPromises()
+    expect(read).toHaveBeenCalledOnce()
+    expect(view.get('[data-testid="quick-config-selection"]').text()).toBe('claude-sonnet-5-5')
+    expect(view.get<HTMLInputElement>('[data-testid="quick-config-import-catalog"]').element.checked).toBe(true)
+    for (const target of ['unix', 'windows']) {
+      await view.get(`[data-testid="quick-config-${target}-tab"]`).trigger('click')
+      const script = view.get('pre').text()
+      const payload = target === 'unix' ? script.match(/PAYLOAD='([^']+)'/) : script.match(/\$configPayload = @\(\s*'([^']+)'/)
+      const config = atob(payload![1])
+      expect(config).toContain('model = "claude-sonnet-5-5"\nreview_model = "claude-sonnet-5-5"')
+      expect(config).not.toContain('service_tier')
+      expect(config).toContain('supports_websockets = false')
+    }
+    await view.get('[data-test="close-dialog"]').trigger('click')
+    await flushPromises()
+    expect(view.get('[data-app-tab="codex"]').attributes('aria-selected')).toBe('true')
+    expect(view.get<HTMLInputElement>('[data-testid="application-model-picker"] input:checked').element.value).toBe('claude-sonnet-5-5')
+  })
+
   it('passes the selected Codex effort and verified local catalog to both quick setup scripts', async () => {
     const models = [{ slug: 'gpt-6.2-sol' }, {
       slug: 'gpt-6.3-astra', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'persistent' }],
@@ -1140,7 +1269,7 @@ describe('user KeysView column settings', () => {
     }]
     const fetchModels = vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models }) })
     vi.stubGlobal('fetch', fetchModels)
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
+    setConnectionKey()
     getPublicSettings.mockResolvedValue({ api_base_url: 'https://api.example.com' })
     const wrapper = await mountView(true)
     await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
@@ -1165,16 +1294,20 @@ describe('user KeysView column settings', () => {
   })
 
   it('retains quick configuration and returns to the same direct connection modal', async () => {
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6-luna' }] }) }))
+    setConnectionKey()
     const wrapper = await mountView(true)
     await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
     await wrapper.get('[data-testid="quick-config-button"]').trigger('click')
+    await flushPromises()
     const quick = wrapper.findComponent({ name: 'CodexQuickConfigModal' })
     expect(quick.props('show')).toBe(true)
     expect(quick.props('apiKey')).toBe('sk-test-key')
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     quick.vm.$emit('close')
-    await nextTick()
+    await flushPromises()
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(true)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(1)
   })

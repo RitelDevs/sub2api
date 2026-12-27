@@ -1,6 +1,6 @@
 <template>
-  <BaseDialog :show="show" :title="title" width="wide" @close="emit('close')">
-    <div ref="body" tabindex="-1" class="outline-none">
+  <BaseDialog :show="show" :title="title" width="wide" @close="emit('close', connectionPanel?.editedSelection)">
+    <div ref="body" tabindex="-1" class="outline-none" :aria-busy="checkingAccess" :inert="checkingAccess">
       <div v-if="show && templateOnly" class="grid justify-items-start gap-4">
         <p>{{ t('teams.keys.configTemplateHint') }}</p>
         <template v-if="platform">
@@ -17,7 +17,7 @@
             <button type="button" class="btn btn-secondary btn-sm" @click="copyToClipboard(apiKey)">{{ t('common.copy') }}</button>
           </div>
         </div>
-        <Panel v-if="Panel" ref="connectionPanel" v-bind="props" :key="keyRecord?.id" />
+        <Panel v-if="Panel" ref="connectionPanel" v-bind="panelProps" :key="keyRecord?.id" />
         <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-3">
           {{ kc.setupError }}
           <button type="button" class="btn btn-secondary" @click="retry">{{ t('common.retry') }}</button>
@@ -41,10 +41,15 @@ import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useClipboard } from '@/composables/useClipboard'
+import type { SetupSelection } from '@/features/user-keys/setupNavigation'
 import { loadKeyConnectionPanel, type KeyConnectionProps } from './keyConnection'
 
-const props = defineProps<KeyConnectionProps & { templateOnly?: boolean; oneTime?: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<KeyConnectionProps & { templateOnly?: boolean; oneTime?: boolean; checkingAccess?: boolean }>()
+const emit = defineEmits<{ close: [selection?: SetupSelection] }>()
+const panelProps = computed(() => {
+  const { checkingAccess: _checkingAccess, ...rest } = props
+  return rest
+})
 const { t } = useI18n()
 const kc = useKeyConnectionCopy()
 const { copyToClipboard } = useClipboard()

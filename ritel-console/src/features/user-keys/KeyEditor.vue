@@ -12,7 +12,7 @@
       <div>
         <div class="key-option-head mb-2">
           <label id="key-group-label" class="font-semibold" for="key-form-group">{{ t('keys.groupLabel') }}</label>
-          <code v-if="hints?.model" class="text-sm text-ink-muted" data-testid="key-creation-model">{{ hints.model }}</code>
+          <SetupContext v-if="hints" :tool="hints.tool" :model="hints.model" model-test-id="key-creation-model" />
         </div>
         <div v-if="!selectedKey" class="key-providers mb-2" data-testid="key-form-provider">
           <SegmentedControl :model-value="createProvider" :options="providers" :label="t('keys.modelProvider')"
@@ -49,7 +49,7 @@
       <label>
         <span class="input-label">{{ t('keys.nameLabel') }}</span>
         <input ref="nameInput" v-model="formData.name" type="text" required class="input" :placeholder="t('keys.namePlaceholder')"
-          data-testid="key-form-name" @input="customName = true" />
+          data-testid="key-form-name" @focus="editingName = true" @blur="editingName = false" @input="customName = true" />
       </label>
       <div v-if="!settings && !settingsLoading" role="alert" class="input-error-text">
         {{ t('keys.magpieImport.settingsUnavailable') }}
@@ -146,7 +146,7 @@
     </form>
     <template #footer>
       <button v-if="selectedKey" type="button" class="btn btn-secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
-      <button v-else-if="hints?.returnToConnect" type="button" class="btn btn-ghost key-back" :disabled="submitting" @click="emit('back', hints)">
+      <button v-else-if="hints?.returnToConnect" type="button" class="btn btn-ghost key-back" :disabled="submitting" @click="backToSetup(hints)">
         <Icon name="arrowLeft" size="sm" aria-hidden="true" />{{ t('common.back') }}
       </button>
       <button form="key-form" type="submit" :disabled="submitDisabled" class="btn btn-primary key-submit" data-testid="key-form-submit">
@@ -171,6 +171,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiKey, ApiKeyConcurrencySnapshot, PublicSettings } from '@/types'
+import SetupContext from '@/components/keys/SetupContext.vue'
 import { clientName } from '@/data/connectHub'
 import { formatLocalMinute } from '@/utils/dateRange'
 import { formatMoney, formatTimestamp } from '@/utils/consoleDisplay'
@@ -194,7 +195,8 @@ import { keyWorkbenchText } from '@/components/keys/keyWorkbenchTypes'
 import { buildKeySave, concurrencyError, createKeyDraft, customKeyError as validateCustomKey,
   hasRateLimit, rateLimits, supportsFast, usageTone, type KeySave } from './keyDraft'
 import type { GroupOption, GroupPricing } from './useKeyCatalog'
-import type { AfterCreate, KeyCreationHints } from './useKeyEditor'
+import type { AfterCreate } from './useKeyEditor'
+import type { KeyCreationHints } from './setupNavigation'
 import type { PolicyStatus } from './useKeyConcurrency'
 import type { ResetKind } from './useKeyActions'
 import KeyQuotaReading from './KeyQuotaReading.vue'
@@ -234,6 +236,7 @@ const groupInput = ref<InstanceType<typeof Select>>()
 const customInput = ref<HTMLInputElement>()
 const expirationInput = ref<HTMLInputElement>()
 const concurrencyInput = ref<HTMLInputElement>()
+const editingName = ref(false)
 const customName = ref(false)
 const expirationPreset = ref<number | null>(null)
 const submittedAction = ref<AfterCreate>()
@@ -249,9 +252,15 @@ const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
 const dialogTitle = computed(() => props.selectedKey ? t('keys.editKey') : props.hints?.client
   ? workbenchCopy.value.createFor(clientName(props.hints.client)) : workbenchCopy.value.create)
 const pricingError = computed(() => workbenchCopy.value.pricingError)
-const { groups, createProvider, providers, formGroupOptions, missingGroup, recommended, selectProvider, selectGroup } = useKeyGroupSelection(props, formData)
-watch([() => formData.value.group_id, () => props.existingNames], ([id, names]) => {
-  if (props.selectedKey || customName.value) return
+const { groups, createProvider, providers, formGroupOptions, missingGroup, recommended, selectProvider, selectGroup, changedPrimary } = useKeyGroupSelection(props, formData)
+function backToSetup(hints: KeyCreationHints) {
+  // A changed primary invalidates both the old key and its model catalog.
+  if (!changedPrimary.value) return emit('back', hints)
+  emit('back', { returnToConnect: true, client: hints.client, tool: hints.tool, groupId: formData.value.group_id ?? undefined, pickKey: true })
+}
+// Replacing a focused input collapses its selection before the first keystroke.
+watch([() => formData.value.group_id, () => props.existingNames, editingName], ([id, names]) => {
+  if (props.selectedKey || editingName.value || customName.value) return
   const { client, groupId, returnToConnect } = props.hints ?? {}
   const base = returnToConnect && client && !groupId ? clientName(client)
     : formGroupOptions.value.find(option => option.value === id)?.label || t('keys.namePlaceholder')

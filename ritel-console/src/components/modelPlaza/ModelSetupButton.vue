@@ -30,7 +30,7 @@
     </div>
     <template #footer>
       <RouterLink v-if="auth.isAuthenticated" data-setup-create class="btn btn-secondary"
-        :to="{ path: '/keys', query: { create: '1', returnTo: 'connect', ...hints } }"
+        :to="createKeyLocation(hints)"
       >{{ text('createKey') }}</RouterLink>
       <RouterLink data-setup-connect class="btn btn-primary" :to="destination">
         {{ auth.isAuthenticated ? text('useKey', { client: clientName(hints.client) }) : text('login') }}
@@ -46,7 +46,8 @@ import type { UserAvailableGroup } from '@/api/channels'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { CONNECT_CLIENTS, clientName, quickClient, readGroupHint, readModelHint, type ConnectClient } from '@/data/connectHub'
+import { CONNECT_CLIENTS, clientName, quickClient, readSetupId, readModelHint, type ConnectClient } from '@/data/connectHub'
+import { createKeyLocation, setupQuery } from '@/features/user-keys/setupNavigation'
 import { useAuthStore } from '@/stores/auth'
 import ModelCopyButton from './ModelCopyButton.vue'
 import { usePlazaGroupAccess } from './plazaAccess'
@@ -78,7 +79,7 @@ const checking = computed(() => auth.isAuthenticated && available !== null && av
 const statusLabel = computed(() => text(checking.value ? 'checking' : 'noAccess'))
 const choices = computed(() => props.groups.map(group => ({
   group,
-  allowed: readGroupHint(String(group.id)) === group.id && !checking.value &&
+  allowed: readSetupId(String(group.id)) === group.id && !checking.value &&
     (available?.value?.has(group.id) ?? (auth.isAuthenticated || !group.is_exclusive))
 })))
 const eligible = computed(() => choices.value.filter(item => item.allowed).map(item => item.group))
@@ -103,13 +104,14 @@ function preferredClient(platform: string, group: SetupGroup): ConnectClient {
 const hints = computed(() => {
   const group = selected.value
   if (!group || !model.value) return undefined
-  return { client: preferredClient(props.platform, group), group_id: String(group.id), model: model.value }
+  return { client: preferredClient(props.platform, group), groupId: group.id, model: model.value }
 })
 const destination = computed(() => {
   if (!hints.value) return '/model-plaza'
-  if (auth.isAuthenticated) return { path: '/connect', query: hints.value }
+  const query = setupQuery(hints.value)
+  if (auth.isAuthenticated) return { path: '/connect', query }
   // Encode the inner query separately so '+' and '/' survive the login redirect.
-  return { path: '/login', query: { redirect: `/connect?${new URLSearchParams(hints.value)}` } }
+  return { path: '/login', query: { redirect: `/connect?${new URLSearchParams(query)}` } }
 })
 </script>
 

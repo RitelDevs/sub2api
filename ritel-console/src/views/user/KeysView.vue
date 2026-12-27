@@ -24,8 +24,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { keyWorkbenchText } from '@/components/keys/keyWorkbenchTypes'
-import { CONNECT_CLIENTS, linkedCcSwitch, readGroupHint, readModelHint } from '@/data/connectHub'
-import type { KeyCreationHints } from '@/features/user-keys/useKeyEditor'
+import { readCreationHints, setupQuery, type KeyCreationHints } from '@/features/user-keys/setupNavigation'
 import KeyDirectoryPanel, { type KeyEntry } from '@/features/user-keys/KeyDirectoryPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -41,17 +40,13 @@ const table = ref(route.query.view === 'table')
 watch(() => route.query.view, view => { table.value = view === 'table' })
 
 const entry = shallowRef<KeyEntry>()
-watch([
-  () => route.query.create, () => route.query.connect, () => route.query.key_id ?? route.query.key,
-  () => route.query.returnTo, () => route.query.client, () => route.query.edit,
-  () => readGroupHint(route.query.group_id), () => readModelHint(route.query.model), () => route.query.tool,
-], ([create, connect, rawId, returnTo, requested, edit, groupId, model, tool]) => {
+const entryFields = ['create', 'connect', 'key_id', 'key', 'returnTo', 'client', 'edit', 'group_id', 'model', 'tool', 'pick']
+watch(entryFields.map(name => () => route.query[name]), () => {
+  const query = route.query
+  const { create, connect, edit } = query
+  const rawId = query.key_id ?? query.key
   if (create === '1') {
-    const returnToConnect = returnTo === 'connect'
-    const client = CONNECT_CLIENTS.find(item => item === requested) ?? (returnToConnect ? 'claude' : undefined)
-    const preferSwitch = returnToConnect && linkedCcSwitch(client, requested, tool)
-    const hints = client || groupId || model ? { client, groupId, model, returnToConnect, preferSwitch } : undefined
-    entry.value = { kind: 'create', hints }
+    entry.value = { kind: 'create', hints: readCreationHints(query) }
     return
   }
   const target = connect === '1' ? rawId : edit ?? rawId
@@ -73,6 +68,7 @@ function clearEntry() {
     delete query.returnTo
     delete query.client
     delete query.tool
+    delete query.pick
   }
   delete query.create
   delete query.edit
@@ -85,15 +81,7 @@ function viewRequests(id: number) {
   void router.push({ path: '/usage', query: { view: 'records', api_key_id: String(id) } })
 }
 function goToSetup(id: number | undefined, hints?: KeyCreationHints) {
-  const { client, model, groupId } = hints ?? {}
-  const query = {
-    ...(id ? { key: String(id) } : {}),
-    ...(client ? { client } : {}),
-    ...(hints?.preferSwitch ? { tool: 'ccswitch' } : {}),
-    ...(model ? { model } : {}),
-    ...(groupId ? { group_id: String(groupId) } : {}),
-  }
-  const target = { path: '/connect', query }
+  const target = { path: '/connect', query: setupQuery(hints, id) }
   if (hints?.returnToConnect) void router.replace(target)
   else void router.push(target)
 }

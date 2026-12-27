@@ -15,6 +15,8 @@ Define each permitted destination once in the navigation source. The personal an
 - Carry public IDs across steps. Validate a requested group against the account's available groups and a model against the selected key's catalog. A client hint never authorizes a key. If the specified group or model is unavailable, require a new choice before applying a different one.
 - Check linked CC Switch profiles separately from manual client support. Keep the same client, tool, primary group and model when returning from key creation. Use `supportsConnectClient` in the directory, editor and setup panel. Refresh eligibility for subscription groups before suggesting a key.
 
+Use `features/user-keys/setupNavigation.ts` for `/connect` and `/keys?create=1&returnTo=connect`. Carry only the public `client`, `tool`, `group_id`, `model` and numeric `key` ID. Closing the editor stays in the directory. Back returns to the original key when the primary group is unchanged. After a group change, Back drops the old key and model and sets `pick=1` to require an explicit selection. Keep the same safeguard when the linked key is unavailable. A desktop link never starts an import.
+
 `AppLayout` calls `provideConsoleNav()` once; descendants use `useConsoleNav()`. Workspace restoration stores only permitted structural route parameters, scoped by identity, role and run mode. A saved route must still be granted. Never store credentials or free-text filters there.
 
 Feature gates control visibility, not server authorization. Register new public flags through `utils/featureFlags.ts` and preserve protected payment access checks.

@@ -5,7 +5,7 @@ import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
 const { copyToClipboardMock, saveAsMock } = vi.hoisted(() => ({
   copyToClipboardMock: vi.fn(), saveAsMock: vi.fn()
 }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en' }, t: (key: string) => key }) }))
+vi.mock('vue-i18n', async original => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ locale: { value: 'en' }, t: (key: string) => key }) }))
 vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: copyToClipboardMock }) }))
 vi.mock('file-saver', () => ({ saveAs: saveAsMock }))
 import KeyConnectionPanel from '../KeyConnectionPanel.vue'
@@ -746,7 +746,7 @@ describe('UseKeyModal Magpie import', () => {
     expect(wrapper.get('[aria-label="Magpie"]').isVisible()).toBe(false)
     await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
     expect(selected()).toBe('setup-mode-manual')
-    await wrapper.setProps({ preferImport: true })
+    await wrapper.setProps({ initialMode: 'ccswitch' })
     expect(selected()).toBe('setup-mode-ccswitch')
     await wrapper.setProps({ publicSettings: { hide_ccs_import_button: true } as PublicSettings })
     expect(selected()).toBe('setup-mode-magpie')
@@ -807,19 +807,30 @@ describe('UseKeyModal Magpie import', () => {
   it('copies only public selectors to continue on desktop from a phone', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)')
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const wrapper = render('openai', { initialClient: 'codex', initialModel: 'gpt-6-astra' })
+    const keyRecord = { ...record, group_id: 7, group_ids: [7, 8], group: { ...record.group, id: 7 } }
+    const wrapper = render('openai', { keyRecord, initialClient: 'codex', initialModel: 'gpt-6-astra' })
     await flushPromises()
-    for (const tool of ['magpie', 'ccswitch']) {
+    for (const tool of ['magpie', 'ccswitch', 'manual']) {
       await wrapper.get(`[data-testid=setup-mode-${tool}]`).trigger('click')
       await wrapper.get('[data-testid=copy-desktop-link]').trigger('click')
       const link = new URL(copyToClipboardMock.mock.lastCall?.[0])
       expect(link.origin).toBe(window.location.origin)
       expect(link.pathname).toBe('/connect')
-      expect(Object.fromEntries(link.searchParams)).toEqual({ key: '8', client: 'codex', tool, model: 'gpt-6-astra' })
+      expect(Object.fromEntries(link.searchParams)).toEqual({ key: '8', client: 'codex', tool, group_id: '7', model: 'gpt-6-astra' })
       expect(link.href).not.toContain(record.key)
       expect(link.hash).toBe('')
     }
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it('keeps a new Claude selection when the picker switches from translated to native models', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)')
+    const wrapper = render('composite', { initialClient: 'claude', initialModel: 'gpt-6-luna' })
+    await flushPromises()
+    await chooseModel(wrapper, 'claude-opus-5-5')
+    await wrapper.get('[data-testid=copy-desktop-link]').trigger('click')
+    const link = new URL(copyToClipboardMock.mock.lastCall?.[0])
+    expect(link.searchParams.get('model')).toBe('claude-opus-5-5')
   })
 
   it('remains available independently of the CC Switch visibility setting', async () => {

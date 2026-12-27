@@ -205,7 +205,7 @@
     :settings="settings" :existing-names="existingNames"
     :submitting="saving" :group-pricing="session.hints ? editorPricing : pricing" :pricing-loading="pricingLoading" :multi-group-enabled="multiGroup"
     :settings-loading="settingsLoading" :queue-policy="queuePolicy" :policy-status="policyStatus"
-    @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @back="emit('setup', undefined, $event)" @reset="ask"
+    @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @back="emit('setup', $event.returnKeyId, $event)" @reset="ask"
     @retry="loadPricing" @retry-settings="loadSettings" @policy-updated="policyUpdated" />
   <BulkEditKeysModal :show="bulkOpen" :selected-keys="selectedApiKeys" :groups="groups" @close="bulkOpen = false" @updated="handleBulkUpdated">
     <template #daily-notice><KeyDailyNotice /></template>
@@ -262,7 +262,8 @@ import { useKeyDirectory } from './useKeyDirectory'
 import { useKeyActions } from './useKeyActions'
 import { useKeyCatalog } from './useKeyCatalog'
 import { useKeyConcurrency } from './useKeyConcurrency'
-import { useKeyEditor, type KeyCreationHints } from './useKeyEditor'
+import { useKeyEditor } from './useKeyEditor'
+import type { KeyCreationHints } from './setupNavigation'
 import { useKeyWorkbench } from './useKeyWorkbench'
 
 export type KeyEntry = { kind: 'inspect' | 'edit'; id: number } | { kind: 'create'; hints?: KeyCreationHints } | { kind: 'connect'; id: number | null }
@@ -298,7 +299,7 @@ const editor = useKeyEditor(loadApiKeys, (saved, action, hints) => {
   const defaultClient = firstManualClient(key.group)
   if (hints?.returnToConnect) {
     // The short Claude link only works when the hub infers Claude from the saved group.
-    const client = !hints.preferSwitch && hints.client === 'claude' && defaultClient === 'claude' ? undefined : hints.client
+    const client = !hints.tool && hints.client === 'claude' && defaultClient === 'claude' ? undefined : hints.client
     return emit('setup', key.id, { ...hints, client })
   }
   // Opening the setup dialog immediately would fetch the model catalog with the new secret.

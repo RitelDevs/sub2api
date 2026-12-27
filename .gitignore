@@ -285,6 +285,7 @@ tools/local-worker/
 !/ritel-console/scripts/
 /ritel-console/scripts/*
 !/ritel-console/scripts/verify-responsive-console.mjs
+!/ritel-console/scripts/verify-connect-journey.mjs
 !/ritel-console/scripts/check-css-vars.mjs
 !docs/key-risk-patrol.md
 

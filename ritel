@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Ritel.SI 本地开发与发布候选工具。所有命令均不推送或部署。"""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+from tools import ritel_upstream as upstream
+
+ROOT = Path(__file__).resolve().parent
+BUILDER = ROOT/'deploy/build-local.py'
+CONTRACT_TESTS = ('api/admin/__tests__/consoleContract', 'api/admin/__tests__/dashboardRealtime',
+                  'components/payment/__tests__/balanceRetailSettings', 'components/account/__tests__/AccountUsageCell',
+                  'components/account/__tests__/AccountTodayStatsCell', 'components/admin/account/__tests__/AccountStatsModal')
+
+
+def run(*cmd, directory=ROOT):
+    subprocess.run(cmd, cwd=directory, check=True)
+
+
+def verify(scope, console):
+    go = os.environ.get('GO', 'go')
+    os.environ.setdefault('GOMAXPROCS', '3')
+    suite = (go, 'test', '-mod=readonly', '-tags=unit', '-timeout=20m', '-p', '2')
+    vitest = ('pnpm', '--dir', 'ritel-console', 'exec', 'vitest', 'run', '--maxWorkers=3', '--minWorkers=1')
+    if scope == 'backend':
+        run(*suite, './...', directory=ROOT/'backend')
+        run(go, 'vet', '-mod=readonly', '-p', '2', './...', directory=ROOT/'backend')
+    elif scope == 'console':
+        run(sys.executable, 'contracts/gen_console_types.py', '--check')
+        run('pnpm', '--dir', 'ritel-console', 'run', 'verify:local')
+        run(*vitest)
+    else:
+        upstream.check(True)
+        if console:
+            run(sys.executable, BUILDER, '--ritel', '--check-console', console)
+        else:
+            run(sys.executable, 'contracts/gen_console_types.py', '--check')
+            run(*vitest, *(f'src/{name}.spec.ts' for name in CONTRACT_TESTS))
+        run(*suite, '-count=1', '-run', '^Test(RitelConsoleContract|AccountListStatsLifetimeWireZero)',
+            './internal/handler/admin', './internal/service', directory=ROOT/'backend')
+    print(scope, '检查通过')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    group = commands.add_parser('upstream', help='检查 Ranxi 版本、生成差异报告或准备隔离候选')
+    actions = group.add_subparsers(dest='action', required=True)
+    check = actions.add_parser('check', help='检查镜像与远端正式版本')
+    check.add_argument('--offline', action='store_true', help='仅核实本地锁和镜像')
+    sync = actions.add_parser('sync', help='在新工作树准备待审合并')
+    sync.add_argument('tag', nargs='?')
+    sync.add_argument('--offline', action='store_true', help='使用此前检查的本地 Ranxi 引用')
+    report = actions.add_parser('report', help='比较本地提交，默认从锁定的上游版本开始')
+    report.add_argument('base', nargs='?')
+    report.add_argument('target')
+    report.add_argument('--json', action='store_true')
+    audit = actions.add_parser('audit', help='检查已提交的同步候选是否丢失改动')
+    audit.add_argument('local', help='同步前的 Ritel 提交')
+    audit.add_argument('candidate', nargs='?', default='HEAD')
+    audit.add_argument('--verbose', action='store_true')
+    checks = commands.add_parser('verify', help='运行本地测试和兼容性检查')
+    checks.add_argument('scope', choices=['backend', 'console', 'compatibility'])
+    checks.add_argument('--console', type=Path, help='用已有制品核对兼容性，无需 Node')
+    commands.add_parser('backlog', help='显示人工维护的适配清单')
+    commands.add_parser('build', help='构建自研控制台或组合包，参数见 ./ritel build --help')
+    if sys.argv[1:2] == ['build']:
+        if '--help' not in sys.argv and '-h' not in sys.argv:
+            upstream.check_local()
+        return subprocess.call([sys.executable, BUILDER, '--ritel', *sys.argv[2:]])
+    args = parser.parse_args()
+    if args.command == 'backlog':
+        print((ROOT/'docs/console-backlog.md').read_text(encoding='utf-8'), end='')
+    elif args.command == 'verify':
+        if args.console and args.scope != 'compatibility':
+            parser.error('--console 仅用于 verify compatibility')
+        verify(args.scope, args.console)
+    elif args.action == 'check':
+        upstream.check(args.offline)
+    elif args.action == 'sync':
+        upstream.sync(args.tag, args.offline)
+    elif args.action == 'report':
+        upstream.report(args.base, args.target, args.json)
+    elif args.action == 'audit':
+        return upstream.audit(args.local, args.candidate, args.verbose)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f'ritel: {error}')

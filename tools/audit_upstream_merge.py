@@ -73,7 +73,7 @@ def reviewed_ports(path, upstream, candidate, ours, theirs, final):
     return review['ports']
 
 
-def audit(local, upstream, candidate, frontend=None, verbose=False, ports=None):
+def audit(local, upstream, candidate, frontend=None, verbose=False, ports=None, workflow_archive=None):
     refs = [local, upstream] + ([frontend] if frontend else [])
     for ref in refs:
         if git('merge-base', '--all', ref, candidate).splitlines() != [ref.encode()]:
@@ -97,7 +97,11 @@ def audit(local, upstream, candidate, frontend=None, verbose=False, ports=None):
         if kind == 'lost-upstream' and path in moved:
             kind = 'reviewed-port'
         if path.startswith('.github/workflows/') and path.endswith(('.yml', '.yaml')):
-            kind = workflow_status(path, kind, ours, theirs, final)
+            if workflow_archive and path not in final and path in theirs and theirs[path] != base.get(path):
+                archived = path.replace('.github/workflows/', f'.github/workflow-archive/{workflow_archive}/', 1)
+                kind = 'archived-verbatim' if final.get(archived) == theirs[path] else 'lost-workflow'
+            else:
+                kind = workflow_status(path, kind, ours, theirs, final)
         if kind:
             counts[kind] += 1
             if verbose or kind != 'both-edited':

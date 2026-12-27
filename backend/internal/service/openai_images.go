@@ -1311,7 +1311,10 @@ func (s *OpenAIGatewayService) handleOpenAIImagesNonStreamingResponse(
 			body = delivery.body
 		}
 	}
-	body = s.backfillOpenAIImagesB64JSON(ctx, account, parsed, body)
+	renderImages := !native || delivery.count > 0
+	if renderImages {
+		body = s.backfillOpenAIImagesB64JSON(ctx, account, parsed, body)
+	}
 	// Preserve provider usage even if the relay supplied surplus images.
 	usage, _ := extractOpenAIUsageFromJSONBytes(body)
 	imageCount, outputSizes := delivery.count, delivery.sizes
@@ -1321,7 +1324,7 @@ func (s *OpenAIGatewayService) handleOpenAIImagesNonStreamingResponse(
 		imageCount = resolveImageCountForBillingMode(c, fields, requestModel, upstreamModel, counter.Count(), parsed.N)
 		outputSizes = counter.Sizes()
 	}
-	if usesGPTImageBase64Response(upstreamModel) && parsed.ResponseFormat == "url" {
+	if renderImages && usesGPTImageBase64Response(upstreamModel) && parsed.ResponseFormat == "url" {
 		for i, item := range gjson.GetBytes(body, "data").Array() {
 			format := firstNonEmptyString(item.Get("output_format").String(), gjson.GetBytes(body, "output_format").String(), parsed.OutputFormat)
 			body = codexDirectImageURL(body, fmt.Sprintf("data.%d.", i), format)

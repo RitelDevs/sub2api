@@ -22,6 +22,10 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+// A rejected result is distinct from a transient empty response. The
+// provider already processed the request, so never resubmit it on failover.
+var errRejectedImageOutput = errors.New("upstream rejected image output")
+
 type openAIResponsesImageResult struct {
 	Result        string
 	RevisedPrompt string
@@ -1946,6 +1950,9 @@ func (s *OpenAIGatewayService) handleOpenAIImagesOAuthStreamingResponse(
 // A generation with an unreadable/missing result may already have consumed
 // quota. Keep these OAuth image requests terminal instead of scanning accounts.
 func finishOpenAIImagesForwardError(c *gin.Context, account *Account, resp *http.Response, model string, err error, preserveOutcome bool) (error, bool) {
+	if errors.Is(err, errRejectedImageOutput) {
+		return writeOpenAIImagesTerminalError(c, account, resp, nil, false), true
+	}
 	if !preserveOutcome || err == nil {
 		return err, false
 	}

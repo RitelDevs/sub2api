@@ -23,7 +23,7 @@
           <CopyRow :label="t('payment.cryptoCheckout.address')" :value="checkout.address" value-testid="receiving-address" :copy-label="t('payment.cryptoCheckout.copyAddress')" @copy="copy" />
           <p v-if="copied" role="status" class="text-center text-sm">{{ t('payment.cryptoCheckout.copied') }}</p>
         </template>
-        <PaymentState v-else :kind="completed ? 'success' : ['CANCELLED', 'FAILED'].includes(checkout.status) ? 'failed' : networkDelayed || checkout.confirming || ['PAID', 'RECHARGING'].includes(checkout.status) ? 'waiting' : 'expired'" :title="statusText" :hint="networkName" />
+        <PaymentState v-else :kind="completed ? 'success' : cancellation === 'already_paid' || cancellation === 'checking' ? 'waiting' : cancellation === 'cancelled' || ['CANCELLED', 'FAILED'].includes(checkout.status) ? 'failed' : networkDelayed || checkout.confirming || ['PAID', 'RECHARGING'].includes(checkout.status) ? 'waiting' : 'expired'" :title="statusText" :hint="networkName" />
         <p v-if="error" role="alert" class="input-error-text">{{ error }}</p>
         <PaymentAccountUpdate v-if="completed" :key="checkout.order_id" />
         <RouterLink v-if="completed" :to="{ path: '/payment/result', query: { order_id: checkout.order_id, out_trade_no: checkout.out_trade_no } }" class="btn btn-primary btn-lg w-full">{{ t('payment.cryptoCheckout.viewResult') }}</RouterLink>
@@ -55,6 +55,7 @@ import TransferSummary from '@/components/payment/TransferSummary.vue'
 import CopyRow from '@/components/payment/CopyRow.vue'
 import QrFrame from '@/components/payment/QrFrame.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { cancellationOutcome } from '@/components/payment/orderPaymentState'
 import { paymentAPI, type CryptoCheckout } from '@/api/payment'
 import { useClipboard } from '@/composables/useClipboard'
 import { BEPUSDT_TRADE_TYPES } from '@/components/payment/providerConfig'
@@ -66,6 +67,7 @@ const qr = ref('')
 const checking = ref(false)
 const { copied, copyToClipboard } = useClipboard()
 const confirmCancel = ref(false)
+const cancellation = ref<'checking' | 'cancelled' | 'already_paid'>()
 const now = ref(Date.now())
 let alive = true
 let timer: ReturnType<typeof setInterval> | undefined
@@ -77,12 +79,14 @@ const completed = computed(() => checkout.value?.status === 'COMPLETED')
 const networkDelayed = computed(() => checkout.value?.network_status === 'delayed' && ['PENDING', 'EXPIRED'].includes(checkout.value?.status || ''))
 const seconds = computed(() => Math.max(0, Math.ceil((new Date(checkout.value?.expires_at || 0).getTime() - now.value) / 1000)))
 const payable = computed(() => checkout.value?.status === 'PENDING' && (seconds.value > 0 || checkout.value.confirming))
-const transferable = computed(() => payable.value && !checkout.value?.confirming && !networkDelayed.value)
+const transferable = computed(() => payable.value && !cancellation.value && !checkout.value?.confirming && !networkDelayed.value)
 const remaining = computed(() => `${Math.floor(seconds.value / 60)}:${String(seconds.value % 60).padStart(2, '0')}`)
 const statusText = computed(() => {
   const status = checkout.value?.status
   if (completed.value) return t('payment.cryptoCheckout.paid')
-  if (['PAID', 'RECHARGING'].includes(status || '')) return t('payment.cryptoCheckout.fulfillment')
+  if (cancellation.value === 'checking') return t('payment.result.processing')
+  if (cancellation.value === 'cancelled' && status === 'PENDING') return t('payment.cryptoCheckout.cancelled')
+  if (cancellation.value === 'already_paid' || ['PAID', 'RECHARGING'].includes(status || '')) return t('payment.cryptoCheckout.fulfillment')
   if (checkout.value?.confirming) return t('payment.cryptoCheckout.confirming')
   if (status === 'CANCELLED') return t('payment.cryptoCheckout.cancelled')
   if (status === 'FAILED') return t('payment.cryptoCheckout.failed')
@@ -101,6 +105,7 @@ async function refresh(verify = false) {
     if (!alive || currentRevision !== revision) return
     const changedAddress = checkout.value?.address !== data.address
     checkout.value = data
+    if (cancellation.value === 'checking' && data.status !== 'PENDING') cancellation.value = undefined
     error.value = ''
     if (changedAddress) qr.value = ''
     if (transferable.value && !qr.value) {
@@ -114,11 +119,15 @@ async function copy(value: string) {
   if (!await copyToClipboard(value, t('payment.cryptoCheckout.copied'))) error.value = t('payment.cryptoCheckout.copyError')
 }
 async function cancel() {
-  if (!checkout.value || checking.value) return
+  if (!checkout.value || checking.value || !transferable.value) return
+  const current = ++revision
   checking.value = true
-  try { await paymentAPI.cancelOrder(checkout.value.order_id); confirmCancel.value = false }
-  catch (cause) { error.value = (cause as { message?: string }).message || t('payment.cryptoCheckout.loadError') }
-  finally { checking.value = false }
+  cancellation.value = 'checking'
+  const { message } = await cancellationOutcome(paymentAPI.cancelOrder(checkout.value.order_id))
+  if (!alive || revision !== current) return
+  if (message === 'cancelled' || message === 'already_paid') cancellation.value = message
+  confirmCancel.value = false
+  checking.value = false
   await refresh()
 }
 onMounted(() => {
@@ -133,7 +142,7 @@ onMounted(() => {
     if (ticks % 15 === 0 && status === 'EXPIRED' && now.value < new Date(checkout.value?.expires_at || 0).getTime() + 3 * 60 * 60 * 1000) void refresh(true)
   }, 1000)
 })
-watch(outTradeNo, () => { revision++; checking.value = false; checkout.value = null; confirmCancel.value = false; qr.value = ''; error.value = ''; void refresh() })
+watch(outTradeNo, () => { revision++; checking.value = false; cancellation.value = undefined; checkout.value = null; confirmCancel.value = false; qr.value = ''; error.value = ''; void refresh() })
 onUnmounted(() => { alive = false; if (timer) clearInterval(timer) })
 </script>
 

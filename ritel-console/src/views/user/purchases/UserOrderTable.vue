@@ -6,7 +6,8 @@
         <span class="text-sm font-normal text-ink-muted">#{{ row.id }}</span>
         <OrderStatusBadge v-if="compact" class="ml-auto" :status="row.status" />
       </div>
-      <span v-if="compact && needsReview(row)" class="cell-note">{{ copy('review') }}</span>
+      <span v-if="compact && isPaidOrderOnHold(row)" class="cell-note">{{ t('payment.status.paid') }} · {{ copy('review') }}</span>
+      <span v-else-if="compact && needsReview(row)" class="cell-note">{{ copy('review') }}</span>
       <span v-else-if="compact && canCancelOrder(row) && row.expires_at" class="cell-note">{{ copy('due') }} {{ formatTimestamp(row.expires_at) }}</span>
       <span v-else-if="row.plan_id" class="cell-note">{{ copy('planNumber', { id: row.plan_id }) }}</span>
       <span v-else-if="row.status === 'PENDING'" class="cell-note">{{ t(paymentMethodI18nKey(row.payment_type), normalizePaymentMethodForDisplay(row.payment_type)) }}</span>
@@ -26,8 +27,8 @@
     </template>
     <template #cell-status="{ row }">
       <OrderStatusBadge :status="row.status" />
-      <span v-if="needsReview(row)" class="cell-note">{{ copy('review') }}</span>
-      <span v-else-if="row.status === 'FAILED' && hasOrderPayment(row)" class="cell-note">{{ t('payment.status.paid') }}</span>
+      <span v-if="isPaidOrderOnHold(row)" class="cell-note">{{ t('payment.status.paid') }} · {{ copy('review') }}</span>
+      <span v-else-if="needsReview(row)" class="cell-note">{{ copy('review') }}</span>
     </template>
     <template #cell-created_at="{ row }">
       <span class="tabular-nums text-ink-muted">{{ formatTimestamp(row.created_at) }}</span>
@@ -55,13 +56,13 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import type { Column } from '@/components/common/types'
 import Icon from '@/components/icons/Icon.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
-import { hasOrderCredit, hasOrderPayment } from '@/components/payment/orderPaymentState'
+import { canCancelOrder, hasOrderCredit, isPaidOrderOnHold, needsReview } from '@/components/payment/orderPaymentState'
 import { useClipboard } from '@/composables/useClipboard'
 import type { PaymentOrder } from '@/types/payment'
 import { displayOrderNumber, formatTimestamp } from '@/utils/consoleDisplay'
 import { normalizePaymentMethodForDisplay, paymentMethodI18nKey } from '../paymentUx'
 import { usePurchaseCopy } from './messages'
-import { canCancelOrder, needsReview, useOrderCharge } from './orders'
+import { useOrderCharge } from './orders'
 
 const props = defineProps<{ orders: PaymentOrder[]; loading: boolean }>()
 const { t } = useI18n()

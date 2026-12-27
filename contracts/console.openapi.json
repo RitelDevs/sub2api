@@ -1,11 +1,68 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Ritel.SI 控制台管理接口",
-    "version": "1.0.0",
-    "description": "仅覆盖管理员设置中的余额零售定价和仪表盘实时指标。设置对象允许包含其他分区的字段。"
+    "title": "Ritel.SI 控制台接口",
+    "version": "1.1.0",
+    "description": "覆盖零售设置、实时指标、订单取消、订阅待核和退款审批。允许响应携带其他字段。"
   },
   "paths": {
+    "/api/v1/payment/orders/{id}/cancel": {
+      "parameters": [{ "$ref": "#/components/parameters/OrderID" }],
+      "post": {
+        "operationId": "cancelPaymentOrder",
+        "responses": {
+          "200": {
+            "description": "只有 cancelled 表示已取消。already_paid 需要查询原单，直到 COMPLETED 才算履约。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CancellationResponse" } } }
+          },
+          "409": { "description": "PAYMENT_STATUS_UNKNOWN 或状态变化时重新核实原单，暂停付款。" }
+        }
+      }
+    },
+    "/api/v1/admin/payment/orders/{id}/cancel": {
+      "parameters": [{ "$ref": "#/components/parameters/OrderID" }],
+      "post": {
+        "operationId": "cancelAdminPaymentOrder",
+        "responses": {
+          "200": {
+            "description": "只有 cancelled 表示已取消。already_paid 需要查询原单，直到 COMPLETED 才算履约。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CancellationResponse" } } }
+          },
+          "409": { "description": "PAYMENT_STATUS_UNKNOWN 或状态变化时重新核实原单，暂停付款。" }
+        }
+      }
+    },
+    "/api/v1/admin/payment/orders/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/OrderID" }],
+      "get": {
+        "operationId": "getAdminPaymentOrder",
+        "responses": {
+          "200": {
+            "description": "只列出审核字段。旧订单缺少标记时不提供重启挂账专用操作。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminOrderResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payment/orders/{id}/refund": {
+      "parameters": [{ "$ref": "#/components/parameters/OrderID" }],
+      "post": {
+        "operationId": "refundAdminPaymentOrder",
+        "requestBody": {
+          "required": true,
+          "description": "按订单金额审批，渠道按实付比例折算。未履约的重启挂起单不扣现有权益。部分退款不得自动收回整期订阅。",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefundApproval" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "检查 success 和 require_force。待确认的退款通过原单查询，不重复提交。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefundResponse" } } }
+          },
+          "400": { "description": "拒绝缺失、非正、超额、超过两位小数或折算后低于渠道最小单位的金额。" },
+          "409": { "description": "REFUND_RECONCILIATION_REQUIRED 需要先核对原订单与当前权益。" }
+        }
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "operationId": "getSettings",
@@ -90,7 +147,65 @@
     }
   },
   "components": {
+    "parameters": {
+      "OrderID": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+    },
     "schemas": {
+      "CancellationResponse": {
+        "type": "object", "required": ["code", "data"],
+        "properties": {
+          "code": { "type": "integer", "const": 0 },
+          "data": { "$ref": "#/components/schemas/CancellationResult" }
+        }
+      },
+      "CancellationResult": {
+        "type": "object", "required": ["message"],
+        "properties": { "message": { "type": "string", "enum": ["cancelled", "already_paid"] } }
+      },
+      "AdminOrderResponse": {
+        "type": "object", "required": ["code", "data"],
+        "properties": {
+          "code": { "type": "integer", "const": 0 },
+          "data": {
+            "type": "object", "required": ["order"],
+            "properties": { "order": { "$ref": "#/components/schemas/OrderReviewFlags" } }
+          }
+        }
+      },
+      "OrderReviewFlags": {
+        "type": "object",
+        "properties": {
+          "payment_review_required": { "type": "boolean" },
+          "subscription_restart_review": { "type": "boolean", "description": "已收款但订阅已变动时挂起，禁止普通重试。" },
+          "refund_reconciliation_pending": { "type": "boolean" }
+        }
+      },
+      "RefundApproval": {
+        "type": "object", "required": ["amount"],
+        "properties": {
+          "amount": { "type": "number", "exclusiveMinimum": 0, "multipleOf": 0.01 },
+          "reason": { "type": "string" },
+          "deduct_balance": { "type": "boolean" },
+          "force": { "type": "boolean" }
+        }
+      },
+      "RefundResponse": {
+        "type": "object", "required": ["code", "data"],
+        "properties": {
+          "code": { "type": "integer", "const": 0 },
+          "data": { "$ref": "#/components/schemas/RefundResult" }
+        }
+      },
+      "RefundResult": {
+        "type": "object", "required": ["success"],
+        "properties": {
+          "success": { "type": "boolean" },
+          "warning": { "type": "string" },
+          "require_force": { "type": "boolean" },
+          "balance_deducted": { "type": "number" },
+          "subscription_days_deducted": { "type": "integer" }
+        }
+      },
       "SettingsResponse": {
         "type": "object",
         "required": ["code", "message", "data"],

@@ -39,11 +39,11 @@ import type { PublicOrderVerifyResult } from '@/api/payment'
 import type { PaymentOrder, RetailQuote } from '@/types/payment'
 import { displayOrderNumber, formatMoney, formatTimestamp } from '@/utils/consoleDisplay'
 import { formatPaymentAmount } from '@/components/payment/currency'
-import { hasOrderCredit } from '@/components/payment/orderPaymentState'
+import { canCancelOrder, hasOrderCredit } from '@/components/payment/orderPaymentState'
 import RetailQuoteSummary from '@/components/payment/RetailQuoteSummary.vue'
 import { normalizePaymentMethodForDisplay, paymentMethodI18nKey } from '../paymentUx'
 import { usePurchaseCopy } from './messages'
-import { canCancelOrder, useOrderCharge } from './orders'
+import { useOrderCharge } from './orders'
 
 const props = defineProps<{ order: PaymentOrder | PublicOrderVerifyResult; currency: string; quote?: RetailQuote | null }>()
 const { t } = useI18n()

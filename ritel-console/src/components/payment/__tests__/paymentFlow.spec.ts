@@ -4,7 +4,8 @@ import {
   buildCreateOrderPayload,
   decidePaymentLaunch,
   getVisibleMethods,
-  readPaymentRecoverySnapshot,
+  clearPaymentRecoverySnapshot, markPaymentConfirmation, PAYMENT_RECOVERY_STORAGE_KEY,
+  readPaymentRecoverySnapshot, writePaymentRecoverySnapshot,
   type PaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
 
@@ -285,6 +286,29 @@ describe('readPaymentRecoverySnapshot', () => {
 
   it('restores an unexpired snapshot when the resume token matches', () => {
     expect(read(snapshot)?.orderId).toBe(33)
+  })
+
+  it('keeps only order lookup data while confirming a payment, even after expiry', () => {
+    const stored = { ...snapshot, expiresAt: '2000-01-01T00:00:00Z', confirmation: 'checking',
+      clientSecret: 'synthetic', intentId: 'synthetic', qrCode: 'synthetic' }
+    expect(read(stored)).toMatchObject({
+      orderId: 33, confirmation: 'checking', payUrl: '', qrCode: '', intentId: '', clientSecret: '',
+    })
+    expect(read(stored, 'other-token')).toBeNull()
+  })
+
+  it('protects a newer checkout and never downgrades payment evidence from another tab', () => {
+    const saved = () => localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)
+    writePaymentRecoverySnapshot(localStorage, { ...snapshot, qrCode: 'test-qr', clientSecret: 'test-secret', intentId: 'test-id' })
+    markPaymentConfirmation(localStorage, 33, 'paid')
+    markPaymentConfirmation(localStorage, 33, 'checking')
+    expect(JSON.parse(saved()!)).toMatchObject({ confirmation: 'paid', payUrl: '', qrCode: '', intentId: '', clientSecret: '' })
+    writePaymentRecoverySnapshot(localStorage, { ...snapshot, orderId: 34, outTradeNo: 'sub2_34' })
+    markPaymentConfirmation(localStorage, 33, 'checking')
+    clearPaymentRecoverySnapshot(localStorage, { id: 33 })
+    expect(readPaymentRecoverySnapshot(saved())).toMatchObject({ orderId: 34, payUrl: snapshot.payUrl })
+    clearPaymentRecoverySnapshot(localStorage, { out_trade_no: 'sub2_34' })
+    expect(saved()).toBeNull()
   })
 
   it('drops expired or mismatched recovery snapshots', () => {

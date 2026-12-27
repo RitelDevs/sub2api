@@ -34,9 +34,8 @@ export async function invokeWechat(payload: WechatJSAPIPayload, signal: AbortSig
   const message = await new Promise<string>(resolve => {
     bridge.invoke('getBrandWCPayRequest', payload, result => resolve(String(result?.err_msg || '').toLowerCase()))
   })
-  if (message.includes('cancel')) return 'cancelled'
-  if (message && !message.includes('ok')) throw new Error('get_brand_wcpay_request:fail')
-  return 'success'
+  // Dismissing the sheet does not cancel the order on the server.
+  if (message && !message.includes('ok') && !message.includes('cancel')) throw new Error('get_brand_wcpay_request:fail')
 }
 
 export function wechatAuthorizeUrl(authorizeUrl: string, intent: OrderIntent) {

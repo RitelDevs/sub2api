@@ -3,6 +3,7 @@
  * Handles payment operations for regular users
  */
 
+import type { CancellationResult } from './admin/console.generated'
 import { apiClient } from './client'
 import type { BalanceSubscriptionRequest, BalanceSubscriptionResult } from '@/types/payment'
 import type {
@@ -24,6 +25,8 @@ export interface PublicOrderVerifyResult {
   out_trade_no: string
   status: string
   paid: boolean
+  paid_at?: string
+  completed_at?: string
   created_at: string
   expires_at: string
   payment_type?: string
@@ -117,7 +120,7 @@ export const paymentAPI = {
 
   /** Cancel a pending order */
   cancelOrder(id: number) {
-    return apiClient.post(`/payment/orders/${id}/cancel`)
+    return apiClient.post<CancellationResult>(`/payment/orders/${id}/cancel`)
   },
 
   /** Verify order payment status with upstream provider */

@@ -18,21 +18,27 @@
           </QrFrame>
           <PaymentState v-else kind="waiting" />
           <p v-if="qrUrl && scanHint">{{ scanHint }}</p>
-          <a v-if="payUrl && !qrUrl" :href="payUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="btn btn-primary btn-lg w-full">{{ t('payment.qr.openPayWindow') }}</a>
-          <p v-if="!checkoutHeld" class="qr-clock"><span>{{ t('payment.qr.expiresIn') }}</span><strong>{{ countdownDisplay }}</strong></p>
+          <button v-if="payUrl && !qrUrl" type="button" :disabled="reopening || cancelling" class="btn btn-primary btn-lg w-full" @click="pollStatus(true)">{{ t('payment.qr.openPayWindow') }}</button>
+          <p v-if="remainingSeconds && !checkoutHeld && !leaving" class="qr-clock"><span>{{ t('payment.qr.expiresIn') }}</span><strong>{{ countdownDisplay }}</strong></p>
         </section>
-        <button v-if="orderId && !checkoutHeld" class="btn btn-ghost" :disabled="cancelling" @click="handleCancel">{{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}</button>
+        <button v-if="remainingSeconds && !checkoutHeld && !leaving" type="button" class="btn btn-ghost" :disabled="cancelling || reopening" @click="handleCancel">{{ cancelling ? t('common.processing') : t('payment.qr.cancelOrder') }}</button>
       </template>
     </div>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { isGelvPaymentType, onPaymentPageReturn, paymentPollInterval } from '@/components/payment/paymentPolling'
-import { isValidGelvAlipayPayURL } from '@/components/payment/gelvAlipay'
+import { onPaymentPageReturn, paymentPollInterval } from '@/components/payment/paymentPolling'
+import { isValidGelvAlipayPayURL, openGelvAlipayCheckout } from '@/components/payment/gelvAlipay'
+import { hasOrderPayment, needsReview } from '@/components/payment/orderPaymentState'
+import {
+  clearPaymentRecoverySnapshot, markPaymentConfirmation, paymentStorage,
+  PAYMENT_RECOVERY_STORAGE_KEY, cancelAndReconcile, paymentResultRoute, storedConfirmation,
+} from '@/components/payment/paymentFlow'
+import { sanitizeUrl } from '@/utils/url'
 import PaymentState from '@/components/payment/PaymentState.vue'
 import QrFrame from '@/components/payment/QrFrame.vue'
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -61,6 +67,8 @@ const expired = ref(false)
 const invalidLink = ref(false)
 let removePageReturnListener = () => {}
 const cancelling = ref(false)
+const reopening = ref(false)
+const leaving = ref(false)
 const paymentType = ref('')
 const checkoutHeld = ref(false)
 const miniProgramImage = computed(() => isMiniProgramImage(paymentType.value, qrUrl.value))
@@ -102,16 +110,16 @@ async function renderQR() {
 
   // Use medium error correction to support logo overlay while keeping QR code scannable
   const logoSrc = getLogoForType()
-  await QRCode.toCanvas(qrCanvas.value, qrUrl.value, {
+  const canvas = qrCanvas.value
+  await QRCode.toCanvas(canvas, qrUrl.value, {
     width: 256,
     margin: 2,
     errorCorrectionLevel: logoSrc ? 'M' : 'L',
   })
 
-  if (!logoSrc) return
+  if (!logoSrc || canvas !== qrCanvas.value) return
 
   // Draw logo in center of QR code
-  const canvas = qrCanvas.value
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
@@ -137,44 +145,97 @@ async function renderQR() {
   }
 }
 
-let pollInFlight = false
-async function pollStatus() {
-  if (!orderId.value) return
-  // 防重入：接口响应慢于 3 秒轮询间隔时避免并发重叠请求与重复跳转。
-  if (pollInFlight) return
-  pollInFlight = true
+let disposed = false
+let activeRead: symbol | null = null
+
+function currentPage() {
+  return !disposed && !leaving.value && orderId.value === Number(route.query.order_id)
+}
+
+function showResult(confirmation?: 'checking' | 'paid') {
+  cleanup()
+  leaving.value = true
+  const id = orderId.value
+  if (confirmation) markPaymentConfirmation(paymentStorage(), id, confirmation)
+  return router.push(paymentResultRoute(id, confirmation))
+}
+
+function resumeConfirmation() {
+  if (!currentPage() || cancelling.value || !storedConfirmation(orderId.value)) return false
+  cleanup()
+  leaving.value = true
+  void router.replace(paymentResultRoute(orderId.value))
+  return true
+}
+
+function onRecoveryChanged(event: StorageEvent) {
+  if (event.key === PAYMENT_RECOVERY_STORAGE_KEY) resumeConfirmation()
+}
+
+function openCheckout(url: string) {
+  if (paymentType.value === 'gelv_alipay') return openGelvAlipayCheckout(url)
+  const link = document.createElement('a')
+  link.href = url
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.referrerPolicy = 'no-referrer'
+  link.click()
+}
+
+async function pollStatus(reopen = false) {
+  if (!pollTimer || !currentPage() || cancelling.value || reopening.value || resumeConfirmation()) return
+  // A user click needs its own fresh read. Background reads share one slot.
+  if (activeRead && !reopen) return
+  const read = Symbol()
+  activeRead = read
+  reopening.value = reopen
   try {
-    const order = await paymentStore.pollOrderStatus(orderId.value)
-    if (!order) return
-    // 定时器已被 cleanup 清除时不再执行终态跳转（响应可能在 cleanup 后才回来）。
-    if (!pollTimer) return
-    if (paymentType.value === 'gelv_alipay') {
-      if (order.refund_reconciliation_pending === true) checkoutHeld.value = true
-      else if (order.refund_reconciliation_pending === false) checkoutHeld.value = false
-      payUrl.value = !checkoutHeld.value && isValidGelvAlipayPayURL(order.pay_url) ? order.pay_url : ''
-      if (checkoutHeld.value) {
-        if (countdownTimer) clearInterval(countdownTimer)
-        countdownTimer = null
-        return
-      }
-      if (!countdownTimer && order.status === 'PENDING') {
-        const remaining = Math.floor((Date.parse(order.expires_at) - Date.now()) / 1000)
-        if (Number.isFinite(remaining)) startCountdown(remaining)
-      }
+    const order = await paymentStore.pollOrderStatus(orderId.value).catch(() => null)
+    if (activeRead !== read || !currentPage() || resumeConfirmation()) return
+    if (!order || order.id !== orderId.value) {
+      if (reopen) appStore.showError(t('billing.orderUnavailable'))
+      return
     }
-    if (['COMPLETED', 'PAID', 'RECHARGING'].includes(order.status)) {
-      cleanup()
-      router.push({ path: '/payment/result', query: { order_id: String(orderId.value), status: 'success' } })
-    } else if (order.status === 'EXPIRED' || order.status === 'CANCELLED' || order.status === 'FAILED') {
-      cleanup()
+    if (hasOrderPayment(order)) return showResult('paid')
+    if (order.refund_reconciliation_pending != null) checkoutHeld.value = order.refund_reconciliation_pending
+    if (checkoutHeld.value) {
+      payUrl.value = qrUrl.value = ''
+      if (countdownTimer) clearInterval(countdownTimer)
+      countdownTimer = null
+      return
+    }
+    if (needsReview(order) || order.status === 'FAILED' || order.status === 'CANCELLED') return showResult()
+    const remaining = Math.ceil((Date.parse(order.expires_at) - Date.now()) / 1000)
+    if (order.status === 'EXPIRED' || remaining <= 0) {
       expired.value = true
+      cleanup()
+      return
     }
+    if (order.status !== 'PENDING' || !Number.isFinite(remaining)) {
+      payUrl.value = qrUrl.value = ''
+      return
+    }
+    if (!countdownTimer || remaining < remainingSeconds.value) startCountdown(remaining)
+    if (order.payment_type === 'gelv_alipay' || paymentType.value === 'gelv_alipay') {
+      paymentType.value = 'gelv_alipay'
+      qrUrl.value = ''
+      payUrl.value = isValidGelvAlipayPayURL(order.pay_url) ? order.pay_url : ''
+    } else {
+      paymentType.value = order.payment_type || paymentType.value
+      qrUrl.value = typeof route.query.qr === 'string' ? route.query.qr : ''
+      payUrl.value = sanitizeUrl(order.pay_url || '')
+    }
+    if (reopen && payUrl.value && !qrUrl.value) openCheckout(payUrl.value)
   } finally {
-    pollInFlight = false
+    if (activeRead === read) {
+      activeRead = null
+      reopening.value = false
+    }
   }
 }
 
 function startCountdown(seconds: number) {
+  if (countdownTimer) clearInterval(countdownTimer)
   remainingSeconds.value = Math.max(0, seconds)
   const deadline = Date.now() + remainingSeconds.value * 1000
   if (remainingSeconds.value <= 0) {
@@ -192,20 +253,26 @@ function startCountdown(seconds: number) {
 }
 
 async function handleCancel() {
-  if (!orderId.value || cancelling.value) return
+  if (!currentPage() || !pollTimer || cancelling.value || reopening.value || checkoutHeld.value || resumeConfirmation()) return
+  const id = orderId.value
   cancelling.value = true
-  try {
-    await paymentAPI.cancelOrder(orderId.value)
-    cleanup()
-    router.push('/purchase')
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally {
-    cancelling.value = false
+  cleanup()
+  const { message, error, confirmation } = await cancelAndReconcile(id, () => paymentAPI.cancelOrder(id))
+  if (!currentPage()) return
+  if (message === 'cancelled') {
+    leaving.value = true
+    clearPaymentRecoverySnapshot(paymentStorage(), { id })
+    await router.push('/purchase')
+    return
   }
+  if (error) appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+  await showResult(confirmation)
 }
 
 function cleanup() {
+  activeRead = null
+  payUrl.value = qrUrl.value = ''
+  window.removeEventListener('storage', onRecoveryChanged)
   removePageReturnListener()
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
@@ -213,20 +280,14 @@ function cleanup() {
 
 watch(qrUrl, () => renderQR())
 
-onMounted(() => {
+onMounted(async () => {
   orderId.value = Number(route.query.order_id) || 0
   if (!Number.isSafeInteger(orderId.value) || orderId.value <= 0) {
     invalidLink.value = true
     return
   }
-  qrUrl.value = String(route.query.qr || '')
-  payUrl.value = String(route.query.pay_url || '')
+  if (resumeConfirmation()) return
   paymentType.value = String(route.query.payment_type || '')
-  if (paymentType.value === 'gelv_alipay') {
-    // Never open a recovered query-string token before an owned-order read.
-    payUrl.value = ''
-    qrUrl.value = ''
-  }
 
   // Calculate countdown from expiresAt
   const expiresAtStr = String(route.query.expires_at || '')
@@ -240,14 +301,25 @@ onMounted(() => {
     }
     seconds = Math.floor((expiresAt.getTime() - now.getTime()) / 1000)
   }
+  // A stale browser deadline closes checkout, but the original order may already be paid.
+  if (seconds <= 0) {
+    const order = await paymentStore.pollOrderStatus(orderId.value).catch(() => null)
+    if (!currentPage() || resumeConfirmation()) return
+    if (order?.id === orderId.value && (hasOrderPayment(order) || needsReview(order))) {
+      await showResult(hasOrderPayment(order) ? 'paid' : undefined)
+    } else {
+      expired.value = true
+    }
+    return
+  }
   startCountdown(seconds)
-  if (expired.value) return
-  pollTimer = setInterval(pollStatus, paymentPollInterval(paymentType.value, 3000))
-  removePageReturnListener = onPaymentPageReturn(pollStatus)
-  if (isGelvPaymentType(paymentType.value)) void pollStatus()
+  window.addEventListener('storage', onRecoveryChanged)
+  pollTimer = setInterval(() => pollStatus(), paymentPollInterval(paymentType.value, 3000))
+  removePageReturnListener = onPaymentPageReturn(() => pollStatus())
+  void pollStatus()
 })
 
-onUnmounted(() => cleanup())
+onBeforeUnmount(() => { disposed = true; cleanup() })
 </script>
 
 <style scoped>

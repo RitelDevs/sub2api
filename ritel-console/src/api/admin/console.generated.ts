@@ -33,3 +33,28 @@ export interface DashboardRealtimeMetrics {
   partial?: boolean
   availability?: RealtimeAvailability
 }
+
+export interface CancellationResult {
+  message: "cancelled" | "already_paid"
+}
+
+export interface OrderReviewFlags {
+  payment_review_required?: boolean
+  subscription_restart_review?: boolean
+  refund_reconciliation_pending?: boolean
+}
+
+export interface RefundApproval {
+  amount: number
+  reason?: string
+  deduct_balance?: boolean
+  force?: boolean
+}
+
+export interface RefundResult {
+  success: boolean
+  warning?: string
+  require_force?: boolean
+  balance_deducted?: number
+  subscription_days_deducted?: number
+}

@@ -3,10 +3,12 @@
  * Handles payment management operations for administrators
  */
 
+import type { CancellationResult, RefundApproval, RefundResult } from './console.generated'
 import { apiClient } from '../client'
 import type {
   DashboardStats,
   PaymentOrder,
+  AdminOrderDetail,
   PaymentChannel,
   SubscriptionPlan,
   ProviderInstance
@@ -57,13 +59,7 @@ export interface UpdatePaymentConfigRequest {
   help_text?: string
 }
 
-export interface RefundResult {
-  success: boolean
-  warning?: string
-  require_force?: boolean
-  balance_deducted?: number
-  subscription_days_deducted?: number
-}
+export type { RefundResult } from './console.generated'
 
 export const adminPaymentAPI = {
   // ==================== Config ====================
@@ -106,12 +102,12 @@ export const adminPaymentAPI = {
 
   /** Get a specific order by ID */
   getOrder(id: number) {
-    return apiClient.get<PaymentOrder>(`/admin/payment/orders/${id}`)
+    return apiClient.get<AdminOrderDetail | PaymentOrder>(`/admin/payment/orders/${id}`)
   },
 
   /** Cancel an order (admin) */
   cancelOrder(id: number) {
-    return apiClient.post(`/admin/payment/orders/${id}/cancel`)
+    return apiClient.post<CancellationResult>(`/admin/payment/orders/${id}/cancel`)
   },
 
   /** Retry recharge for a failed order */
@@ -120,7 +116,7 @@ export const adminPaymentAPI = {
   },
 
   /** Process a refund */
-  refundOrder(id: number, data: { amount: number; reason: string; deduct_balance?: boolean; force?: boolean }) {
+  refundOrder(id: number, data: RefundApproval & { reason: string }) {
     return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund`, data)
   },
 

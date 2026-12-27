@@ -53,12 +53,13 @@ function orderFactory(overrides: Partial<PaymentOrder> = {}): PaymentOrder {
 }
 
 describe('admin order currency display', () => {
-  it('uses order currency for pay_amount and USD for refundable balance amounts', () => {
+  it.each([['USD', '$108.00'], ['CNY', '¥108.00']])('uses %s for pay_amount and USD for refundable balance amounts', (currency, paid) => {
     const wrapper = mount(AdminRefundDialog, {
       props: {
         show: true,
         order: orderFactory({
-          currency: 'USD',
+          currency,
+          order_type: 'balance',
           status: 'PARTIALLY_REFUNDED',
           refund_amount: 20,
         }),
@@ -72,7 +73,7 @@ describe('admin order currency display', () => {
     })
 
     const text = wrapper.text()
-    expect(text).toContain('$108.00')
+    expect(text).toContain(paid)
     expect(text).toContain('$100.00')
     expect(text).toContain('$20.00')
     expect(text).toContain('$80.00')

@@ -16,17 +16,18 @@
         <OrderTable :orders="orders" :loading="ordersLoading" show-user>
           <template #actions="{ row }">
             <div class="flex flex-wrap items-center justify-end gap-1">
-              <button v-if="row.status === 'PENDING'" type="button" class="btn btn-ghost btn-sm" @click="handleCancelOrder(row)">{{ t('payment.orders.cancel') }}</button>
-              <button v-if="row.status === 'FAILED' || (row.paid_at && row.coupon?.review_required && ['CANCELLED', 'EXPIRED'].includes(row.status))" type="button" class="btn btn-tonal btn-sm" @click="handleRetryOrder(row)">{{ t('payment.admin.retry') }}</button>
-              <template v-if="row.payment_type !== 'squarespace'">
+              <button v-if="canCancelOrder(row)" type="button" class="btn btn-ghost btn-sm" :disabled="cancelling.has(row.id)" @click="handleCancelOrder(row)">{{ t('payment.orders.cancel') }}</button>
+              <StatusBadge v-if="row.subscription_restart_review" status="subscription_restart_review" tone="warning" :label="t('payment.admin.restartReview')" />
+              <button v-else-if="row.status === 'FAILED' || (row.paid_at && row.coupon?.review_required && ['CANCELLED', 'EXPIRED'].includes(row.status))" type="button" class="btn btn-tonal btn-sm" @click="handleRetryOrder(row)">{{ t('payment.admin.retry') }}</button>
+              <template v-if="canApproveRefund(row)">
                 <template v-if="row.status === 'REFUND_REQUESTED'">
                   <strong v-if="row.refund_amount">{{ creditedAmountSymbol }}{{ formatDisplayAmount(row.refund_amount, 2) }}</strong>
                   <button type="button" class="btn btn-tonal btn-sm" @click="openRefundDialog(row)">{{ t('payment.admin.approveRefund') }}</button>
                 </template>
                 <button v-else-if="row.status === 'REFUND_FAILED'" type="button" class="btn btn-tonal btn-sm" @click="openRefundDialog(row)">{{ t('payment.admin.retryRefund') }}</button>
-                <button v-else-if="row.status === 'REFUNDING' || row.status === 'REFUND_PENDING'" type="button" class="btn btn-tonal btn-sm" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)">{{ t(row.status === 'REFUNDING' ? 'payment.admin.resumeRefund' : 'payment.admin.queryRefundStatus') }}</button>
-                <button v-else-if="row.payment_type !== 'balance' && (row.status === 'COMPLETED' || row.status === 'PARTIALLY_REFUNDED')" type="button" class="btn btn-ghost btn-sm" @click="openRefundDialog(row)">{{ t('payment.admin.refund') }}</button>
+                <button v-else type="button" class="btn btn-ghost btn-sm" @click="openRefundDialog(row)">{{ t('payment.admin.refund') }}</button>
               </template>
+              <button v-else-if="row.payment_type !== 'squarespace' && (row.status === 'REFUNDING' || row.status === 'REFUND_PENDING')" type="button" class="btn btn-tonal btn-sm" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)">{{ t(row.status === 'REFUNDING' ? 'payment.admin.resumeRefund' : 'payment.admin.queryRefundStatus') }}</button>
               <button type="button" class="btn btn-ghost btn-sm" @click="showOrderDetail(row)">{{ t('common.view') }}</button>
             </div>
           </template>
@@ -35,19 +36,26 @@
       <InfiniteListSentinel :loading="ordersLoading || ordersLoadingMore || ordersRefreshing" :error="ordersError" :has-more="hasMoreOrders" @load-more="loadMoreOrders" @retry="retryOrders" />
     </div>
 
-    <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" placement="right" width="normal" @close="showDetailDialog = false">
+    <BaseDialog :show="!!selectedOrder" :title="t('payment.admin.orderDetail')" placement="right" width="normal" @close="closeOrderDetail">
       <div v-if="selectedOrder" class="space-y-6">
-        <p v-if="selectedOrder.payment_review_required" class="card-tone-orange rounded-[22px] px-5 py-4">{{ t('payment.admin.paymentReviewConfirm') }}</p>
+        <div v-if="detailUnavailable" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-5 py-4" role="alert">
+          {{ t('payment.cryptoCheckout.loadError') }}
+          <button type="button" class="btn btn-secondary" @click="selectedOrder && showOrderDetail(selectedOrder)">{{ t('common.retry') }}</button>
+        </div>
+        <p v-if="selectedOrder.subscription_restart_review || selectedOrder.payment_review_required" class="card-tone-orange rounded-[22px] px-5 py-4">{{ t(selectedOrder.subscription_restart_review ? 'payment.admin.restartReviewDetail' : 'payment.admin.paymentReviewConfirm') }}</p>
         <p v-if="selectedOrder.coupon?.review_required" class="card-tone-orange rounded-[22px] px-5 py-4">{{ t('coupon.honorConfirm') }}</p>
 
         <div class="flex items-center justify-between gap-4">
           <strong class="text-lg">#{{ selectedOrder.id }}</strong>
-          <OrderStatusBadge :status="selectedOrder.status" />
+          <div class="flex flex-wrap justify-end gap-2">
+            <OrderStatusBadge v-if="isPaidOrderOnHold(selectedOrder)" status="PAID" />
+            <OrderStatusBadge :status="selectedOrder.status" />
+          </div>
         </div>
 
         <AdminRetailOrderAmounts v-if="selectedOrder.retail_quote" :quote="selectedOrder.retail_quote" :order="selectedOrder" class="rounded-[22px] bg-surface-2 p-5" />
         <dl v-else class="grid grid-cols-2 gap-4 rounded-[22px] bg-surface-2 p-5">
-          <div><dt class="text-sm text-ink-muted">{{ t('payment.orders.payAmount') }}</dt><dd class="text-xl font-bold">{{ paymentAmountSymbol(selectedOrder) }}{{ formatDisplayAmount(selectedOrder.pay_amount, 2) }}</dd></div>
+          <div><dt class="text-sm text-ink-muted">{{ t('payment.orders.payAmount') }}</dt><dd class="break-words text-xl font-bold">{{ formatPaymentAmount(selectedOrder.pay_amount, selectedOrder.currency) }}</dd></div>
           <div><dt class="text-sm text-ink-muted">{{ t('payment.orders.amount') }}</dt><dd class="text-xl font-bold">{{ creditedAmountSymbol }}{{ formatDisplayAmount(selectedOrder.amount, 2) }}</dd></div>
           <div v-if="selectedOrder.fee_rate"><dt class="text-sm text-ink-muted">{{ t('payment.admin.feeRate') }}</dt><dd>{{ selectedOrder.fee_rate }}%</dd></div>
         </dl>
@@ -109,7 +117,7 @@ import SearchInput from '@/components/common/SearchInput.vue'
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
 import { displayOrderNumber } from '@/utils/consoleDisplay'
-import { provide, ref, reactive, computed, onMounted, watch } from 'vue'
+import { provide, ref, reactive, computed, onMounted, onScopeDispose, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { objectQueryId } from '../objectContext'
 import ConsoleObjectLinks from '@/components/admin/ConsoleObjectLinks.vue'
@@ -118,21 +126,23 @@ import { useAppStore } from '@/stores/app'
 import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { formatOrderDateTime } from '@/components/payment/orderUtils'
-import type { PaymentOrder } from '@/types/payment'
+import type { AdminOrderDetail, PaymentOrder } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import { useConfirmedAction, useConfirmationContext } from '@/composables/useConfirmation'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import AdminRefundDialog from '@/components/admin/payment/AdminRefundDialog.vue'
 import AdminRetailOrderAmounts from '@/components/admin/payment/AdminRetailOrderAmounts.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
-import { currencySymbol } from '@/components/payment/currency'
+import { canCancelOrder, cancellationOutcome, isPaidOrderOnHold } from '@/components/payment/orderPaymentState'
+import { currencySymbol, formatPaymentAmount } from '@/components/payment/currency'
 import { BEPUSDT_TRADE_TYPES } from '@/components/payment/providerConfig'
 
-import { hasOrderPayment, summarizeOrderAuditLog, formatAuditDetail, type OrderAuditLog } from '@/components/admin/payment/adminOrderDetail'
+import { canApproveRefund, reviewRefund, hasOrderPayment, summarizeOrderAuditLog, formatAuditDetail, type OrderAuditLog } from '@/components/admin/payment/adminOrderDetail'
 
 const { t } = useI18n()
 const tableToolbarTarget = ref<HTMLElement | null>(null)
@@ -145,24 +155,16 @@ const orderSearch = ref('')
 const appliedOrderSearch = ref('')
 const orderFilters = reactive({ status: '', payment_type: '', order_type: '' })
 // Only the admin response includes the account identity and audit trail.
-type AdminOrder = PaymentOrder & { user_email?: string; user_name?: string }
-type OrderDetail = { order: AdminOrder; auditLogs?: OrderAuditLog[]; audit_logs?: OrderAuditLog[] }
-const selectedOrder = ref<AdminOrder | null>(null)
-const showDetailDialog = ref(false)
+type AdminOrder = AdminOrderDetail['order']
+const detailSnapshot = ref<AdminOrder | null>(null)
+const detailUnavailable = ref(false)
 const showRefundDialog = ref(false)
 const refundOrder = ref<PaymentOrder | null>(null)
 const refundRequireForce = ref(false)
 const refundWarning = ref('')
 const refundQueryingIds = ref(new Set<number>())
 const orderAuditLogs = ref<OrderAuditLog[]>([])
-const displayAuditLogs = computed(() => orderAuditLogs.value.map(log => ({
-  ...log, ...summarizeOrderAuditLog(log, selectedOrder.value),
-})))
 const creditedAmountSymbol = currencySymbol('USD')
-
-function paymentAmountSymbol(order: PaymentOrder | null | undefined): string {
-  return currencySymbol(order?.currency)
-}
 
 function applySearch() {
   appliedOrderSearch.value = orderSearch.value
@@ -186,6 +188,16 @@ const {
     return { items: res.data.items || [], total: res.data.total }
   },
 })
+// If the detail endpoint fails during cancellation, prefer the refreshed row
+// over the PENDING snapshot captured when the action started.
+const selectedOrder = computed(() => {
+  const order = detailSnapshot.value
+  if (!order || !detailUnavailable.value) return order
+  return orders.value.find(row => row.id === order.id) ?? order
+})
+const displayAuditLogs = computed(() => orderAuditLogs.value.map(log => ({
+  ...log, ...summarizeOrderAuditLog(log, selectedOrder.value),
+})))
 watch(contextUserId, () => { void resetOrders() })
 watch(ordersError, error => {
   if (error) appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
@@ -195,6 +207,7 @@ const statusFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allStatuses') },
   { value: 'PENDING', label: t('payment.status.pending') },
   { value: 'PAID', label: t('payment.status.paid') },
+  { value: 'RECHARGING', label: t('payment.status.recharging') },
   { value: 'COMPLETED', label: t('payment.status.completed') },
   { value: 'EXPIRED', label: t('payment.status.expired') },
   { value: 'CANCELLED', label: t('payment.status.cancelled') },
@@ -224,27 +237,62 @@ const orderTypeFilterOptions = computed(() => [
   { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
 ])
 
-async function showOrderDetail(order: AdminOrder) {
-  selectedOrder.value = order
-  orderAuditLogs.value = []
-  showDetailDialog.value = true
-  try {
-    const res = await adminPaymentAPI.getOrder(order.id)
-    if (selectedOrder.value?.id !== order.id || !showDetailDialog.value) return
-    const data = res.data as AdminOrder | OrderDetail
-    const detail = 'order' in data ? data.order : data
-    if (detail?.id !== order.id) return
-    selectedOrder.value = { ...order, ...detail }
-    if ('order' in data) orderAuditLogs.value = data.auditLogs ?? data.audit_logs ?? []
-  } catch (_err: unknown) { /* keep cached order data */ }
+let detailRequest = 0
+function closeOrderDetail() {
+  detailRequest++
+  detailSnapshot.value = null
 }
 
-async function handleCancelOrder(order: PaymentOrder) {
-  try { await adminPaymentAPI.cancelOrder(order.id); appStore.showSuccess(t('payment.admin.orderCancelled')); loadOrders() }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
+async function showOrderDetail(order: AdminOrder) {
+  const request = ++detailRequest
+  detailSnapshot.value = order
+  detailUnavailable.value = false
+  orderAuditLogs.value = []
+  try {
+    const res = await adminPaymentAPI.getOrder(order.id)
+    if (request !== detailRequest) return
+    const data = res.data
+    const detail = 'order' in data ? data.order : data
+    if (detail?.id !== order.id) {
+      detailUnavailable.value = true
+      return
+    }
+    detailSnapshot.value = { ...order, ...detail }
+    if ('order' in data) orderAuditLogs.value = data.auditLogs ?? data.audit_logs ?? []
+  } catch {
+    if (request === detailRequest) detailUnavailable.value = true
+  }
+}
+
+const cancelling = reactive(new Set<number>())
+let sessionRevision = 0
+async function handleCancelOrder(order: AdminOrder) {
+  if (!canCancelOrder(order) || cancelling.has(order.id)) return
+  const startedIn = sessionRevision
+  const previousDetail = detailRequest
+  cancelling.add(order.id)
+  try {
+    const { message, error } = await cancellationOutcome(adminPaymentAPI.cancelOrder(order.id))
+    if (startedIn !== sessionRevision) return
+    if (message === 'cancelled') {
+      appStore.showSuccess(t('payment.admin.orderCancelled'))
+    } else if (error) {
+      appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+    }
+    // Refresh independently so a slow detail lookup cannot leave a stale cancel button.
+    const refresh = loadOrders()
+    const canOpenDetail = previousDetail === detailRequest && !showRefundDialog.value
+    if (selectedOrder.value?.id === order.id || (message !== 'cancelled' && canOpenDetail)) {
+      await showOrderDetail(order)
+    }
+    await refresh
+  } finally {
+    cancelling.delete(order.id)
+  }
 }
 
 async function handleRetryOrder(order: PaymentOrder) {
+  if (order.subscription_restart_review) return
   const confirmedReview = Boolean(order.payment_review_required || order.coupon?.review_required)
   const confirmationKey = order.payment_review_required ? 'payment.admin.paymentReviewConfirm' : 'coupon.honorConfirm'
   if (confirmedReview && !window.confirm(t(confirmationKey))) return
@@ -277,7 +325,9 @@ function isRefundPendingWarning(warning: string | undefined): boolean {
 
 function handleRefund(data: { amount: number; reason: string; deduct_balance: boolean; force: boolean }, orderId: number) {
   if (refundOrder.value?.id !== orderId) return
-  const payload = { amount: data.amount, reason: data.reason, deduct_balance: data.deduct_balance, force: data.force }
+  const review = reviewRefund(refundOrder.value, data.amount, data.deduct_balance)
+  if (!review.canSubmit || (refundRequireForce.value && !data.force)) return
+  const payload = { amount: data.amount, reason: data.reason, deduct_balance: review.deductBalance, force: data.force }
   return refundAction.run(async (isCurrent) => {
     try {
       const res = await adminPaymentAPI.refundOrder(orderId, payload)
@@ -327,8 +377,16 @@ function formatDateTime(dateStr: string): string { return formatOrderDateTime(da
 onMounted(() => resetOrders())
 const refundAction = useConfirmedAction(() => ({ active: showRefundDialog.value, identity: refundOrder.value?.id }))
 const refundSubmitting = refundAction.busy
-const refundSession = useConfirmationContext(() => ({ active: true, identity: contextUserId.value }))
-watch(refundSession, resetRefundDialog, { deep: true, flush: 'sync' })
+const orderSession = useConfirmationContext(() => ({ active: true, identity: contextUserId.value }))
+watch(orderSession, resetRefundDialog, { deep: true, flush: 'sync' })
+watch([orderSession, appliedOrderSearch, orderFilters], () => {
+  sessionRevision++
+  closeOrderDetail()
+}, { deep: true, flush: 'sync' })
+onScopeDispose(() => {
+  sessionRevision++
+  detailRequest++
+})
 </script>
 
 <style scoped>

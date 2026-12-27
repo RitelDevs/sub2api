@@ -15,8 +15,9 @@
     <template #cell-payment_type="{ value }">
       {{ t(value === 'gelv_alipay' ? 'gelv.alipayName' : value === 'gelv' ? 'gelv.name' : 'payment.methods.' + value, value) }}
     </template>
-    <template #cell-status="{ value }">
+    <template #cell-status="{ value, row }">
       <OrderStatusBadge :status="value" />
+      <span v-if="isPaidOrderOnHold(row)" class="cell-note">{{ t('payment.status.paid') }}</span>
     </template>
     <template #cell-created_at="{ value }">
       <span class="text-ink-muted tabular-nums">{{ formatDate(value) }}</span>
@@ -31,6 +32,7 @@
 import { displayOrderNumber, formatTimestamp } from '@/utils/consoleDisplay'
 import { useClipboard } from '@/composables/useClipboard'
 import OrderAmounts from './OrderAmounts.vue'
+import { isPaidOrderOnHold } from './orderPaymentState'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PaymentOrder } from '@/types/payment'

@@ -113,7 +113,9 @@ function confirm() {
   if (props.busy || !ready.value) return
   if (useBalance.value) return emit('buy')
   emit('submit', {
-    orderType: 'subscription', planId: props.plan.id, amount: props.plan.price, renewalMode: renewalMode.value,
+    orderType: 'subscription', planId: props.plan.id, amount: props.plan.price,
+    // A different purchase can activate this group before our payment settles.
+    renewalMode: active.value ? renewalMode.value : 'extend',
     paymentType: choice.value.method, paymentSubtype: choice.value.subtype,
   })
 }

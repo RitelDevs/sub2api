@@ -7,7 +7,8 @@
       <PaymentState v-if="loading" kind="waiting" as="h1" :title="t('payment.result.title')" />
       <template v-else>
         <PaymentState class="result-state" as="h1" aria-live="polite" :kind="stateKind" :title="statusTitle" :hint="statusHint" />
-        <OrderReceipt v-if="order" :order="order" :currency="currency" :quote="resultRetailQuote" />
+        <p v-if="checking && order" class="text-center text-ink-muted">{{ t('payment.orders.orderNo') }} {{ order.out_trade_no || `#${fullOrder?.id}` }}</p>
+        <OrderReceipt v-else-if="order" :order="order" :currency="currency" :quote="resultRetailQuote" />
         <details v-else-if="returnInfo" class="break-words">
           <summary class="font-semibold">{{ copy('orderDetails') }}</summary>
           <p>{{ t('payment.orders.orderNo') }} {{ returnInfo.outTradeNo }}</p>
@@ -17,11 +18,11 @@
         <PaymentAccountUpdate v-if="completed" :user-id="fullOrder?.user_id" :subscription="fullOrder?.order_type === 'subscription'" />
         <SquarespaceReceiptClaim v-if="claimableOwnedOrder && destination?.kind !== 'instructions'" :order-id="claimableOwnedOrder.id" :account-email="authStore.user?.email" @updated="onClaimUpdated" @refresh="refreshOwnedOrder" />
         <div class="grid gap-2">
-          <button v-if="!order && canLookup" type="button" class="btn btn-primary btn-lg" @click="loadResult">{{ t('common.retry') }}</button>
+          <button v-if="!order && canLookup" type="button" class="btn btn-primary btn-lg" @click="needsRefresh ? retryStatus() : loadResult()">{{ t('common.retry') }}</button>
           <button v-else-if="needsRefresh && paused" type="button" class="btn btn-primary btn-lg" @click="retryStatus">{{ t('paymentRetail.claim.refreshStatus') }}</button>
           <RouterLink v-else-if="showSubscriptions" class="btn btn-primary btn-lg" to="/subscriptions">{{ copy('openSubscriptions') }}</RouterLink>
-          <RouterLink v-else-if="showSupport && fullOrder" class="btn btn-primary btn-lg" :to="{ path: '/support-tickets', query: { order_id: String(fullOrder.id) } }">{{ copy('billing.support') }}</RouterLink>
-          <button v-else-if="destination && destination.kind !== 'instructions'" type="button" data-test="continue-payment" class="btn btn-primary btn-lg" @click="continuePayment">{{ copy('continuePayment') }}</button>
+          <button v-else-if="destination && destination.kind !== 'instructions'" type="button" data-test="continue-payment" class="btn btn-primary btn-lg" :disabled="reopening" @click="continuePayment">{{ copy('continuePayment') }}</button>
+          <RouterLink v-if="showSupport && fullOrder" class="btn btn-lg" :class="needsRefresh && paused ? 'btn-secondary' : 'btn-primary'" :to="{ path: '/support-tickets', query: { order_id: String(fullOrder.id) } }">{{ copy('billing.support') }}</RouterLink>
           <button type="button" class="btn btn-lg" :class="secondaryOrders ? 'btn-secondary' : 'btn-primary'" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }}</button>
           <RouterLink v-if="lottery.enabled && completed && fullOrder?.order_type === 'balance'" to="/lottery" class="btn btn-secondary btn-lg">{{ t('lottery.goLottery') }}</RouterLink>
         </div>
@@ -36,7 +37,7 @@
 <script setup lang="ts">
 import OrderReceipt from './purchases/OrderReceipt.vue'
 import { usePurchaseCopy } from './purchases/messages'
-import { isReceiptOrder, needsReview } from './purchases/orders'
+import { isReceiptOrder } from './purchases/orders'
 import { paymentDestination } from './purchases/continuePayment'
 import { useMerchantTestPaymentAccess } from '@/composables/useMerchantTestPaymentAccess'
 import SquarespaceCheckoutInstructions from '@/components/payment/SquarespaceCheckoutInstructions.vue'
@@ -50,12 +51,15 @@ import { isGelvPaymentType, onPaymentPageReturn, paymentPollInterval } from '@/c
 import { ref, computed, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { hasOrderPayment } from '@/components/payment/orderPaymentState'
+import { hasOrderPayment, isPaidOrderOnHold, needsReview } from '@/components/payment/orderPaymentState'
 import SquarespaceReceiptClaim from '@/components/payment/SquarespaceReceiptClaim.vue'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   clearPaymentRecoverySnapshot,
-  readPaymentRecoverySnapshot,
+  markPaymentConfirmation,
+  paymentStorage,
+  readStoredPayment,
+  type PaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
 import { usePaymentStore } from '@/stores/payment'
 import { useAuthStore } from '@/stores/auth'
@@ -78,10 +82,14 @@ const authStore = useAuthStore()
 const lottery = useLotteryStore()
 
 type ResolvedOrder = PaymentOrder | PublicOrderVerifyResult
+type Lookup = { order: ResolvedOrder | null; owned: boolean }
 
 const order = ref<ResolvedOrder | null>(null)
 const loading = ref(true)
 const authenticatedOrderLoaded = ref(false)
+const lookupPending = ref(false)
+const reopening = ref(false)
+const confirmation = ref<PaymentRecoverySnapshot['confirmation']>()
 const currency = ref('CNY')
 const recoveryRetailQuote = ref<RetailQuote | null>(null)
 const resultRetailQuote = computed(() => order.value?.retail_quote || recoveryRetailQuote.value)
@@ -92,15 +100,23 @@ const ownedOrder = computed(() => {
 })
 const claimableOwnedOrder = computed(() => {
   const candidate = ownedOrder.value
-  return candidate && !needsReview(candidate) && isReceiptOrder(candidate) && ['PENDING', 'EXPIRED'].includes(candidate.status) ? candidate : null
+  return candidate && !confirmation.value && !hasOrderPayment(candidate) && !needsReview(candidate)
+    && isReceiptOrder(candidate) && ['PENDING', 'EXPIRED'].includes(candidate.status) ? candidate : null
 })
-const destination = computed(() => paymentEnabled.value && ownedOrder.value ? paymentDestination(ownedOrder.value) : null)
-function continuePayment() {
-  // Recheck expiry, review holds and the saved order after a long idle tab.
-  const target = paymentEnabled.value && ownedOrder.value && paymentDestination(ownedOrder.value)
-  if (!target) return retryStatus()
-  if (target.kind === 'route') return router.push(target.to)
-  if (target.kind === 'hosted') window.open(target.url, '_blank', 'noopener,noreferrer')
+const destination = computed(() => paymentEnabled.value && ownedOrder.value && !confirmation.value
+  ? paymentDestination(ownedOrder.value) : null)
+async function continuePayment() {
+  if (reopening.value || !destination.value || !ownedOrder.value) return
+  reopening.value = true
+  try {
+    const fresh = await refreshStatus('reopen')
+    if (unmounted || !fresh || !ownedOrder.value || !paymentEnabled.value || confirmation.value) return
+    const target = paymentDestination(ownedOrder.value)
+    if (target?.kind === 'route') return router.push(target.to)
+    if (target?.kind === 'hosted') window.open(target.url, '_blank', 'noopener,noreferrer')
+  } finally {
+    reopening.value = false
+  }
 }
 const isRetailOrder = computed(() => !!resultRetailQuote.value || order.value?.payment_type === 'squarespace'
   || !!(order.value && 'retail_pricing' in order.value && order.value.retail_pricing))
@@ -112,31 +128,33 @@ interface ReturnInfo {
 }
 const returnInfo = ref<ReturnInfo | null>(null)
 
-const SUCCESS_STATUSES = new Set(['COMPLETED', 'PAID', 'RECHARGING'])
-const PENDING_STATUSES = new Set(['PENDING', 'CREATED', 'WAITING', 'PROCESSING'])
+const PENDING_STATUSES = new Set(['PENDING', 'CREATED', 'WAITING', 'PROCESSING', 'PAID', 'RECHARGING'])
 const STATUS_REFRESH_INTERVAL_MS = 2000
 const STATUS_REFRESH_MAX_ATTEMPTS = 15
 
 let statusRefreshTimer: ReturnType<typeof setTimeout> | null = null
 let unmounted = false
-let statusRefreshInFlight = false
-let pendingStatusRefresh: (() => Promise<ResolvedOrder | null>) | null = null
+let activeRead: symbol | null = null
+let pendingStatusRefresh: (() => Promise<Lookup>) | null = null
 let removePageReturnListener = () => {}
-const waitsForCompletion = computed(() => isRetailOrder.value || isGelvPaymentType(order.value?.payment_type))
 const refreshAttempts = ref(0)
 
-const isSuccess = computed(() => isSuccessStatus(order.value?.status))
-
-const isPending = computed(() => isPendingStatus(order.value?.status))
-const fulfilling = computed(() => ['PAID', 'RECHARGING'].includes(normalizeOrderStatus(order.value?.status)))
-const needsRefresh = computed(() => isPending.value || fulfilling.value)
+const status = computed(() => normalizeOrderStatus(order.value?.status))
+const completed = computed(() => status.value === 'COMPLETED')
+const isPending = computed(() => PENDING_STATUSES.has(status.value))
+const fulfilling = computed(() => isPending.value && !!order.value && hasOrderPayment(order.value))
+const paidHold = computed(() => !!order.value && isPaidOrderOnHold(order.value))
+// A snapshot can block another payment, but only the server can establish payment or fulfillment.
+const checking = computed(() => !!confirmation.value && !!order.value && !hasOrderPayment(order.value)
+  && (isPending.value || confirmation.value === 'paid'))
+const needsRefresh = computed(() => lookupPending.value || isPending.value || paidHold.value || checking.value)
+const waitsForCompletion = computed(() => fulfilling.value || isRetailOrder.value || isGelvPaymentType(order.value?.payment_type))
 const paused = computed(() => !waitsForCompletion.value && refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS)
-const completed = computed(() => normalizeOrderStatus(order.value?.status) === 'COMPLETED')
 const reviewing = computed(() => !!order.value && !completed.value && (
   (fullOrder.value && needsReview(fullOrder.value)) ||
   ('refund_reconciliation_pending' in order.value && order.value.refund_reconciliation_pending === true)
 ))
-const paidFailure = computed(() => fullOrder.value?.status === 'FAILED' && hasOrderPayment(fullOrder.value))
+const paidFailure = computed(() => fullOrder.value?.status === 'FAILED' && paidHold.value && !reviewing.value)
 const showSupport = computed(() => fullOrder.value && authStore.user?.role === 'user'
   && fullOrder.value.user_id === authStore.user.id && resolveFeatureFlag(app.cachedPublicSettings, FeatureFlags.supportTickets)
   && (reviewing.value || ['FAILED', 'REFUND_FAILED', 'CANCELLED', 'EXPIRED'].includes(fullOrder.value.status))
@@ -146,22 +164,25 @@ const showSubscriptions = computed(() => completed.value && fullOrder.value?.ord
 const secondaryOrders = computed(() => (!order.value && canLookup.value) || (needsRefresh.value && paused.value)
   || showSupport.value || showSubscriptions.value || destination.value || claimableOwnedOrder.value)
 const stateKind = computed(() => {
+  if (paidHold.value || checking.value || lookupPending.value) return 'waiting'
   if (!order.value || reviewing.value || order.value.status === 'EXPIRED') return 'expired'
   if (needsRefresh.value) return 'waiting'
-  if (isSuccess.value || ['REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.value.status)) return 'success'
+  if (completed.value || ['REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.value.status)) return 'success'
   return order.value.status.startsWith('REFUND_') && order.value.status !== 'REFUND_FAILED' ? 'expired' : 'failed'
 })
 const statusHint = computed(() => {
   if (!order.value) return copy(canLookup.value ? 'lookupHint' : 'missingHint')
+  if (paidFailure.value) return copy('paidHint')
+  if (paidHold.value) return t('payment.result.paidReview')
   if (fullOrder.value?.coupon?.review_required) return t('coupon.reviewRequired')
   if (reviewing.value) return isGelvPaymentType(order.value.payment_type) ? t('gelv.alipayHoldHint') : copy('reviewHint')
-  if (paidFailure.value) return copy('paidHint')
+  if (needsRefresh.value && paused.value) return t('billing.checkAgain')
+  if (checking.value) return t('payment.result.processingHint')
   if (order.value.status === 'FAILED') return copy('failedHint')
   if (order.value.status === 'REFUND_FAILED') return copy('refundHint')
   if (order.value.status === 'CANCELLED' && order.value.payment_type === 'squarespace') return t('paymentRetail.claim.cancelledManual')
   if (claimableOwnedOrder.value?.status === 'EXPIRED') return t('paymentRetail.claim.paidOnHint')
   if (['EXPIRED', 'CANCELLED'].includes(order.value.status)) return copy('closedHint')
-  if (needsRefresh.value && paused.value) return t('billing.checkAgain')
   if (fulfilling.value) return t(isRetailOrder.value ? 'paymentRetail.creditProcessing' : 'billing.fulfilling')
   if (isPending.value && destination.value) return copy('resumeHint')
   if (claimableOwnedOrder.value) return t('paymentRetail.claim.hint')
@@ -181,14 +202,15 @@ const canLookup = computed(() => !!(readRouteQueryString('order_id') || readRout
 const statusTitle = computed(() => {
   if (!order.value && canLookup.value) return t('billing.orderUnavailable')
   if (!order.value && !readRouteQueryString('trade_status')) return copy('missingOrder')
-  if (reviewing.value) return copy('review')
   if (paidFailure.value) return copy('paidFailure')
-  if (order.value && !isSuccess.value && !isPending.value && order.value.status !== 'FAILED') {
-    return t(`payment.status.${normalizeOrderStatus(order.value.status).toLowerCase()}`, order.value.status)
+  if (reviewing.value || paidHold.value) return copy('review')
+  if (checking.value) return t('payment.result.processing')
+  if (order.value && !completed.value && !isPending.value && order.value.status !== 'FAILED') {
+    return t(`payment.status.${status.value.toLowerCase()}`, order.value.status)
   }
   if (ownedOrder.value?.status === 'PENDING' && !hasOrderPayment(ownedOrder.value)) return t('payment.status.pending')
-  if (isSuccess.value) {
-    const subscribed = hasOrderId(order.value) && order.value.order_type === 'subscription' && !fulfilling.value
+  if (completed.value) {
+    const subscribed = fullOrder.value?.order_type === 'subscription'
     return t(subscribed ? 'payment.result.subscriptionSuccess' : 'payment.result.success')
   }
   if (isPending.value) {
@@ -197,33 +219,58 @@ const statusTitle = computed(() => {
   return t('payment.result.failed')
 })
 
-function setResolvedOrder(nextOrder: ResolvedOrder | null): void {
-  if (unmounted) return
+function setResolvedOrder(nextOrder: ResolvedOrder, owned = false): boolean {
+  if (unmounted || completed.value) return false
+  const previous = order.value
+  if (previous) {
+    if (hasOrderId(previous) && hasOrderId(nextOrder) && previous.id !== nextOrder.id) return false
+    if (previous.out_trade_no && nextOrder.out_trade_no && previous.out_trade_no !== nextOrder.out_trade_no) return false
+    if (hasOrderPayment(previous) && !hasOrderPayment(nextOrder)) return false
+  }
+  const history = window.history.state
+  if (hasOrderId(nextOrder) && history?.paymentCheckId === nextOrder.id
+    && (history.paymentCheck === 'paid' || history.paymentCheck === 'checking') && !confirmation.value) {
+    confirmation.value = history.paymentCheck
+  }
+  // Only grant checkout actions after the same read has passed all identity checks.
+  authenticatedOrderLoaded.value = owned
   order.value = nextOrder
-  if (nextOrder && 'currency' in nextOrder && nextOrder.currency) {
+  lookupPending.value = false
+  const saved = matchingRecovery(nextOrder)
+  if (!previous && saved) {
+    recoveryRetailQuote.value = saved.retailQuote || null
+    if (saved.currency) currency.value = normalizePaymentCurrency(saved.currency)
+  }
+  if ('currency' in nextOrder && nextOrder.currency) {
     currency.value = normalizePaymentCurrency(nextOrder.currency)
   }
+  if (confirmation.value !== 'paid' && saved?.confirmation) confirmation.value = saved.confirmation
+  if (completed.value || (status.value === 'CANCELLED' && !paidHold.value && !checking.value && !reviewing.value)) {
+    clearPaymentRecoverySnapshot(paymentStorage(), nextOrder)
+  } else if (hasOrderPayment(nextOrder)) {
+    const id = hasOrderId(nextOrder) ? nextOrder.id : saved?.orderId
+    if (id) markPaymentConfirmation(paymentStorage(), id, 'paid')
+  }
+  return true
 }
 
 function onClaimUpdated(nextOrder: PaymentOrder) {
-  if (!hasOrderId(order.value) || nextOrder.id !== order.value.id) return
-  setResolvedOrder(nextOrder)
-  clearRecoverySnapshotForTerminalStatus(nextOrder.status)
-  if (isPendingStatus(nextOrder.status)) scheduleStatusRefresh(() => paymentStore.pollOrderStatus(nextOrder.id))
+  if (!ownedOrder.value || !setResolvedOrder(nextOrder, true)) return
+  activeRead = null
+  if (status.value === 'PENDING' && !hasOrderPayment(nextOrder)) {
+    confirmation.value = 'checking'
+    markPaymentConfirmation(paymentStorage(), nextOrder.id, 'checking')
+  }
+  scheduleStatusRefresh()
 }
 
-async function refreshOwnedOrder() {
-  if (unmounted || statusRefreshInFlight || !hasOrderId(order.value)) return
-  clearStatusRefreshTimer()
-  statusRefreshInFlight = true
-  try {
-    const nextOrder = await paymentStore.pollOrderStatus(order.value.id)
-    if (!unmounted && nextOrder) onClaimUpdated(nextOrder)
-  } catch { /* Keep the current authoritative result and allow another read. */ }
-  finally {
-    statusRefreshInFlight = false
-    scheduleStatusRefresh(pendingStatusRefresh)
-  }
+function refreshOwnedOrder() {
+  if (ownedOrder.value) void refreshStatus('owned')
+}
+
+async function readOwnedOrder(id: number): Promise<Lookup> {
+  const result = await paymentStore.pollOrderStatus(id).catch(() => null)
+  return { order: result?.id === id ? result : null, owned: true }
 }
 
 function hasOrderId(nextOrder: ResolvedOrder | null): nextOrder is PaymentOrder {
@@ -234,15 +281,6 @@ function normalizeOrderStatus(status: string | null | undefined): string {
   return String(status || '').trim().toUpperCase()
 }
 
-function isSuccessStatus(status: string | null | undefined): boolean {
-  return waitsForCompletion.value ? normalizeOrderStatus(status) === 'COMPLETED' : SUCCESS_STATUSES.has(normalizeOrderStatus(status))
-}
-
-function isPendingStatus(status: string | null | undefined): boolean {
-  const normalized = normalizeOrderStatus(status)
-  return PENDING_STATUSES.has(normalized) || (waitsForCompletion.value && ['PAID', 'RECHARGING'].includes(normalized))
-}
-
 function readRouteQueryString(key: string): string {
   const value = route.query[key]
   if (Array.isArray(value)) {
@@ -251,45 +289,30 @@ function readRouteQueryString(key: string): string {
   return typeof value === 'string' ? value : ''
 }
 
-function restoreRecoverySnapshot(context: {
-  resumeToken: string
-  routeOrderId: number
-  routeOutTradeNo: string
-}) {
-  if (typeof window === 'undefined') {
-    return null
-  }
+function matchingRecovery(current: ResolvedOrder) {
+  const saved = readStoredPayment()
+  if (!saved) return null
+  if (saved.outTradeNo && current.out_trade_no && saved.outTradeNo !== current.out_trade_no) return null
+  if (hasOrderId(current)) return saved.orderId === current.id ? saved : null
+  return saved.outTradeNo && saved.outTradeNo === current.out_trade_no ? saved : null
+}
 
-  let rawSnapshot: string | null
-  try { rawSnapshot = window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY) } catch { return null }
-  if (!rawSnapshot) {
-    return null
-  }
+function restoreRecoverySnapshot(resumeToken: string, id: number, reference: string) {
+  const saved = readStoredPayment()
+  if (!saved) return null
+  if (resumeToken) return saved.resumeToken === resumeToken ? saved : null
+  if (!id && !reference) return null
+  if (id && saved.orderId !== id) return null
+  if (reference && saved.outTradeNo !== reference) return null
+  return saved
+}
 
-  if (context.resumeToken) {
-    return readPaymentRecoverySnapshot(rawSnapshot, {
-      resumeToken: context.resumeToken,
-    })
-  }
-
-  if (!context.routeOrderId && !context.routeOutTradeNo) {
-    return null
-  }
-
-  const restored = readPaymentRecoverySnapshot(rawSnapshot)
-  if (!restored) {
-    return null
-  }
-
-  if (context.routeOrderId > 0 && restored.orderId !== context.routeOrderId) {
-    return null
-  }
-
-  if (context.routeOutTradeNo && restored.outTradeNo !== context.routeOutTradeNo) {
-    return null
-  }
-
-  return restored
+function onRecoveryChanged(event: StorageEvent) {
+  if (unmounted || event.key !== PAYMENT_RECOVERY_STORAGE_KEY || !order.value || completed.value) return
+  const saved = matchingRecovery(order.value)
+  if (!saved?.confirmation) return
+  if (confirmation.value !== 'paid') confirmation.value = saved.confirmation
+  retryStatus()
 }
 
 async function resolveOrderFromResumeToken(resumeToken: string): Promise<ResolvedOrder | null> {
@@ -322,31 +345,9 @@ function clearStatusRefreshTimer(): void {
   }
 }
 
-function clearRecoverySnapshot(): void {
-  if (typeof window === 'undefined') return
-  let saved
-  try { saved = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)) } catch { return }
-  if (saved) {
-    const matchesToken = saved.resumeToken && saved.resumeToken === readRouteQueryString('resume_token')
-    const matchesOrder = hasOrderId(order.value)
-      ? saved.orderId === order.value.id
-      : saved.outTradeNo && saved.outTradeNo === order.value?.out_trade_no
-    if (!matchesToken && !matchesOrder) return
-  }
-  try { clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY) } catch { /* Storage is optional. */ }
-}
-
-function clearRecoverySnapshotForTerminalStatus(status: string | null | undefined): void {
-  if (!status) return
-  if (!isPendingStatus(status)) {
-    clearRecoverySnapshot()
-  }
-}
-
-function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null>) | null): void {
-  pendingStatusRefresh = refreshOrder
+function scheduleStatusRefresh(): void {
   clearStatusRefreshTimer()
-  if (unmounted || statusRefreshInFlight || !refreshOrder || !needsRefresh.value || paused.value) {
+  if (unmounted || activeRead || !pendingStatusRefresh || !needsRefresh.value || paused.value) {
     return
   }
   statusRefreshTimer = setTimeout(() => {
@@ -356,40 +357,38 @@ function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null
 }
 
 function retryStatus() {
-  if (statusRefreshInFlight) return
+  if (activeRead) return
   refreshAttempts.value = 0
   void refreshStatus()
 }
 
-async function refreshStatus(ownedOnly = false): Promise<void> {
-  if (unmounted || loading.value || statusRefreshInFlight || !needsRefresh.value || !pendingStatusRefresh) return
-  if (ownedOnly && !hasOrderId(order.value)) return
+async function refreshStatus(mode: 'auto' | 'owned' | 'reopen' = 'auto') {
+  if (unmounted || loading.value || (activeRead && mode !== 'reopen') || completed.value) return false
+  if (!needsRefresh.value && !(mode === 'owned' && claimableOwnedOrder.value)) return false
+  if (!pendingStatusRefresh || (mode !== 'auto' && !fullOrder.value)) return false
   clearStatusRefreshTimer()
-  statusRefreshInFlight = true
+  const read = Symbol()
+  activeRead = read
   refreshAttempts.value += 1
   try {
-    const refreshedOrder = ownedOnly && hasOrderId(order.value)
-      ? await paymentStore.pollOrderStatus(order.value.id)
-      : await pendingStatusRefresh()
-    // A late read must neither revive an unmounted view nor replace a terminal result.
-    if (unmounted || !needsRefresh.value) return
-    if (refreshedOrder) {
-      if (ownedOnly) authenticatedOrderLoaded.value = true
-      setResolvedOrder(refreshedOrder)
-      clearRecoverySnapshotForTerminalStatus(refreshedOrder.status)
-    }
-  } catch {
-    // Keep the last persisted state and retry on the next tick.
+    const refreshed = mode !== 'auto' && fullOrder.value ? await readOwnedOrder(fullOrder.value.id) : await pendingStatusRefresh()
+    if (unmounted || activeRead !== read) return false
+    if (refreshed.order && setResolvedOrder(refreshed.order, refreshed.owned)) return true
+    if (mode === 'reopen') app.showError(t('billing.orderUnavailable'))
+    return false
   } finally {
-    statusRefreshInFlight = false
-    scheduleStatusRefresh(pendingStatusRefresh)
+    if (activeRead === read) {
+      activeRead = null
+      scheduleStatusRefresh()
+    }
   }
 }
 
 onMounted(() => {
+  window.addEventListener('storage', onRecoveryChanged)
   removePageReturnListener = onPaymentPageReturn(() => {
-    if (isGelvPaymentType(order.value?.payment_type)) void refreshStatus(true)
-    else if (fulfilling.value) retryStatus()
+    if (isGelvPaymentType(order.value?.payment_type)) void refreshStatus('owned')
+    else if (fulfilling.value || checking.value || paidHold.value || lookupPending.value) retryStatus()
   })
   void loadResult()
 })
@@ -397,67 +396,49 @@ onMounted(() => {
 async function loadResult() {
   loading.value = true
   const resumeToken = readRouteQueryString('resume_token')
-  const routeOrderId = Number(readRouteQueryString('order_id')) || 0
+  const requestedId = Number(readRouteQueryString('order_id'))
+  const routeOrderId = Number.isSafeInteger(requestedId) && requestedId > 0 ? requestedId : 0
   const gateway = gatewayReturn.value
-  let outTradeNo = gateway.outTradeNo
-  let orderId = 0
-  let resumeTokenLookupFailed = false
-
-  const restored = restoreRecoverySnapshot({
-    resumeToken,
-    routeOrderId,
-    routeOutTradeNo: outTradeNo,
-  })
-  if (restored?.orderId) {
-    orderId = restored.orderId
-  }
-  recoveryRetailQuote.value = restored?.retailQuote || null
-  if (restored?.currency) {
-    currency.value = normalizePaymentCurrency(restored.currency)
-  }
-  if (!outTradeNo && restored?.outTradeNo) {
-    outTradeNo = restored.outTradeNo
+  const restored = restoreRecoverySnapshot(resumeToken, routeOrderId, gateway.outTradeNo)
+  const outTradeNo = gateway.outTradeNo || restored?.outTradeNo || ''
+  let orderId = routeOrderId || restored?.orderId || 0
+  // Never use a second, unbound query parameter to look up a different order.
+  const paired = routeOrderId > 0 && restored?.orderId === routeOrderId && !!gateway.outTradeNo
+    && restored.outTradeNo === gateway.outTradeNo
+  async function readReturnOrder() {
+    if (routeOrderId) {
+      if (!paired || orderId !== routeOrderId || (order.value && order.value.out_trade_no !== outTradeNo)) return null
+      try {
+        const { data } = await paymentAPI.verifyOrderPublic(outTradeNo)
+        if (data.out_trade_no !== outTradeNo || (hasOrderId(data) && data.id !== routeOrderId)) return null
+        return data
+      } catch { return null }
+    }
+    return outTradeNo && gateway.hasContext ? resolveOrderFromOutTradeNo(outTradeNo) : null
   }
 
   if (resumeToken) {
-    const resolvedOrder = await resolveOrderFromResumeToken(resumeToken)
+    const resolved = await resolveOrderFromResumeToken(resumeToken)
     if (unmounted) return
-    if (resolvedOrder) {
-      setResolvedOrder(resolvedOrder)
-      if (!orderId) {
-        orderId = hasOrderId(resolvedOrder) ? resolvedOrder.id : 0
-      }
-    } else if (routeOrderId > 0) {
-      resumeTokenLookupFailed = true
-      orderId = routeOrderId
-    } else {
-      resumeTokenLookupFailed = true
-    }
-  } else if (routeOrderId > 0) {
-    orderId = routeOrderId
-  }
-
-  const shouldUsePublicOutTradeNo = outTradeNo !== '' && (gateway.hasContext || routeOrderId > 0 || orderId > 0)
-
-  if (!order.value && orderId && (!resumeToken || routeOrderId > 0)) {
-    try {
-      const ownedOrder = await paymentStore.pollOrderStatus(orderId)
-      if (unmounted) return
-      authenticatedOrderLoaded.value = !!ownedOrder
-      setResolvedOrder(ownedOrder)
-    } catch (_err: unknown) {
-      // Order lookup failed, will try legacy fallback below when possible.
+    if (resolved) {
+      setResolvedOrder(resolved)
+      // A signed return can supersede both the route ID and a stale tab's recovery.
+      orderId = hasOrderId(resolved) ? resolved.id : matchingRecovery(resolved)?.orderId || 0
     }
   }
 
-  if (!order.value && shouldUsePublicOutTradeNo && (!resumeToken || resumeTokenLookupFailed)) {
-    const legacyOrder = await resolveOrderFromOutTradeNo(outTradeNo)
+  if (!order.value && orderId && (!resumeToken || routeOrderId)) {
+    const { order: owned } = await readOwnedOrder(orderId)
+    if (unmounted) return
+    if (owned) setResolvedOrder(owned, true)
+  }
+
+  if (!order.value) {
+    const legacyOrder = await readReturnOrder()
     if (unmounted) return
     if (legacyOrder) {
       setResolvedOrder(legacyOrder)
-      if (!orderId) {
-        orderId = hasOrderId(legacyOrder) ? legacyOrder.id : 0
-      }
+      if (hasOrderId(legacyOrder)) orderId = legacyOrder.id
     }
   }
 
@@ -469,63 +450,39 @@ async function loadResult() {
     }
   }
 
-  if (orderId > 0 && !authenticatedOrderLoaded.value && order.value?.payment_type === 'squarespace') {
-    try {
-      const ownedOrder = await paymentStore.pollOrderStatus(orderId)
-      if (ownedOrder) { authenticatedOrderLoaded.value = true; setResolvedOrder(ownedOrder) }
-    } catch { /* Public status remains visible when an authenticated read is unavailable. */ }
+  if (orderId > 0 && !authenticatedOrderLoaded.value && !completed.value && order.value?.payment_type === 'squarespace') {
+    const { order: owned } = await readOwnedOrder(orderId)
+    if (unmounted) return
+    if (owned) setResolvedOrder(owned, true)
   }
 
-  if (unmounted) return
-
-  const refreshOrder = async (): Promise<ResolvedOrder | null> => {
-    // Gelv freshness is supplied by the worker; never verify upstream on these ticks.
-    if (isGelvPaymentType(order.value?.payment_type) && orderId > 0) {
-      const ownedOrder = await paymentStore.pollOrderStatus(orderId)
-      if (ownedOrder && !unmounted) authenticatedOrderLoaded.value = true
-      return ownedOrder
-    }
-    if (authenticatedOrderLoaded.value && orderId > 0) {
-      const ownedOrder = await paymentStore.pollOrderStatus(orderId)
-      if (ownedOrder) return ownedOrder
+  pendingStatusRefresh = async () => {
+    // Only a bound, checking order can fall back after an authenticated read. Gelv stays read-only.
+    if (orderId && (authenticatedOrderLoaded.value || isGelvPaymentType(order.value?.payment_type))) {
+      const owned = await readOwnedOrder(orderId)
+      if (owned.order || unmounted || !paired || !confirmation.value || isGelvPaymentType(order.value?.payment_type)) return owned
+      return { order: await readReturnOrder(), owned: false }
     }
     if (resumeToken) {
-      const resolvedOrder = await resolveOrderFromResumeToken(resumeToken)
-      if (resolvedOrder) {
-        return resolvedOrder
-      }
+      const resolved = await resolveOrderFromResumeToken(resumeToken)
+      if (resolved || unmounted) return { order: resolved, owned: false }
     }
-
     if (orderId) {
-      try {
-        const ownedOrder = await paymentStore.pollOrderStatus(orderId)
-        if (ownedOrder) authenticatedOrderLoaded.value = true
-        return ownedOrder
-      } catch (_err: unknown) {
-        // Fall through to legacy public verification when order polling is unavailable.
-      }
+      const owned = await readOwnedOrder(orderId)
+      if (owned.order || unmounted) return owned
     }
-
-    if (shouldUsePublicOutTradeNo) {
-      return await resolveOrderFromOutTradeNo(outTradeNo)
-    }
-
-    return null
+    return { order: await readReturnOrder(), owned: false }
   }
 
-  if (needsRefresh.value) {
-    if (isSuccess.value) clearRecoverySnapshot()
-    scheduleStatusRefresh(refreshOrder)
-  } else if (order.value) {
-    clearRecoverySnapshotForTerminalStatus(order.value.status)
-  } else if (returnInfo.value) {
-    clearRecoverySnapshot()
-  }
+  lookupPending.value = !order.value && (orderId > 0 || !!resumeToken)
   loading.value = false
+  scheduleStatusRefresh()
 }
 
 onBeforeUnmount(() => {
   unmounted = true
+  activeRead = null
+  window.removeEventListener('storage', onRecoveryChanged)
   removePageReturnListener()
   clearStatusRefreshTimer()
 })

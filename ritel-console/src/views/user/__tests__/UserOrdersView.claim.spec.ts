@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import UserOrdersView from '../UserOrdersView.vue'
 const api = vi.hoisted(() => ({ getMyOrders: vi.fn(), getRefundEligibleProviders: vi.fn(), cancelOrder: vi.fn(), requestRefund: vi.fn() }))
 const push = vi.hoisted(() => vi.fn())
@@ -13,6 +14,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('vue-i18n', async original => ({ ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  localStorage.clear()
   push.mockReset()
   showSuccess.mockReset()
   api.cancelOrder.mockReset()
@@ -55,6 +57,17 @@ describe('receipt claim order entry', () => {
     expect(wrapper.get('[data-test=view-original-order]').text()).toBe('resolve')
   })
 
+  it('marks a late payment on an expired order for review instead of offering payment again', async () => {
+    api.getMyOrders.mockResolvedValueOnce({ data: { total: 1, items: [
+      { id: 42, status: 'EXPIRED', paid_at: '2026-12-01T00:00:00Z', payment_type: 'alipay',
+        amount: 10, pay_amount: 72, currency: 'CNY', order_type: 'subscription' },
+    ] } })
+    const wrapper = await page('EXPIRED')
+    expect(wrapper.text()).toContain('payment.status.paid')
+    expect(wrapper.text()).not.toContain('payment.orders.cancel')
+    expect(wrapper.get('[data-test=view-original-order]').text()).toBe('resolve')
+  })
+
   it.each(['EXPIRED'])('lets the owner return to a %s order for official paid-time verification', async status => {
     const wrapper = await page(status)
     expect(wrapper.text()).toContain('paymentRetail.claim.openOrder')
@@ -83,9 +96,40 @@ describe('receipt claim order entry', () => {
     expect(wrapper.find('[data-test="open-square-order"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('payment.orders.requestRefund')
   })
+  it.each(['already_paid', 'timeout'])('routes back to the exact order on %s', async result => {
+    const wrapper = await page('PENDING', 'alipay')
+    if (result === 'timeout') api.cancelOrder.mockRejectedValueOnce(new Error('timeout'))
+    else api.cancelOrder.mockResolvedValueOnce({ data: { message: result } })
+    await wrapper.findAll('button').find(b => b.text() === 'payment.orders.cancel')!.trigger('click')
+    wrapper.findComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(api.cancelOrder.mock.calls).toEqual([[42]])
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '42' },
+      state: { paymentCheckId: 42, paymentCheck: result === 'already_paid' ? 'paid' : 'checking' } })
+  })
+
+  it('keeps a receipt another tab recorded during a cancellation instead of clearing it', async () => {
+    const wrapper = await page('PENDING', 'alipay')
+    const receipt = JSON.stringify({ orderId: 42, confirmation: 'paid', amount: 10, payAmount: 72, createdAt: 1,
+      paymentType: 'alipay', paymentMode: 'popup', expiresAt: '2099-01-01', qrCode: '', payUrl: '', clientSecret: '', resumeToken: '' })
+    api.cancelOrder.mockImplementationOnce(async () => {
+      localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, receipt)
+      return { data: { message: 'cancelled' } }
+    })
+    await wrapper.findAll('button').find(b => b.text() === 'payment.orders.cancel')!.trigger('click')
+    wrapper.findComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBe(receipt)
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '42' } })
+  })
+
   it('submits cancellation once and refuses cancel while its request is pending', async () => {
     let finish!: () => void
-    api.cancelOrder.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    api.cancelOrder.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ data: { message: 'cancelled' } })
+    }))
     const wrapper = await page('PENDING', 'alipay')
     await wrapper.findAll('button').find(button => button.text() === 'payment.orders.cancel')!.trigger('click')
     const dialog = wrapper.findComponent({ name: 'ConfirmDialog' })
@@ -99,6 +143,8 @@ describe('receipt claim order entry', () => {
     finish()
     await flushPromises()
     expect(dialog.props('show')).toBe(false)
+    expect(showSuccess).toHaveBeenCalledWith('payment.qr.cancelled')
+    expect(push).not.toHaveBeenCalled()
   })
 
   it('captures the refund reason, prevents duplicates, and ignores the result after unmount', async () => {

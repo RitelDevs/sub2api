@@ -1,10 +1,11 @@
 import type { RouteLocationRaw } from 'vue-router'
-import { decidePaymentLaunch, PAYMENT_RECOVERY_STORAGE_KEY, readPaymentRecoverySnapshot } from '@/components/payment/paymentFlow'
+import { decidePaymentLaunch, readStoredPayment } from '@/components/payment/paymentFlow'
 import { BEPUSDT_TRADE_TYPES, isValidSquarespacePayLink } from '@/components/payment/providerConfig'
 import type { PaymentOrder, RetailQuote } from '@/types/payment'
 import { sanitizeUrl } from '@/utils/url'
 import { normalizePaymentMethodForDisplay } from '../paymentUx'
-import { canCancelOrder, transferRoute } from './orders'
+import { canCancelOrder } from '@/components/payment/orderPaymentState'
+import { transferRoute } from './orders'
 
 type Destination =
   | { kind: 'route'; to: RouteLocationRaw }
@@ -15,6 +16,8 @@ type Destination =
 // state. Never put gateway URLs, QR data or secrets in route queries.
 export function paymentDestination(order: PaymentOrder): Destination | null {
   if (!canCancelOrder(order) || !(Date.parse(order.expires_at) > Date.now())) return null
+  const saved = readStoredPayment()
+  if (saved?.orderId === order.id && saved.confirmation) return null
   const transfer = transferRoute(order)
   if (transfer) return { kind: 'route', to: transfer }
   if (order.payment_type === 'gelv_alipay' || order.payment_type === 'squarespace') {
@@ -34,12 +37,9 @@ export function paymentDestination(order: PaymentOrder): Destination | null {
   }
   const url = sanitizeUrl(order.pay_url || '')
   if (url.startsWith('https://') && order.payment_type !== 'gelv') return { kind: 'hosted', url }
-  try {
-    const saved = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))
-    if (!saved?.qrCode || saved.refundReconciliationPending || !saved.outTradeNo
-      || saved.orderId !== order.id || saved.outTradeNo !== order.out_trade_no
-      || saved.orderType !== order.order_type || saved.payAmount !== order.pay_amount
-      || normalizePaymentMethodForDisplay(saved.paymentType) !== normalizePaymentMethodForDisplay(order.payment_type)) return null
-    return { kind: 'route', to: '/purchase' }
-  } catch { return null }
+  if (!saved?.qrCode || saved.refundReconciliationPending || !saved.outTradeNo
+    || saved.orderId !== order.id || saved.outTradeNo !== order.out_trade_no
+    || saved.orderType !== order.order_type || saved.payAmount !== order.pay_amount
+    || normalizePaymentMethodForDisplay(saved.paymentType) !== normalizePaymentMethodForDisplay(order.payment_type)) return null
+  return { kind: 'route', to: '/purchase' }
 }

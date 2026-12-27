@@ -180,7 +180,6 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   }
 
   async function resumeWechat(info: CheckoutInfoResponse, signal: AbortSignal) {
-    gateway.settled()
     const resume = parseWechatResumeRoute(route.query, info.plans, amount.value ?? 0)
     if (!resume) return
     const { paymentType, orderType, orderAmount, openid, wechatResumeToken, planId, renewalMode } = resume
@@ -280,10 +279,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
     returnPlanId.value = undefined
     switchTab(tab.value)
     subscriptions.clear()
-    if (oldId !== id && checkout.value) {
-      gateway.settled()
-      checkout.value = undefined
-    }
+    if (oldId !== id) checkout.value = undefined
     if (loadState.value !== 'ready') {
       loadState.value = 'failed'
       return

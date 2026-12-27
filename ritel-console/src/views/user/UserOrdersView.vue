@@ -77,7 +77,9 @@ import FilterBar from '@/components/common/FilterBar.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import { usePurchaseCopy } from './purchases/messages'
-import { canCancelOrder, isReceiptOrder, needsReview, transferRoute } from './purchases/orders'
+import { isReceiptOrder, transferRoute } from './purchases/orders'
+import { canCancelOrder, isPaidOrderOnHold, needsReview } from '@/components/payment/orderPaymentState'
+import { cancelAndReconcile, clearPaymentRecoverySnapshot, markPaymentConfirmation, paymentResultRoute, paymentStorage } from '@/components/payment/paymentFlow'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { PaymentOrder } from '@/types/payment'
@@ -127,7 +129,7 @@ const ordered = computed(() => [
 ])
 const actionStyle = (row: PaymentOrder) => row.status === 'PENDING' ? 'btn-tonal' : 'btn-ghost'
 function resultLabel(row: PaymentOrder) {
-  if (needsReview(row) || row.status === 'FAILED' || row.status === 'REFUND_FAILED') return bt('resolve')
+  if (needsReview(row) || isPaidOrderOnHold(row) || row.status === 'FAILED' || row.status === 'REFUND_FAILED') return bt('resolve')
   if (canCancelOrder(row) || (isReceiptOrder(row) && row.status === 'EXPIRED')) return t('paymentRetail.claim.openOrder')
   if (['PENDING', 'PAID', 'RECHARGING'].includes(row.status)) return bt('checkStatus')
   return t('paymentRetail.claim.viewResult')
@@ -153,10 +155,18 @@ function confirmCancel() {
   return cancelAction.run(async (isCurrent) => {
     actionLoading.value = true
     try {
-      await paymentAPI.cancelOrder(id)
+      const storage = paymentStorage()
+      const { message, error, confirmation } = await cancelAndReconcile(id, () => paymentAPI.cancelOrder(id))
       if (!isCurrent()) return
-      appStore.showSuccess(t('common.success'))
       cancelTargetId.value = null
+      if (message !== 'cancelled') {
+        if (message === 'already_paid') markPaymentConfirmation(storage, id, 'paid')
+        if (error) appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+        await router.push(paymentResultRoute(id, confirmation))
+        return
+      }
+      clearPaymentRecoverySnapshot(storage, { id })
+      appStore.showSuccess(t('payment.qr.cancelled'))
       await fetchOrders()
     } catch (err: unknown) {
       if (isCurrent()) appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))

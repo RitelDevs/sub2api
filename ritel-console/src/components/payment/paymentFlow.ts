@@ -1,3 +1,4 @@
+import { cancellationOutcome } from './orderPaymentState'
 import { isValidGelvAlipayPayURL } from './gelvAlipay'
 import { isGelvAlipayQuote, isRetailQuote } from './retailQuote'
 import type {
@@ -58,6 +59,7 @@ export interface PaymentRecoverySnapshot {
   orderType: OrderType | ''
   paymentMode: string
   resumeToken: string
+  confirmation?: 'checking' | 'paid'
   refundReconciliationPending?: boolean
   alipayMobilePrecreateDeepLink?: boolean
   createdAt: number
@@ -316,14 +318,87 @@ export function writePaymentRecoverySnapshot(
   snapshot: PaymentRecoverySnapshot,
   key = PAYMENT_RECOVERY_STORAGE_KEY,
 ): void {
-  storage.setItem(key, JSON.stringify(snapshot))
+  // Once the customer has asked for reconciliation, the stored copy is a lookup only.
+  const value = snapshot.confirmation
+    ? { ...snapshot, payUrl: '', qrCode: '', intentId: '', clientSecret: '' }
+    : snapshot
+  storage.setItem(key, JSON.stringify(value))
+}
+
+export function paymentStorage(): Storage | undefined {
+  try { return window.localStorage } catch { return undefined }
+}
+
+export function readStoredPayment(resumeToken?: string): PaymentRecoverySnapshot | null {
+  try {
+    return readPaymentRecoverySnapshot(paymentStorage()?.getItem(PAYMENT_RECOVERY_STORAGE_KEY), { resumeToken })
+  } catch { return null }
+}
+
+type Confirmation = PaymentRecoverySnapshot['confirmation']
+
+export function storedConfirmation(id: number): Confirmation {
+  const saved = readStoredPayment()
+  return saved?.orderId === id ? saved.confirmation : undefined
+}
+
+// A direct link may have no recovery slot, or another tab may own it. This
+// history entry can only suppress checkout, never establish server-side success.
+export function paymentResultRoute(id: number, confirmation?: Confirmation, query: Record<string, string> = {}) {
+  const route = { path: '/payment/result', query: id > 0 ? { ...query, order_id: String(id) } : query }
+  if (!confirmation || storedConfirmation(id) === confirmation) return route
+  return { ...route, state: { paymentCheckId: id, paymentCheck: confirmation } }
+}
+
+// The initiating view owns navigation and clearing once it is still current.
+export async function cancelAndReconcile(id: number, submit: () => Parameters<typeof cancellationOutcome>[0]) {
+  const storage = paymentStorage()
+  markPaymentConfirmation(storage, id, 'checking')
+  const result = await cancellationOutcome(submit())
+  if (result.message !== 'already_paid' && storedConfirmation(id) === 'paid') {
+    // A concurrent receipt takes precedence over an earlier cancellation.
+    return { message: 'unknown', error: result.error, confirmation: 'paid' as const }
+  }
+  return { ...result, confirmation: result.message === 'already_paid' ? 'paid' as const : 'checking' as const }
+}
+
+// A result or a cancellation can finish in an older tab. Read the owner again
+// at the point of mutation, including after the checkout URL has expired.
+function currentRecovery(storage: Pick<Storage, 'getItem'>): PaymentRecoverySnapshot | null {
+  try {
+    return JSON.parse(storage.getItem(PAYMENT_RECOVERY_STORAGE_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
+export function markPaymentConfirmation(
+  storage: Storage | undefined,
+  orderId: number,
+  confirmation: 'checking' | 'paid',
+): void {
+  if (!storage || !(orderId > 0)) return
+  const saved = currentRecovery(storage)
+  if (!saved || saved.orderId !== orderId || saved.confirmation === 'paid' || saved.confirmation === confirmation) return
+  try {
+    writePaymentRecoverySnapshot(storage, { ...saved, confirmation })
+  } catch {
+    // Storage quota must not stop the live order check.
+  }
 }
 
 export function clearPaymentRecoverySnapshot(
-  storage: Pick<Storage, 'removeItem'>,
-  key = PAYMENT_RECOVERY_STORAGE_KEY,
+  storage: Pick<Storage, 'getItem' | 'removeItem'> | undefined,
+  order: { id?: number; out_trade_no?: string },
 ): void {
-  storage.removeItem(key)
+  if (!storage) return
+  const saved = currentRecovery(storage)
+  if (!saved) return
+  const matches = order.id ? saved.orderId === order.id
+    : !!order.out_trade_no && saved.outTradeNo === order.out_trade_no
+  if (matches) {
+    try { storage.removeItem(PAYMENT_RECOVERY_STORAGE_KEY) } catch { /* The server outcome still stands. */ }
+  }
 }
 
 export function readPaymentRecoverySnapshot(
@@ -356,16 +431,18 @@ export function readPaymentRecoverySnapshot(
       return null
     }
 
+    if (parsed.confirmation != null && parsed.confirmation !== 'checking' && parsed.confirmation !== 'paid') return null
+    const confirmation = parsed.confirmation
     if (parsed.paymentType === 'gelv_alipay' && (
       parsed.orderType !== 'balance'
-      || (parsed.refundReconciliationPending === true ? parsed.payUrl !== '' : !isValidGelvAlipayPayURL(parsed.payUrl))
+      || (!confirmation && (parsed.refundReconciliationPending === true ? parsed.payUrl !== '' : !isValidGelvAlipayPayURL(parsed.payUrl)))
       || !isGelvAlipayQuote(parsed.retailQuote) || parsed.currency !== 'CNY'
       || parsed.amount !== parsed.retailQuote.credited_amount_usd || parsed.payAmount !== parsed.retailQuote.pay_amount
     )) return null
 
     const now = options.now ?? Date.now()
     const expiresAt = Date.parse(parsed.expiresAt)
-    if (Number.isFinite(expiresAt) && expiresAt <= now
+    if (Number.isFinite(expiresAt) && expiresAt <= now && !confirmation
       && !(parsed.paymentType === 'gelv_alipay' && parsed.refundReconciliationPending === true)) {
       return null
     }
@@ -375,14 +452,16 @@ export function readPaymentRecoverySnapshot(
 
     return {
       orderId: parsed.orderId,
+      confirmation,
       amount: parsed.amount,
-      qrCode: parsed.paymentType === 'gelv_alipay' ? '' : parsed.qrCode,
+      // Confirmation survives checkout expiry only for reading the persisted order.
+      qrCode: confirmation || parsed.paymentType === 'gelv_alipay' ? '' : parsed.qrCode,
       expiresAt: parsed.expiresAt,
       paymentType: parsed.paymentType,
-      payUrl: parsed.payUrl,
+      payUrl: confirmation ? '' : parsed.payUrl,
       outTradeNo: parsed.outTradeNo || '',
-      clientSecret: parsed.clientSecret,
-      intentId: parsed.intentId || '',
+      clientSecret: confirmation ? '' : parsed.clientSecret,
+      intentId: confirmation ? '' : parsed.intentId || '',
       currency: parsed.currency || '',
       countryCode: parsed.countryCode || '',
       paymentEnv: parsed.paymentEnv || '',

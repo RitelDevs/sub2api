@@ -2,6 +2,8 @@
  * Payment System Type Definitions
  */
 
+import type { OrderReviewFlags } from '@/api/admin/console.generated'
+
 // ==================== Enums / Union Types ====================
 
 export type OrderStatus =
@@ -196,12 +198,24 @@ export interface PaymentQuoteResponse {
 
 // ==================== Orders ====================
 
-export interface PaymentOrder {
-  refund_reconciliation_pending?: boolean
+export interface OrderAuditLog {
+  id: number
+  action: string
+  detail: string | null
+  operator: string | null
+  created_at: string
+}
+
+export interface AdminOrderDetail {
+  order: PaymentOrder & { user_email?: string; user_name?: string }
+  auditLogs?: OrderAuditLog[] | null
+  audit_logs?: OrderAuditLog[] | null
+}
+
+export interface PaymentOrder extends OrderReviewFlags {
   okx_pay?: { receiver_id: string; exact_amount: string; reference: string }
   binance_pay?: { receiver_id: string; exact_amount: string; reference: string; receive_link?: string }
   coupon?: { id: number; name: string; discount_amount: number; bonus_amount: number; review_required: boolean }
-  payment_review_required?: boolean
   id: number
   user_id: number
   amount: number

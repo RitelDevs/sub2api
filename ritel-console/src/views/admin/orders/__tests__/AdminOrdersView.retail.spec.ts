@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { PaymentOrder, RetailQuote } from '@/types/payment'
 import AdminOrdersView from '../AdminOrdersView.vue'
 import { gelvOrder, order21Logs } from '@/components/admin/payment/__tests__/orderDetailFixtures'
 
-const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+const routeState = reactive({ query: {} as Record<string, string> })
 vi.mock('vue-router', () => ({ useRoute: () => routeState }))
 vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { template: '<nav />' } }))
-const { getOrders, getOrder, refundOrder, queryRefund, showError, showSuccess } = vi.hoisted(() => ({
-  getOrders: vi.fn(), getOrder: vi.fn(), refundOrder: vi.fn(), queryRefund: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
+const { getOrders, getOrder, cancelOrder, refundOrder, queryRefund, showError, showSuccess } = vi.hoisted(() => ({
+  getOrders: vi.fn(), getOrder: vi.fn(), cancelOrder: vi.fn(), refundOrder: vi.fn(), queryRefund: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
 }))
-vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getOrders, getOrder, refundOrder, queryRefund }, default: { getOrders, getOrder } }))
+vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getOrders, getOrder, cancelOrder, refundOrder, queryRefund }, default: { getOrders, getOrder } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
@@ -31,29 +32,219 @@ const order: PaymentOrder = {
   expires_at: '2026-09-30T00:30:00Z', refund_amount: 0, retail_quote: quote,
 }
 
-function mountView() {
+function mountView({ stubRefund = true } = {}) {
   return mount(AdminOrdersView, {
     global: {
       stubs: {
         AppLayout: { template: '<div><slot /></div>' },
         MoreActions: { template: '<div><slot /></div>' },
         OrderTable: { props: ['orders'], template: '<div><div v-for="row in orders" :key="row.id" :data-order="row.id"><slot name="actions" :row="row" /></div></div>' },
-        BaseDialog: { props: ['show'], template: '<div v-if="show" data-testid="order-detail"><slot /></div>' },
-        InfiniteListSentinel: true, Select: true, Icon: true, OrderStatusBadge: true, AdminRefundDialog: true,
+        BaseDialog: { name: 'BaseDialog', props: ['show'], template: '<div v-if="show" data-testid="order-detail"><slot /><slot name="footer" /></div>' },
+        InfiniteListSentinel: true, Teleport: true, Icon: true, AdminRefundDialog: stubRefund,
       },
     },
   })
 }
 
+function rowAction(wrapper: ReturnType<typeof mountView>, id: number, label: string) {
+  const action = wrapper.get(`[data-order="${id}"]`).findAll('button').find(b => b.text() === label)
+  if (!action) throw new Error(`Order ${id} is missing ${label}`)
+  return action
+}
+
+async function startPendingCancellation() {
+  getOrders.mockResolvedValueOnce({ data: { items: [{ ...order, status: 'PENDING' }], total: 1 } })
+  let finish!: (value: unknown) => void
+  cancelOrder.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const wrapper = mountView()
+  await flushPromises()
+  await rowAction(wrapper, 1, 'payment.orders.cancel').trigger('click')
+  return { wrapper, finish }
+}
+
 describe('real admin orders route retail snapshots', () => {
   beforeEach(() => {
     Object.keys(routeState.query).forEach(key => delete routeState.query[key])
-    getOrders.mockResolvedValue({ data: { items: [order], total: 1 } })
-    getOrder.mockResolvedValue({ data: { order, audit_logs: [] } })
+    getOrders.mockReset().mockResolvedValue({ data: { items: [order], total: 1 } })
+    getOrder.mockReset().mockResolvedValue({ data: { order, audit_logs: [] } })
+    cancelOrder.mockReset()
     refundOrder.mockReset()
     queryRefund.mockReset()
     showError.mockReset()
     showSuccess.mockReset()
+  })
+
+  it.each(['cancelled', 'already_paid', 'unknown', 'timeout'])('reconciles the original order after cancellation returns %s', async result => {
+    const pending = { ...order, status: 'PENDING', payment_type: 'stripe', retail_quote: undefined }
+    const updated = { ...pending, status: result === 'cancelled' ? 'CANCELLED' : 'FAILED',
+      paid_at: result === 'cancelled' ? undefined : '2026-12-27T00:00:00Z' }
+    getOrders.mockResolvedValueOnce({ data: { items: [pending], total: 1 } })
+      .mockResolvedValueOnce({ data: { items: [updated], total: 1 } })
+    getOrder.mockResolvedValueOnce({ data: updated })
+    if (result === 'timeout') cancelOrder.mockRejectedValueOnce(new Error('timeout'))
+    else cancelOrder.mockResolvedValueOnce({ data: { message: result } })
+    const wrapper = mountView()
+    await flushPromises()
+    const cancel = rowAction(wrapper, 1, 'payment.orders.cancel')
+    await Promise.all([cancel.trigger('click'), cancel.trigger('click')])
+    await flushPromises()
+    expect(cancelOrder.mock.calls).toEqual([[1]])
+    expect(getOrders).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-order="1"]').text()).not.toContain('payment.orders.cancel')
+    if (result === 'cancelled') {
+      expect(showSuccess).toHaveBeenCalledWith('payment.admin.orderCancelled')
+      expect(getOrder).not.toHaveBeenCalled()
+    } else {
+      expect(showSuccess).not.toHaveBeenCalled()
+      expect(getOrder).toHaveBeenCalledWith(1)
+      const detail = wrapper.get('[data-testid="order-detail"]')
+      expect(detail.text()).toContain('payment.status.paid')
+      expect(detail.text()).toContain('payment.status.failed')
+      if (result === 'timeout') expect(showError).toHaveBeenCalledWith('timeout')
+    }
+    wrapper.unmount()
+  })
+
+  it('uses the refreshed payment state if detail fails and retries only the lookup', async () => {
+    const recharging = { ...order, status: 'RECHARGING' }
+    getOrders.mockResolvedValueOnce({ data: { items: [{ ...order, status: 'PENDING' }], total: 1 } })
+      .mockResolvedValueOnce({ data: { items: [recharging], total: 1 } })
+    cancelOrder.mockResolvedValueOnce({ data: { message: 'already_paid' } })
+    getOrder.mockRejectedValueOnce(new Error('timeout'))
+    const wrapper = mountView()
+    await flushPromises()
+    await rowAction(wrapper, 1, 'payment.orders.cancel').trigger('click')
+    await flushPromises()
+    const detail = wrapper.get('[data-testid="order-detail"]')
+    expect(detail.text()).toContain('payment.status.recharging')
+    const retry = detail.get('[role=alert] button')
+    expect(retry.text()).toBe('common.retry')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(detail.text()).toContain('payment.status.completed')
+    expect(detail.find('[role=alert]').exists()).toBe(false)
+    expect(getOrder.mock.calls).toEqual([[1], [1]])
+    expect(cancelOrder).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('does not replace a newer order detail when cancellation finishes late', async () => {
+    const pending = { ...order, status: 'PENDING' }
+    const other = gelvOrder()
+    getOrders.mockResolvedValueOnce({ data: { items: [pending, other], total: 2 } })
+    getOrder.mockResolvedValueOnce({ data: { order: other, auditLogs: order21Logs } })
+    let finish!: (value: unknown) => void
+    cancelOrder.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    await rowAction(wrapper, 1, 'payment.orders.cancel').trigger('click')
+    await rowAction(wrapper, 21, 'common.view').trigger('click')
+    finish({ data: { message: 'already_paid' } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="order-detail"]').text()).toContain('#21')
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(getOrders).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['keyword', 'new-buyer', 'payment.admin.searchOrders', ''],
+    ['status', 'COMPLETED', 'payment.orders.status', 'payment.status.completed'],
+    ['payment_type', 'stripe', 'payment.orders.paymentMethod', 'payment.methods.stripe'],
+    ['order_type', 'subscription', 'payment.orders.orderType', 'payment.admin.subscriptionOrder'],
+  ])('ignores a late cancellation after applying the %s filter', async (field, value, label, option) => {
+    const { wrapper, finish } = await startPendingCancellation()
+    const filtered = { ...order, id: 2, user_name: 'new-buyer', payment_type: 'stripe', order_type: 'subscription' }
+    getOrders.mockResolvedValueOnce({ data: { items: [filtered], total: 1 } })
+    const control = wrapper.get(`[aria-label="${label}"]`)
+    if (field === 'keyword') {
+      await control.setValue(value)
+      await control.trigger('keydown', { key: 'Enter' })
+    } else {
+      await control.trigger('click')
+      await wrapper.findAll('[role=option]').find(item => item.text() === option)!.trigger('click')
+    }
+    await flushPromises()
+    expect(getOrders).toHaveBeenLastCalledWith(expect.objectContaining({ [field]: value, page: 1 }))
+    expect(wrapper.find('[data-order="2"]').exists()).toBe(true)
+    finish({ data: { message: 'already_paid' } })
+    await flushPromises()
+    expect(getOrders).toHaveBeenCalledTimes(2)
+    expect(getOrder).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="order-detail"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-order]').map(row => row.attributes('data-order'))).toEqual(['2'])
+    wrapper.unmount()
+  })
+
+  it('still reconciles the current order while a search is only a draft', async () => {
+    const { wrapper, finish } = await startPendingCancellation()
+    await wrapper.get('input[aria-label="payment.admin.searchOrders"]').setValue('draft')
+    finish({ data: { message: 'already_paid' } })
+    await flushPromises()
+    expect(getOrder).toHaveBeenCalledWith(1)
+    expect(getOrders).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: undefined }))
+    expect(wrapper.get('[data-testid="order-detail"]').text()).toContain('#1')
+    wrapper.unmount()
+  })
+
+  it('discards a cancellation response after navigation to another user', async () => {
+    routeState.query.user_id = '10'
+    const { wrapper, finish } = await startPendingCancellation()
+    routeState.query.user_id = '12'
+    await flushPromises()
+    finish({ data: { message: 'already_paid' } })
+    await flushPromises()
+    expect(getOrders).toHaveBeenCalledTimes(2)
+    expect(getOrders).toHaveBeenLastCalledWith(expect.objectContaining({ user_id: 12 }))
+    expect(getOrder).not.toHaveBeenCalled()
+    expect(showSuccess).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('keeps the latest restart hold and audit log when an earlier lookup of the same order arrives last', async () => {
+    const pending = { ...order, status: 'PENDING', order_type: 'subscription', payment_type: 'stripe', retail_quote: undefined }
+    const hold = { ...pending, status: 'FAILED', paid_at: '2026-12-27T00:00:00Z',
+      payment_review_required: true, subscription_restart_review: true }
+    getOrders.mockResolvedValueOnce({ data: { items: [pending], total: 1 } })
+      .mockResolvedValueOnce({ data: { items: [hold], total: 1 } })
+    let finish!: (value: unknown) => void
+    getOrder.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ data: { order: hold, auditLogs: [{ ...order21Logs[0], action: 'SUBSCRIPTION_RESTART_REVIEW' }] } })
+    cancelOrder.mockResolvedValueOnce({ data: { message: 'already_paid' } })
+    const wrapper = mountView()
+    await flushPromises()
+    await rowAction(wrapper, 1, 'payment.orders.cancel').trigger('click')
+    await flushPromises()
+    wrapper.getComponent({ name: 'BaseDialog' }).vm.$emit('close')
+    await rowAction(wrapper, 1, 'common.view').trigger('click')
+    await flushPromises()
+    finish({ data: pending })
+    await flushPromises()
+    const detail = wrapper.get('[data-testid="order-detail"]')
+    expect(detail.text()).toContain('payment.admin.restartReviewDetail')
+    expect(detail.text()).not.toContain('payment.admin.paymentReviewConfirm')
+    expect(detail.get('ol').text()).toContain('payment.admin.restartReview')
+    expect(detail.text()).toContain('payment.status.paid')
+    wrapper.unmount()
+  })
+
+  it('refunds an unfulfilled subscription restart without deducting an existing term', async () => {
+    const hold = { ...order, order_type: 'subscription', payment_type: 'stripe', status: 'FAILED', retail_quote: undefined,
+      paid_at: '2026-12-27T00:00:00Z', payment_review_required: true, subscription_restart_review: true }
+    getOrders.mockResolvedValueOnce({ data: { items: [hold], total: 1 } })
+    refundOrder.mockResolvedValueOnce({ data: { success: true } })
+    const wrapper = mountView({ stubRefund: false })
+    await flushPromises()
+    await rowAction(wrapper, 1, 'payment.admin.refund').trigger('click')
+    expect(wrapper.find('#deduct-balance').exists()).toBe(false)
+    await wrapper.get('input[type=number]').setValue('5')
+    await wrapper.get('textarea').setValue('unfulfilled')
+    expect(wrapper.text()).toContain('GBP 3.94')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(refundOrder.mock.calls).toEqual([[1, { amount: 5, reason: 'unfulfilled', deduct_balance: false, force: false }]])
+    expect(showSuccess).toHaveBeenCalledWith('payment.admin.refundSuccess')
+    wrapper.unmount()
   })
 
   it('passes an exact routed user_id to the real paginated order API', async () => {

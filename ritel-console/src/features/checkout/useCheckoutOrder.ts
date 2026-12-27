@@ -2,6 +2,7 @@ import { ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Router } from 'vue-router'
 import { useAppStore } from '@/stores'
+import { useAuthStore } from '@/stores/auth'
 import { usePaymentStore } from '@/stores/payment'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import type { CheckoutInfoResponse, CreateOrderResult } from '@/types/payment'
@@ -9,7 +10,7 @@ import { extractApiErrorCode, extractApiErrorMetadata, extractI18nErrorMessage }
 import { getPaymentPopupFeatures } from '@/components/payment/providerConfig'
 import { isValidGelvAlipayPayURL } from '@/components/payment/gelvAlipay'
 import {
-  clearPaymentRecoverySnapshot, PAYMENT_RECOVERY_STORAGE_KEY, readPaymentRecoverySnapshot,
+  clearPaymentRecoverySnapshot, markPaymentConfirmation, paymentStorage, paymentResultRoute, readStoredPayment,
   writePaymentRecoverySnapshot, type PaymentLaunchDecision, type PaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from '@/views/user/paymentUx'
@@ -22,33 +23,44 @@ function openPopup(url: string) {
   if (!win || win.closed) window.location.href = url
 }
 
-function saveRecovery(snapshot: PaymentRecoverySnapshot | null) {
+function saveRecovery(snapshot: PaymentRecoverySnapshot, action: 'checkout' | 'hosted' | 'checking', previousOrderId?: number) {
+  const storage = paymentStorage()
+  if (!storage || !(snapshot.orderId > 0)) return
   try {
-    if (!snapshot) clearPaymentRecoverySnapshot(window.localStorage)
-    else if (snapshot.orderId) writePaymentRecoverySnapshot(window.localStorage, snapshot)
+    // The single recovery slot may have changed owners since the last request.
+    const saved = readStoredPayment()
+    if (action === 'checking') {
+      if (saved) return markPaymentConfirmation(storage, snapshot.orderId, 'checking')
+      return writePaymentRecoverySnapshot(storage, { ...snapshot, confirmation: 'checking' })
+    }
+    if (action === 'hosted' && saved?.orderId !== snapshot.orderId) return
+    if (saved && saved.orderId !== snapshot.orderId && saved.orderId !== previousOrderId) return
+    if (saved?.orderId === snapshot.orderId && saved.confirmation) return
+    writePaymentRecoverySnapshot(storage, snapshot)
   } catch { /* Keep tracking the existing order in memory when storage is unavailable. */ }
 }
 
 export function useCheckoutOrder(router: Router) {
   const { t } = useI18n()
   const app = useAppStore()
+  const auth = useAuthStore()
   const payments = usePaymentStore()
   const subscriptions = useSubscriptionStore()
   const order = shallowRef<PaymentRecoverySnapshot | null>(null)
+  const restored = ref(false)
   const creating = ref(false)
   const error = ref('')
 
   function reset() {
     order.value = null
+    restored.value = false
     error.value = ''
     creating.value = false
   }
 
   function restore(resumeToken?: string) {
-    try {
-      order.value = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY), { resumeToken })
-    } catch { order.value = null }
-    if (!order.value) saveRecovery(null)
+    order.value = readStoredPayment(resumeToken)
+    restored.value = !!order.value
     return order.value
   }
 
@@ -56,32 +68,37 @@ export function useCheckoutOrder(router: Router) {
     if (order.value?.paymentType !== 'gelv_alipay') return
     if (payUrl !== undefined && !isValidGelvAlipayPayURL(payUrl)) return
     order.value = { ...order.value, payUrl: payUrl ?? '', qrCode: '', refundReconciliationPending: !payUrl }
-    saveRecovery(order.value)
+    saveRecovery(order.value, 'hosted')
   }
 
-  function showResult(state: PaymentRecoverySnapshot) {
+  function showResult(state = order.value, confirmation?: PaymentRecoverySnapshot['confirmation']) {
+    if (!state) return
     const query: Record<string, string> = {}
-    if (state.orderId > 0) query.order_id = String(state.orderId)
     if (state.outTradeNo) query.out_trade_no = state.outTradeNo
     if (state.resumeToken) query.resume_token = state.resumeToken
-    return router.push({ path: '/payment/result', query })
+    return router.push(paymentResultRoute(state.orderId, confirmation, query))
   }
 
-  // A terminal panel can still show a receipt or offer a claim. Only Done leaves it.
-  function settled() { saveRecovery(null) }
+  // Expiry and leaving the panel can still be followed by reconciliation.
+  function settled(outcome: 'success' | 'cancelled' | 'expired') {
+    if (outcome === 'cancelled' && order.value) clearPaymentRecoverySnapshot(paymentStorage(), { id: order.value.orderId })
+  }
 
   function finish(action: 'success' | 'done') {
     const current = order.value
     if (!current) return
-    settled()
     if (current.orderType === 'subscription') {
       subscriptions.fetchActiveSubscriptions(true, { afterWrite: true }).catch(() => {})
     }
-    if (action === 'success') return showResult(current)
+    if (action === 'success') {
+      clearPaymentRecoverySnapshot(paymentStorage(), { id: current.orderId })
+      void auth.refreshUser().catch(() => {})
+      return showResult(current)
+    }
     reset()
   }
 
-  type Context = ReturnType<typeof orderContext>
+  type Context = ReturnType<typeof orderContext> & { previousOrderId?: number }
   function report(err: unknown, context: Context) {
     const reason = extractApiErrorCode(err)
     const scenario = describePaymentScenarioError(err, { ...context, paymentMethod: context.visibleMethod })
@@ -95,9 +112,10 @@ export function useCheckoutOrder(router: Router) {
     app.showError(buildPaymentErrorToastMessage(error.value, scenario?.hintKey ? t(scenario.hintKey) : ''))
   }
 
-  function track(decision: PaymentLaunchDecision) {
+  function track(decision: PaymentLaunchDecision, context: Context) {
+    restored.value = false
     order.value = decision.paymentState
-    saveRecovery(decision.recovery)
+    saveRecovery(decision.recovery, 'checkout', context.previousOrderId)
   }
 
   // Only an explicit mobile configuration failure permits a second request. Keep the
@@ -113,7 +131,7 @@ export function useCheckoutOrder(router: Router) {
       if (signal.aborted) return false
       const decision = launchDecision(router, result, desktop)
       if (decision.kind !== 'qr_waiting' || !decision.paymentState.qrCode) return false
-      track(decision)
+      track(decision, context)
       app.showWarning(t('payment.errors.mobilePaymentFallbackToQr'))
       return true
     } catch { return false }
@@ -141,29 +159,34 @@ export function useCheckoutOrder(router: Router) {
       return
     }
     if (kind === 'order_result' || kind === 'unhandled') {
-      settled()
-      await showResult(state)
+      const checking = kind === 'unhandled' || result.status === 'PAID' || result.status === 'RECHARGING'
+      if (checking) saveRecovery(decision.recovery, 'checking')
+      await showResult(state, checking ? 'checking' : undefined)
       return
     }
 
-    track(decision)
+    if (kind === 'wechat_jsapi' && decision.jsapi) {
+      // Persist the lookup before opening WeChat. Even a closed sheet can settle.
+      saveRecovery(decision.recovery, 'checking')
+      const original = { ...state, confirmation: 'checking' as const }
+      order.value = original
+      try {
+        await invokeWechat(decision.jsapi, signal)
+      } catch (err) {
+        if (!signal.aborted && order.value === original) report(err, context)
+      }
+      if (signal.aborted || order.value !== original) return
+      order.value = null
+      await showResult(original, original.confirmation)
+      return
+    }
+
+    track(decision, context)
     if (kind === 'stripe_popup') openPopup(state.payUrl)
     else if (kind === 'stripe_route' || kind === 'airwallex_route') window.location.href = state.payUrl
     else if (kind === 'redirect_waiting' && method !== 'gelv_alipay' && state.payUrl) {
       if (context.isMobile) window.location.href = state.payUrl
       else openPopup(state.payUrl)
-    } else if (kind === 'wechat_jsapi' && decision.jsapi) {
-      let cancelled = false
-      try {
-        cancelled = await invokeWechat(decision.jsapi, signal) === 'cancelled'
-      } catch (err) {
-        if (!signal.aborted && order.value === state) report(err, context)
-      }
-      if (signal.aborted || order.value !== state) return
-      order.value = null
-      settled()
-      if (cancelled) app.showInfo(t('payment.qr.cancelled'))
-      else await showResult(state)
     }
   }
 
@@ -171,7 +194,12 @@ export function useCheckoutOrder(router: Router) {
     if (creating.value || order.value || signal.aborted) return
     creating.value = true
     error.value = ''
-    const context = orderContext(checkout, intent)
+    // A new click can replace the previous slot. A WeChat continuation cannot
+    // take ownership of an unrelated order, even if it predates the callback.
+    const context: Context = {
+      ...orderContext(checkout, intent),
+      previousOrderId: intent.wechatResumeToken || intent.openid ? undefined : readStoredPayment()?.orderId,
+    }
     try {
       const payload = orderPayload(intent, context)
       let result: CreateOrderResult
@@ -197,5 +225,5 @@ export function useCheckoutOrder(router: Router) {
     }
   }
 
-  return { order, creating, error, restore, reset, submit, updateHosted, settled, finish }
+  return { order, restored, creating, error, restore, reset, submit, updateHosted, settled, finish, showResult }
 }

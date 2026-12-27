@@ -1,4 +1,4 @@
-"""Generate only the console's retail fields and realtime payload types."""
+"""Generate the shared console payload types."""
 
 import argparse
 import json
@@ -31,6 +31,11 @@ def render(document):
     if any(response_data(settings[method]) != retail for method in ('get', 'put')):
         raise ValueError('Settings read and write types diverged. Review both console interfaces.')
 
+    cancel = response_data(document['paths']['/api/v1/payment/orders/{id}/cancel']['post'])
+    if response_data(document['paths']['/api/v1/admin/payment/orders/{id}/cancel']['post']) != cancel:
+        raise ValueError('User and admin cancellation results diverged')
+
+    refund = document['paths']['/api/v1/admin/payment/orders/{id}/refund']['post']
     status = schemas['RealtimeMetricStatus']
     if status['type'] != 'string' or not status['enum'] or not all(isinstance(v, str) for v in status['enum']):
         raise ValueError('Expected a string enum for RealtimeMetricStatus')
@@ -40,7 +45,8 @@ def render(document):
         '',
         f'export type RealtimeMetricStatus = {values}',
     ]
-    for name in (retail, 'RealtimeAvailability', response_data(realtime['get'])):
+    for name in (retail, 'RealtimeAvailability', response_data(realtime['get']), cancel,
+                 'OrderReviewFlags', schema_name(refund['requestBody']), response_data(refund)):
         schema = schemas[name]
         fields = schema['properties']
         required = set(schema.get('required', []))
@@ -50,6 +56,8 @@ def render(document):
         for key, field in fields.items():
             optional = '' if key in required else '?'
             kind = REFERENCES[field['$ref']] if '$ref' in field else SCALARS[field['type']]
+            if 'enum' in field:
+                kind = ' | '.join(json.dumps(value) for value in field['enum'])
             lines.append(f'  {key}{optional}: {kind}')
         lines.append('}')
     return '\n'.join(lines) + '\n'

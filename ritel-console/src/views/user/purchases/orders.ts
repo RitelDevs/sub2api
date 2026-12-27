@@ -1,18 +1,10 @@
 import { formatPaymentAmount } from '@/components/payment/currency'
-import { hasOrderPayment } from '@/components/payment/orderPaymentState'
+import { canCancelOrder, hasOrderPayment } from '@/components/payment/orderPaymentState'
 import { formatMoney } from '@/utils/consoleDisplay'
 import type { PaymentOrder } from '@/types/payment'
 
 export function isReceiptOrder(order: PaymentOrder) {
   return order.payment_type === 'squarespace' && (order.retail_quote?.payment_claim_mode || order.payment_claim_mode) === 'receipt_otp'
-}
-
-export function needsReview(order: PaymentOrder) {
-  return Boolean(order.refund_reconciliation_pending || order.coupon?.review_required || order.payment_review_required)
-}
-
-export function canCancelOrder(order: PaymentOrder) {
-  return order.status === 'PENDING' && !hasOrderPayment(order) && !needsReview(order)
 }
 
 export function transferRoute(order: PaymentOrder) {

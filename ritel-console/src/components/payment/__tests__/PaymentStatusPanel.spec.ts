@@ -46,6 +46,25 @@ vi.mock('qrcode', () => ({
 
 import PaymentStatusPanel from '../PaymentStatusPanel.vue'
 import SquarespaceReceiptClaim from '../SquarespaceReceiptClaim.vue'
+import { PAYMENT_RECOVERY_STORAGE_KEY, readPaymentRecoverySnapshot } from '../paymentFlow'
+
+function recovery(orderId = 42, confirmation?: 'checking' | 'paid') {
+  return JSON.stringify({
+    orderId, confirmation, amount: 88, payAmount: 88, createdAt: 1,
+    expiresAt: '2099-01-01T00:00:00Z', paymentType: 'alipay', paymentMode: 'popup',
+    qrCode: 'original-qr', payUrl: '', clientSecret: '', resumeToken: '',
+  })
+}
+
+function button(panel: ReturnType<typeof mountPanel>, label: string) {
+  return panel.findAll('button').find(item => item.text() === label)!
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
 
 const orderFactory = (status: string) => ({
   id: 42,
@@ -111,6 +130,8 @@ describe('PaymentStatusPanel', () => {
   })
 
   afterEach(() => {
+    localStorage.removeItem(PAYMENT_RECOVERY_STORAGE_KEY)
+    vi.restoreAllMocks()
     vi.useRealTimers()
     restorePage?.()
     restorePage = undefined
@@ -156,36 +177,215 @@ describe('PaymentStatusPanel', () => {
     wrapper.unmount()
   })
 
-  it('treats RECHARGING as a successful terminal state', async () => {
-    pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
-
-    const wrapper = mountPanel()
-
-    await flushPromises()
+  it('withholds checkout and success through payment, review and the local deadline until fulfillment', async () => {
+    localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, recovery())
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('RECHARGING'))
+      .mockResolvedValueOnce({ ...orderFactory('FAILED'), paid_at: '2026-04-20T12:01:00Z' })
+      .mockResolvedValueOnce(orderFactory('COMPLETED'))
+    const wrapper = mountPanel({ orderType: 'subscription', expiresAt: new Date(Date.now() + 4000).toISOString() })
     await vi.advanceTimersByTimeAsync(3000)
-    await flushPromises()
-
-    expect(pollOrderStatus).toHaveBeenCalledWith(42)
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.status.paid')
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('payment.qr.cancelOrder')
+    expect(readPaymentRecoverySnapshot(localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))?.confirmation).toBe('paid')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.text()).toContain('payment.result.paidReview')
+    expect(wrapper.emitted('settled')).toBeUndefined()
+    expect(wrapper.emitted('success')).toBeUndefined()
+    await button(wrapper, 'payment.result.viewOrders').trigger('click')
+    expect(wrapper.emitted('viewOrder')).toEqual([['paid']])
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(wrapper.text()).toContain('payment.result.subscriptionSuccess')
+    expect(wrapper.emitted('settled')).toEqual([['success']])
     expect(wrapper.emitted('success')).toHaveLength(1)
   })
 
-  it('shows reopen button in QR mode when payUrl is also available', async () => {
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
-
-    const wrapper = mountPanel({ payUrl: 'https://pay.example.com/session/42' })
-
+  it.each(['cancelled', 'already_paid', 'unexpected', 'timeout'])('reconciles cancellation %s without letting a slow read settle the order', async result => {
+    localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, recovery())
+    const slow = deferred<ReturnType<typeof orderFactory>>()
+    pollOrderStatus.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(null).mockResolvedValueOnce(orderFactory('COMPLETED'))
+    if (result === 'timeout') cancelOrder.mockRejectedValueOnce(new Error('timeout'))
+    else cancelOrder.mockResolvedValueOnce({ data: { message: result } })
+    const wrapper = mountPanel({ expiresAt: new Date(Date.now() + 4000).toISOString() })
+    await vi.advanceTimersByTimeAsync(3000)
+    await button(wrapper, 'payment.qr.cancelOrder').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('payment.qr.openPayWindow')
+    expect(cancelOrder.mock.calls).toEqual([[42]])
+    if (result !== 'cancelled') {
+      expect(pollOrderStatus.mock.calls).toEqual([[42], [42]])
+      expect(wrapper.emitted('settled')).toBeUndefined()
+      expect(wrapper.text()).toContain(result === 'already_paid' ? 'payment.status.paid' : 'payment.result.processingHint')
+      expect(wrapper.text()).not.toContain('payment.qr.cancelOrder')
+      expect(showError).toHaveBeenCalledTimes(result === 'timeout' ? 1 : 0)
+    }
+    slow.resolve(orderFactory('CANCELLED'))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.emitted('settled')).toEqual([[result === 'cancelled' ? 'cancelled' : 'success']])
+    expect(verifyOrder).not.toHaveBeenCalled()
+  })
 
-    await wrapper.findAll('button').find(button => button.text() === 'payment.qr.openPayWindow')!.trigger('click')
+  it('persists the check before a slow cancellation and keeps an earlier fulfillment', async () => {
+    localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, recovery())
+    const cancel = deferred<{ data: { message: string } }>()
+    cancelOrder.mockReturnValueOnce(cancel.promise)
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('COMPLETED'))
+    const wrapper = mountPanel()
+    await button(wrapper, 'payment.qr.cancelOrder').trigger('click')
+    expect(readPaymentRecoverySnapshot(localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))?.confirmation).toBe('checking')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.emitted('success')).toHaveLength(1)
+    cancel.resolve({ data: { message: 'cancelled' } })
+    await flushPromises()
+    expect(wrapper.emitted('settled')).toEqual([['success']])
+    expect(pollOrderStatus).toHaveBeenCalledOnce()
+  })
+
+  it('requires a fresh order even when a saved confirmation says paid past the deadline', async () => {
+    pollOrderStatus.mockResolvedValueOnce(null).mockResolvedValueOnce(orderFactory('CANCELLED'))
+    const wrapper = mountPanel({ confirmation: 'paid', expiresAt: '2020-01-01T00:00:00Z' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.result.processingHint')
+    expect(wrapper.text()).not.toContain('payment.status.paid')
+    expect(wrapper.emitted('settled')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.emitted('settled')).toEqual([['cancelled']])
+  })
+
+  it('shows a restored mobile QR only after a matching unpaid read and never auto-launches it', async () => {
+    const assign = stubMobilePage()
+    const pending = orderFactory('PENDING')
+    pollOrderStatus.mockResolvedValueOnce({ ...pending, out_trade_no: 'other' })
+      .mockResolvedValueOnce({ ...pending, expires_at: '2020-01-01T00:00:00Z' })
+      .mockResolvedValueOnce(pending)
+    verifyOrder.mockResolvedValue({ data: pending })
+    const wrapper = mountPanel({ ...mobileAlipay, restored: true })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.text()).toContain('payment.result.processingHint')
+    expect(verifyOrder).not.toHaveBeenCalled()
+    expect(toCanvas).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.find('canvas').exists()).toBe(true)
+    expect(toCanvas).toHaveBeenCalledWith(expect.any(HTMLCanvasElement), mobileAlipay.qrCode, expect.any(Object))
+    expect(assign).not.toHaveBeenCalled()
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('PAID'))
+    await wrapper.get('[data-test="reopen-alipay"]').trigger('click')
+    await flushPromises()
+    expect(assign).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('payment.status.paid')
+    expect(wrapper.find('canvas').exists()).toBe(false)
+  })
+
+  it('checks the same order across tabs, superseding a slow verification without changing a newer checkout', async () => {
+    const newer = recovery(43)
+    localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, newer)
+    const slow = deferred<{ data: ReturnType<typeof orderFactory> }>()
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('PENDING')).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(orderFactory('COMPLETED'))
+    verifyOrder.mockReturnValueOnce(slow.promise)
+    const wrapper = mountPanel()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(verifyOrder).toHaveBeenCalledOnce()
+    const notify = (id: number) => window.dispatchEvent(new StorageEvent('storage', {
+      key: PAYMENT_RECOVERY_STORAGE_KEY, newValue: recovery(id, 'paid'),
+    }))
+    notify(43)
+    expect(pollOrderStatus).toHaveBeenCalledOnce()
+    notify(42)
+    slow.resolve({ data: orderFactory('CANCELLED') })
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.result.processingHint')
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(wrapper.emitted('settled')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.emitted('settled')).toEqual([['success']])
+    expect(localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBe(newer)
+    expect(cancelOrder).not.toHaveBeenCalled()
+  })
+
+  it('supersedes a slow timer when reopening and only opens the fresh payment URL once', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
+    const slow = deferred<ReturnType<typeof orderFactory>>()
+    const current = deferred<ReturnType<typeof orderFactory> & { pay_url: string }>()
+    pollOrderStatus.mockReturnValueOnce(slow.promise).mockReturnValueOnce(current.promise)
+    const wrapper = mountPanel({ paymentType: 'custom', payUrl: 'https://pay.example.com/old' })
+    await vi.advanceTimersByTimeAsync(3000)
+    const reopen = button(wrapper, 'payment.qr.openPayWindow')
+    await reopen.trigger('click')
+    await reopen.trigger('click')
+    expect(pollOrderStatus.mock.calls).toEqual([[42], [42]])
+    expect(openSpy).not.toHaveBeenCalled()
+    current.resolve({ ...orderFactory('PENDING'), pay_url: 'https://pay.example.com/session/42' })
+    await flushPromises()
+    slow.resolve(orderFactory('CANCELLED'))
+    await flushPromises()
+    expect(wrapper.emitted('settled')).toBeUndefined()
+    expect(openSpy).toHaveBeenCalledOnce()
     expect(openSpy).toHaveBeenCalledWith(
       'https://pay.example.com/session/42',
       'paymentPopup',
       expect.any(String),
     )
+  })
 
-    openSpy.mockRestore()
+  it('rejects a different order from both lookup and provider verification before reopening', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
+    const wrapper = mountPanel({ payUrl: 'https://pay.example.com/old' })
+    const wrong = { ...orderFactory('COMPLETED'), id: 43 }
+    pollOrderStatus.mockResolvedValueOnce(wrong).mockResolvedValueOnce(orderFactory('PENDING'))
+    verifyOrder.mockResolvedValueOnce({ data: wrong })
+    for (let i = 0; i < 2; i++) {
+      await button(wrapper, 'payment.qr.openPayWindow').trigger('click')
+      await flushPromises()
+    }
+    expect(verifyOrder).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('settled')).toBeUndefined()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('withholds a pending checkout under review, even when the server returns a payment URL', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
+    const payUrl = 'https://pay.example.com/session/42'
+    const wrapper = mountPanel({ payUrl })
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), pay_url: payUrl, payment_review_required: true })
+    await button(wrapper, 'payment.qr.openPayWindow').trigger('click')
+    await flushPromises()
+    expect(open).not.toHaveBeenCalled()
+    expect(verifyOrder).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('payment.result.processingHint')
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(wrapper.emitted('settled')).toBeUndefined()
+  })
+
+  it('does not reopen or cancel checkout once the click discovers a completed order', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const wrapper = mountPanel({ payUrl: 'https://pay.example.com/old' })
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('COMPLETED'))
+    await button(wrapper, 'payment.qr.openPayWindow').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('settled')).toEqual([['success']])
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('payment.qr.openPayWindow')
+    expect(wrapper.text()).not.toContain('payment.qr.cancelOrder')
+    expect(open).not.toHaveBeenCalled()
+    expect(verifyOrder).not.toHaveBeenCalled()
+  })
+
+  it('restricts local checkout fallback to the same origin and order when the server omits its URL', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
+    const wrapper = mountPanel({ paymentType: 'stripe', payUrl: 'https://pay.example.com/payment/stripe?order_id=42' })
+    pollOrderStatus.mockResolvedValue(orderFactory('PENDING'))
+    const reopen = async () => {
+      await button(wrapper, 'payment.qr.openPayWindow').trigger('click')
+      await flushPromises()
+    }
+    await reopen()
+    await wrapper.setProps({ payUrl: '/payment/stripe?order_id=43' })
+    await reopen()
+    expect(open).not.toHaveBeenCalled()
+    expect(wrapper.emitted('viewOrder')).toHaveLength(2)
+    await wrapper.setProps({ payUrl: '/payment/stripe?order_id=42' })
+    await reopen()
+    expect(open).toHaveBeenCalledWith(`${location.origin}/payment/stripe?order_id=42`, 'paymentPopup', expect.any(String))
   })
 
   it('uses generic QR copy for custom methods that contain built-in names', async () => {
@@ -272,10 +472,11 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
     const launch = wrapper.findAll('button').find(button => button.text() === 'gelv.openAlipay')!
     expect(launch).toBeDefined()
     await launch.trigger('click')
+    await flushPromises()
     expect(click).toHaveBeenCalledTimes(1)
     expect(open).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2000)
-    expect(pollOrderStatus).toHaveBeenCalledTimes(2)
+    expect(pollOrderStatus).toHaveBeenCalledTimes(3)
     wrapper.unmount()
   })
   it('suppresses held tokens, emits local recovery invalidation, and keeps polling', async () => {
@@ -309,7 +510,7 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
   it('releases a hold only after explicit fresh false and opens the newly returned URL', async () => {
     const freshUrl = payUrl.replace('token=' + 'b'.repeat(64), 'token=' + 'c'.repeat(64))
     pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', refund_reconciliation_pending: true })
-      .mockResolvedValueOnce({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', pay_url: freshUrl })
+      .mockResolvedValueOnce({ ...orderFactory('CANCELLED'), payment_type: 'gelv_alipay', pay_url: freshUrl })
       .mockResolvedValueOnce({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', pay_url: freshUrl, refund_reconciliation_pending: false })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const wrapper = mountPanel(props)
@@ -318,6 +519,7 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
     expect(wrapper.text()).not.toContain('payment.qr.cancelOrder')
     expect(wrapper.text()).not.toContain('payment.qr.waitingPayment')
     await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.emitted('settled')).toBeUndefined()
     expect(wrapper.findAll('button').some(button => button.text() === 'gelv.openAlipay')).toBe(false)
     await vi.advanceTimersByTimeAsync(2000)
     expect(wrapper.emitted('checkoutAvailable')).toEqual([[freshUrl]])
@@ -325,7 +527,9 @@ describe('Alipay hosted waiting and refund reconciliation', () => {
     expect(button).toBeDefined()
     expect(wrapper.text()).toContain('payment.qr.cancelOrder')
     expect(click).not.toHaveBeenCalled()
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), payment_type: 'gelv_alipay', pay_url: freshUrl, refund_reconciliation_pending: false })
     await button.trigger('click')
+    await flushPromises()
     expect(click).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })

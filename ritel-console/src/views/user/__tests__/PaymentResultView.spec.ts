@@ -45,7 +45,8 @@ vi.mock('@/stores/payment', () => ({
 }))
 
 const publicSettings = vi.hoisted(() => ({ support_ticket_enabled: true, payment_enabled: true }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: publicSettings }) }))
+const showError = vi.hoisted(() => vi.fn())
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: publicSettings, showError }) }))
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     user: { id: 9, role: 'user', balance: 120 }, refreshUser,
@@ -118,6 +119,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -135,13 +137,15 @@ describe('PaymentResultView', () => {
 
   it.each([['okx_pay', '/payment/okx'], ['binance_pay', '/payment/binance']])('shows the exact %s transfer and opens it only on explicit action', async (type, path) => {
     routeState.query = { order_id: '42' }
-    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z', payment_type: type,
+    pollOrderStatus.mockResolvedValue({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z', payment_type: type,
       currency: 'USDT', [type]: { exact_amount: '88.13', receiver_id: '12345' } })
     const wrapper = await mountResult()
     expect(wrapper.text()).toContain('88.13 USDT')
     expect(wrapper.text()).not.toContain('88.00 USDT')
     expect(routerPush).not.toHaveBeenCalled()
     await wrapper.get('[data-test=continue-payment]').trigger('click')
+    await flushPromises()
+    expect(pollOrderStatus.mock.calls).toEqual([[42], [42]])
     expect(routerPush).toHaveBeenCalledWith({ path, query: { order_id: '42' } })
   })
 
@@ -152,10 +156,259 @@ describe('PaymentResultView', () => {
     pollOrderStatus.mockResolvedValue({ ...orderFactory('PENDING'), expires_at: saved.expiresAt })
     const wrapper = await mountResult()
     await wrapper.get('[data-test=continue-payment]').trigger('click')
+    await flushPromises()
     expect(routerPush).toHaveBeenCalledWith('/purchase')
     window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({ ...saved, orderId: 43 }))
     await wrapper.get('[data-test=continue-payment]').trigger('click')
+    await flushPromises()
     expect(routerPush).toHaveBeenCalledTimes(1)
+  })
+
+  it('rechecks a hosted order on click and keeps a late background read from reopening it', async () => {
+    vi.useFakeTimers()
+    routeState.query = { order_id: '42' }
+    const pending = { ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z', pay_url: 'https://pay.example.com/42' }
+    let finish!: (value: unknown) => void
+    pollOrderStatus.mockResolvedValueOnce(pending).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce(orderFactory('PAID'))
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const wrapper = await mountResult()
+    await vi.advanceTimersByTimeAsync(2000)
+    await wrapper.get('[data-test=continue-payment]').trigger('click')
+    await flushPromises()
+    expect(pollOrderStatus).toHaveBeenCalledTimes(3)
+    finish(pending)
+    await flushPromises()
+    expect(open).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('billing.fulfilling')
+  })
+
+  it('keeps checking the original order after an uncertain cancel, through missing and pending reads', async () => {
+    vi.useFakeTimers()
+    routeState.query = { order_id: '42', status: 'success' }
+    const saved = { ...recoverySnapshotFactory('checking'), confirmation: 'checking' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    pollOrderStatus.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...orderFactory('PENDING'),
+      expires_at: saved.expiresAt, pay_url: saved.payUrl }).mockResolvedValueOnce(orderFactory('PAID'))
+      .mockResolvedValueOnce(orderFactory('RECHARGING')).mockResolvedValueOnce(orderFactory('COMPLETED'))
+    const wrapper = await mountResult()
+    for (let read = 0; read < 4; read++) {
+      expect(wrapper.text()).not.toContain('payment.result.failed')
+      expect(wrapper.text()).not.toContain('payment.result.success')
+      expect(wrapper.text()).not.toContain('pendingHint')
+      expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+      expect(refreshUser).not.toHaveBeenCalled()
+      expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).not.toBeNull()
+      await vi.advanceTimersByTimeAsync(2000)
+    }
+    expect(pollOrderStatus.mock.calls).toEqual([[42], [42], [42], [42], [42]])
+    expect(wrapper.text()).toContain('payment.result.success')
+    expect(refreshUser).toHaveBeenCalledOnce()
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+  })
+
+  it('keeps checking in this tab when another checkout replaces its recovery, and preserves the newer record', async () => {
+    vi.useFakeTimers()
+    routeState.query = { order_id: '42' }
+    const saved = recoverySnapshotFactory('original')
+    const pending = { ...orderFactory('PENDING'), expires_at: saved.expiresAt, pay_url: saved.payUrl }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({ ...saved, confirmation: 'checking' }))
+    pollOrderStatus.mockResolvedValueOnce(pending).mockResolvedValueOnce(pending).mockResolvedValueOnce(orderFactory('CANCELLED'))
+    const wrapper = await mountResult()
+    const other = JSON.stringify({ ...saved, orderId: 88, outTradeNo: 'new' })
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, other)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(wrapper.get('h1').text()).toBe('payment.result.processing')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('payment.status.cancelled')
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBe(other)
+  })
+
+  it('does not grant checkout access to a signed result on an unrelated owned read', async () => {
+    vi.useFakeTimers()
+    routeState.query = { resume_token: 'signed' }
+    const pending = { ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z', pay_url: 'https://pay.example.com/42' }
+    resolveOrderPublicByResumeToken.mockResolvedValueOnce({ data: pending }).mockRejectedValueOnce(new Error('offline'))
+    pollOrderStatus.mockResolvedValueOnce({ ...pending, out_trade_no: 'other' })
+    const wrapper = await mountResult()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(pollOrderStatus).toHaveBeenCalledWith(42)
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+  })
+
+  it('keeps the earlier order visible but never opens its checkout when the fresh read fails', async () => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z',
+      pay_url: 'https://pay.example.com/42' }).mockResolvedValueOnce(null)
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const wrapper = await mountResult()
+    await wrapper.get('[data-test=continue-payment]').trigger('click')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('billing.orderUnavailable')
+    expect(open).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('#42')
+  })
+
+  it('never downgrades confirmed payment to a stale payable or unpaid terminal order', async () => {
+    vi.useFakeTimers()
+    routeState.query = { order_id: '42' }
+    const saved = recoverySnapshotFactory('original')
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('PAID'))
+      .mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: saved.expiresAt, pay_url: saved.payUrl })
+      .mockResolvedValueOnce(orderFactory('CANCELLED')).mockResolvedValueOnce(orderFactory('FAILED'))
+      .mockResolvedValueOnce(orderFactory('COMPLETED'))
+    const wrapper = await mountResult()
+    for (let index = 0; index < 3; index++) {
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(wrapper.text()).toContain('billing.fulfilling')
+      expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+      expect(refreshUser).not.toHaveBeenCalled()
+      expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!).confirmation).toBe('paid')
+    }
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(refreshUser).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('payment.result.success')
+  })
+
+  it('keeps paid evidence in a minimal public cancellation and clears only after fulfillment', async () => {
+    vi.useFakeTimers()
+    const saved = recoverySnapshotFactory('public')
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    routeState.query = { out_trade_no: saved.outTradeNo, trade_status: 'TRADE_SUCCESS' }
+    verifyOrder.mockRejectedValue(new Error('unauthenticated'))
+    verifyOrderPublic.mockResolvedValueOnce({ data: {
+      out_trade_no: saved.outTradeNo, status: 'CANCELLED', paid: false, paid_at: '2026-04-20T12:01:00Z',
+    } }).mockResolvedValueOnce({ data: { out_trade_no: saved.outTradeNo, status: 'COMPLETED', paid: true } })
+    pollOrderStatus.mockResolvedValue(null)
+    const wrapper = await mountResult()
+    expect(wrapper.text()).toContain('payment.result.paidReview')
+    expect(wrapper.text()).not.toContain('payment.status.cancelled')
+    expect(refreshUser).not.toHaveBeenCalled()
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('payment.result.success')
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+  })
+
+  it('uses a fresh public return even if the original saved payment is already locked', async () => {
+    const saved = { ...recoverySnapshotFactory('public'), confirmation: 'paid' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    routeState.query = { out_trade_no: saved.outTradeNo, trade_status: 'TRADE_SUCCESS' }
+    pollOrderStatus.mockResolvedValueOnce(null)
+    verifyOrder.mockRejectedValueOnce(new Error('unauthenticated'))
+    verifyOrderPublic.mockResolvedValueOnce({ data: { out_trade_no: saved.outTradeNo, status: 'FAILED', paid: true } })
+    const wrapper = await mountResult()
+    expect(verifyOrderPublic).toHaveBeenCalledWith(saved.outTradeNo)
+    expect(wrapper.text()).toContain('payment.result.paidReview')
+    expect(wrapper.text()).not.toContain('payment.result.failed')
+    expect(refreshUser).not.toHaveBeenCalled()
+  })
+
+  it('recovers a checking order by its matching public number when the owned read fails', async () => {
+    vi.useFakeTimers()
+    const saved = { ...recoverySnapshotFactory('private-token'), confirmation: 'checking' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    routeState.query = { order_id: '42', out_trade_no: saved.outTradeNo }
+    pollOrderStatus.mockResolvedValue(null)
+    verifyOrderPublic.mockResolvedValueOnce({ data: { out_trade_no: saved.outTradeNo, status: 'PENDING', paid: false } })
+      .mockResolvedValueOnce({ data: { out_trade_no: saved.outTradeNo, status: 'COMPLETED', paid: true } })
+    const wrapper = await mountResult()
+    expect(verifyOrderPublic.mock.calls).toEqual([[saved.outTradeNo]])
+    expect(verifyOrder).not.toHaveBeenCalled()
+    expect(resolveOrderPublicByResumeToken).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('private-token')
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('payment.result.processing')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('payment.result.success')
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+  })
+
+  it('never falls back to a different trade number supplied alongside a checking order ID', async () => {
+    vi.useFakeTimers()
+    const saved = { ...recoverySnapshotFactory('private-token'), confirmation: 'checking' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    routeState.query = { order_id: '42', out_trade_no: 'another-order' }
+    pollOrderStatus.mockResolvedValue(null)
+    const wrapper = await mountResult()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(pollOrderStatus.mock.calls).toEqual([[42], [42]])
+    expect(verifyOrderPublic).not.toHaveBeenCalled()
+    expect(verifyOrder).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('another-order')
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+  })
+
+  it('rejects a mismatched public response when the owned session becomes unavailable', async () => {
+    vi.useFakeTimers()
+    const saved = { ...recoverySnapshotFactory('private-token'), confirmation: 'checking' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    routeState.query = { order_id: '42', out_trade_no: saved.outTradeNo }
+    pollOrderStatus.mockResolvedValueOnce(orderFactory('PENDING')).mockResolvedValueOnce(null)
+    verifyOrderPublic.mockResolvedValueOnce({ data: { out_trade_no: 'unrelated', status: 'COMPLETED', paid: true } })
+    const wrapper = await mountResult()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(verifyOrderPublic.mock.calls).toEqual([[saved.outTradeNo]])
+    expect(wrapper.text()).not.toContain('unrelated')
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(refreshUser).not.toHaveBeenCalled()
+  })
+
+  it('treats a saved paid flag as a reason to check, never proof of fulfillment or a new payment opportunity', async () => {
+    vi.useFakeTimers()
+    routeState.query = { order_id: '42' }
+    const saved = { ...recoverySnapshotFactory('paid'), confirmation: 'paid' }
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(saved))
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: saved.expiresAt, pay_url: saved.payUrl })
+      .mockResolvedValueOnce(orderFactory('COMPLETED'))
+    const wrapper = await mountResult()
+    expect(wrapper.text()).toContain('payment.result.processingHint')
+    expect(wrapper.text()).not.toContain('billing.payable')
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(refreshUser).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(refreshUser).toHaveBeenCalledOnce()
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+  })
+
+  it.each([42, 88])('applies a QR return lock only to its matching order (%i)', async paymentCheckId => {
+    routeState.query = { order_id: '42' }
+    const original = window.history.state
+    window.history.replaceState({ paymentCheckId, paymentCheck: 'paid' }, '')
+    try {
+      pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('PENDING'), expires_at: '2099-01-01T00:10:00Z',
+        pay_url: 'https://pay.example.com/42' })
+      const wrapper = await mountResult()
+      expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(paymentCheckId !== 42)
+      expect(wrapper.text()).not.toContain('payment.result.success')
+      expect(refreshUser).not.toHaveBeenCalled()
+    } finally { window.history.replaceState(original, '') }
+  })
+
+  it('does not offer a paid expired receipt for a second claim', async () => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('EXPIRED'), payment_type: 'squarespace',
+      payment_claim_mode: 'receipt_otp', paid_at: '2026-04-20T12:01:00Z' })
+    const wrapper = await mountResult()
+    expect(wrapper.text()).toContain('payment.result.paidReview')
+    expect(wrapper.findComponent(SquarespaceReceiptClaim).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('payment.orders.creditedAmount')
+  })
+
+  it('keeps a paid subscription restart under review without claiming subscription success', async () => {
+    routeState.query = { order_id: '42' }
+    pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('FAILED'), order_type: 'subscription',
+      subscription_restart_review: true, paid_at: '2026-04-20T12:01:00Z' })
+    const wrapper = await mountResult()
+    expect(wrapper.text()).toContain('payment.result.paidReview')
+    expect(wrapper.text()).not.toContain('payment.result.failed')
+    expect(wrapper.text()).not.toContain('payment.result.subscriptionSuccess')
+    expect(refreshSubscriptions).not.toHaveBeenCalled()
+    expect(wrapper.getComponent({ name: 'RouterLink' }).props('to')).toEqual({ path: '/support-tickets', query: { order_id: '42' } })
   })
 
   it('keeps lookup available without offering a hosted checkout when payments are disabled', async () => {
@@ -465,8 +718,9 @@ describe('PaymentResultView', () => {
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-fail')
     expect(pollOrderStatus).toHaveBeenCalledWith(77)
     expect(verifyOrderPublic).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
-    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(refreshUser).not.toHaveBeenCalled()
+    expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!).orderId).toBe(42)
   })
 
   it('falls back to public out_trade_no verification when resume_token recovery fails in legacy return flows', async () => {
@@ -488,7 +742,8 @@ describe('PaymentResultView', () => {
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-fail')
     expect(verifyOrderPublic).toHaveBeenCalledWith('legacy-should-not-run')
     expect(pollOrderStatus).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(refreshUser).not.toHaveBeenCalled()
   })
 
   it('ignores a stale global recovery snapshot when legacy return markers do not identify the order', async () => {
@@ -524,7 +779,8 @@ describe('PaymentResultView', () => {
     expect(verifyOrder).toHaveBeenCalledWith('legacy-123')
     expect(verifyOrderPublic).toHaveBeenCalledWith('legacy-123')
     expect(pollOrderStatus).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(refreshUser).not.toHaveBeenCalled()
   })
 
   it('renders the minimal public out_trade_no verification result without payment_type', async () => {
@@ -545,7 +801,8 @@ describe('PaymentResultView', () => {
 
     const wrapper = await mountResult()
 
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(refreshUser).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('legacy-minimal')
     expect(wrapper.text()).not.toContain('payment.orders.paymentMethod')
   })
@@ -609,7 +866,8 @@ describe('PaymentResultView', () => {
     const wrapper = await mountResult()
 
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-88')
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.processing')
+    expect(refreshUser).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('payment.methods.alipay')
     expect(wrapper.text()).not.toContain('payment.methods.alipay_direct')
   })

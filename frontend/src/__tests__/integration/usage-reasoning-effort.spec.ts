@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, ref } from 'vue'
-const actualLocale = ref('en')
+import { defineComponent } from 'vue'
 import { createPinia } from 'pinia'
 
 import UserUsageView from '@/views/user/UsageView.vue'
 import AdminUsageView from '@/views/admin/UsageView.vue'
-import ColumnSettings from '@/components/common/ColumnSettings.vue'
-import UsageTable from '@/components/admin/usage/UsageTable.vue'
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
 
 const {
   userQuery,
@@ -38,7 +37,48 @@ const {
 }))
 
 const messages: Record<string, string> = {
+  'admin.dashboard.timeRange': 'Time range',
+  'admin.dashboard.granularity': 'Granularity',
+  'admin.dashboard.day': 'Day',
+  'admin.dashboard.hour': 'Hour',
+  'admin.users.columnSettings': 'Columns',
+  'admin.usage.group': 'Group',
+  'admin.usage.user': 'User',
+  'admin.usage.account': 'Account',
+  'admin.usage.billingType': 'Billing type',
+  'admin.usage.billingMode': 'Billing mode',
+  'admin.usage.allTypes': 'All types',
+  'admin.usage.allBillingTypes': 'All billing types',
+  'admin.usage.billingTypeBalance': 'Balance',
+  'admin.usage.billingTypeSubscription': 'Subscription',
+  'admin.usage.allBillingModes': 'All billing modes',
+  'admin.usage.billingModeToken': 'Token',
+  'admin.usage.billingModePerRequest': 'Per request',
+  'admin.usage.billingModeImage': 'Image',
+  'admin.usage.allGroups': 'All groups',
+  'admin.usage.allModels': 'All models',
+  'admin.usage.ipAddress': 'IP',
+  'usage.allApiKeys': 'All API Keys',
+  'usage.apiKeyFilter': 'API Key',
+  'usage.model': 'Model',
+  'usage.type': 'Type',
   'usage.reasoningEffort': 'Reasoning Effort',
+  'usage.endpoint': 'Endpoint',
+  'usage.tokens': 'Tokens',
+  'usage.cost': 'Cost',
+  'usage.latency': 'Latency',
+  'usage.time': 'Time',
+  'usage.userAgent': 'User Agent',
+  'usage.ws': 'WS',
+  'usage.stream': 'Stream',
+  'usage.sync': 'Sync',
+  'usage.exporting': 'Exporting',
+  'usage.exportCsv': 'Export CSV',
+  'usage.failedToLoad': 'Failed to load',
+  'usage.noRecords': 'No records',
+  'empty.noData': 'No data',
+  'common.refresh': 'Refresh',
+  'common.reset': 'Reset',
 }
 
 vi.mock('@/api', () => ({
@@ -97,29 +137,18 @@ vi.mock('vue-i18n', async () => {
     ...actual,
     useI18n: () => ({
       t: (key: string) => messages[key] ?? key,
-      locale: actualLocale,
     }),
   }
 })
 
-vi.mock('vue-router', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('vue-router')>()
-  const router = actual.createRouter({ history: actual.createMemoryHistory(), routes: [
-    { path: '/admin/usage', component: { template: '<div />' } },
-    { path: '/usage', component: { template: '<div />' } },
-  ] })
-  return { ...actual, useRoute: () => ({ path: '/admin/usage', query: {} }), useRouter: () => router }
-})
-
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ isAdmin: false, isObserver: false }),
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
 }))
 
 const layoutStub = { template: '<div><slot /></div>' }
 const chartStub = { template: '<div />' }
 const iconStub = { template: '<span />' }
 const adminFiltersStub = defineComponent({
-  emits: ['update:modelValue', 'change', 'refresh', 'reset', 'export', 'cleanup'],
   template: '<div><slot name="after-reset" /></div>',
 })
 
@@ -175,7 +204,6 @@ const adminMappedLog = {
 }
 
 const sharedPageStubs = {
-  Teleport: true,
   AppLayout: layoutStub,
   Pagination: true,
   Select: true,
@@ -188,11 +216,6 @@ const sharedPageStubs = {
   TokenUsageTrend: chartStub,
   IpGeoCell: true,
   EmptyState: true,
-}
-
-async function expandUsageRow(wrapper: ReturnType<typeof mount>) {
-  const toggle = wrapper.get('[data-test="toggle-details"]')
-  if (toggle.attributes('aria-expanded') === 'false') await toggle.trigger('click')
 }
 
 function reasoningCellText(wrapper: ReturnType<typeof mount>): string {
@@ -248,65 +271,45 @@ describe('usage reasoning effort page display', () => {
 
   it('user usage page only shows the requested reasoning effort', async () => {
     const wrapper = mount(UserUsageView, {
-      global: { stubs: { ...sharedPageStubs, RouterLink: true } },
+      global: { stubs: sharedPageStubs },
     })
     await flushPromises()
 
-    await expandUsageRow(wrapper)
     const cell = reasoningCellText(wrapper)
     expect(cell).toContain('Max')
     expect(cell).not.toContain('XHigh')
     expect(cell).not.toContain('↳')
     expect(wrapper.text()).not.toContain('XHigh')
-    expect(wrapper.getComponent(UsageTable).props()).toMatchObject({ cacheRateAudience: 'user', enableTimingDetails: false })
   })
 
-  it('persists reasoning main-row placement while retaining the complete BPS mapping in details', async () => {
-    const storageKey = 'table-columns:admin-usage:v1'
+  it('admin usage page shows BPS requested and forwarded effort by default', async () => {
     const wrapper = mountAdminUsage()
     await flushPromises()
-    expect(wrapper.find('th[data-column-key="reasoning_effort"]').exists()).toBe(false)
-    expect(wrapper.getComponent(UsageTable).props('enableTimingDetails')).toBe(true)
-    await expandUsageRow(wrapper)
-    expect(reasoningCellText(wrapper)).toContain('Max')
-    expect(reasoningCellText(wrapper)).toContain('XHigh')
-    expect(reasoningCellText(wrapper)).toContain('↳')
-    expect(wrapper.text()).toContain('/basispoints/api/responses')
 
-    const settings = wrapper.getComponent(ColumnSettings)
-    await settings.get('button[aria-haspopup="dialog"]').trigger('click')
-    const reasoningToggle = settings.findAll('label').find(label => label.text() === 'Reasoning Effort')!.get('input')
-    expect(reasoningToggle.element).toHaveProperty('checked', false)
-    await reasoningToggle.setValue(true)
+    const cell = reasoningCellText(wrapper)
+    expect(cell).toContain('Max')
+    expect(cell).toContain('XHigh')
+    expect(cell).toContain('↳')
+    expect(wrapper.text()).toContain('/basispoints/api/responses')
+  })
+
+  it('retains a saved hidden reasoning column and allows re-enabling the BPS mapping', async () => {
+    const wrapper = mountAdminUsage()
     await flushPromises()
-    expect(wrapper.find('th[data-column-key="reasoning_effort"]').exists()).toBe(true)
-    expect(wrapper.get('tr.table-row [data-testid="reasoning-effort-cell"]').text()).toContain('XHigh')
-    await reasoningToggle.setValue(false)
+    await wrapper.get('[data-testid="usage-column-settings"]').trigger('click')
+    await wrapper.get('[data-testid="usage-column-toggle-reasoning_effort"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('th[data-column-key="reasoning_effort"]').exists()).toBe(false)
-    expect(adminList).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('.table-detail-row [data-testid="reasoning-effort-cell"]').text()).toContain('XHigh')
-    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({ version: 2, order: [], primary: { reasoning_effort: false } })
+    expect(wrapper.find('[data-testid="reasoning-effort-cell"]').exists()).toBe(false)
     wrapper.unmount()
 
     const reopened = mountAdminUsage()
     await flushPromises()
-    expect(reopened.find('th[data-column-key="reasoning_effort"]').exists()).toBe(false)
     expect(reopened.find('[data-testid="reasoning-effort-cell"]').exists()).toBe(false)
-    await expandUsageRow(reopened)
+    await reopened.get('[data-testid="usage-column-settings"]').trigger('click')
+    await reopened.get('[data-testid="usage-column-toggle-reasoning_effort"]').trigger('click')
+    await flushPromises()
     expect(reasoningCellText(reopened)).toContain('Max')
     expect(reasoningCellText(reopened)).toContain('XHigh')
-    expect(reasoningCellText(reopened)).toContain('↳')
-    const reopenedSettings = reopened.getComponent(ColumnSettings)
-    await reopenedSettings.get('button[aria-haspopup="dialog"]').trigger('click')
-    const reopenedToggle = reopenedSettings.findAll('label').find(label => label.text() === 'Reasoning Effort')!.get('input')
-    expect(reopenedToggle.element).toHaveProperty('checked', false)
-    await reopenedToggle.setValue(true)
-    await flushPromises()
-    expect(reopened.find('th[data-column-key="reasoning_effort"]').exists()).toBe(true)
-    expect(reopened.get('tr.table-row [data-testid="reasoning-effort-cell"]').text()).toContain('XHigh')
-    expect(reopened.text()).toContain('/basispoints/api/responses')
-    expect(JSON.parse(localStorage.getItem(storageKey)!).primary).toEqual({ reasoning_effort: true })
     reopened.unmount()
   })
 
@@ -320,7 +323,6 @@ describe('usage reasoning effort page display', () => {
     const wrapper = mountAdminUsage()
     await flushPromises()
 
-    await expandUsageRow(wrapper)
     const cell = reasoningCellText(wrapper)
     expect(cell).toContain('High')
     expect(cell).not.toContain('↳')

@@ -1,5 +1,4 @@
-// @vitest-environment node
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -10,7 +9,6 @@ import {
   buildCodexQuickConfigToml,
   buildMacLinuxCodexQuickConfigScript,
   buildWindowsCmdCodexQuickConfigScript,
-  type CodexQuickConfigInput,
   encodeUtf8Base64,
   isCodexQuickConfigPlatform,
   normalizeCodexBaseUrl
@@ -66,8 +64,6 @@ function psRunner(codeHome?: string, useCmd = false, environment: NodeJS.Process
     dir,
     configDir,
     run: (script: string) => {
-      // Isolate the production installer's user-scoped environment write.
-      script = script.replace("[Environment]::SetEnvironmentVariable('RITEL_API_KEY', $env:RITEL_API_KEY, 'User')", '')
       if (useCmd) {
         const file = join(dir, '中文 空格 & (setup) !.cmd')
         // Keep the generated bootstrap intact; only suppress its blocking dialog.
@@ -94,122 +90,6 @@ afterEach(() => {
 })
 
 describe('codexQuickConfig', () => {
-  const existingPreferences = `model_provider = "ritel"
-model_context_window = 256000
-
-[model_providers . 'ritel']
-base_url = 'https://old.example.com/v1'
-supports_websockets = false # intentional HTTPS
-request_max_retries = 9
-
-[model_providers.ritel.http_headers]
-custom = "preserve"
-
-[model_providers.other]
-name = "Unrelated"
-supports_websockets = true
-
-[features]
-responses_websockets_v2 = true
-goals = false
-`
-
-  function checkExistingPreferences(run: () => ReturnType<ReturnType<typeof unixRunner>['run']>, configDir: string) {
-    mkdirSync(configDir)
-    const path = join(configDir, 'config.toml')
-    writeFileSync(path, existingPreferences)
-    const result = run()
-    expect(result.status, result.stderr).toBe(0)
-    const config = readFileSync(path, 'utf8')
-    expect(config).toContain('base_url = "https://example.com/v1"')
-    for (const retained of ['model_context_window = 256000', 'supports_websockets = false # intentional HTTPS', 'request_max_retries = 9', 'custom = "preserve"', '[model_providers.other]', 'goals = false']) {
-      expect(config).toContain(retained)
-    }
-    expect(config).not.toContain('responses_websockets_v2')
-    expect(config).not.toMatch(/^http_headers =/m)
-    expect(run().status).toBe(0)
-    expect(readFileSync(path, 'utf8')).toBe(config)
-  }
-
-  it.runIf(nativeUnix)('retains explicit HTTPS and provider settings when the Unix script reruns', () => {
-    const runner = unixRunner()
-    checkExistingPreferences(() => runner.run(buildMacLinuxCodexQuickConfigScript(input)), join(runner.dir, '.codex'))
-  })
-
-  it.runIf(Boolean(powershell))('retains explicit HTTPS and provider settings when the Windows script reruns', () => {
-    const runner = psRunner(undefined, process.platform === 'win32')
-    checkExistingPreferences(() => runner.run(buildWindowsCmdCodexQuickConfigScript(input)), runner.configDir)
-  })
-
-  function checkEffortSwitch(configDir: string, run: (options: CodexQuickConfigInput) => SpawnSyncReturns<string>) {
-    const file = join(configDir, 'config.toml')
-    const automatic = { ...input, model: 'gpt-6.2-astra', modelCatalogUrl: 'https://example.com/v1/models' }
-    const persistent = { ...automatic, model: 'gpt-6.3-astra', reasoningEffort: 'persistent' }
-    mkdirSync(configDir)
-    writeFileSync(file, `model_reasoning_effort = "xhigh"\n${existingPreferences}`)
-    function install(options: CodexQuickConfigInput) {
-      const result = run(options)
-      expect(result.status, result.stderr).toBe(0)
-      const config = readFileSync(file, 'utf8')
-      expect(config).toContain('supports_websockets = false')
-      return config
-    }
-    expect(install(automatic)).toContain('model_reasoning_effort = "xhigh"')
-    const updated = install(persistent)
-    expect(updated).toContain('model = "gpt-6.3-astra"')
-    expect(updated.match(/^model_reasoning_effort = .+$/gm)).toEqual(['model_reasoning_effort = "persistent"'])
-    expect(install(persistent)).toBe(updated)
-    expect(install(automatic)).not.toContain('model_reasoning_effort')
-  }
-
-  it.runIf(nativeUnix)('updates an explicit effort and leaves Persistent on return to Auto on Unix', () => {
-    const runner = unixRunner()
-    checkEffortSwitch(join(runner.dir, '.codex'), options => runner.run(buildMacLinuxCodexQuickConfigScript(options)))
-  }, 30000)
-
-  it.runIf(Boolean(powershell))('updates an explicit effort and leaves Persistent on return to Auto on Windows', () => {
-    const runner = psRunner()
-    checkEffortSwitch(runner.configDir, options => runner.run(buildWindowsCmdCodexQuickConfigScript(options)))
-  }, 30000)
-
-  function checkCatalogSwitch(configDir: string, run: (options: CodexQuickConfigInput) => SpawnSyncReturns<string>) {
-    const file = join(configDir, 'config.toml')
-    const remote = { ...input, modelCatalogUrl: 'https://example.com/v1/models' }
-    const changedSite = { ...input, baseUrl: 'https://new.example.com' }
-    const otherCatalog = 'model_catalog_url = "https://other.example.com/catalog"'
-    mkdirSync(configDir)
-    writeFileSync(file, existingPreferences.replace('name = "Unrelated"', `name = "Unrelated"\n${otherCatalog}`))
-    function install(options: CodexQuickConfigInput) {
-      const result = run(options)
-      expect(result.status, result.stderr).toBe(0)
-      const config = readFileSync(file, 'utf8')
-      expect(config).toContain(otherCatalog)
-      expect(config).toContain('request_max_retries = 9')
-      expect(config).toContain('api_key_model_discovery = true')
-      expect(config).toContain('goals = false')
-      return config
-    }
-    expect(install(remote)).toContain(remote.modelCatalogUrl)
-    const local = install({ ...changedSite, modelCatalogContent: '{"models":[]}' })
-    expect(local).toContain('model_catalog_json = ')
-    expect(local).not.toContain(remote.modelCatalogUrl)
-    expect(install(remote)).not.toContain('model_catalog_json')
-    const disabled = install(changedSite)
-    expect(disabled).toContain('base_url = "https://new.example.com/v1"')
-    expect(disabled).not.toContain(remote.modelCatalogUrl)
-    expect(install(changedSite)).toBe(disabled)
-  }
-
-  it.runIf(nativeUnix)('removes the previous Ritel catalog when switching to local or no catalog on Unix', () => {
-    const runner = unixRunner()
-    checkCatalogSwitch(join(runner.dir, '.codex'), options => runner.run(buildMacLinuxCodexQuickConfigScript(options)))
-  }, 30000)
-
-  it.runIf(Boolean(powershell))('removes the previous Ritel catalog when switching to local or no catalog on Windows', () => {
-    const runner = psRunner()
-    checkCatalogSwitch(runner.configDir, options => runner.run(buildWindowsCmdCodexQuickConfigScript(options)))
-  }, 30000)
-
   it('only accepts platforms served through a Codex-compatible API', () => {
     expect(isCodexQuickConfigPlatform('openai')).toBe(true)
     expect(isCodexQuickConfigPlatform('composite')).toBe(true)
@@ -220,35 +100,29 @@ goals = false
   it('normalizes the API base and escapes TOML values', () => {
     expect(normalizeCodexBaseUrl(' https://example.com/// ')).toBe('https://example.com/v1')
     expect(normalizeCodexBaseUrl('https://example.com/v1')).toBe('https://example.com/v1')
-    expect(normalizeCodexBaseUrl('  ')).toBe('')
-    expect(normalizeCodexBaseUrl('///')).toBe('')
 
     const config = buildCodexQuickConfigToml({
       apiKey: 'sk-quick-"test"',
       baseUrl: 'https://example.com',
       platform: 'openai'
     })
-    expect(config).toContain('env_key = "RITEL_API_KEY"')
-    expect(config).not.toContain('experimental_bearer_token')
+    expect(config).toContain('experimental_bearer_token = "sk-quick-\\"test\\""')
     expect(config).toContain('base_url = "https://example.com/v1"')
     expect(config).not.toContain('model_catalog_json')
   })
 
   it('requests Fast at the TOML root only for OpenAI quick setup', () => {
-    const config = buildCodexQuickConfigToml({ ...input, siteName: 'Ambi-Sub' })
-    expect(config).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
+    const config = buildCodexQuickConfigToml(input)
     expect(config.split('\n[')[0]).toContain('service_tier = "fast"')
     expect(config.match(/^service_tier = /gm)).toHaveLength(1)
     for (const platform of ['anthropic', 'grok', 'composite'] as const) {
-      const routed = buildCodexQuickConfigToml({ ...input, platform, siteName: 'Ambi-Sub' })
+      const routed = buildCodexQuickConfigToml({ ...input, platform })
       expect(routed).not.toContain('service_tier')
-      expect(routed).toContain('disable_response_storage = true')
-      expect(routed).toContain('supports_websockets = false')
-      expect(routed).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
+      expect(routed).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged) =/m)
     }
   })
 
-  it('writes the current Ritel OpenAI defaults and remote catalog flag in both scripts', () => {
+  it('writes the current OpenAI defaults and remote catalog in both scripts', () => {
     const options = {
       ...input,
       siteName: ' 示例 "站" ',
@@ -259,19 +133,27 @@ goals = false
     for (const payload of [unixPayload, windowsPayload]) {
       expect(payload).toBeDefined()
       const config = decodeBase64Utf8(payload!)
-      expect(config).toMatch(/^model = "gpt-5\.5"$/m)
-      expect(config).toMatch(/^review_model = "gpt-5\.5"$/m)
-      expect(config).toContain('[model_providers.ritel]\nname = "Ritel.SI API"')
-      expect(config).toContain('base_url = "https://example.com/v1"\nmodel_catalog_url = "https://example.com/v1/models"\nwire_api = "responses"')
-      expect(config).toContain('env_key = "RITEL_API_KEY"')
-      expect(config).toContain('supports_websockets = true')
-      expect(config).not.toContain('responses_websockets_v2')
-      expect(config).toContain('[features]\napi_key_model_discovery = true\ngoals = true')
+      expect(config).toMatch(/^model = "gpt-6-astra"$/m)
+      expect(config).toMatch(/^review_model = "gpt-6-astra"$/m)
+      expect(config).toContain('[model_providers.OpenAI]\nname = "示例 \\"站\\""')
+      expect(config).toContain('base_url = "https://example.com/v1"\nmodel_catalog_url = "https://example.com/v1/models"')
+      expect(config).toContain('[features]\napi_key_model_discovery = true')
+      expect(config).not.toMatch(/^(disable_response_storage|network_access|windows_wsl_setup_acknowledged|model_catalog_json) =/m)
+    }
+  })
+
+  it('uses the site name for every provider table', () => {
+    for (const platform of ['openai', 'composite', 'anthropic'] as const) {
+      const config = buildCodexQuickConfigToml({
+        ...input,
+        platform,
+        siteName: 'Ambi-Sub'
+      })
+      expect(config).toContain('name = "Ambi-Sub"')
     }
   })
 
   it('embeds model catalog data only when requested', () => {
-    expect(() => buildCodexQuickConfigToml({ ...input, modelCatalogUrl: 'https://other.example/v1/models' })).toThrow(/same origin/)
     const catalog = '{"models":[{"slug":"gpt-test"}]}'
     const config = buildCodexQuickConfigToml({
       apiKey: 'sk-catalog',
@@ -282,7 +164,7 @@ goals = false
     })
     expect(config).toContain('model_catalog_json = "~/.codex/codex-models.json"')
     expect(config).not.toContain('model_catalog_url')
-    expect(config).toMatch(/^model = "gpt-5\.5"$/m)
+    expect(config).toMatch(/^model = "gpt-test"$/m)
 
     const script = buildMacLinuxCodexQuickConfigScript({
       apiKey: 'sk-catalog',
@@ -320,8 +202,9 @@ goals = false
 
     const payload = windowsScript.match(/\$configPayload = @\(\s*'([^']+)'/)?.[1]
     expect(payload).toBeDefined()
-    expect(decodeBase64Utf8(payload!)).toContain('env_key = "RITEL_API_KEY"')
+    expect(decodeBase64Utf8(payload!)).toContain('experimental_bearer_token')
     expect(decodeBase64Utf8(payload!).split('\n[')[0]).toContain('service_tier = "fast"')
+    expect(encodeUtf8Base64('中文')).not.toBe('')
   })
 
   it('parses the generated CMD bootstrap with tree-sitter-batch', async () => {
@@ -342,6 +225,11 @@ goals = false
     expect(invalidTree).not.toBeNull()
     expect(invalidTree!.rootNode.hasError).toBe(true)
     invalidTree!.delete()
+  })
+
+  it('escapes all TOML control characters', () => {
+    const config = buildCodexQuickConfigToml({ ...input, apiKey: 'sk-\t\n\r\x00\x7f' })
+    expect(config).toContain('experimental_bearer_token = "sk-\\u0009\\u000a\\u000d\\u0000\\u007f"')
   })
 
   it('keeps large Windows payloads out of CMD commands and environment variables', () => {
@@ -371,16 +259,11 @@ goals = false
     expect(runner.run(script).status).toBe(0)
     const config = readFileSync(join(configDir, 'config.toml'), 'utf8')
     expect(config).toContain(`model_catalog_json = "${realpathSync(configDir)}/codex-models.json"`)
-    expect(config).toContain('env_key = "RITEL_API_KEY"')
-    expect(config).not.toContain('experimental_bearer_token')
+    expect(config).toContain('experimental_bearer_token = "sk-secret-value"')
     expect(config.split('\n[')[0]).toContain('service_tier = "fast"')
     expect(readFileSync(join(configDir, 'codex-models.json'), 'utf8')).toBe(catalog)
     expect(statSync(join(configDir, 'config.toml')).mode & 0o777).toBe(0o600)
-    expect(readdirSync(configDir).sort()).toEqual(['codex-models.json', 'config.toml', 'ritel-api-key', 'ritel-env.sh'])
-    expect(readFileSync(join(configDir, 'ritel-api-key'), 'utf8')).toBe(input.apiKey)
-    expect(statSync(join(configDir, 'ritel-api-key')).mode & 0o777).toBe(0o600)
-    const loaded = spawnSync('/bin/bash', ['-c', '. "$HOME/.bashrc"; printf %s "$RITEL_API_KEY"'], { env: { HOME: runner.dir }, encoding: 'utf8' })
-    expect(loaded.stdout).toBe(input.apiKey)
+    expect(readdirSync(configDir).sort()).toEqual(['codex-models.json', 'config.toml'])
     expect(runner.run(buildMacLinuxCodexQuickConfigScript(input)).status).toBe(0)
     expect(readFileSync(join(configDir, 'config.toml'), 'utf8')).not.toContain('model_catalog_json')
   })
@@ -459,8 +342,7 @@ goals = false
     writeFileSync(join(runner.bin, 'base64'), '#!/bin/bash\nif [ "$1" != "-D" ]; then exit 1; fi\nexec /usr/bin/base64 -d\n', { mode: 0o755 })
     const result = runner.run(buildMacLinuxCodexQuickConfigScript(input))
     expect(result.status, result.stderr).toBe(0)
-    expect(readFileSync(join(runner.dir, '.codex/config.toml'), 'utf8')).toContain('env_key = "RITEL_API_KEY"')
-    expect(readFileSync(join(runner.dir, '.codex/ritel-api-key'), 'utf8')).toBe(input.apiKey)
+    expect(readFileSync(join(runner.dir, '.codex/config.toml'), 'utf8')).toContain('sk-secret-value')
   })
 
   it.runIf(nativeUnix)('reports a missing decoder without replacing the old config', () => {
@@ -494,7 +376,7 @@ goals = false
   it.runIf(process.platform === 'win32')('runs the downloaded CMD against existing config and catalog files', () => {
     const runner = psRunner(undefined, true)
     mkdirSync(runner.configDir, { recursive: true })
-    writeFileSync(join(runner.configDir, 'config.toml'), 'model = "old"\n')
+    writeFileSync(join(runner.configDir, 'config.toml'), 'original config')
     writeFileSync(join(runner.configDir, 'codex-models.json'), '{"models":[]}')
     const catalog = JSON.stringify({ models: Array.from({ length: 2000 }, (_, i) => ({ slug: `中文-${i}` })) })
     const script = buildWindowsCmdCodexQuickConfigScript({ ...input, modelCatalogContent: catalog })
@@ -502,7 +384,7 @@ goals = false
       const result = runner.run(script)
       expect(result.error).toBeUndefined()
       expect(result.status, result.stdout + result.stderr).toBe(0)
-      expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('env_key = "RITEL_API_KEY"')
+      expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('experimental_bearer_token = "sk-secret-value"')
       expect(readFileSync(join(runner.configDir, 'codex-models.json'), 'utf8')).toBe(catalog)
       expect(readdirSync(runner.configDir).sort()).toEqual(['codex-models.json', 'config.toml'])
     }
@@ -513,7 +395,7 @@ goals = false
     const result = runner.run(buildWindowsCmdCodexQuickConfigScript(input))
     expect(result.error).toBeUndefined()
     expect(result.status, result.stdout + result.stderr).toBe(0)
-    expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('env_key = "RITEL_API_KEY"')
+    expect(readFileSync(join(runner.configDir, 'config.toml'), 'utf8')).toContain('experimental_bearer_token = "sk-secret-value"')
     expect(readdirSync(runner.configDir)).toEqual(['config.toml'])
   }, 30000)
 

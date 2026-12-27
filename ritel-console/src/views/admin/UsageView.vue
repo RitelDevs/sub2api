@@ -1,0 +1,888 @@
+<template>
+  <AppLayout :title="pageCopy[usagePage]">
+    <div class="open-page usage-page">
+      <ConsoleObjectLinks v-if="!props.observerMode && filters.user_id === objectQueryId(route.query.user_id) && objectQueryId(route.query.user_id)" kind="user" :id="objectQueryId(route.query.user_id)!" context />
+      <ConsoleObjectLinks v-if="!props.observerMode && filters.account_id === objectQueryId(route.query.account_id) && objectQueryId(route.query.account_id)" kind="account" :id="objectQueryId(route.query.account_id)!" context />
+      <div class="usage-page-bar">
+        <nav class="tabs usage-page-links" :aria-label="pageCopy.navigation">
+          <a v-for="page in (['analysis', 'records'] as const)" :key="page" :href="pageLink(page)" class="tab" :class="{ 'tab-active': usagePage === page }"
+            :aria-current="usagePage === page ? 'page' : undefined" @click.prevent="switchPage(page)">{{ pageCopy[page] }}</a>
+        </nav>
+        <div v-if="usagePage === 'records' || detailTabs.length > 1" class="usage-view-tabs" role="group" :aria-label="pageCopy[usagePage]">
+          <button v-for="tab in detailTabs" :key="tab.key" type="button" data-testid="usage-detail-tab" class="chip" :data-on="activeTab === tab.key" :aria-pressed="activeTab === tab.key" @click="switchTab(tab.key)">{{ tab.label }}</button>
+        </div>
+        <div ref="tableToolbarTarget" class="usage-sort" />
+      </div>
+      <UsageFilters v-model="filters" ref="usageFiltersRef" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" :show-record-actions="usagePage === 'records'" :mode="activeTab === 'analysis' ? 'usage' : activeTab" data-testid="admin-usage-filters" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
+        <template #before-filters>
+          <div class="usage-time-filter">
+            <DateRangePicker data-field-role="filter" :aria-label="t('admin.dashboard.timeRange')" enable-time :rolling24-hours="!props.observerMode" :preset="selectedPreset"
+              v-model:start-date="startDate"
+              v-model:end-date="endDate"
+              @change="onDateRangeChange"
+            />
+          </div>
+          <div v-if="usagePage === 'analysis' && activeTab === 'analysis'" class="usage-granularity-filter">
+            <Select v-model="granularity" :options="granularityOptions" :aria-label="t('admin.dashboard.granularity')" @change="onGranularityChange" />
+          </div>
+        </template>
+        <template #after-reset>
+          <ColumnSettings
+            v-if="usagePage === 'records' && (activeTab === 'usage' || activeTab === 'errors')"
+            :columns="activeTab === 'errors' ? errOrderedColumns : orderedColumns"
+            :hidden-columns="activeTab === 'errors' ? errHiddenColumns : hiddenColumns"
+            :required-columns="activeTab === 'errors' ? ERR_ALWAYS_VISIBLE : ALWAYS_VISIBLE"
+            @toggle="toggleCurrentColumn"
+            @reorder="setCurrentColumnOrder"
+            @reset="resetCurrentColumns"
+          />
+        </template>
+      </UsageFilters>
+      <template v-if="usagePage === 'analysis' && activeTab === 'analysis'">
+        <div v-if="analyticsErrors.size" role="alert" class="usage-read-status">
+          <span>{{ pageCopy.failed }}</span>
+          <button type="button" class="btn btn-secondary" @click="retryAnalytics">{{ t('common.retry') }}</button>
+        </div>
+        <p v-if="endpointStatsLoading" role="status" class="usage-totals-loading skeleton"><span class="sr-only">{{ pageCopy.loading }}</span></p>
+        <UsageStatsCards show-rate :rate-window="usageStatsWindow" :notice-user-id="props.observerMode ? undefined : authStore.user?.id" v-else-if="usageStats" :stats="usageStats" />
+      </template>
+      <div v-if="usagePage === 'analysis' && activeTab === 'analysis'" class="usage-charts">
+        <TokenUsageTrend
+          class="usage-chart-wide"
+          :trend-data="trendData"
+          :loading="chartsLoading"
+          show-rate
+          :rate-context="trendRateContext"
+          :notice-user-id="props.observerMode ? undefined : authStore.user?.id"
+        />
+        <ModelDistributionChart
+          class="usage-chart-wide"
+          v-model:source="modelDistributionSource"
+          v-model:metric="modelDistributionMetric"
+          :model-stats="requestedModelStats"
+          :collapsed-rows="6"
+          :upstream-model-stats="modelStats.upstream"
+          :mapping-model-stats="modelStats.mapping"
+          :loading="modelStatsLoading"
+          :show-source-toggle="true"
+          :show-metric-toggle="true"
+          :start-date="startDate"
+          :end-date="endDate"
+          :filters="breakdownFilters"
+          :enable-breakdown="!props.observerMode && !filters.platform"
+        />
+        <GroupDistributionChart
+          v-model:metric="groupDistributionMetric"
+          :group-stats="groupStats"
+          :loading="chartsLoading"
+          :show-metric-toggle="true"
+          :start-date="startDate"
+          :end-date="endDate"
+          :filters="breakdownFilters"
+          :enable-breakdown="!props.observerMode && !filters.platform"
+        />
+        <EndpointDistributionChart
+          v-model:source="endpointDistributionSource"
+          v-model:metric="endpointDistributionMetric"
+          :endpoint-stats="inboundEndpointStats"
+          :upstream-endpoint-stats="upstreamEndpointStats"
+          :endpoint-path-stats="endpointPathStats"
+          :loading="endpointStatsLoading"
+          :show-source-toggle="true"
+          :show-metric-toggle="true"
+          :title="t('usage.endpointDistribution')"
+          :start-date="startDate"
+          :end-date="endDate"
+          :filters="breakdownFilters"
+          :enable-breakdown="!props.observerMode && !filters.platform"
+        />
+      </div>
+      <div v-if="usagePage === 'records' || activeTab === 'ranking'" class="min-w-0">
+        <div v-if="activeTab === 'usage'" class="min-w-0">
+          <UsageTable
+            enable-timing-details
+            :toolbar-target="activeTab === 'usage' ? tableToolbarTarget : null"
+            :notice-user-id="props.observerMode ? undefined : authStore.user?.id"
+            flat
+            :data="usageLogs"
+            :loading="loading"
+            :error="logList.error.value"
+            :columns="visibleColumns"
+            @column-reorder="setColumnOrder"
+            :server-side-sort="true"
+            :default-sort-key="sortState.sort_by"
+            :default-sort-order="sortState.sort_order"
+            :cache-rate-audience="props.observerMode ? 'user' : 'admin'"
+            @sort="handleSort"
+            @userClick="handleUserClick"
+            @ipGeoBatchFailed="handleIpGeoBatchFailed"
+          />
+          <InfiniteListSentinel :loading="logList.loading.value || logList.loadingMore.value" :error="logList.error.value" :has-more="logList.hasMore.value" @load-more="logList.loadMore" @retry="logList.retry" />
+        </div>
+        <div v-if="activeTab === 'errors'" class="min-w-0">
+          <ErrorRequestInsights v-if="!props.observerMode" :data="errInsights" :loading="errLoading" :failed="Boolean(errorList.error.value)" />
+          <div v-if="errInsights?.balance_mode && !errLoading" class="usage-hidden-note">
+            <span>{{ t(errInsights.balance_mode === 'hide' ? 'errorInsights.hiddenHint' : 'errorInsights.collapsedHint') }}</span>
+            <button type="button" class="btn btn-sm btn-ghost" @click="showBalanceErrors">{{ t('errorInsights.show403') }}</button>
+          </div>
+          <OpsErrorLogTable
+            :toolbar-target="activeTab === 'errors' ? tableToolbarTarget : null"
+            flat
+            :rows="errRows" :total="errTotal" :loading="errLoading"
+            :loading-more="errorList.loadingMore.value" :error="errorList.error.value" :has-more="errorList.hasMore.value"
+            :visible-column-keys="errVisibleColumnKeys"
+            :primary-column-keys="errPrimaryColumnKeys"
+            @column-reorder="setErrColumnOrder"
+            :user-clickable="!props.observerMode"
+            @userClick="handleUserClick"
+            @openErrorDetail="openError"
+            @sort="onErrSort"
+            @load-more="errorList.loadMore"
+            @retry="errorList.retry"
+            @ipGeoBatchFailed="handleIpGeoBatchFailed" />
+        </div>
+        <UsageConnections
+          v-if="!props.observerMode && activeTab === 'connections'"
+          :filters="connectionFilters"
+          :refresh-key="connectionRefreshKey"
+        />
+        <LatencyObservabilityPanel
+          v-if="!props.observerMode && activeTab === 'latency'"
+          flat
+          hide-title
+          :start-date="filters.start_date || startDate"
+          :end-date="filters.end_date || endDate"
+          :model="filters.model"
+          :user-id="filters.user_id"
+          :api-key-id="filters.api_key_id"
+          :account-id="filters.account_id"
+          :group-id="filters.group_id"
+          :refresh-token="connectionRefreshKey"
+        />
+        <!-- 懒挂载：首次切到该 tab 才请求排行数据，之后随筛选自动刷新 -->
+        <div v-if="!props.observerMode && usagePage === 'analysis' && activeTab === 'ranking'" class="min-w-0">
+          <UserTokenRanking
+            :refresh-key="connectionRefreshKey"
+            :start-date="startDate"
+            :end-date="endDate"
+            :filters="breakdownFilters"
+            :model="filters.model"
+            @select-user="handleRankingSelectUser"
+          />
+        </div>
+      </div>
+      <OpsErrorDetailModal v-model:show="showErrorModal" :error-id="selectedErrorId" :error-type="'request'" />
+    </div>
+  </AppLayout>
+  <UsageExportProgress :show="exportProgress.show" :progress="exportProgress.progress" :current="exportProgress.current" :total="exportProgress.total" :estimated-time="exportProgress.estimatedTime" @cancel="cancelExport" />
+  <UsageCleanupDialog
+    v-if="!props.observerMode && cleanupUsesCalendarDates"
+    :show="cleanupDialogVisible"
+    :model-options="modelNameOptions"
+    :filters="filters"
+    :start-date="startDate"
+    :end-date="endDate"
+    @close="cleanupDialogVisible = false"
+  />
+  <!-- Balance history modal triggered from usage table user click -->
+  <UserBalanceHistoryModal
+    v-if="!props.observerMode"
+    :show="showBalanceHistoryModal"
+    :user="balanceHistoryUser"
+    :hide-actions="true"
+    @close="showBalanceHistoryModal = false; balanceHistoryUser = null"
+  />
+</template>
+
+<script setup lang="ts">
+import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
+import { consoleUiMessages } from '@/i18n/consoleCopy'
+
+import { getLast24HourRange, getDatePresetRange, getGranularityForRange, parseDateBoundary } from '@/utils/dateRange'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, provide } from 'vue'
+import { observerUsageAPI } from '@/api/observerUsage'
+import { observerUsageContext } from '@/components/admin/usage/observerUsageContext'
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
+import { saveAs } from 'file-saver'
+import { useRoute, useRouter } from 'vue-router'
+import { parseAdminUsageLocation, adminUsageLocationQuery, type UsagePage, type UsageDetailTab } from './adminUsageLocation'
+import { objectQueryId } from './objectContext'
+import ConsoleObjectLinks from '@/components/admin/ConsoleObjectLinks.vue'
+import { useAppStore } from '@/stores/app'; import { adminAPI } from '@/api/admin'; import { adminUsageAPI } from '@/api/admin/usage'
+import { useTableColumns } from '@/composables/useTableColumns'
+import { useUsageSections } from '@/composables/useUsageSections'
+import ColumnSettings from '@/components/common/ColumnSettings.vue'
+import { formatReasoningEffort } from '@/utils/format'
+import { formatUsageCacheRate, showUsageCacheRate } from '@/utils/usageCacheRate'
+import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
+import { resolveUsageStatsWindow, type UsageRateWindow, type UsageTrendRateContext } from '@/utils/usageRate'
+import AppLayout from '@/components/layout/AppLayout.vue'; import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'; import { useInfiniteList } from '@/composables/useInfiniteList'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
+import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
+import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
+import UsageConnections from '@/components/admin/usage/UsageConnections.vue'
+import LatencyObservabilityPanel from '@/components/admin/usage/LatencyObservabilityPanel.vue'
+import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
+import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
+import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal.vue'
+import ErrorRequestInsights from '@/components/admin/usage/ErrorRequestInsights.vue'
+import OpsErrorLogTable from '@/views/admin/ops/components/OpsErrorLogTable.vue'
+import OpsErrorDetailModal from '@/views/admin/ops/components/OpsErrorDetailModal.vue'
+import { listErrorLogs } from '@/api/admin/ops'
+import type { OpsErrorLog, OpsErrorInsights, OpsErrorListQueryParams } from '@/api/admin/ops'
+import { readOpsErrorReportLink } from './ops/utils/opsErrorReportLink'
+import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
+import { browserTimezone } from '@/utils/consoleDisplay'
+import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
+
+const props = withDefaults(defineProps<{ observerMode?: boolean }>(), { observerMode: false })
+provide(observerUsageContext, props.observerMode)
+const { t, locale } = useI18n()
+const appStore = useAppStore()
+const authStore = useAuthStore()
+type DistributionMetric = 'tokens' | 'actual_cost'
+type EndpointSource = 'inbound' | 'upstream' | 'path'
+type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
+const route = useRoute()
+const router = useRouter()
+const usagePage = ref<UsagePage>('records')
+const pageCopy = computed(() => consoleUiMessages(locale?.value ?? 'en').adminUsage)
+const tableToolbarTarget = ref<HTMLElement | null>(null)
+const usageStats = ref<AdminUsageStatsResponse | null>(null); const exporting = ref(false)
+const usageStatsWindow = ref<UsageRateWindow | null>(null)
+const trendData = ref<TrendDataPoint[]>([])
+const trendRateContext = ref<UsageTrendRateContext | null>(null)
+const modelStats = reactive<Record<ModelDistributionSource, ModelStat[]>>({ requested: [], upstream: [], mapping: [] })
+const requestedModelStats = computed(() => modelStats.requested)
+const loadedModelSources = new Set<ModelDistributionSource>()
+const groupStats = ref<GroupStat[]>([])
+const { analyticsRequests, analyticsErrors, loadSection, cancelSection, cancelSections } = useUsageSections<'stats' | 'trend' | 'models' | 'groups'>()
+const chartsLoading = computed(() => analyticsRequests.has('trend'))
+const modelStatsLoading = computed(() => analyticsRequests.has('models'))
+const endpointStatsLoading = computed(() => analyticsRequests.has('stats'))
+const granularity = ref<'day' | 'hour'>('hour')
+const modelDistributionMetric = ref<DistributionMetric>('tokens')
+const modelDistributionSource = ref<ModelDistributionSource>('requested')
+const groupDistributionMetric = ref<DistributionMetric>('tokens')
+const endpointDistributionMetric = ref<DistributionMetric>('tokens')
+const endpointDistributionSource = ref<EndpointSource>('inbound')
+const inboundEndpointStats = computed(() => usageStats.value?.endpoints ?? [])
+const upstreamEndpointStats = computed(() => usageStats.value?.upstream_endpoints ?? [])
+const endpointPathStats = computed(() => usageStats.value?.endpoint_paths ?? [])
+let exportAbortController: AbortController | null = null
+const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, estimatedTime: '' })
+const cleanupDialogVisible = ref(false)
+// Balance history modal state
+const showBalanceHistoryModal = ref(false)
+const balanceHistoryUser = ref<AdminUser | null>(null)
+
+const usageScope = computed(() => {
+  const { error_phase: _phase, error_category: _category, status_code: _status, ...scope } = filters.value
+  return scope
+})
+const breakdownFilters = computed(() =>
+  Object.fromEntries(Object.entries(usageScope.value).filter(([, value]) => value != null && value !== ''))
+)
+const analyticsParams = computed(() => {
+  const scope = usageScope.value
+  const stream = scope.request_type ? requestTypeToLegacyStream(scope.request_type) : scope.stream
+  return {
+    ...scope,
+    start_date: scope.start_date || startDate.value,
+    end_date: scope.end_date || endDate.value,
+    stream: stream ?? undefined,
+  }
+})
+
+const modelNameOptions = computed(() =>
+  Array.from(new Set([...requestedModelStats.value.map(m => m.model), ...usageLogs.value.map(row => row.model), filters.value.model].filter((model): model is string => !!model))).sort()
+)
+
+const handleUserClick = async (userId: number) => {
+  if (props.observerMode) return
+  try {
+    const user = await adminAPI.users.getById(userId, true)
+    balanceHistoryUser.value = user
+    showBalanceHistoryModal.value = true
+  } catch {
+    appStore.showError(t('admin.usage.failedToLoadUser'))
+  }
+}
+
+// Drill down from the per-user token ranking: scope the whole usage view to
+// that user and jump to the usage-detail tab so the drill-down is visible.
+const handleRankingSelectUser = (userId: number, email: string) => {
+  if (props.observerMode) return
+  filters.value = { ...filters.value, user_id: userId }
+  usageFiltersRef.value?.setUserKeyword?.(email || '')
+  usagePage.value = 'records'
+  activeTab.value = 'usage'
+  applyFilters()
+}
+
+const granularityOptions = computed(() => [{ value: 'day', label: t('admin.dashboard.day') }, { value: 'hour', label: t('admin.dashboard.hour') }])
+// Use local timezone to avoid UTC timezone issues
+const getLast24HoursRangeDates = () => {
+  if (props.observerMode) return getLast24HourRange()
+  const end = new Date()
+  return { start: new Date(end.getTime() - 86_400_000).toISOString(), end: end.toISOString() }
+}
+const selectedPreset = ref<string | null>('last24Hours')
+const defaultRange = getLast24HoursRangeDates()
+const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
+const cleanupUsesCalendarDates = computed(() =>
+  /^\d{4}-\d{2}-\d{2}$/.test(startDate.value) && /^\d{4}-\d{2}-\d{2}$/.test(endDate.value)
+)
+const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
+const logList = useInfiniteList<AdminUsageLog>({
+  keyOf: row => row.id, pageSize: 50,
+  fetchPage: (page, signal) => (props.observerMode ? observerUsageAPI.list : adminAPI.usage.list)(
+    buildUsageListParams(page, 50, !props.observerMode && !!filters.value.platform), { signal }),
+})
+const { items: usageLogs, loading } = logList
+const sortState = reactive({
+  sort_by: 'created_at',
+  sort_order: 'desc' as 'asc' | 'desc'
+})
+
+const reportLinkFilters = ref<OpsErrorListQueryParams>({})
+const applyRouteQueryFilters = () => {
+  const report = props.observerMode ? null : readOpsErrorReportLink(route.query)
+  reportLinkFilters.value = report ?? {}
+  const state = parseAdminUsageLocation(route.query, defaultRange, props.observerMode)
+  usagePage.value = state.page
+  activeTab.value = state.tab === 'errors' && !canViewErrors.value ? 'usage' : state.tab
+  startDate.value = state.start
+  endDate.value = state.end
+  selectedPreset.value = state.preset
+  filters.value = state.filters
+  granularity.value = state.granularity ?? getGranularityForRange(state.start, state.end)
+  sortState.sort_by = state.sortBy
+  sortState.sort_order = state.sortOrder
+  if (activeTab.value === 'errors') {
+    errSortBy.value = state.sortBy
+    errSortOrder.value = state.sortOrder
+  }
+}
+let pendingQuery = ''
+const locationQuery = (page = usagePage.value, tab = activeTab.value) => adminUsageLocationQuery({
+  page, tab, filters: filters.value, start: startDate.value, end: endDate.value, preset: selectedPreset.value,
+  granularity: granularity.value,
+  sortBy: activeTab.value === 'errors' ? errSortBy.value : sortState.sort_by,
+  sortOrder: activeTab.value === 'errors' ? errSortOrder.value : sortState.sort_order,
+}, route.query)
+const pageLink = (page: UsagePage) => router.resolve({ path: route.path, query: locationQuery(page, page === 'analysis' ? 'analysis' : 'usage') }).href
+const syncLocation = () => {
+  const query = locationQuery()
+  pendingQuery = JSON.stringify(router.resolve({ path: route.path, query }).query)
+  void router.push({ path: route.path, query })
+}
+const switchPage = (page: UsagePage) => {
+  if (usagePage.value === page) return
+  usagePage.value = page
+  activeTab.value = page === 'analysis' ? 'analysis' : 'usage'
+  invalidateActiveRequests()
+  syncLocation()
+  reloadActiveView()
+}
+const onGranularityChange = () => { syncLocation(); if (usagePage.value === 'analysis') void loadChartData() }
+
+const loadRouteUserFilterLabel = async () => {
+  if (props.observerMode) return
+  const requestedUserId = filters.value.user_id
+  if (!requestedUserId) return
+  const userSearchRevision = usageFiltersRef.value?.getUserSearchRevision?.()
+
+  const routeUserFilterIsCurrent = () => (
+    filters.value.user_id === requestedUserId
+    && usageFiltersRef.value?.getUserSearchRevision?.() === userSearchRevision
+  )
+
+  try {
+    const user = await adminAPI.users.getById(requestedUserId, true)
+    if (!routeUserFilterIsCurrent()) return
+    usageFiltersRef.value?.setUserKeyword?.(user.email || String(requestedUserId))
+  } catch {
+    if (!routeUserFilterIsCurrent()) return
+    usageFiltersRef.value?.setUserKeyword?.(String(requestedUserId))
+  }
+}
+
+const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
+  selectedPreset.value = range.preset
+  startDate.value = range.startDate
+  endDate.value = range.endDate
+  filters.value = {
+    ...filters.value,
+    start_date: range.startDate,
+    end_date: range.endDate
+  }
+  granularity.value = getGranularityForRange(range.startDate, range.endDate)
+  applyFilters()
+}
+
+// Refresh a rolling range once per action so every read shares exactly [now-24h, now).
+// Pagination, sorting and export keep the applied snapshot stable.
+const refreshRollingRange = () => {
+  if (props.observerMode || selectedPreset.value !== 'last24Hours') return
+  const range = getLast24HoursRangeDates()
+  startDate.value = range.start
+  endDate.value = range.end
+  filters.value = { ...filters.value, start_date: range.start, end_date: range.end }
+}
+
+const buildUsageListParams = (
+  page: number,
+  pageSize: number,
+  exactTotal: boolean
+): AdminUsageQueryParams => {
+  const requestType = filters.value.request_type
+  const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
+  return {
+    page,
+    page_size: pageSize,
+    exact_total: exactTotal,
+    ...filters.value,
+    stream: legacyStream === null ? undefined : legacyStream,
+    sort_by: sortState.sort_by,
+    sort_order: sortState.sort_order
+  }
+}
+
+const loadLogs = () => logList.reset()
+// Shared server reads inherit the first caller's context. Detach this view on
+// cancellation, but only stop the transport for independent reads.
+const loadStats = (force = false) => {
+  usageStats.value = null
+  // Pin endpoint-specific defaults so the request and RPM/TPM share one range.
+  const rateWindow = resolveUsageStatsWindow(
+    { start: filters.value.start_date, end: filters.value.end_date, now: Date.now() },
+    props.observerMode ? 'observer' : 'admin'
+  )
+  const getStats = props.observerMode ? observerUsageAPI.getStats : adminAPI.usage.getStats
+  const params = { ...analyticsParams.value, start_date: rateWindow.start, end_date: rateWindow.end }
+  return loadSection('stats', signal => force ? getStats({ ...params, nocache: 1 }, { signal }) : getStats(params), stats => {
+    usageStats.value = stats
+    usageStatsWindow.value = {
+      start: stats.start_time ?? rateWindow.start, end: stats.end_time ?? rateWindow.end, now: rateWindow.now,
+    }
+  })
+}
+
+const invalidateModelStatsCache = () => {
+  loadedModelSources.clear()
+  modelStats.requested = []
+  modelStats.upstream = []
+  modelStats.mapping = []
+}
+
+const loadModelStats = (source: ModelDistributionSource, force = false) => {
+  if (!force && loadedModelSources.has(source)) {
+    cancelSection('models')
+    analyticsErrors.delete('models')
+    return
+  }
+  const params = { ...analyticsParams.value, model_source: source, ...(force ? { nocache: 1 } : {}) }
+  return loadSection('models', signal => props.observerMode
+    ? observerUsageAPI.getModelStats(params, { signal })
+    : adminAPI.dashboard.getModelStats(params), response => {
+    modelStats[source] = response.models ?? []
+    loadedModelSources.add(source)
+  }, () => { modelStats[source] = [] })
+}
+
+const loadChartData = (force = false) => {
+  const now = Date.now()
+  const params = {
+    ...analyticsParams.value,
+    granularity: granularity.value,
+    timezone: filters.value.timezone || browserTimezone(),
+    include_stats: false,
+    include_trend: true,
+    include_model_stats: false,
+    include_group_stats: true,
+    include_users_trend: false,
+    ...(force ? { nocache: 1 } : {}),
+  }
+  analyticsErrors.delete('groups')
+  return loadSection('trend', signal => props.observerMode
+    ? observerUsageAPI.getSnapshotV2(params, { signal })
+    : adminAPI.dashboard.getSnapshotV2(params), snapshot => {
+    if (snapshot.partial_errors?.trend) {
+      trendData.value = []
+      trendRateContext.value = null
+      analyticsErrors.add('trend')
+    } else {
+      trendData.value = snapshot.trend ?? []
+      // Both endpoints return the resolved instants, including DST and explicit route timezones.
+      trendRateContext.value = {
+        window: { start: snapshot.start_time ?? params.start_date, end: snapshot.end_time ?? params.end_date, now },
+        granularity: params.granularity,
+        serverTimezone: params.timezone,
+      }
+    }
+    if (snapshot.partial_errors?.groups) {
+      groupStats.value = []
+      analyticsErrors.add('groups')
+    } else {
+      groupStats.value = snapshot.groups ?? []
+    }
+  }, () => {
+    trendData.value = []
+    groupStats.value = []
+    trendRateContext.value = null
+  })
+}
+const retryAnalytics = () => {
+  if (analyticsErrors.has('stats')) void loadStats(true)
+  if (analyticsErrors.has('models')) void loadModelStats(modelDistributionSource.value, true)
+  if (analyticsErrors.has('trend') || analyticsErrors.has('groups')) void loadChartData(true)
+}
+const invalidateActiveRequests = () => {
+  cancelSections()
+  logList.cancel()
+  errorList.cancel()
+}
+const reloadActiveView = (force = false, bypassChartCache = false) => {
+  if (usagePage.value === 'analysis') {
+    if (activeTab.value === 'analysis') {
+      void loadStats(force)
+      void loadModelStats(modelDistributionSource.value, bypassChartCache)
+      void loadChartData(bypassChartCache)
+    }
+    return
+  }
+  if (activeTab.value === 'usage') void loadLogs()
+  if (activeTab.value === 'errors') void loadAdminErrors()
+}
+const applyFilters = () => {
+  reportLinkFilters.value = {}
+  refreshRollingRange()
+  invalidateActiveRequests()
+  invalidateModelStatsCache()
+  syncLocation()
+  reloadActiveView(true)
+}
+const refreshData = () => {
+  const range = selectedPreset.value === 'last24Hours' ? getLast24HoursRangeDates() : selectedPreset.value ? getDatePresetRange(selectedPreset.value) : null
+  if (range) {
+    startDate.value = range.start
+    endDate.value = range.end
+    filters.value.start_date = range.start
+    filters.value.end_date = range.end
+  }
+  connectionRefreshKey.value++
+  invalidateActiveRequests()
+  // Keep the current rows visible until the refreshed distribution arrives.
+  loadedModelSources.clear()
+  syncLocation()
+  reloadActiveView(true, true)
+}
+const resetFilters = () => {
+  selectedPreset.value = 'last24Hours'
+  const range = getLast24HoursRangeDates()
+  startDate.value = range.start
+  endDate.value = range.end
+  filters.value = { start_date: startDate.value, end_date: endDate.value, request_type: undefined, native_compaction_v2: null, billing_type: null, billing_mode: undefined }
+  granularity.value = getGranularityForRange(startDate.value, endDate.value)
+  applyFilters()
+}
+const handleSort = (key: string, order: 'asc' | 'desc') => {
+  sortState.sort_by = key
+  sortState.sort_order = order
+  syncLocation()
+  if (usagePage.value === 'records' && activeTab.value === 'usage') void loadLogs()
+}
+
+const handleIpGeoBatchFailed = () => {
+  appStore.showError(t('usage.ipGeo.batchFailed'))
+}
+const cancelExport = () => exportAbortController?.abort()
+const openCleanupDialog = () => {
+  if (props.observerMode) return
+  if (filters.value.platform) {
+    appStore.showWarning(t('admin.usage.platformCleanupUnavailable'))
+    return
+  }
+  if (!cleanupUsesCalendarDates.value) {
+    appStore.showWarning(t('admin.usage.cleanup.calendarRangeRequired'))
+    return
+  }
+  cleanupDialogVisible.value = true
+}
+const getRequestTypeLabel = (log: AdminUsageLog): string => {
+  const requestType = resolveUsageRequestType(log)
+  if (requestType === 'cyber') return t('usage.cyber')
+  if (requestType === 'live') return t('usage.live')
+  if (requestType === 'ws_v2') return t('usage.ws')
+  if (requestType === 'stream') return t('usage.stream')
+  if (requestType === 'sync') return t('usage.sync')
+  return t('usage.unknown')
+}
+
+const exportToExcel = async () => {
+  if (exporting.value) return; exporting.value = true; exportProgress.show = true
+  const c = new AbortController(); exportAbortController = c
+  const exportParams = buildUsageListParams(1, 100, true)
+  try {
+    let p = 1; let total = logList.total.value ?? 0; let exportedCount = 0
+    const XLSX = await import('xlsx')
+    const headers = [
+      t('usage.time'), t('admin.usage.user'), t('admin.usage.username'), t('usage.apiKeyFilter'),
+      t('admin.usage.account'), t('usage.requestedModel'), t('usage.sentUpstreamModel'), t('usage.upstreamResponseModel'), t('usage.upstreamModelMismatch'), t('usage.requestedReasoningEffort'), t('usage.reasoningEffort'), t('admin.usage.group'),
+      t('usage.inboundEndpoint'), t('usage.upstreamEndpoint'),
+      t('usage.type'),
+      t('admin.usage.inputTokens'), t('admin.usage.outputTokens'),
+      t('admin.usage.cacheReadTokens'), t('admin.usage.cacheCreationTokens'),
+      ...(showUsageCacheRate(appStore.cachedPublicSettings, props.observerMode ? 'user' : 'admin') ? [t('usage.latencyCacheRate')] : []),
+      t('admin.usage.inputCost'), t('admin.usage.outputCost'),
+      t('usage.imageInputCost'), t('usage.imageOutputCost'),
+      t('admin.usage.cacheReadCost'), t('admin.usage.cacheCreationCost'),
+      t('usage.rate'), t('usage.accountMultiplier'), t('usage.original'), t('usage.userBilled'), t('usage.accountBilled'),
+      t('usage.firstToken'), t('usage.duration'),
+      t('admin.usage.requestId'), t('admin.usage.upstreamRequestId'), t('usage.userAgent'), t('admin.usage.ipAddress')
+    ]
+    const ws = XLSX.utils.aoa_to_sheet([headers])
+    while (true) {
+      const res = await (props.observerMode ? observerUsageAPI.list : adminUsageAPI.list)(
+        { ...exportParams, page: p },
+        { signal: c.signal }
+      )
+      if (c.signal.aborted) break; if (p === 1) { total = res.total; exportProgress.total = total }
+      const rows = (res.items || []).map((log: AdminUsageLog) => [
+        log.created_at, log.user?.email || '', log.user?.username?.trim() || '', log.api_key?.name || '', log.account?.name || '', log.model,
+        log.upstream_model || log.model, log.upstream_response_model || '', log.upstream_model_mismatch == null ? '' : t(log.upstream_model_mismatch ? 'common.yes' : 'common.no'), formatReasoningEffort(log.reasoning_effort), formatReasoningEffort(log.upstream_reasoning_effort || log.reasoning_effort), log.group?.name || '',
+        log.inbound_endpoint || '', log.upstream_endpoint || '', getRequestTypeLabel(log),
+        log.input_tokens, log.output_tokens, log.cache_read_tokens, log.cache_creation_tokens,
+        ...(showUsageCacheRate(appStore.cachedPublicSettings, props.observerMode ? 'user' : 'admin') ? [formatUsageCacheRate(log) ?? ''] : []),
+        log.input_cost ?? 0, log.output_cost ?? 0,
+        log.image_input_cost ?? 0, log.image_output_cost ?? 0,
+        log.cache_read_cost ?? 0, log.cache_creation_cost ?? 0,
+        log.rate_multiplier?.toPrecision(4) || '1.00', (log.account_rate_multiplier ?? 1).toPrecision(4),
+        formatDisplayAmount(log.total_cost, 2) || '0.000000', formatDisplayAmount(log.actual_cost, 2) || '0.000000',
+        ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
+        log.request_id || '', log.upstream_request_id || '', log.user_agent || '', log.ip_address || ''
+      ])
+      if (rows.length) {
+        XLSX.utils.sheet_add_aoa(ws, rows, { origin: -1 })
+      }
+      exportedCount += rows.length
+      exportProgress.current = exportedCount
+      exportProgress.progress = total > 0 ? Math.min(100, Math.round(exportedCount / total * 100)) : 0
+      if (exportedCount >= total || res.items.length < 100) break; p++
+    }
+    if(!c.signal.aborted) {
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Usage')
+      saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${exportParams.start_date}_to_${exportParams.end_date}.xlsx`)
+      appStore.showSuccess(t('usage.exportSuccess'))
+    }
+  } catch (error) { console.error('Failed to export:', error); appStore.showError('Export Failed') }
+  finally { if(exportAbortController === c) { exportAbortController = null; exporting.value = false; exportProgress.show = false } }
+}
+
+const ALWAYS_VISIBLE = ['user', 'created_at']
+const ERR_ALWAYS_VISIBLE = ['user', 'status', 'created_at', 'actions']
+
+const allColumns = computed(() => [
+  { key: 'created_at', label: t('usage.time'), sortable: true },
+  { key: 'user', label: t('admin.usage.user'), sortable: false, weight: 1.8 },
+  { key: 'username', label: t('admin.usage.username'), sortable: false },
+  { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
+  { key: 'account', label: t('admin.usage.account'), sortable: false },
+  { key: 'model', label: t('usage.model'), sortable: true },
+  { key: 'tokens', label: t('usage.tokens'), sortable: false },
+  { key: 'cost', label: t('usage.cost'), sortable: false },
+  { key: 'latency', label: t('usage.latency'), sortable: false },
+  { key: 'content_reasoning_first_ms', label: t('latencyObservability.reasoning_first_ms'), sortable: false },
+  { key: 'content_visible_text_first_ms', label: t('latencyObservability.visible_text_first_ms'), sortable: false },
+  { key: 'content_response_byte_first_ms', label: t('latencyObservability.response_byte_first_ms'), sortable: false },
+  { key: 'group', label: t('admin.usage.group'), sortable: false },
+  { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
+  { key: 'endpoint', label: t('usage.endpoint'), sortable: false },
+  { key: 'stream', label: t('usage.type'), sortable: false },
+  { key: 'billing_mode', label: t('admin.usage.billingMode'), sortable: false },
+  { key: 'ip_address', label: t('admin.usage.ipAddress'), sortable: false },
+  { key: 'request_id', label: t('admin.usage.requestId'), sortable: false },
+  { key: 'upstream_request_id', label: t('admin.usage.upstreamRequestId'), sortable: false },
+  { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
+])
+
+const {
+  columns: visibleColumns,
+  orderedColumns,
+  hiddenColumns,
+  toggleColumn,
+  setColumnOrder,
+  resetColumns,
+} = useTableColumns('table-columns:admin-usage:v1', allColumns, { required: ALWAYS_VISIBLE, primary: ['created_at', 'user', 'username', 'model', 'cost', 'group'] })
+
+const errAllColumns = computed(() => [
+  { key: 'created_at', label: t('admin.ops.errorLog.time') },
+  { key: 'user', label: t('admin.ops.errorLog.user') },
+  { key: 'api_key', label: t('admin.ops.errorLog.apiKey') },
+  { key: 'account', label: t('admin.ops.errorLog.account') },
+  { key: 'model', label: t('admin.ops.errorLog.model') },
+  { key: 'status', label: t('admin.ops.errorLog.status') },
+  { key: 'message', label: t('admin.ops.errorLog.message') },
+  { key: 'category', label: t('usage.errors.category') },
+  { key: 'group', label: t('admin.ops.errorLog.group') },
+  { key: 'type', label: t('admin.ops.errorLog.type') },
+  { key: 'platform', label: t('admin.ops.errorLog.platform') },
+  { key: 'endpoint', label: t('admin.ops.errorLog.endpoint') },
+  { key: 'actions', label: t('admin.ops.errorLog.action') },
+  { key: 'client_ip', label: t('admin.ops.errorLog.ip') },
+  { key: 'user_agent', label: t('usage.userAgent') },
+])
+
+const {
+  columns: errColumns,
+  orderedColumns: errOrderedColumns,
+  hiddenColumns: errHiddenColumns,
+  toggleColumn: toggleErrColumn,
+  setColumnOrder: setErrColumnOrder,
+  resetColumns: resetErrColumns,
+} = useTableColumns('table-columns:admin-errors:v1', errAllColumns, { required: ERR_ALWAYS_VISIBLE })
+
+const errVisibleColumnKeys = computed(() => errColumns.value.map(column => column.key))
+const errPrimaryColumnKeys = computed(() => errColumns.value.filter(column => column.primary !== false).map(column => column.key))
+const toggleCurrentColumn = (key: string) =>
+  activeTab.value === 'errors' ? toggleErrColumn(key) : toggleColumn(key)
+const setCurrentColumnOrder = (keys: string[]) =>
+  activeTab.value === 'errors' ? setErrColumnOrder(keys) : setColumnOrder(keys)
+const resetCurrentColumns = () =>
+  activeTab.value === 'errors' ? resetErrColumns() : resetColumns()
+
+// Detail tabs
+const activeTab = ref<UsageDetailTab>('usage')
+const canViewErrors = computed(() => !props.observerMode || !!appStore.cachedPublicSettings?.allow_user_view_error_requests)
+const detailTabs = computed(() => usagePage.value === 'analysis' ? [
+  { key: 'analysis' as const, label: pageCopy.value.overview },
+  ...(!props.observerMode ? [{ key: 'ranking' as const, label: t('usage.tabs.ranking') }] : []),
+] : [
+  { key: 'usage' as const, label: t('usage.tabs.usage') },
+  ...(canViewErrors.value ? [{ key: 'errors' as const, label: t('usage.tabs.errors') }] : []),
+  ...(!props.observerMode ? [{ key: 'connections' as const, label: t('connections.title') }] : []),
+  ...(!props.observerMode ? [{ key: 'latency' as const, label: t('latencyObservability.title') }] : []),
+])
+const usageFiltersRef = ref<InstanceType<typeof UsageFilters> | null>(null)
+const connectionRefreshKey = ref(0)
+const connectionFilters = computed(() => ({
+  start_time: toRFC3339(filters.value.start_date),
+  end_time: toRFC3339(filters.value.end_date, true),
+  user_id: filters.value.user_id ?? undefined,
+  api_key_id: filters.value.api_key_id ?? undefined,
+  account_id: filters.value.account_id ?? undefined,
+  group_id: filters.value.group_id ?? undefined,
+  model: filters.value.model || undefined,
+}))
+
+const switchTab = (tab: UsageDetailTab) => {
+  if (!detailTabs.value.some(item => item.key === tab) || activeTab.value === tab) return
+  if (filters.value.platform && tab !== 'usage' && tab !== 'analysis' && tab !== 'errors') {
+    filters.value.platform = undefined
+    invalidateModelStatsCache()
+  }
+  activeTab.value = tab
+  invalidateActiveRequests()
+  syncLocation()
+  reloadActiveView()
+}
+
+// Error tab state
+const errInsights = ref<OpsErrorInsights | null>(null)
+const showBalanceErrors = () => { filters.value.status_code = 403; applyFilters() }
+const errSortBy = ref('created_at')
+const errSortOrder = ref<'asc' | 'desc'>('desc')
+const showErrorModal = ref(false)
+const selectedErrorId = ref<number | null>(null)
+
+// Error queries share the same exclusive end as usage records and statistics.
+const toRFC3339 = (d: string | undefined, endOfDay = false): string | undefined =>
+  d ? parseDateBoundary(d, endOfDay).toISOString() : undefined
+
+const errorList = useInfiniteList<OpsErrorLog>({
+  keyOf: row => row.id, pageSize: 50,
+  fetchPage: async (page, signal) => {
+    if (!canViewErrors.value) return { items: [], total: 0 }
+    if (page === 1) errInsights.value = null
+    const resp = await (props.observerMode ? observerUsageAPI.listErrors : listErrorLogs)({
+      ...(props.observerMode ? { start_date: filters.value.start_date, end_date: filters.value.end_date, status_code: filters.value.status_code } : {}),
+      page,
+      page_size: 50,
+      view: 'all',
+      usage_insights: props.observerMode || page !== 1 ? undefined : true,
+      start_time: toRFC3339(filters.value.start_date),
+      end_time: toRFC3339(filters.value.end_date, true),
+      user_id: filters.value.user_id ?? undefined,
+      api_key_id: filters.value.api_key_id ?? undefined,
+      account_id: filters.value.account_id ?? undefined,
+      group_id: filters.value.group_id ?? undefined,
+      model: filters.value.model || undefined,
+      platform: props.observerMode ? undefined : filters.value.platform,
+      phase: filters.value.error_phase || undefined,
+      category: filters.value.error_category || undefined,
+      status_codes: filters.value.status_code != null ? String(filters.value.status_code) : undefined,
+      ...(!props.observerMode ? reportLinkFilters.value : {}),
+      sort_by: errSortBy.value,
+      sort_order: errSortOrder.value,
+    }, { signal })
+    if (page === 1 && !signal.aborted && 'insights' in resp) {
+      errInsights.value = (resp.insights as OpsErrorInsights | undefined) ?? null
+    }
+    return resp
+  },
+})
+const { items: errRows, loading: errLoading } = errorList
+const errTotal = computed(() => errorList.total.value ?? 0)
+const loadAdminErrors = () => errorList.reset()
+
+const onErrSort = (sortBy: string, sortOrder: 'asc' | 'desc') => {
+  errSortBy.value = sortBy
+  errSortOrder.value = sortOrder
+  syncLocation()
+  void loadAdminErrors()
+}
+const openError = (id: number) => { selectedErrorId.value = id; showErrorModal.value = true }
+
+watch(() => route.query, () => {
+  const current = JSON.stringify(route.query)
+  if (current === pendingQuery) { pendingQuery = ''; return }
+  invalidateActiveRequests()
+  applyRouteQueryFilters()
+  invalidateModelStatsCache()
+  void loadRouteUserFilterLabel()
+  reloadActiveView(true)
+})
+onMounted(() => {
+  applyRouteQueryFilters()
+  void loadRouteUserFilterLabel()
+  reloadActiveView(true)
+  const errorId = objectQueryId(route.query.error_id)
+  if (errorId && canViewErrors.value && activeTab.value === 'errors') openError(errorId)
+})
+onUnmounted(() => exportAbortController?.abort())
+
+watch(modelDistributionSource, source => {
+  if (usagePage.value === 'analysis' && activeTab.value === 'analysis') void loadModelStats(source)
+})
+
+defineExpose({ requestedModelStats, refreshData })
+</script>
+
+<style scoped>
+.usage-page-bar, .usage-view-tabs { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+.usage-page-bar { gap: 10px 16px; }
+.usage-sort { margin-left: auto; }
+.usage-sort:empty { display: none; }
+.usage-time-filter { min-width: 0; max-width: 100%; }
+.usage-granularity-filter { flex: 0 0 7rem; }
+.usage-read-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 12px 24px; border-radius: 28px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
+.usage-totals-loading { height: 138px; border-radius: 28px; }
+.usage-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ritel-gap); }
+.usage-chart-wide { grid-column: 1 / -1; }
+.usage-hidden-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 12px; color: var(--ritel-muted); }
+@media (max-width: 767px) { .usage-view-tabs .chip, .usage-page-links .tab { min-height: 44px; } }
+@media (max-width: 1279px) { .usage-charts { grid-template-columns: minmax(0, 1fr); } }
+</style>

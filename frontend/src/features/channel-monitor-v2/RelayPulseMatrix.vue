@@ -1,68 +1,170 @@
 <template>
-  <section class="card card-body pulse-card">
-    <header>
-      <AppHeading as="h2" variant="section">{{ t('channelMonitorV2.matrix.title') }}</AppHeading>
-      <span class="text-ink-muted">{{ bucketLabel }}</span>
-      <button v-if="zoomed" type="button" class="btn btn-secondary btn-sm ml-auto" @click="resetMatrixZoom">{{ t('channelMonitorV2.matrix.resetZoom') }}</button>
-    </header>
+  <section
+    class="card flex min-h-[360px] flex-col overflow-visible !rounded-3xl !border-0 !p-6 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700"
+  >
+    <div class="card-header mb-4 flex shrink-0 flex-wrap items-start justify-between gap-3 !border-0 !p-0">
+      <div class="min-w-0">
+        <h2 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
+          <span class="inline-flex h-4 w-4 text-emerald-500" aria-hidden="true">
+            <Icon name="grid" size="sm" />
+          </span>
+          {{ t('channelMonitorV2.matrix.title') }}
+        </h2>
+        <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">
+          {{ t('channelMonitorV2.matrix.description') }}
+        </p>
+      </div>
+      <div class="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 text-xs text-gray-500 dark:text-gray-400 sm:w-auto">
+        <span class="badge badge-gray shrink-0">{{ bucketLabel }}</span>
+        <span class="hidden text-[11px] text-gray-400 dark:text-dark-400 sm:inline">{{ t('channelMonitorV2.matrix.wheelZoomX') }}</span>
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
+          :disabled="!zoomed"
+          @click="resetMatrixZoom"
+        >
+          {{ t('channelMonitorV2.matrix.resetZoom') }}
+        </button>
+      </div>
+    </div>
 
-    <div v-if="rows.length" ref="scrollRef" class="matrix-scroll" :title="t('channelMonitorV2.matrix.wheelZoomX')" @wheel="onMatrixWheel">
-      <div class="matrix-table" :class="{ 'has-tps': showThroughput }" :style="tableStyle">
-        <div class="matrix-header matrix-row">
-          <span>{{ t('channelMonitorV2.matrix.dimension') }}</span>
-          <span>{{ t('channelMonitorV2.metrics.successRate') }}</span>
-          <span>{{ t('channelMonitorV2.metrics.ttft') }}</span>
-          <span v-if="showThroughput">{{ t('channelMonitorV2.metrics.tps') }}</span>
-          <span>{{ t('channelMonitorV2.metrics.cacheRate') }}</span>
-          <span class="pulse-axis"><i>{{ axisStart }}</i><i>{{ axisEnd }}</i></span>
-        </div>
-        <div v-for="entry in alignedRows" :key="rowKey(entry.row)" class="matrix-row">
-          <div class="dimension-cell" :title="rowLabel(entry.row)">
-            <span :class="['status-dot', cellClass(entry.row.health, entry.row.metrics.request_count)]"></span>
-            <strong>{{ rowLabel(entry.row) }}</strong>
+    <div class="card-body min-h-0 flex-1 !p-0">
+      <div
+        v-if="rows.length"
+        ref="scrollRef"
+        class="matrix-scroll max-h-[min(42vh,420px)] max-w-full overflow-auto rounded-2xl bg-gray-50/60 p-2 dark:bg-dark-900/30"
+        @wheel="onMatrixWheel"
+      >
+        <div class="matrix-table w-full" :style="tableStyle">
+          <div
+            class="matrix-header matrix-row sticky top-0 z-[3] bg-gray-50 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-dark-900 dark:text-gray-400"
+            :class="showThroughput ? 'matrix-row--with-tps' : ''"
+          >
+            <span>{{ t('channelMonitorV2.matrix.dimension') }}</span>
+            <span>{{ t('channelMonitorV2.metrics.successRate') }}</span>
+            <span>{{ t('channelMonitorV2.metrics.ttft') }}</span>
+            <span v-if="showThroughput">{{ t('channelMonitorV2.metrics.tps') }}</span>
+            <span>{{ t('channelMonitorV2.metrics.cacheRate') }}</span>
+            <span class="pulse-axis flex justify-between gap-3">
+              <i class="not-italic">{{ axisStart }}</i>
+              <i class="not-italic">{{ axisEnd }}</i>
+            </span>
           </div>
-          <span :data-label="t('channelMonitorV2.metrics.successRate')">{{ successRate(entry.row.metrics) }}</span>
-          <span :data-label="t('channelMonitorV2.metrics.ttft')" :title="latencyPrivacy(entry.row.metrics.ttft)">{{ formatMs(entry.row.metrics.ttft.p50_ms) }}</span>
-          <span v-if="showThroughput" :data-label="t('channelMonitorV2.metrics.tps')" :title="exactTps(entry.row.metrics.tpm)">{{ formatTps(entry.row.metrics.tpm) }}</span>
-          <span :data-label="t('channelMonitorV2.metrics.cacheRate')">{{ formatPercent(entry.row.metrics.cache_rate) }}</span>
-          <div class="pulse-track" :style="pulseStyle">
-            <span
-              v-for="slot in entry.slots"
-              :key="slot.start"
-              class="pulse-cell"
-              :class="slot.bucket ? [cellClass(slot.bucket.health, slot.bucket.metrics.request_count), 'has-data'] : 'health-unknown'"
-              tabindex="0"
-              role="img"
-              :aria-label="slot.bucket ? bucketTooltip(slot.bucket) : t('channelMonitorV2.matrix.noTrafficAt', { time: formatBucketRange(slot.start) })"
-              @mouseenter="showTooltip($event, slot)"
-              @mousemove="moveTooltip($event)"
-              @mouseleave="hideTooltip"
-              @focus="showTooltip($event, slot)"
-              @blur="hideTooltip"
-            ></span>
+          <div
+            v-for="entry in alignedRows"
+            :key="rowKey(entry.row)"
+            class="matrix-row border-b border-gray-100/80 dark:border-dark-700/60"
+            :class="showThroughput ? 'matrix-row--with-tps' : ''"
+          >
+            <div class="dimension-cell flex min-w-0 items-center gap-2 bg-white dark:bg-dark-800" :title="rowLabel(entry.row)">
+              <span :class="['status-dot', cellClass(entry.row.health, entry.row.metrics.request_count)]"></span>
+              <strong class="truncate text-xs font-semibold text-gray-800 dark:text-gray-100">{{ rowLabel(entry.row) }}</strong>
+            </div>
+            <strong class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300">
+              {{ successRate(entry.row.metrics) }}
+            </strong>
+            <strong
+              class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300"
+              :title="latencyPrivacy(entry.row.metrics.ttft)"
+            >
+              {{ formatMs(entry.row.metrics.ttft.p50_ms) }}
+            </strong>
+            <strong
+              v-if="showThroughput"
+              class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300"
+              :title="exactTps(entry.row.metrics.tpm)"
+            >
+              {{ formatTps(entry.row.metrics.tpm) }}
+            </strong>
+            <strong
+              class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300"
+            >
+              {{ formatPercent(entry.row.metrics.cache_rate) }}
+            </strong>
+            <div class="pulse-track grid items-stretch" :style="pulseStyle">
+              <span
+                v-for="slot in entry.slots"
+                :key="slot.start"
+                class="pulse-cell relative rounded-sm border-0 p-0 outline-offset-1"
+                :class="[
+                  slot.bucket ? cellClass(slot.bucket.health, slot.bucket.metrics.request_count) : 'health-unknown',
+                  slot.bucket ? 'has-data' : 'is-empty',
+                ]"
+                tabindex="0"
+                role="img"
+                :title="slot.bucket ? bucketTooltip(slot.bucket) : t('channelMonitorV2.matrix.noTrafficAt', { time: formatBucketRange(slot.start) })"
+                :aria-label="slot.bucket ? bucketTooltip(slot.bucket) : t('channelMonitorV2.matrix.noTrafficAt', { time: formatBucketRange(slot.start) })"
+                @mouseenter="showTooltip($event, slot)"
+                @mousemove="moveTooltip($event)"
+                @mouseleave="hideTooltip"
+                @focus="showTooltip($event, slot)"
+                @blur="hideTooltip"
+              >
+                <span class="pulse-tooltip" role="tooltip">
+                  <template v-if="slot.bucket">
+                    <span class="pulse-tooltip-line pulse-tooltip-title">{{ formatBucketRange(slot.start) }}</span>
+                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.matrix.scoreLine', { score: formatScore(slot.bucket.health) }) }}</span>
+                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.successRateValue', { value: successRate(slot.bucket.metrics) }) }}</span>
+                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.ttftValue', { value: latencyPrivacy(slot.bucket.metrics.ttft) }) }}</span>
+                    <span v-if="showThroughput" class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.tpsValue', { value: formatTps(slot.bucket.metrics.tpm) }) }}</span>
+                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.cacheRateValue', { value: formatPercent(slot.bucket.metrics.cache_rate) }) }}</span>
+                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(slot.bucket.metrics.error_rate) }) }}</span>
+                    <span v-if="showThroughput" class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.rpmValue', { value: formatRate(slot.bucket.metrics.rpm) }) }}</span>
+                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.metrics.durationValue', { value: latencyPrivacy(slot.bucket.metrics.duration) }) }}</span>
+                  </template>
+                  <template v-else>
+                    <span class="pulse-tooltip-line pulse-tooltip-title">{{ formatBucketRange(slot.start) }}</span>
+                    <span class="pulse-tooltip-line">{{ t('channelMonitorV2.matrix.noTraffic') }}</span>
+                  </template>
+                </span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-    <EmptyState v-else :title="t('channelMonitorV2.matrix.emptyTitle')" />
+      <div v-else class="flex min-h-[200px] items-center justify-center py-8">
+        <EmptyState
+          :title="t('channelMonitorV2.matrix.emptyTitle')"
+          :description="t('channelMonitorV2.empty.description')"
+        />
+      </div>
 
-    <div v-if="rows.length" class="pulse-legend" :aria-label="t('channelMonitorV2.matrix.legendAria')">
-      <span><i class="status-dot health-score10"></i>{{ t('channelMonitorV2.matrix.healthyLegend') }}</span>
-      <span><i class="status-dot health-score6"></i>{{ t('channelMonitorV2.matrix.warningLegend') }}</span>
-      <span><i class="status-dot health-score2"></i>{{ t('channelMonitorV2.matrix.criticalLegend') }}</span>
-      <span><i class="status-dot health-unknown"></i>{{ t('channelMonitorV2.matrix.unknownLegend') }}</span>
+      <div class="mt-4 flex flex-col gap-2" :aria-label="t('channelMonitorV2.matrix.legendAria')">
+        <div class="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+          <span class="shrink-0">{{ t('channelMonitorV2.matrix.bad') }}</span>
+          <div class="score-legend h-2.5 flex-1 overflow-hidden rounded-full"></div>
+          <span class="shrink-0">{{ t('channelMonitorV2.matrix.good') }}</span>
+        </div>
+        <div class="flex flex-wrap gap-4 text-[11px] text-gray-500 dark:text-gray-400">
+          <span class="inline-flex items-center gap-1.5"><i class="status-dot health-score10"></i>{{ t('channelMonitorV2.matrix.healthyLegend') }}</span>
+          <span class="inline-flex items-center gap-1.5"><i class="status-dot health-score6"></i>{{ t('channelMonitorV2.matrix.warningLegend') }}</span>
+          <span class="inline-flex items-center gap-1.5"><i class="status-dot health-score2"></i>{{ t('channelMonitorV2.matrix.criticalLegend') }}</span>
+          <span class="inline-flex items-center gap-1.5"><i class="status-dot health-unknown"></i>{{ t('channelMonitorV2.matrix.unknownLegend') }}</span>
+        </div>
+      </div>
     </div>
 
     <Teleport to="body">
-      <div v-if="floatingTooltip.visible" class="pulse-tooltip" :style="{ left: `${floatingTooltip.x}px`, top: `${floatingTooltip.y}px` }" role="tooltip">
-        <span v-for="(line, index) in floatingTooltip.lines" :key="`${index}:${line}`">{{ line }}</span>
+      <div
+        v-if="floatingTooltip.visible"
+        class="matrix-floating-tooltip"
+        :style="{ left: `${floatingTooltip.x}px`, top: `${floatingTooltip.y}px` }"
+        role="tooltip"
+      >
+        <span
+          v-for="(line, index) in floatingTooltip.lines"
+          :key="`${index}:${line}`"
+          class="matrix-floating-tooltip-line"
+          :class="index === 0 ? 'matrix-floating-tooltip-title' : ''"
+        >
+          {{ line }}
+        </span>
       </div>
     </Teleport>
   </section>
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import type {
@@ -74,6 +176,7 @@ import type {
   MonitorMetric,
 } from '@/api/channelMonitorV2'
 import EmptyState from '@/components/common/EmptyState.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'
 import {
   formatLatencyPrivacy,
@@ -106,9 +209,8 @@ const props = withDefaults(
     healthMode: HealthMode
     /** When false, RPM/TPM are omitted from tooltips (user scale privacy). */
     showThroughput?: boolean
-    showGroupDetails?: boolean
   }>(),
-  { showThroughput: true, showGroupDetails: true },
+  { showThroughput: true },
 )
 
 type AlignedSlot = { start: string; bucket?: MonitorMatrixBucket }
@@ -163,7 +265,7 @@ const pulseStyle = computed(() => {
   const count = Math.max(1, bucketStarts.value.length)
   const intensity = zoomed.value ? Math.min(12, Math.round((1 - zoom.value.span) / 0.08)) : 0
   const gapPx = !zoomed.value ? (count > 24 ? 1 : 2) : intensity >= 4 ? 3 : 2
-  const heightPx = 28
+  const heightPx = 16
   // Unzoomed: equal flex fractions. Zoomed: enforce growing min width so blocks lengthen.
   const minCell = !zoomed.value ? '0' : `${6 + intensity * 4}px`
   return {
@@ -174,7 +276,7 @@ const pulseStyle = computed(() => {
   }
 })
 const axisStart = computed(() =>
-  bucketStarts.value.length ? formatAxisTime(bucketStarts.value[0]) : ''
+  bucketStarts.value.length ? formatAxisTime(bucketStarts.value[0]) : '时间脉冲'
 )
 const axisEnd = computed(() =>
   bucketStarts.value.length ? formatAxisTime(bucketStarts.value[bucketStarts.value.length - 1]) : ''
@@ -249,7 +351,7 @@ function cellClass(health: MonitorHealth, requestCount: number): string {
 
 function rowLabel(row: MonitorMatrixRow): string {
   const parts = [providerLabel(row.platform) || row.platform]
-  if (row.group_name || row.group_id) parts.push(props.showGroupDetails !== false ? row.group_name || `#${row.group_id}` : t('consoleFields.channel', { id: row.group_id }))
+  if (row.group_name || row.group_id) parts.push(row.group_name || `#${row.group_id}`)
   if (row.model) parts.push(row.model === '__other__' ? t('channelMonitorV2.otherModels') : row.model)
   return parts.join(' / ')
 }
@@ -317,21 +419,16 @@ function hideTooltip() {
   floatingTooltip.visible = false
 }
 
-// 提示框居中在指针上方，左右各留出半个框的宽度。
-function keepInside(x: number) {
-  return Math.max(150, Math.min(window.innerWidth - 150, x))
-}
-
 function positionTooltip(event: MouseEvent | FocusEvent) {
   if ('clientX' in event) {
-    floatingTooltip.x = keepInside(event.clientX)
+    floatingTooltip.x = Math.min(window.innerWidth - 12, Math.max(12, event.clientX))
     floatingTooltip.y = Math.min(window.innerHeight - 12, Math.max(12, event.clientY)) - 12
     return
   }
   const target = event.target as HTMLElement | null
   const rect = target?.getBoundingClientRect()
   if (!rect) return
-  floatingTooltip.x = keepInside(rect.left + rect.width / 2)
+  floatingTooltip.x = rect.left + rect.width / 2
   floatingTooltip.y = rect.top - 10
 }
 
@@ -376,32 +473,194 @@ function formatBucketRange(value: string) {
 }
 </script>
 
-<style scoped src="./health.css"></style>
 <style scoped>
-.pulse-card { display: grid; min-width: 0; gap: 18px; }
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
-.matrix-scroll { max-width: 100%; max-height: min(60vh, 560px); overflow: auto; }
-.matrix-row { --columns: minmax(170px, 1.3fr) 76px 76px 76px; display: grid; grid-template-columns: var(--columns) minmax(120px, 3fr); align-items: center; gap: 12px 16px; min-height: 52px; font-variant-numeric: tabular-nums; }
-.has-tps .matrix-row { --columns: minmax(170px, 1.3fr) 76px 76px 84px 76px; }
-.matrix-header { position: sticky; z-index: 1; top: 0; min-height: 36px; background: var(--ritel-surface-1); color: var(--ritel-muted); font-size: .875rem; }
-.pulse-axis { display: flex; justify-content: space-between; gap: 12px; }
-.pulse-axis i { font-style: normal; }
-.dimension-cell { display: flex; min-width: 0; align-items: center; gap: 10px; }
-.dimension-cell strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.pulse-track { display: grid; min-width: 0; }
-.pulse-cell { min-width: 0; border-radius: 6px; }
-.pulse-cell.has-data { cursor: help; }
-.pulse-cell.has-data:is(:hover, :focus-visible) { transform: scaleY(1.14); }
-.pulse-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--ritel-muted); font-size: .875rem; }
-.pulse-legend span { display: inline-flex; align-items: center; gap: 8px; }
-.pulse-tooltip { position: fixed; z-index: 100; display: grid; width: max-content; max-width: 288px; padding: 14px 18px; border-radius: 22px; background: var(--ritel-surface-2); box-shadow: var(--ritel-lift); font-size: .875rem; pointer-events: none; transform: translate(-50%, -100%); }
-.pulse-tooltip span:first-child { font-weight: 600; }
-@media (max-width: 767px) {
-  .matrix-scroll { max-height: none; }
-  .matrix-table { min-width: 0 !important; }
-  .matrix-header { display: none; }
-  .matrix-row, .has-tps .matrix-row { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); padding-block: 14px; }
-  .dimension-cell, .pulse-track { grid-column: 1 / -1; }
-  .matrix-row > [data-label]::before { display: block; color: var(--ritel-muted); font-size: .8125rem; content: attr(data-label); }
+/* dimension | success | ttft | cache | pulse */
+.matrix-row {
+  display: grid;
+  grid-template-columns:
+    minmax(120px, 1.2fr)
+    minmax(52px, 0.34fr)
+    minmax(58px, 0.36fr)
+    minmax(52px, 0.34fr)
+    minmax(120px, 2.8fr);
+  align-items: center;
+  gap: 0.5rem clamp(0.25rem, 0.8vw, 0.625rem);
+  min-height: 2.25rem;
+}
+/* + tokens/s column when throughput visible */
+.matrix-row--with-tps {
+  grid-template-columns:
+    minmax(110px, 1.15fr)
+    minmax(48px, 0.3fr)
+    minmax(54px, 0.32fr)
+    minmax(58px, 0.36fr)
+    minmax(48px, 0.3fr)
+    minmax(120px, 2.6fr);
+}
+.matrix-table,
+.pulse-track {
+  min-width: 0;
+}
+.status-dot {
+  display: inline-block;
+  height: 0.5rem;
+  width: 0.5rem;
+  flex: none;
+  border-radius: 9999px;
+}
+
+/* Multi-stop green → yellow → red (score10 best … score0 worst) */
+.health-score10 { background: #16a34a; }
+.health-score9  { background: #22c55e; }
+.health-score8  { background: #4ade80; }
+.health-score7  { background: #a3e635; }
+.health-score6  { background: #facc15; }
+.health-score5  { background: #fbbf24; }
+.health-score4  { background: #f59e0b; }
+.health-score3  { background: #f97316; }
+.health-score2  { background: #fb7185; }
+.health-score1  { background: #f87171; }
+.health-score0  { background: rgb(239, 67, 67); }
+/* Coarse fallbacks (older payloads without score) */
+.health-healthy  { background: #22c55e; }
+.health-warning  { background: #f59e0b; }
+.health-critical { background: #ef4444; }
+.health-unknown  { background: #9ca3af; }
+
+.score-legend {
+  background: linear-gradient(
+    90deg,
+    rgb(239, 67, 67) 0%,
+    #f87171 15%,
+    #f97316 30%,
+    #f59e0b 45%,
+    #facc15 55%,
+    #a3e635 70%,
+    #22c55e 85%,
+    #16a34a 100%
+  );
+}
+
+.pulse-cell {
+  position: relative;
+  min-width: 0;
+}
+.pulse-cell.has-data {
+  cursor: help;
+}
+.pulse-cell.is-empty {
+  opacity: 0.55;
+  cursor: default;
+}
+.pulse-cell.has-data:hover,
+.pulse-cell.has-data:focus-visible {
+  outline: 2px solid rgb(var(--color-primary-500, 99 102 241) / 0.55);
+  outline-offset: 1px;
+  z-index: 5;
+}
+
+/* CSS-only hover tooltip — no click modal, no absolute request counts.
+   Native title is also provided so dense/scrolling layouts can always show the
+   full content even when a browser clips transformed children. */
+.pulse-tooltip {
+  pointer-events: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 40;
+  min-width: 11.5rem;
+  max-width: 16rem;
+  transform: translateX(-50%) translateY(4px);
+  border-radius: 0.75rem;
+  border: 1px solid rgb(229 231 235);
+  background: rgb(255 255 255);
+  padding: 0.5rem 0.625rem;
+  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.15);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+  white-space: nowrap;
+}
+:global(.dark) .pulse-tooltip {
+  border-color: rgb(55 65 81);
+  background: rgb(17 24 39);
+  color: rgb(229 231 235);
+}
+.pulse-tooltip-line {
+  display: block;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgb(75 85 99);
+}
+:global(.dark) .pulse-tooltip-line {
+  color: rgb(209 213 219);
+}
+.pulse-tooltip-title {
+  margin-bottom: 0.2rem;
+  font-weight: 600;
+  color: rgb(17 24 39);
+}
+:global(.dark) .pulse-tooltip-title {
+  color: rgb(243 244 246);
+}
+.pulse-cell:hover .pulse-tooltip,
+.pulse-cell:focus-visible .pulse-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+/* Keep semantic/test text in-cell, but render the visible tooltip through body
+   Teleport so it cannot be clipped by the matrix viewport. */
+.pulse-tooltip {
+  display: none;
+}
+.matrix-floating-tooltip {
+  pointer-events: none;
+  position: fixed;
+  z-index: 9999;
+  min-width: 11.5rem;
+  max-width: min(18rem, calc(100vw - 1.5rem));
+  transform: translate(-50%, -100%);
+  border-radius: 0.75rem;
+  border: 1px solid rgb(229 231 235);
+  background: rgb(255 255 255);
+  padding: 0.5rem 0.625rem;
+  box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.28);
+  white-space: nowrap;
+}
+:global(.dark) .matrix-floating-tooltip {
+  border-color: rgb(55 65 81);
+  background: rgb(17 24 39);
+  color: rgb(229 231 235);
+}
+.matrix-floating-tooltip-line {
+  display: block;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgb(75 85 99);
+}
+:global(.dark) .matrix-floating-tooltip-line {
+  color: rgb(209 213 219);
+}
+.matrix-floating-tooltip-title {
+  margin-bottom: 0.2rem;
+  font-weight: 600;
+  color: rgb(17 24 39);
+}
+:global(.dark) .matrix-floating-tooltip-title {
+  color: rgb(243 244 246);
+}
+
+@media (max-width: 640px) {
+  .matrix-row {
+    grid-template-columns: minmax(88px, 1fr) minmax(48px, 0.45fr) minmax(54px, 0.5fr) minmax(96px, 2.6fr);
+    gap: 0.35rem;
+  }
+  .matrix-row > :nth-child(2) {
+    left: 0;
+  }
+  .matrix-row > :nth-child(3) {
+    left: 0;
+  }
 }
 </style>

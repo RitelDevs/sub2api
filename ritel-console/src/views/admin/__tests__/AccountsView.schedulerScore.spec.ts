@@ -1,0 +1,267 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+
+import AccountsView from '../AccountsView.vue'
+
+const {
+  listAccounts,
+  listWithEtag,
+  getBatchTodayStats,
+  getAllProxies,
+  getAllGroups
+} = vi.hoisted(() => ({
+  listAccounts: vi.fn(),
+  listWithEtag: vi.fn(),
+  getBatchTodayStats: vi.fn(),
+  getAllProxies: vi.fn(),
+  getAllGroups: vi.fn()
+}))
+
+vi.mock('@/api/admin', () => ({
+  adminAPI: {
+    accounts: {
+      getManagementCapabilities: vi.fn().mockResolvedValue({ web_search_enabled: false, account_quota_notify_enabled: false }),
+      list: listAccounts,
+      listWithEtag,
+      getBatchTodayStats,
+      getUpstreamBillingProbeSettings: vi.fn().mockResolvedValue({ enabled: true, interval_minutes: 30 }),
+      delete: vi.fn(),
+      batchClearError: vi.fn(),
+      batchRefresh: vi.fn(),
+      toggleSchedulable: vi.fn()
+    },
+    proxies: {
+      getAllWithCount: getAllProxies
+    },
+    groups: {
+      getAll: getAllGroups
+    }
+  }
+}))
+
+vi.mock('@/stores/app', () => ({
+  useAppStore: () => ({
+    showError: vi.fn(),
+    showSuccess: vi.fn(),
+    showInfo: vi.fn()
+  })
+}))
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    token: 'test-token'
+  })
+}))
+
+vi.mock('vue-i18n', async () => {
+  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (key: string) => key
+    })
+  }
+})
+
+// Render the scheduler-score cell slot for every row so the fallback logic is observable.
+const DataTableStub = {
+  name: 'DataTable',
+  props: ['columns', 'data'],
+  template: `
+    <div data-test="data-table">
+      <div v-for="row in data" :key="row.id" :data-test="'scheduler-score-' + row.id">
+        <slot name="cell-scheduler_score" :row="row" />
+      </div>
+    </div>
+  `
+}
+
+function mountView() {
+  return mount(AccountsView, {
+    global: {
+      stubs: {
+        OpenAIWeeklyQuotaSummary: true,
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+        TablePageLayout: {
+          template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
+        },
+        DataTable: DataTableStub,
+        ColumnSettings: {
+          name: 'ColumnSettings',
+          props: ['columns', 'hiddenColumns', 'requiredColumns'],
+          emits: ['toggle', 'reorder', 'reset'],
+          template: '<div />'
+        },
+        HelpTooltip: true,
+        Pagination: true,
+        ConfirmDialog: true,
+        AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
+        AccountTableFilters: { template: '<div><slot /></div>' },
+        AccountBulkActionsBar: true,
+        AccountActionMenu: true,
+        ImportDataModal: true,
+        ReAuthAccountModal: true,
+        AccountTestModal: true,
+        AccountStatsModal: true,
+        ScheduledTestsPanel: true,
+        SyncFromCrsModal: true,
+        TempUnschedStatusModal: true,
+        ErrorPassthroughRulesModal: true,
+        TLSFingerprintProfilesModal: true,
+        CreateAccountModal: true,
+        EditAccountModal: true,
+        BulkEditAccountModal: true,
+        PlatformTypeBadge: true,
+        AccountCapacityCell: true,
+        AccountStatusIndicator: true,
+        AccountTodayStatsCell: true,
+        AccountGroupsCell: true,
+        AccountUsageCell: true,
+        Icon: true
+      }
+    }
+  })
+}
+
+const baseAccount = {
+  platform: 'openai',
+  type: 'apikey',
+  status: 'active',
+  schedulable: true,
+  concurrency: 1,
+  priority: 0,
+  error_message: null,
+  last_used_at: null,
+  expires_at: null,
+  auto_pause_on_expired: false,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z'
+}
+
+describe('admin AccountsView scheduler score column', () => {
+  beforeEach(() => {
+    localStorage.clear()
+
+    listAccounts.mockReset()
+    listWithEtag.mockReset()
+    getBatchTodayStats.mockReset()
+    getAllProxies.mockReset()
+    getAllGroups.mockReset()
+
+    listAccounts.mockResolvedValue({
+      items: [
+        {
+          ...baseAccount,
+          id: 1,
+          name: 'ungrouped-openai',
+          // 未分组账号：后端只返回基础分（scheduler_score），无分组维度分数
+          scheduler_score: {
+            base_score: 1.234567,
+            sticky_score: 0,
+            sticky_weighted_enabled: false
+          }
+        },
+        {
+          ...baseAccount,
+          id: 2,
+          name: 'grouped-openai',
+          scheduler_score: {
+            base_score: 2,
+            sticky_score: 3,
+            sticky_weighted_enabled: true
+          },
+          scheduler_scores: [
+            {
+              group_id: 5,
+              group_name: 'group-five',
+              base_score: 2,
+              sticky_score: 3,
+              sticky_weighted_enabled: true
+            }
+          ]
+        },
+        {
+          ...baseAccount,
+          id: 3,
+          name: 'no-score',
+          platform: 'anthropic'
+        }
+      ],
+      total: 3,
+      page: 1,
+      page_size: 20,
+      pages: 1
+    })
+    listWithEtag.mockResolvedValue({
+      notModified: true,
+      etag: null,
+      data: null
+    })
+    getBatchTodayStats.mockResolvedValue({ stats: {} })
+    getAllProxies.mockResolvedValue([])
+    getAllGroups.mockResolvedValue([])
+  })
+
+  it('falls back to the base score for ungrouped accounts instead of showing a dash', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({
+      lite: '1', include_scheduler_score: '1'
+    }))
+
+    const ungroupedCell = wrapper.find('[data-test="scheduler-score-1"]')
+    expect(ungroupedCell.exists()).toBe(true)
+    expect(ungroupedCell.text()).toContain('1.234567')
+    expect(ungroupedCell.text()).toContain('admin.accounts.schedulerScore.ungrouped')
+    expect(ungroupedCell.text()).not.toBe('-')
+  })
+
+  it('renders per-group scores for grouped accounts', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const groupedCell = wrapper.find('[data-test="scheduler-score-2"]')
+    expect(groupedCell.exists()).toBe(true)
+    expect(groupedCell.text()).toContain('group-five')
+    expect(groupedCell.text()).toContain('2')
+  })
+
+  it('keeps scheduler data available in details through main-row changes and reset', async () => {
+    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({ version: 2, order: [], primary: { scheduler_score: false } }))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ include_scheduler_score: '1' }))
+    const settings = wrapper.findComponent({ name: 'ColumnSettings' })
+    const scoreColumn = () => wrapper.findComponent({ name: 'DataTable' }).props('columns').find((column: { key: string }) => column.key === 'scheduler_score')
+    expect(scoreColumn().primary).toBe(false)
+    settings.vm.$emit('reset')
+    await flushPromises()
+    expect(listAccounts).toHaveBeenLastCalledWith(1, 20,
+      expect.objectContaining({ include_scheduler_score: '1' }), expect.anything())
+    settings.vm.$emit('toggle', 'scheduler_score')
+    await flushPromises()
+    expect(scoreColumn().primary).toBe(true)
+    expect(listAccounts).toHaveBeenLastCalledWith(1, 20,
+      expect.objectContaining({ include_scheduler_score: '1' }), expect.anything())
+  })
+
+  it('fetches stats for unchecked detail columns before the user expands or promotes them', async () => {
+    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({ version: 2, order: [], primary: { usage: false, today_stats: false, today_summary: false } }))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(getBatchTodayStats).toHaveBeenCalled()
+    wrapper.findComponent({ name: 'ColumnSettings' }).vm.$emit('reset')
+    await flushPromises()
+    expect(getBatchTodayStats).toHaveBeenCalled()
+  })
+
+  it('still shows a dash when no scheduler score is available', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const emptyCell = wrapper.find('[data-test="scheduler-score-3"]')
+    expect(emptyCell.exists()).toBe(true)
+    expect(emptyCell.text()).toBe('-')
+  })
+})

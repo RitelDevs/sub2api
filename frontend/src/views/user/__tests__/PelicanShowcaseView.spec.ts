@@ -11,10 +11,6 @@ const { getShowcase, getShowcaseItem, removeShowcaseItem, showError, showSuccess
   showSuccess: vi.fn(),
   auth: { isAdmin: false },
 }))
-const self = vi.hoisted(() => ({
-  grouped: vi.fn(), options: vi.fn(), questions: vi.fn(), quote: vi.fn(), start: vi.fn(), item: vi.fn(),
-}))
-vi.mock('@/api/pelicanSelf', () => ({ pelicanSelf: self, SELF_PAGE_SIZE: 5 }))
 vi.mock('@/api/pelicanShowcase', () => ({ getShowcase, getShowcaseItem, removeShowcaseItem }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
@@ -44,7 +40,7 @@ const showcase = (overrides: Partial<ShowcaseData> = {}): ShowcaseData => ({
 const mountView = () => mount(PelicanShowcaseView, {
   global: {
     stubs: {
-      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+      AppLayout: { template: '<div><slot /></div>' },
       Icon: true,
       PlatformIcon: true,
       RouterLink: RouterLinkStub,
@@ -54,7 +50,7 @@ const mountView = () => mount(PelicanShowcaseView, {
         template: '<div v-if="show" class="confirm"><button class="confirm-yes" @click="$emit(\'confirm\')" /></div>',
       },
       BaseDialog: {
-        props: { show: Boolean, title: String }, emits: ['close'],
+        props: ['show', 'title'], emits: ['close'],
         template: '<div v-if="show" class="dialog"><h3>{{ title }}</h3><slot /><slot name="footer" /></div>',
       },
     },
@@ -82,7 +78,6 @@ let wrapper: ReturnType<typeof mountView>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.stubGlobal('IntersectionObserver', OnScreenObserver)
-  for (const method of Object.values(self)) method.mockReset()
   getShowcase.mockReset()
   getShowcaseItem.mockReset().mockImplementation(async (id: number) => ({
     ...item(id, 0),
@@ -100,64 +95,6 @@ afterEach(() => {
 })
 
 describe('PelicanShowcaseView', () => {
-  it('starts a station replay only on confirmation, then refreshes the active records panel and honors closure', async () => {
-    vi.useRealTimers()
-    getShowcase.mockResolvedValue(showcase({ self_test_enabled: true }))
-    self.options.mockResolvedValue({ groups: [{ id: 2, name: 'GPT Plus', models: { 'gpt-6-astra': ['high'] } }], max_count: 2 })
-    self.quote.mockResolvedValue({ estimated: 0.123 })
-    self.start.mockResolvedValue({ ids: [81] })
-    self.grouped.mockResolvedValue([])
-    wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.get('#pelican-tab-station').attributes('aria-selected')).toBe('true')
-    expect(self.grouped).not.toHaveBeenCalled()
-    await wrapper.get('[data-testid="showcase-group-1"] [data-testid="self-repeat"]').trigger('click')
-    await vi.dynamicImportSettled()
-    await flushPromises()
-    expect(self.questions).not.toHaveBeenCalled()
-    expect(self.start).not.toHaveBeenCalled()
-    expect(wrapper.get('.dialog').text()).toContain('pelicanTests.self.retention {"days":7}')
-    expect(wrapper.get('.dialog').text()).toContain('$0.12300')
-    await wrapper.get('[data-testid="self-submit"]').trigger('click')
-    await flushPromises()
-    expect(self.start).toHaveBeenCalledWith(expect.objectContaining({
-      source_kind: 'station', source_id: 100, group_id: 2, reasoning_effort: 'high', count: 1, public: false,
-    }), expect.any(String))
-    expect(showSuccess).toHaveBeenCalledWith('pelicanTests.self.submitted')
-    expect(wrapper.get('#pelican-panel-mine').attributes('aria-labelledby')).toBe('pelican-tab-mine')
-    expect(self.grouped).toHaveBeenCalledWith('mine')
-    await wrapper.get('#pelican-tab-user').trigger('click')
-    await flushPromises()
-    expect(self.grouped).toHaveBeenLastCalledWith('user')
-    const refresh = wrapper.get('button[aria-label="common.refresh"]')
-    let finish!: (rows: unknown[]) => void
-    self.grouped.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-    await refresh.trigger('click')
-    await flushPromises()
-    expect(self.grouped.mock.calls).toEqual([['mine'], ['user'], ['user']])
-    expect(refresh.attributes('disabled')).toBeDefined()
-    finish([])
-    await flushPromises()
-    expect(refresh.attributes('disabled')).toBeUndefined()
-    getShowcase.mockResolvedValue(showcase({ self_test_enabled: false }))
-    await refresh.trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="self-start"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="self-repeat"]').exists()).toBe(false)
-    expect(wrapper.find('#pelican-panel-user').exists()).toBe(false)
-    expect(wrapper.findAll('[data-testid="pelican-showcase-card"]')).toHaveLength(11)
-  })
-
-  it('keeps the previous gallery when a refresh is missing the group list', async () => {
-    getShowcase.mockResolvedValueOnce(showcase()).mockResolvedValueOnce({ enabled: true })
-    wrapper = mountView()
-    await settle()
-    await wrapper.get('button[aria-label="common.refresh"]').trigger('click')
-    await flushPromises()
-    expect(showError).toHaveBeenCalled()
-    expect(wrapper.findAll('[data-testid="pelican-showcase-card"]')).toHaveLength(11)
-  })
-
   it('explains that the gallery is closed without asking for items', async () => {
     getShowcase.mockResolvedValue(showcase({ enabled: false, groups: [] }))
     wrapper = mountView()
@@ -166,6 +103,28 @@ describe('PelicanShowcaseView', () => {
     expect(wrapper.findAll('[data-testid="pelican-showcase-card"]')).toHaveLength(0)
     expect(getShowcaseItem).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="showcase-api-open"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="showcase-notice"]').exists()).toBe(false)
+  })
+
+  it('puts the notice about imperfect drawings at the top of the page while there are groups', async () => {
+    getShowcase.mockResolvedValue(showcase())
+    wrapper = mountView()
+    await flushPromises()
+
+    const notice = wrapper.get('[data-testid="showcase-notice"]')
+    expect(notice.text()).toBe('pelicanShowcase.notice')
+    expect(notice.attributes('role')).toBe('note')
+    // First element of the page, directly above the toolbar with the gallery rules.
+    expect(notice.element.previousElementSibling).toBeNull()
+    expect(notice.element.nextElementSibling?.querySelector('[data-testid="showcase-keep-rule"]')).not.toBeNull()
+  })
+
+  it('leaves the notice out of an empty gallery', async () => {
+    getShowcase.mockResolvedValue(showcase({ groups: [] }))
+    wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('.empty-state').text()).toBe('pelicanShowcase.empty.title')
     expect(wrapper.find('[data-testid="showcase-notice"]').exists()).toBe(false)
   })
 
@@ -204,7 +163,7 @@ describe('PelicanShowcaseView', () => {
 
     expect(wrapper.get('[data-testid="showcase-keep-rule"]').text()).toContain('"count":20')
     expect(wrapper.get('[data-testid="showcase-retention-rule"]').text()).toContain('"days":7')
-    expect(wrapper.findAll('[data-testid^="showcase-tab-"]').map((tab) => tab.text())).toEqual([
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
       'pelicanShowcase.allGroups', 'Claude Max10', 'GPT Plus1', 'Empty0',
     ])
     expect(wrapper.get('[data-testid="showcase-group-3"]').text()).toContain('pelicanShowcase.groupEmpty')
@@ -219,6 +178,7 @@ describe('PelicanShowcaseView', () => {
 
     const cards = wrapper.findAll('[data-testid="pelican-showcase-card"]')
     expect(cards).toHaveLength(11)
+    expect(cards[0].classes()).toContain('shrink-0')
     expect(getShowcaseItem).toHaveBeenCalledTimes(11)
     const frame = cards[0].get('iframe')
     expect(frame.attributes('sandbox')).toBe('allow-scripts')
@@ -230,7 +190,6 @@ describe('PelicanShowcaseView', () => {
     expect(cards[0].text()).toContain('pelicanShowcase.efforts.high')
 
     await wrapper.get('[data-testid="showcase-tab-2"]').trigger('click')
-    expect(wrapper.get('[data-testid="showcase-tab-2"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('[data-testid="showcase-group-1"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="showcase-group-2"]').exists()).toBe(true)
   })
@@ -277,9 +236,9 @@ describe('PelicanShowcaseView', () => {
     const dialog = wrapper.get('[data-testid="showcase-preview"]')
     expect(dialog.get('iframe').attributes('srcdoc')).toContain('data-item="200"')
     expect(dialog.get('iframe').attributes('sandbox')).toBe('allow-scripts allow-pointer-lock')
-    expect(dialog.get('[data-testid="showcase-preview-fit"]').attributes('aria-checked')).toBe('true')
+    expect(dialog.get('[data-testid="showcase-preview-fit"]').attributes('aria-pressed')).toBe('true')
     await dialog.get('[data-testid="showcase-preview-actual"]').trigger('click')
-    expect(dialog.get('[data-testid="showcase-preview-actual"]').attributes('aria-checked')).toBe('true')
+    expect(dialog.get('[data-testid="showcase-preview-actual"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('[data-testid="showcase-remove"]').exists()).toBe(false)
     wrapper.unmount()
 
@@ -295,15 +254,4 @@ describe('PelicanShowcaseView', () => {
     expect(wrapper.find('[data-testid="showcase-preview"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="showcase-group-2"]').text()).toContain('pelicanShowcase.groupEmpty')
   })
-})
-
-
-it('announces the whole initial gallery placeholder once', async () => {
-  getShowcase.mockReturnValue(new Promise(() => {}))
-  wrapper = mountView()
-  await wrapper.vm.$nextTick()
-  const statuses = wrapper.findAll('[role="status"]')
-  expect(statuses).toHaveLength(1)
-  expect(statuses[0].attributes('aria-label')).toBe('common.loading')
-  expect(statuses[0].attributes('aria-busy')).toBe('true')
 })

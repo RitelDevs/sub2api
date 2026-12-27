@@ -1,9 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import OpsOpenAITokenStatsCard from '../OpsOpenAITokenStatsCard.vue'
 
 const mockGetOpenAITokenStats = vi.fn()
@@ -73,51 +70,9 @@ const sampleResponse = {
   top_n: null,
 }
 
-async function mountCard(props: Record<string, unknown> = {}, options: { attachTo?: HTMLElement } = {}) {
-  const wrapper = mount(OpsOpenAITokenStatsCard, {
-    ...options,
-    props: { refreshToken: 0, ...props },
-    global: { stubs: { Select: SelectStub, EmptyState: EmptyStateStub } },
-  })
-  await flushPromises()
-  return wrapper
-}
-
 describe('OpsOpenAITokenStatsCard', () => {
   beforeEach(() => {
-    localStorage.removeItem('admin-ops-openai-token-stats')
     vi.clearAllMocks()
-    mockGetOpenAITokenStats.mockReset()
-  })
-
-  it('keeps Top N bounded and appends all-model batches without losing precision or publishing stale filters', async () => {
-    mockGetOpenAITokenStats.mockResolvedValue({ ...sampleResponse, total: 3 })
-    const wrapper = await mountCard()
-    expect(wrapper.getComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
-    await wrapper.findAllComponents(SelectStub)[1].vm.$emit('update:modelValue', 'pagination')
-    await flushPromises()
-    mockGetOpenAITokenStats.mockResolvedValueOnce({ ...sampleResponse, items: [{ ...sampleResponse.items[0], model: 'gpt-5.4', avg_tokens_per_sec: 12.3456 }], total: 3 })
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
-    await flushPromises()
-    expect(wrapper.text()).toContain('gpt-4o-mini')
-    expect(wrapper.text()).toContain('gpt-5.4')
-    expect(wrapper.text()).toContain('12.35')
-    let complete!: (value: unknown) => void
-    mockGetOpenAITokenStats.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
-    await flushPromises()
-    const signal = mockGetOpenAITokenStats.mock.calls.at(-1)![1].signal as AbortSignal
-    mockGetOpenAITokenStats.mockResolvedValueOnce({ ...sampleResponse, items: [{ ...sampleResponse.items[0], model: 'claude' }], total: 1 })
-    await wrapper.setProps({ platformFilter: 'anthropic' })
-    await flushPromises()
-    expect(signal.aborted).toBe(true)
-    complete({ ...sampleResponse, items: [{ ...sampleResponse.items[0], model: 'obsolete' }], total: 3 })
-    await flushPromises()
-    expect(wrapper.text()).toContain('claude')
-    expect(wrapper.text()).not.toContain('obsolete')
-    expect(wrapper.text()).not.toContain('gpt-4o-mini')
-    expect(wrapper.getComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
-    wrapper.unmount()
   })
 
   it('默认不限定平台并展示各平台模型的统计', async () => {
@@ -130,7 +85,16 @@ describe('OpsOpenAITokenStatsCard', () => {
       total: models.length,
     })
 
-    const wrapper = await mountCard()
+    const wrapper = mount(OpsOpenAITokenStatsCard, {
+      props: { refreshToken: 0 },
+      global: {
+        stubs: {
+          Select: SelectStub,
+          EmptyState: EmptyStateStub,
+        },
+      },
+    })
+    await flushPromises()
 
     expect(mockGetOpenAITokenStats).toHaveBeenCalledTimes(1)
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith({
@@ -138,7 +102,7 @@ describe('OpsOpenAITokenStatsCard', () => {
       platform: undefined,
       group_id: undefined,
       top_n: 20,
-    }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    })
     for (const model of models) {
       expect(wrapper.text()).toContain(model)
     }
@@ -158,12 +122,21 @@ describe('OpsOpenAITokenStatsCard', () => {
       }],
     }))
 
-    const wrapper = await mountCard({ platformFilter: 'openai', groupIdFilter: 7 })
+    const wrapper = mount(OpsOpenAITokenStatsCard, {
+      props: { platformFilter: 'openai', groupIdFilter: 7, refreshToken: 0 },
+      global: {
+        stubs: {
+          Select: SelectStub,
+          EmptyState: EmptyStateStub,
+        },
+      },
+    })
+    await flushPromises()
     await wrapper.findAllComponents(SelectStub)[1].vm.$emit('update:modelValue', 'pagination')
     await flushPromises()
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await wrapper.findAll('button')[1].trigger('click')
     await flushPromises()
-    expect(mockGetOpenAITokenStats).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(mockGetOpenAITokenStats).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
 
     mockGetOpenAITokenStats.mockClear()
     await wrapper.setProps({ platformFilter: platform })
@@ -176,7 +149,7 @@ describe('OpsOpenAITokenStatsCard', () => {
       group_id: 7,
       page: 1,
       page_size: 20,
-    }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    })
     expect(wrapper.text()).toContain(model)
     expect(wrapper.text()).not.toContain('gpt-4o-mini')
   })
@@ -184,15 +157,28 @@ describe('OpsOpenAITokenStatsCard', () => {
   it('默认加载并透传 platform/group 过滤，支持时间窗口切换', async () => {
     mockGetOpenAITokenStats.mockResolvedValue(sampleResponse)
 
-    const wrapper = await mountCard({ platformFilter: 'openai', groupIdFilter: 7 })
+    const wrapper = mount(OpsOpenAITokenStatsCard, {
+      props: {
+        platformFilter: 'openai',
+        groupIdFilter: 7,
+        refreshToken: 0,
+      },
+      global: {
+        stubs: {
+          Select: SelectStub,
+          EmptyState: EmptyStateStub,
+        },
+      },
+    })
 
+    await flushPromises()
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith(
       expect.objectContaining({
         time_range: '30d',
         platform: 'openai',
         group_id: 7,
         top_n: 20,
-      }), expect.objectContaining({ signal: expect.any(AbortSignal) })
+      })
     )
 
     const selects = wrapper.findAllComponents(SelectStub)
@@ -204,7 +190,7 @@ describe('OpsOpenAITokenStatsCard', () => {
         time_range: '1h',
         platform: 'openai',
         group_id: 7,
-      }), expect.objectContaining({ signal: expect.any(AbortSignal) })
+      })
     )
   })
 
@@ -218,7 +204,18 @@ describe('OpsOpenAITokenStatsCard', () => {
       total: 40,
     }))
 
-    const wrapper = await mountCard()
+    const wrapper = mount(OpsOpenAITokenStatsCard, {
+      props: {
+        refreshToken: 0,
+      },
+      global: {
+        stubs: {
+          Select: SelectStub,
+          EmptyState: EmptyStateStub,
+        },
+      },
+    })
+    await flushPromises()
 
     let selects = wrapper.findAllComponents(SelectStub)
     await selects[1].vm.$emit('update:modelValue', 'pagination')
@@ -228,17 +225,19 @@ describe('OpsOpenAITokenStatsCard', () => {
       expect.objectContaining({
         page: 1,
         page_size: 20,
-      }), expect.objectContaining({ signal: expect.any(AbortSignal) })
+      })
     )
 
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    const buttons = wrapper.findAll('button')
+    expect(buttons.length).toBeGreaterThanOrEqual(2)
+    await buttons[1].trigger('click')
     await flushPromises()
 
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith(
       expect.objectContaining({
         page: 2,
         page_size: 20,
-      }), expect.objectContaining({ signal: expect.any(AbortSignal) })
+      })
     )
 
     selects = wrapper.findAllComponents(SelectStub)
@@ -251,7 +250,7 @@ describe('OpsOpenAITokenStatsCard', () => {
     expect(mockGetOpenAITokenStats).toHaveBeenCalledWith(
       expect.objectContaining({
         top_n: 50,
-      }), expect.objectContaining({ signal: expect.any(AbortSignal) })
+      })
     )
   })
 
@@ -262,66 +261,51 @@ describe('OpsOpenAITokenStatsCard', () => {
       total: 0,
     })
 
-    const wrapper = await mountCard()
+    const wrapper = mount(OpsOpenAITokenStatsCard, {
+      props: { refreshToken: 0 },
+      global: {
+        stubs: {
+          Select: SelectStub,
+          EmptyState: EmptyStateStub,
+        },
+      },
+    })
+    await flushPromises()
 
     expect(wrapper.find('.empty-state').exists()).toBe(true)
   })
 
-  it('数据表默认保全字段，用户移入展开明细的额外统计保持可达', async () => {
+  it('数据表使用固定高度滚动容器，避免纵向无限增长', async () => {
     mockGetOpenAITokenStats.mockResolvedValue(sampleResponse)
 
-    const wrapper = await mountCard()
-
-    const table = wrapper.getComponent(DataTable)
-    expect(table.props('columns')).toHaveLength(7)
-    expect(table.props('columns').every(column => column.primary)).toBe(true)
-    table.getComponent(ColumnSettings).vm.$emit('toggle', 'avg_duration_ms')
-    table.getComponent(ColumnSettings).vm.$emit('toggle', 'requests_with_first_token')
+    const wrapper = mount(OpsOpenAITokenStatsCard, {
+      props: { refreshToken: 0 },
+      global: {
+        stubs: {
+          Select: SelectStub,
+          EmptyState: EmptyStateStub,
+        },
+      },
+    })
     await flushPromises()
-    await wrapper.get('[data-test="toggle-details"]').trigger('click')
-    expect(wrapper.get('[data-field="avg_duration_ms"] dd').text()).not.toBe('')
-    expect(wrapper.get('[data-field="requests_with_first_token"] dd').text()).not.toBe('')
+
+    expect(wrapper.find('.max-h-\\[420px\\]').exists()).toBe(true)
   })
 
   it('接口异常时显示错误提示', async () => {
     mockGetOpenAITokenStats.mockRejectedValue(new Error('加载失败'))
 
-    const wrapper = await mountCard()
+    const wrapper = mount(OpsOpenAITokenStatsCard, {
+      props: { refreshToken: 0 },
+      global: {
+        stubs: {
+          Select: SelectStub,
+          EmptyState: EmptyStateStub,
+        },
+      },
+    })
+    await flushPromises()
 
     expect(wrapper.text()).toContain('加载失败')
   })
-  it('windows all-model mobile history after six batches while keeping all seven fields reachable', async () => {
-    vi.stubGlobal('innerWidth', 390)
-    const rows = Array.from({ length: 120 }, (_, index) => ({ ...sampleResponse.items[0], model: `model-${index}` }))
-    mockGetOpenAITokenStats.mockImplementation(async (query: Record<string, number>) => ({ ...sampleResponse, items: query.top_n ? rows.slice(0, query.top_n) : rows.slice(((query.page ?? 1) - 1) * 20, (query.page ?? 1) * 20), total: 120 }))
-    const wrapper = await mountCard({}, { attachTo: document.body })
-    try {
-      wrapper.findAllComponents(SelectStub)[1].vm.$emit('update:modelValue', 'pagination'); await flushPromises()
-      for (let page = 2; page <= 6; page++) { wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more'); await flushPromises() }
-      const table = wrapper.getComponent(DataTable)
-      expect(table.props('data')).toHaveLength(120)
-      expect(table.props('columnOrderKey')).toBe('admin-ops-openai-token-stats')
-      const rendered = wrapper.findAll('.table-mobile-records [data-index]')
-      expect(rendered.length).toBeGreaterThan(0); expect(rendered.length).toBeLessThan(40)
-      const first = wrapper.get('.table-mobile-records [data-index="0"]')
-      for (const column of table.props('columns')) expect(first.get(`[data-field="${column.key}"]`).text()).toContain(column.label)
-      expect(first.get('[data-field="avg_duration_ms"]').text()).toContain('321')
-      expect(first.get('[data-field="requests_with_first_token"]').text()).toContain('10')
-      expect(table.props('columns').every(column => !column.sortable)).toBe(true)
-    } finally { wrapper.unmount(); vi.unstubAllGlobals() }
-  })
-
-  it('keeps initial loading separate from the empty result and shared table', async () => {
-    let complete!: (value: unknown) => void
-    mockGetOpenAITokenStats.mockReturnValueOnce(new Promise(resolve => { complete = resolve }))
-    const wrapper = await mountCard()
-    expect(wrapper.get('[role="status"]').text()).toBe('admin.ops.loadingText')
-    expect(wrapper.findComponent(DataTable).exists()).toBe(false)
-    expect(wrapper.find('.empty-state').exists()).toBe(false)
-    complete({ ...sampleResponse, items: [], total: 0 }); await flushPromises()
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
-    expect(wrapper.find('.empty-state').exists()).toBe(true)
-    wrapper.unmount()
-  })
-
 })

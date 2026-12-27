@@ -1,22 +1,22 @@
 <template>
-  <section class="space-y-3 rounded-[22px] p-4 bg-surface-2" data-test="cyber-evidence">
-    <AppHeading as="h3" variant="subsection" >{{ t('admin.riskControl.evidence.title') }}</AppHeading>
-    <p class="text-sm text-ink-muted">{{ t('admin.riskControl.evidence.scope') }}</p>
-    <p class="text-sm text-[var(--ritel-orange-deep)]">{{ t('admin.riskControl.evidence.score') }}</p>
+  <section class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-dark-600" data-test="cyber-evidence">
+    <h3 class="font-semibold">{{ t('admin.riskControl.evidence.title') }}</h3>
+    <p class="text-sm text-gray-500">{{ t('admin.riskControl.evidence.scope') }}</p>
+    <p class="text-sm text-amber-700 dark:text-amber-300">{{ t('admin.riskControl.evidence.score') }}</p>
     <button type="button" class="btn btn-secondary" :disabled="busy" @click="load">{{ t('admin.riskControl.evidence.load') }}</button>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="record">
-      <p class="break-all text-sm">UID {{ record.user_id ?? '-' }} · {{ record.request_id || '-' }} · {{ formatTimestamp(record.occurred_at) }}</p>
+      <p class="break-all text-sm">UID {{ record.user_id ?? '-' }} · {{ record.request_id || '-' }} · {{ record.occurred_at }}</p>
       <p class="text-sm">{{ t('admin.riskControl.evidence.state') }}: {{ statusText(record.status) }}</p>
       <p v-if="!record.payload" class="text-sm">{{ t('admin.riskControl.evidence.noHistory') }}</p>
       <template v-else>
         <p class="text-sm">{{ record.payload.redaction_version }} · {{ record.payload.source }} · HTTP {{ record.payload.upstream_http_status ?? '-' }} · {{ record.payload.original_bytes }} bytes · {{ t(record.payload.truncated ? 'admin.riskControl.evidence.truncated' : 'admin.riskControl.evidence.complete') }}</p>
         <p class="text-sm">{{ t('admin.riskControl.evidence.expires') }}: {{ record.expires_at || '-' }}</p>
-        <AppHeading as="h4" variant="minor" >{{ t('admin.riskControl.evidence.input') }}</AppHeading>
-        <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-[18px] bg-surface-2 p-4 text-sm text-ink-muted">{{ formattedInput }}</pre>
-        <AppHeading as="h4" variant="minor" >{{ t('admin.riskControl.evidence.reason') }}</AppHeading>
+        <h4 class="font-medium">{{ t('admin.riskControl.evidence.input') }}</h4>
+        <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-950 p-4 text-sm text-gray-100">{{ formattedInput }}</pre>
+        <h4 class="font-medium">{{ t('admin.riskControl.evidence.reason') }}</h4>
         <pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm">{{ record.payload.upstream_reason || '-' }}</pre>
-        <p class="text-xs text-ink-muted">{{ t('admin.riskControl.evidence.redaction') }}</p>
+        <p class="text-xs text-gray-500">{{ t('admin.riskControl.evidence.redaction') }}</p>
       </template>
       <div class="flex gap-2">
         <button v-if="record.payload" type="button" class="btn btn-secondary" :disabled="busy" @click="download">{{ t('admin.riskControl.evidence.export') }}</button>
@@ -27,8 +27,6 @@
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp } from '@/utils/consoleDisplay'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { deleteEvidence, exportEvidence, getEvidence, type CyberEvidence } from '@/api/admin/cyberEvidence'

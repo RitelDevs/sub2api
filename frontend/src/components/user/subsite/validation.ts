@@ -1,8 +1,3 @@
-export function validName(value: string) {
-  const length = Array.from(value.trim()).length
-  return length > 0 && length <= 100
-}
-
 export function validPercent(value: number | ''): value is number {
   return value !== '' && value >= 0 && value <= 99999999.9999 && Number(value.toFixed(4)) === value
 }

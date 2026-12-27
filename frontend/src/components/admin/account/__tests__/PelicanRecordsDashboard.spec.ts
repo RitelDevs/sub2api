@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import Dashboard from '../PelicanRecordsDashboard.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
 import { scheduledTestsAPI as api } from '@/api/admin/scheduledTests'
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/admin/scheduledTests', () => ({ scheduledTestsAPI: { listPelicanHistory: vi.fn(), getResult: vi.fn() } }))
 const account = { id: 42, name: 'Manual account' } as any
 const manual = { createdAt: '2026-09-23T12:00:00Z', modelId: 'saved-model', reasoningEffort: 'medium', runs: [{ html: '<html><body>MANUAL-ANIMATION</body></html>', output: '', durationMs: 34000, status: 'success' }] }
-function render(extra = {}) { return mount(Dashboard, { props: { accounts: [], account, manualRecord: manual, ...extra }, global: { stubs: { Teleport: true, Transition: true } } }) }
+function render(extra = {}) { return mount(Dashboard, { props: { accounts: [], account, manualRecord: manual, ...extra } }) }
 beforeEach(() => { vi.useFakeTimers(); vi.resetAllMocks(); localStorage.clear(); vi.mocked(api.listPelicanHistory).mockResolvedValue({ items: [], next_cursor: 0 }) })
 afterEach(() => { vi.useRealTimers() })
 describe('Pelican record dashboard', () => {
@@ -53,7 +52,7 @@ describe('Pelican record dashboard', () => {
     const failed = wrapper.findAll('article').find(c => c.text().includes('stream interrupted'))!
     await failed.get('button').trigger('click'); await flushPromises()
     expect(wrapper.get('[data-testid="record-detail"] iframe').attributes('srcdoc')).toContain('RECORD-6')
-    expect(wrapper.text()).toContain('sourceScheduled')
+    expect(wrapper.get('[data-testid="record-detail"]').text()).toContain('sourceScheduled')
     wrapper.unmount()
   })
 
@@ -105,54 +104,26 @@ describe('Pelican records window for one account', () => {
   })
 
   it('closes the preview, then the window on Escape without reaching the dialog below', async () => {
-    const dialogBelow = vi.fn()
-    const lowerHost = document.createElement('div')
-    const recordsHost = document.createElement('div')
-    document.body.append(lowerHost, recordsHost)
-    const lower = mount(BaseDialog, {
-      props: { show: true, title: 'Dialog below', onClose: dialogBelow },
-      slots: { default: '<button data-testid="records-opener">Open records</button>' },
-      attachTo: lowerHost,
-      global: { stubs: { Transition: true } }
-    })
-    await flushPromises()
-    const opener = document.body.querySelector<HTMLButtonElement>('[data-testid="records-opener"]')!
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
     opener.focus()
-    const wrapper = mount(Dashboard, {
-      props: { accounts: [], account, manualRecord: manual, accountOnly: true },
-      attachTo: recordsHost,
-      global: { stubs: { Transition: true } }
-    })
-    let unmounted = false
-    try {
-      await flushPromises()
-      // BaseDialog teleports to body and owns focus; wrapper.element is a comment.
-      const panel = document.body.querySelector<HTMLElement>('[data-testid="records-panel"]')!
-      const dialog = panel.closest('[role="dialog"]')!
-      expect(dialog.contains(document.activeElement)).toBe(true)
-      panel.querySelector<HTMLButtonElement>('article button')!.click()
-      await flushPromises()
-      expect(document.body.querySelector('[data-testid="record-detail"]')).not.toBeNull()
-
-      const escape = async () => {
-        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-        await flushPromises()
-      }
-      await escape()
-      expect(document.body.querySelector('[data-testid="record-detail"]')).toBeNull()
-      expect(wrapper.emitted('close')).toBeUndefined()
-      await escape()
-      expect(wrapper.emitted('close')).toHaveLength(1)
-      expect(dialogBelow).not.toHaveBeenCalled()
-      wrapper.unmount()
-      unmounted = true
-      expect(document.activeElement).toBe(opener)
-    } finally {
-      if (!unmounted) wrapper.unmount()
-      lower.unmount()
-      recordsHost.remove()
-      lowerHost.remove()
-    }
+    const dialogBelow = vi.fn()
+    document.addEventListener('keydown', dialogBelow)
+    const wrapper = mount(Dashboard, { props: { accounts: [], account, manualRecord: manual, accountOnly: true }, attachTo: document.body })
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.element)
+    await wrapper.get('article button').trigger('click')
+    expect(wrapper.find('[data-testid="record-detail"]').exists()).toBe(true)
+    await wrapper.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[data-testid="record-detail"]').exists()).toBe(false)
+    expect(wrapper.emitted('close')).toBeUndefined()
+    await wrapper.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(dialogBelow).not.toHaveBeenCalled()
+    wrapper.unmount()
+    expect(document.activeElement).toBe(opener)
+    document.removeEventListener('keydown', dialogBelow)
+    opener.remove()
   })
 
   it('leaves the all-accounts page unfiltered and open on Escape', async () => {

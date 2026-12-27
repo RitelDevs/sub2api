@@ -1,19 +1,11 @@
 <template>
-  <component :is="isFullscreen ? 'div' : AppLayout">
-    <template v-if="!isFullscreen && opsEnabled" #actions>
-      <button type="button" class="btn btn-secondary btn-icon" :aria-label="t('admin.ops.alertRules.title')" :title="t('admin.ops.alertRules.title')" @click="showAlertRulesCard = true"><Icon name="bell" /></button>
-      <button type="button" class="btn btn-secondary btn-icon" :aria-label="t('admin.ops.settings.title')" :title="t('admin.ops.settings.title')" @click="showSettingsDialog = true"><Icon name="cog" /></button>
-      <button type="button" class="btn btn-secondary btn-icon" :aria-label="t('admin.ops.fullscreen.enter')" :title="t('admin.ops.fullscreen.enter')" @click="enterFullscreen"><Icon name="monitor" /></button>
-      <RefreshButton :spinning="loading" :disabled="loading" @click="fetchData" />
-    </template>
-    <div class="open-page" :class="{ 'p-4 md:p-6': isFullscreen }">
-      <div v-if="isFullscreen" class="flex flex-wrap items-center justify-between gap-3">
-        <AppHeading as="h1" variant="page">{{ t('admin.ops.title') }}</AppHeading>
-        <button type="button" class="btn btn-secondary" @click="exitFullscreen"><Icon name="x" size="sm" />{{ t('admin.ops.fullscreen.exit') }}</button>
-      </div>
-      <div v-if="errorMessage" role="alert" class="open-section flex flex-wrap items-center justify-between gap-3">
+  <component :is="isFullscreen ? 'div' : AppLayout" :class="isFullscreen ? 'flex min-h-screen flex-col justify-center bg-gray-50 dark:bg-dark-950' : ''">
+    <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'space-y-6 pb-12']">
+      <div
+        v-if="errorMessage"
+        class="rounded-2xl bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
+      >
         {{ errorMessage }}
-        <button class="btn btn-secondary" type="button" :disabled="loading" @click="fetchData">{{ t('common.retry') }}</button>
       </div>
 
       <OpsDashboardSkeleton v-if="loading && !hasLoadedOnce" :fullscreen="isFullscreen" />
@@ -24,6 +16,7 @@
         :platform="platform"
         :group-id="groupId"
         :time-range="timeRange"
+        :query-mode="queryMode"
         :loading="loading"
         :last-updated="lastUpdated"
         :thresholds="metricThresholds"
@@ -35,13 +28,32 @@
         @update:time-range="onTimeRangeChange"
         @update:platform="onPlatformChange"
         @update:group="onGroupChange"
+        @update:query-mode="onQueryModeChange"
         @update:custom-time-range="onCustomTimeRangeChange"
+        @refresh="fetchData"
         @open-request-details="handleOpenRequestDetails"
         @open-error-details="openErrorDetails"
+        @open-settings="showSettingsDialog = true"
+        @open-alert-rules="showAlertRulesCard = true"
+        @enter-fullscreen="enterFullscreen"
+        @exit-fullscreen="exitFullscreen"
       />
 
-      <section v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="ops-flow-workspace">
-        <div class="ops-throughput-primary"><OpsThroughputTrendChart
+      <!-- Row: Concurrency + Throughput -->
+      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 lg:grid-cols-4">
+        <div class="lg:col-span-1 min-h-[360px]">
+          <OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" />
+        </div>
+        <div class="lg:col-span-1 h-[360px]">
+          <OpsSwitchRateTrendChart
+            :points="switchTrend?.points ?? []"
+            :loading="loadingSwitchTrend"
+            :time-range="switchTrendTimeRange"
+            :fullscreen="isFullscreen"
+          />
+        </div>
+        <div class="lg:col-span-2 h-[360px]">
+          <OpsThroughputTrendChart
             :points="throughputTrend?.points ?? []"
             :by-platform="throughputTrend?.by_platform ?? []"
             :top-groups="throughputTrend?.top_groups ?? []"
@@ -51,20 +63,12 @@
             @select-platform="handleThroughputSelectPlatform"
             @select-group="handleThroughputSelectGroup"
             @open-details="handleOpenRequestDetails"
-          /></div>
-        <div class="ops-flow-aside">
-          <div class="min-h-[300px]"><OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" /></div>
-          <div class="h-[280px]"><OpsSwitchRateTrendChart
-            :points="switchTrend?.points ?? []"
-            :loading="loadingSwitchTrend"
-            :time-range="switchTrendTimeRange"
-            :fullscreen="isFullscreen"
-          /></div>
+          />
         </div>
-      </section>
+      </div>
 
       <!-- Row: Visual Analysis (baseline 3-up grid) -->
-      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="ops-analysis-workspace">
+      <div v-if="opsEnabled && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6 md:grid-cols-3">
         <OpsLatencyChart :latency-data="latencyHistogram" :loading="loadingLatency" />
         <OpsErrorDistributionChart
           :data="errorDistribution"
@@ -80,7 +84,6 @@
         />
       </div>
 
-      <LatencyObservabilityPanel v-if="opsEnabled && hasLoadedOnce" ops collapsible :platform="platform" :start-date="overview?.start_time" :end-date="overview?.end_time" :group-id="groupId ?? undefined" :refresh-token="dashboardRefreshToken" />
 
       <OpsNetworkChart v-if="opsEnabled && hasLoadedOnce" :refresh-token="dashboardRefreshToken" />
 
@@ -130,8 +133,6 @@
           v-model="showRequestDetails"
           :time-range="timeRange"
           :preset="requestDetailsPreset"
-          :custom-start-time="customStartTime"
-          :custom-end-time="customEndTime"
           :platform="platform"
           :group-id="groupId"
           :resume-state="resumeListState"
@@ -143,15 +144,11 @@
 </template>
 
 <script setup lang="ts">
-import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import Icon from '@/components/icons/Icon.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import LatencyObservabilityPanel from '@/components/admin/usage/LatencyObservabilityPanel.vue'
 import OpsNetworkChart from './components/OpsNetworkChart.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import {
@@ -198,7 +195,7 @@ const allowedQueryModes = new Set<QueryMode>(['auto', 'raw', 'preagg'])
 const loading = ref(true)
 const hasLoadedOnce = ref(false)
 const errorMessage = ref('')
-const lastUpdated = ref<Date | null>(null)
+const lastUpdated = ref<Date | null>(new Date())
 
 const timeRange = ref<TimeRange>('1h')
 const platform = ref<string>('')
@@ -212,8 +209,6 @@ const switchTrendWindowMs = switchTrendWindowHours * 60 * 60 * 1000
 
 const QUERY_KEYS = {
   timeRange: 'tr',
-  start: 'start_time',
-  end: 'end_time',
   platform: 'platform',
   groupId: 'group_id',
   queryMode: 'mode',
@@ -236,13 +231,13 @@ const isFullscreen = computed(() => {
 })
 
 function exitFullscreen() {
-  const nextQuery = buildQueryFromState()
+  const nextQuery = { ...route.query }
   delete nextQuery[QUERY_KEYS.fullscreen]
   router.replace({ query: nextQuery })
 }
 
 function enterFullscreen() {
-  const nextQuery = { ...buildQueryFromState(), [QUERY_KEYS.fullscreen]: '1' }
+  const nextQuery = { ...route.query, [QUERY_KEYS.fullscreen]: '1' }
   router.replace({ query: nextQuery })
 }
 
@@ -286,14 +281,9 @@ const readQueryNumber = (key: string): number | null => {
 }
 
 const applyRouteQueryToState = () => {
-  const nextTimeRange = readQueryString(QUERY_KEYS.timeRange) || '1h'
-  const start = readQueryString(QUERY_KEYS.start)
-  const end = readQueryString(QUERY_KEYS.end)
-  const custom = nextTimeRange === 'custom' && Date.parse(start) < Date.parse(end)
-  customStartTime.value = custom ? start : null
-  customEndTime.value = custom ? end : null
+  const nextTimeRange = readQueryString(QUERY_KEYS.timeRange)
   if (nextTimeRange && allowedTimeRanges.has(nextTimeRange as TimeRange)) {
-    timeRange.value = nextTimeRange === 'custom' && !customStartTime.value ? '1h' : nextTimeRange as TimeRange
+    timeRange.value = nextTimeRange as TimeRange
   }
 
   platform.value = readQueryString(QUERY_KEYS.platform) || ''
@@ -335,12 +325,7 @@ const buildQueryFromState = () => {
     delete next[k]
   })
 
-  if (isFullscreen.value) next[QUERY_KEYS.fullscreen] = '1'
   if (timeRange.value !== '1h') next[QUERY_KEYS.timeRange] = timeRange.value
-  if (timeRange.value === 'custom') {
-    next[QUERY_KEYS.start] = customStartTime.value
-    next[QUERY_KEYS.end] = customEndTime.value
-  }
   if (platform.value) next[QUERY_KEYS.platform] = platform.value
   if (typeof groupId.value === 'number' && groupId.value > 0) next[QUERY_KEYS.groupId] = String(groupId.value)
   if (queryMode.value !== 'auto') next[QUERY_KEYS.queryMode] = queryMode.value
@@ -495,10 +480,6 @@ function openErrorDetails(kind: 'request' | 'upstream') {
 function onTimeRangeChange(v: string | number | boolean | null) {
   if (typeof v !== 'string') return
   if (!allowedTimeRanges.has(v as TimeRange)) return
-  if (v !== 'custom') {
-    customStartTime.value = null
-    customEndTime.value = null
-  }
   timeRange.value = v as TimeRange
 }
 
@@ -530,6 +511,12 @@ function onGroupChange(v: string | number | boolean | null) {
     const n = Number.parseInt(v, 10)
     groupId.value = Number.isFinite(n) && n > 0 ? n : null
   }
+}
+
+function onQueryModeChange(v: string | number | boolean | null) {
+  if (typeof v !== 'string') return
+  if (!allowedQueryModes.has(v as QueryMode)) return
+  queryMode.value = v as QueryMode
 }
 
 function openError(id: number) {
@@ -606,7 +593,7 @@ async function refreshOverviewWithCancel(fetchSeq: number, signal: AbortSignal) 
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     overview.value = null
-    errorMessage.value = t('admin.ops.failedToLoadOverview')
+    appStore.showError(err?.message || t('admin.ops.failedToLoadOverview'))
   }
 }
 
@@ -653,7 +640,6 @@ async function refreshCoreSnapshotWithCancel(fetchSeq: number, signal: AbortSign
   try {
     const data = await opsAPI.getDashboardSnapshotV2(buildApiParams(), { signal })
     if (fetchSeq !== dashboardFetchSeq) return
-    if (!data?.overview) throw new Error('Missing dashboard overview')
     overview.value = data.overview
     throughputTrend.value = data.throughput_trend
     errorTrend.value = data.error_trend
@@ -762,8 +748,7 @@ async function fetchData() {
     ])
     if (fetchSeq !== dashboardFetchSeq) return
 
-    if (overview.value) lastUpdated.value = new Date()
-    else errorMessage.value = t('admin.ops.failedToLoadOverview')
+    lastUpdated.value = new Date()
 
     // Trigger child component refreshes using the same cadence as the header.
     dashboardRefreshToken.value += 1
@@ -789,7 +774,7 @@ async function fetchData() {
 }
 
 watch(
-  () => [timeRange.value, platform.value, groupId.value, queryMode.value, customStartTime.value, customEndTime.value] as const,
+  () => [timeRange.value, platform.value, groupId.value, queryMode.value] as const,
   () => {
     if (isApplyingRouteQuery.value) return
     if (opsEnabled.value) {
@@ -804,9 +789,21 @@ watch(
   () => {
     if (isSyncingRouteQuery.value) return
 
+    const prevTimeRange = timeRange.value
+    const prevPlatform = platform.value
+    const prevGroupId = groupId.value
+
     isApplyingRouteQuery.value = true
     applyRouteQueryToState()
     isApplyingRouteQuery.value = false
+
+    const changed =
+      prevTimeRange !== timeRange.value || prevPlatform !== platform.value || prevGroupId !== groupId.value
+    if (changed) {
+      if (opsEnabled.value) {
+        fetchData()
+      }
+    }
   }
 )
 
@@ -870,20 +867,3 @@ watch(showSettingsDialog, async (show) => {
   }
 })
 </script>
-
-<style scoped>
-.ops-flow-workspace, .ops-flow-aside, .ops-analysis-workspace { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ritel-gap); }
-.ops-flow-aside > *, .ops-throughput-primary { min-width: 0; }
-.ops-throughput-primary { height: 490px; }
-@media (min-width: 1100px) {
-  .ops-flow-workspace { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
-  .ops-throughput-primary { height: auto; min-height: 580px; position: relative; }
-  .ops-throughput-primary > * { position: absolute; inset: 0; }
-  .ops-analysis-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ops-analysis-workspace > :last-child { grid-column: 1/-1; }
-}
-@media (min-width: 1500px) {
-  .ops-analysis-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); }
-  .ops-analysis-workspace > :last-child { grid-column: auto; }
-}
-</style>

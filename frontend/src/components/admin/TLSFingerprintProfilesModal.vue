@@ -18,41 +18,62 @@
       </div>
 
       <!-- Profiles Table -->
-      <div v-if="loading && !profiles.length" class="flex items-center justify-center py-8">
-        <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="lg" class="animate-spin text-gray-400" />
+      <div v-if="loading" class="flex items-center justify-center py-8">
+        <Icon name="refresh" size="lg" class="animate-spin text-gray-400" />
       </div>
 
       <div v-else-if="profiles.length === 0" class="py-8 text-center">
         <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-dark-700">
           <Icon name="shield" size="lg" class="text-gray-400" />
         </div>
-        <AppHeading as="h4" variant="minor" class="mb-1 text-gray-900 dark:text-white">
+        <h4 class="mb-1 text-sm font-medium text-gray-900 dark:text-white">
           {{ t('admin.tlsFingerprintProfiles.noProfiles') }}
-        </AppHeading>
+        </h4>
         <p class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('admin.tlsFingerprintProfiles.createFirstProfile') }}
         </p>
       </div>
 
-      <div v-else class="max-h-96 overflow-y-auto" :aria-busy="loading" data-testid="admin-tls-fingerprint-profiles">
-        <DataTable :columns="tableColumns" :data="profiles" row-key="id" column-order-key="admin-tls-fingerprint-profiles">
-          <template #cell-name="{ row: profile }">
+      <div v-else class="max-h-96 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-dark-700">
+          <thead class="sticky top-0 bg-gray-50 dark:bg-dark-700">
+            <tr>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.tlsFingerprintProfiles.columns.name') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.tlsFingerprintProfiles.columns.description') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.tlsFingerprintProfiles.columns.grease') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.tlsFingerprintProfiles.columns.alpn') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.tlsFingerprintProfiles.columns.actions') }}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-800">
+            <tr v-for="profile in profiles" :key="profile.id" class="hover:bg-gray-50 dark:hover:bg-dark-700">
+              <td class="px-3 py-2">
                 <div class="font-medium text-gray-900 dark:text-white text-sm">{{ profile.name }}</div>
-                        </template>
-          <template #cell-description="{ row: profile }">
+              </td>
+              <td class="px-3 py-2">
                 <div v-if="profile.description" class="text-sm text-gray-500 dark:text-gray-400 max-w-xs truncate">
                   {{ profile.description }}
                 </div>
                 <div v-else class="text-xs text-gray-400 dark:text-gray-600">—</div>
-                        </template>
-          <template #cell-enable_grease="{ row: profile }">
+              </td>
+              <td class="px-3 py-2">
                 <Icon
                   :name="profile.enable_grease ? 'check' : 'lock'"
                   size="sm"
                   :class="profile.enable_grease ? 'text-green-500' : 'text-gray-400'"
                 />
-                        </template>
-          <template #cell-alpn_protocols="{ row: profile }">
+              </td>
+              <td class="px-3 py-2">
                 <div v-if="profile.alpn_protocols?.length" class="flex flex-wrap gap-1">
                   <span
                     v-for="proto in profile.alpn_protocols.slice(0, 3)"
@@ -66,26 +87,28 @@
                   </span>
                 </div>
                 <div v-else class="text-xs text-gray-400 dark:text-gray-600">—</div>
-                        </template>
-          <template #cell-actions="{ row: profile }">
+              </td>
+              <td class="px-3 py-2">
                 <div class="flex items-center gap-1">
                   <button
                     @click="handleEdit(profile)"
                     class="p-1 text-gray-500 hover:text-primary-600 dark:hover:text-primary-400"
-                    :title="t('common.edit')" :aria-label="t('common.edit')" type="button"
+                    :title="t('common.edit')"
                   >
                     <Icon name="edit" size="sm" />
                   </button>
                   <button
                     @click="handleDelete(profile)"
                     class="p-1 text-gray-500 hover:text-red-600 dark:hover:text-red-400"
-                    :title="t('common.delete')" :aria-label="t('common.delete')" type="button"
+                    :title="t('common.delete')"
                   >
                     <Icon name="trash" size="sm" />
                   </button>
                 </div>
-                        </template>
-        </DataTable>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 
@@ -108,8 +131,8 @@
       <form @submit.prevent="handleSubmit" class="space-y-4">
         <!-- Paste YAML -->
         <div>
-          <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.tlsFingerprintProfiles.form.pasteYaml') }}</label>
-          <textarea :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+          <label class="input-label">{{ t('admin.tlsFingerprintProfiles.form.pasteYaml') }}</label>
+          <textarea
             v-model="yamlInput"
             rows="4"
             class="input font-mono text-xs"
@@ -132,8 +155,8 @@
         <!-- Basic Info -->
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.tlsFingerprintProfiles.form.name') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-2'"
+            <label class="input-label">{{ t('admin.tlsFingerprintProfiles.form.name') }}</label>
+            <input
               v-model="form.name"
               type="text"
               required
@@ -142,8 +165,8 @@
             />
           </div>
           <div>
-            <label :id="'field-' + fieldLabelScope + '-caption-1'" class="input-label">{{ t('admin.tlsFingerprintProfiles.form.description') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-caption-1'"
+            <label class="input-label">{{ t('admin.tlsFingerprintProfiles.form.description') }}</label>
+            <input
               v-model="form.description"
               type="text"
               class="input"
@@ -154,7 +177,21 @@
 
         <!-- GREASE Toggle -->
         <div class="flex items-center gap-3">
-          <Toggle :model-value="!!form.enable_grease" :aria-label="t('admin.tlsFingerprintProfiles.form.enableGrease')" @click="form.enable_grease = !form.enable_grease" size="small" />
+          <button
+            type="button"
+            @click="form.enable_grease = !form.enable_grease"
+            :class="[
+              'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+              form.enable_grease ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
+            ]"
+          >
+            <span
+              :class="[
+                'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                form.enable_grease ? 'translate-x-4' : 'translate-x-0'
+              ]"
+            />
+          </button>
           <div>
             <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
               {{ t('admin.tlsFingerprintProfiles.form.enableGrease') }}
@@ -168,8 +205,8 @@
         <!-- TLS Array Fields - 2 column grid -->
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label :id="'field-' + fieldLabelScope + '-3'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.cipherSuites') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-3'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.cipherSuites') }}</label>
+            <textarea
               v-model="fieldInputs.cipher_suites"
               rows="2"
               class="input font-mono text-xs"
@@ -179,8 +216,8 @@
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-4'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.curves') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-4'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.curves') }}</label>
+            <textarea
               v-model="fieldInputs.curves"
               rows="2"
               class="input font-mono text-xs"
@@ -190,8 +227,8 @@
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-5'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.signatureAlgorithms') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-5'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.signatureAlgorithms') }}</label>
+            <textarea
               v-model="fieldInputs.signature_algorithms"
               rows="2"
               class="input font-mono text-xs"
@@ -200,8 +237,8 @@
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-6'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.supportedVersions') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-6'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.supportedVersions') }}</label>
+            <textarea
               v-model="fieldInputs.supported_versions"
               rows="2"
               class="input font-mono text-xs"
@@ -210,8 +247,8 @@
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-7'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.keyShareGroups') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-7'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.keyShareGroups') }}</label>
+            <textarea
               v-model="fieldInputs.key_share_groups"
               rows="2"
               class="input font-mono text-xs"
@@ -220,8 +257,8 @@
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-8'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.extensions') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-8'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.extensions') }}</label>
+            <textarea
               v-model="fieldInputs.extensions"
               rows="2"
               class="input font-mono text-xs"
@@ -230,8 +267,8 @@
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-9'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.pointFormats') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-9'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.pointFormats') }}</label>
+            <textarea
               v-model="fieldInputs.point_formats"
               rows="2"
               class="input font-mono text-xs"
@@ -240,8 +277,8 @@
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-10'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.pskModes') }}</label>
-            <textarea :aria-labelledby="'field-' + fieldLabelScope + '-10'"
+            <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.pskModes') }}</label>
+            <textarea
               v-model="fieldInputs.psk_modes"
               rows="2"
               class="input font-mono text-xs"
@@ -252,8 +289,8 @@
 
         <!-- ALPN Protocols - full width -->
         <div>
-          <label :id="'field-' + fieldLabelScope + '-11'" class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.alpnProtocols') }}</label>
-          <textarea :aria-labelledby="'field-' + fieldLabelScope + '-11'"
+          <label class="input-label text-xs">{{ t('admin.tlsFingerprintProfiles.form.alpnProtocols') }}</label>
+          <textarea
             v-model="fieldInputs.alpn_protocols"
             rows="2"
             class="input font-mono text-xs"
@@ -278,7 +315,6 @@
     <!-- Delete Confirmation -->
     <ConfirmDialog
       :show="showDeleteDialog"
-      :busy="deleteAction.busy.value"
       :title="t('admin.tlsFingerprintProfiles.deleteProfile')"
       :message="t('admin.tlsFingerprintProfiles.deleteConfirmMessage', { name: deletingProfile?.name })"
       :confirm-text="t('common.delete')"
@@ -291,20 +327,13 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import Toggle from '@/components/common/Toggle.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import { computed, ref, reactive, watch, onScopeDispose } from 'vue'
+import { ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { TLSFingerprintProfile } from '@/api/admin/tlsFingerprintProfile'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import { useConfirmedAction } from '@/composables/useConfirmation'
 import Icon from '@/components/icons/Icon.vue'
 
 const props = defineProps<{
@@ -321,23 +350,12 @@ void emit // suppress unused warning - emit is used via $emit in template
 const { t } = useI18n()
 const appStore = useAppStore()
 
-const tableColumns = computed(() => [
-  { key: 'name', label: t('admin.tlsFingerprintProfiles.columns.name'), primary: true },
-  { key: 'description', label: t('admin.tlsFingerprintProfiles.columns.description'), primary: true },
-  { key: 'enable_grease', label: t('admin.tlsFingerprintProfiles.columns.grease'), primary: true },
-  { key: 'alpn_protocols', label: t('admin.tlsFingerprintProfiles.columns.alpn'), primary: true },
-  { key: 'actions', label: t('admin.tlsFingerprintProfiles.columns.actions'), primary: true },
-])
 const profiles = ref<TLSFingerprintProfile[]>([])
 const loading = ref(false)
-let listRevision = 0
-onScopeDispose(() => { listRevision++ })
 const submitting = ref(false)
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
 const showDeleteDialog = ref(false)
-const deleteAction = useConfirmedAction(() => ({ active: props.show }))
-watch(() => props.show, () => { showDeleteDialog.value = false; deletingProfile.value = null }, { flush: 'sync' })
 const editingProfile = ref<TLSFingerprintProfile | null>(null)
 const deletingProfile = ref<TLSFingerprintProfile | null>(null)
 const yamlInput = ref('')
@@ -363,27 +381,20 @@ const form = reactive({
 
 // Load profiles when dialog opens
 watch(() => props.show, (newVal) => {
-  listRevision++
-  loading.value = false
   if (newVal) {
     loadProfiles()
   }
 })
 
 const loadProfiles = async () => {
-  if (!props.show) return
-  const current = ++listRevision
   loading.value = true
   try {
-    const result = await adminAPI.tlsFingerprintProfiles.list()
-    if (current !== listRevision || !props.show) return
-    profiles.value = result
+    profiles.value = await adminAPI.tlsFingerprintProfiles.list()
   } catch (error) {
-    if (current !== listRevision || !props.show) return
     appStore.showError(t('admin.tlsFingerprintProfiles.loadFailed'))
     console.error('Error loading TLS fingerprint profiles:', error)
   } finally {
-    if (current === listRevision) loading.value = false
+    loading.value = false
   }
 }
 
@@ -552,8 +563,7 @@ const handleEdit = (profile: TLSFingerprintProfile) => {
 }
 
 const handleDelete = (profile: TLSFingerprintProfile) => {
-  if (!props.show || deleteAction.busy.value || showDeleteDialog.value) return
-  deletingProfile.value = { ...profile }
+  deletingProfile.value = profile
   showDeleteDialog.value = true
 }
 
@@ -600,22 +610,17 @@ const handleSubmit = async () => {
 }
 
 const confirmDelete = async () => {
-  const target = deletingProfile.value
-  if (!props.show || !showDeleteDialog.value || !target) return
-  await deleteAction.run(async (isCurrent) => {
-    try {
-      await adminAPI.tlsFingerprintProfiles.delete(target.id)
-      if (!isCurrent()) return
-      appStore.showSuccess(t('admin.tlsFingerprintProfiles.deleteSuccess'))
-      showDeleteDialog.value = false
-      deletingProfile.value = null
-      loadProfiles()
-    } catch (error: any) {
-      if (!isCurrent()) return
-      appStore.showError(error.response?.data?.detail || t('admin.tlsFingerprintProfiles.deleteFailed'))
-      console.error('Error deleting profile:', error)
-    }
-  })
-}
+  if (!deletingProfile.value) return
 
+  try {
+    await adminAPI.tlsFingerprintProfiles.delete(deletingProfile.value.id)
+    appStore.showSuccess(t('admin.tlsFingerprintProfiles.deleteSuccess'))
+    showDeleteDialog.value = false
+    deletingProfile.value = null
+    loadProfiles()
+  } catch (error: any) {
+    appStore.showError(error.response?.data?.detail || t('admin.tlsFingerprintProfiles.deleteFailed'))
+    console.error('Error deleting TLS fingerprint profile:', error)
+  }
+}
 </script>

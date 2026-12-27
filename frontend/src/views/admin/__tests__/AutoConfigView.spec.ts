@@ -1,8 +1,7 @@
-import { openaiAccountDefaultsError, openaiAccountDefaultsPayload, defaultOpenAIAccountDefaults } from '@/utils/openaiAccountDefaults'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount, config as testConfig, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import AutoConfigView from '../AutoConfigView.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -22,7 +21,7 @@ import { defaultOpenAIAPIKeyFallbackConfig, type OpenAIAPIKeyFallbackStatus } fr
 vi.mock('@/components/account/ModelWhitelistSelector.vue', () => ({ default: { props: ['modelValue'], template: '<div data-testid="model-selection">{{ modelValue.join(", ") }}</div>' } }))
 const state = vi.hoisted(() => ({ auth: null as any }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => state.auth }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { props: ['title'], template: '<main><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></main>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/components/admin/operations/AutoConfigHistory.vue', () => ({ default: { props: ['refreshKey'], template: '<section data-testid="history" :data-refresh="refreshKey" />' } }))
 vi.mock('@/components/admin/operations/SmartOpsNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: { count?: number }) => params?.count === undefined ? key : `${key} ${params.count}` }) }))
@@ -31,9 +30,6 @@ vi.mock('@/api/admin/autoConfig', async importOriginal => ({ ...await importOrig
 vi.mock('@/api/admin/accountQuality', () => ({ listQualityPlans: vi.fn() }))
 vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn(), list: vi.fn() }))
 vi.mock('@/api/admin/accounts', () => ({ list: vi.fn() }))
-const initialStubs = testConfig.global.stubs
-beforeAll(() => { testConfig.global.stubs = { ...initialStubs, RouterLink: { template: '<a><slot /></a>' } } })
-afterAll(() => { testConfig.global.stubs = initialStubs })
 const fallbackPicker = '[data-testid="apikey-fallback-account-picker"]'
 const fallbackAccountInput = (id: number) => `${fallbackPicker} [data-account-id="${id}"] input`
 const config: AutoConfig = { apikey_disposition: oauthAPIKeyDispositionPayload(), openai_apikey_fallback: defaultOpenAIAPIKeyFallbackConfig(), degradation_action: defaultOAuthDegradationConfig(), openai_ws_mode: 'ctx_pool', openai_ws_sse_acceleration: false, openai_totp_rotate_on_429: false, openai_disable_scheduling_on_429: false, openai_disable_scheduling_on_429_7d_threshold_percent: 98, openai_two_fa_admission: defaultOpenAITwoFAAdmissionConfig(), model_billing: defaultModelBillingConfig(), model_mappings: defaultOAuthModelMappings('openai'), excel_bps: defaultExcelBPSDefaults(), enabled: false, platform: 'openai', priority: 50, load_factor: 1, concurrency: 3, base_rpm: 200, cost_multiplier: 0.07, group_ids: [], upgrade_enabled: false, upgrade_group_ids: [], successes_per_step: 20, upgrade_step: 1, max_concurrency: 100, cooldown_seconds: 60, revision: '' }
@@ -48,6 +44,10 @@ describe('AutoConfigView', () => {
  it('unifies fallback and new-account disposition while preserving independent settings', async () => {
   vi.mocked(listAccounts).mockResolvedValueOnce({ items: [{ id: 71, name: 'Fallback fixture', platform: 'openai', type: 'apikey', status: 'active', schedulable: false, parent_account_id: null }] as any, page: 1, page_size: 100, pages: 1, total: 1 })
   const w = mount(AutoConfigView); await flushPromises()
+  const panels = w.get('[data-testid="oauth-channel-scheduling"]')
+  expect(panels.find('[data-testid="apikey-disposition"]').exists()).toBe(true)
+  expect(w.get('[data-testid="oauth-handling-panels"]').find('[data-testid="apikey-fallback"]').exists()).toBe(false)
+  expect(panels.find('[data-testid="apikey-fallback"]').exists()).toBe(true)
   expect(w.get<HTMLInputElement>('[data-testid="apikey-fallback-enabled"]').element.checked).toBe(false)
   expect(w.get<HTMLInputElement>('[data-testid="apikey-fallback-threshold"]').element.value).toBe('95')
   expect(w.get<HTMLInputElement>('[data-testid="apikey-fallback-window"]').element.value).toBe('5')
@@ -60,7 +60,7 @@ describe('AutoConfigView', () => {
   await w.get('form').trigger('submit'); await flushPromises()
   const saved: AutoConfig = { ...config, platform: 'anthropic', selected_models: null, quality_rule: null, model_mappings: [], openai_apikey_fallback: { enabled: true, account_ids: [71], metric: 'health_score', threshold: 82.5, window_minutes: 1440 } }
   expect(saveAutoConfig).toHaveBeenCalledWith(saved)
-  expect(w.get('[data-testid="initial-enabled"]').attributes('aria-checked') === 'true').toBe(false)
+  expect(w.get<HTMLInputElement>('[data-testid="initial-enabled"]').element.checked).toBe(false)
   w.unmount()
   vi.mocked(getAutoConfig).mockResolvedValueOnce(saved)
   vi.mocked(listAccounts).mockResolvedValueOnce({ items: [{ id: 71, name: 'Fallback fixture', platform: 'openai', type: 'apikey', status: 'active', schedulable: false }] as any, page: 1, page_size: 100, pages: 1, total: 1 })
@@ -318,6 +318,26 @@ describe('AutoConfigView', () => {
   expect(vi.mocked(saveAutoConfig).mock.lastCall![0]).not.toHaveProperty('openai_apikey_fallback_status')
   w.unmount()
  })
+ it('registers an independent fallback notice and preserves its dismissal across remounts', async () => {
+  const oldId = NEW_FEATURE_NOTICES.oauthDegradationActions, id = NEW_FEATURE_NOTICES.openaiAPIKeyFallback
+  useNewFeatureNoticeStore().dismiss(1, oldId)
+  const w = mount(AutoConfigView); await flushPromises()
+  const badge = w.get('[data-testid="apikey-fallback"] [data-testid="new-feature-badge"]')
+  const second = mount(NewFeatureBadge, { props: { noticeId: id, userId: 1 } })
+  await badge.trigger('click')
+  expect(second.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(w.get<HTMLInputElement>('[data-testid="apikey-fallback-enabled"]').element.checked).toBe(false)
+  expect(saveAutoConfig).not.toHaveBeenCalled()
+  w.unmount(); second.unmount(); setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(reloaded.find('[data-testid="apikey-fallback"] [data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(useNewFeatureNoticeStore().isDismissed(1, oldId)).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'future-fallback-test', userId: 1 } })
+  expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  const otherAdmin = mount(NewFeatureBadge, { props: { noticeId: id, userId: 2 } })
+  expect(otherAdmin.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  reloaded.unmount(); future.unmount(); otherAdmin.unmount()
+ })
  it('preserves degradation actions when saving WS settings and preserves WS settings when saving degradation actions', async () => {
   const degradation = { ...defaultOAuthDegradationConfig(), enabled: true, threshold_percent: 42, limit_concurrency: false, limit_models: false, limit_groups: true, group_ids: [5] }
   const initial: AutoConfig = { ...config, openai_ws_mode: 'off', degradation_action: degradation }
@@ -363,6 +383,8 @@ describe('AutoConfigView', () => {
   expect(w.get<HTMLSelectElement>(mode).element.value).toBe('ctx_pool')
   expect(w.get<HTMLInputElement>(acceleration).element.checked).toBe(false)
   expect(w.get(mode).findAll('option').map(option => option.element.value)).toEqual(['off', 'ctx_pool', 'passthrough', 'http_bridge'])
+  expect(w.get(mode).element.closest('section')).toBe(w.get('[data-testid="initial-enabled"]').element.closest('section'))
+  expect(w.get(acceleration).element.closest('section')).toBe(w.get('[data-testid="initial-enabled"]').element.closest('section'))
   expect(saveAutoConfig).not.toHaveBeenCalled()
   await w.get('form').trigger('submit'); await flushPromises()
   expect(saveAutoConfig).toHaveBeenCalledWith(config)
@@ -381,7 +403,7 @@ describe('AutoConfigView', () => {
   { mode: 'http_bridge', acceleration: true }
  ] as const)('saves and reloads initial WS mode $mode with acceleration=$acceleration independently of 429 settings', async ({ mode, acceleration }) => {
   const w = mount(AutoConfigView); await flushPromises()
-  await w.get('[data-testid="initial-enabled"]').trigger('click')
+  await w.get('[data-testid="initial-enabled"]').setValue(true)
   await w.get('[data-testid="initial-group-5"]').setValue(true)
   await w.get('[data-testid="initial-ws-mode-select"]').setValue(mode)
   await w.get('[data-testid="initial-ws-sse-acceleration-enabled"]').setValue(acceleration)
@@ -440,28 +462,109 @@ describe('AutoConfigView', () => {
   expect(reloaded.get<HTMLInputElement>(twoFA).element.checked).toBe(false)
   reloaded.unmount()
  })
- it.each([
-  { id: NEW_FEATURE_NOTICES.openaiAPIKeyFallback, oldId: NEW_FEATURE_NOTICES.oauthDegradationActions, count: 1 },
-  { id: NEW_FEATURE_NOTICES.oauthInitialWSSettings, oldId: NEW_FEATURE_NOTICES.oauthInitialDisableScheduling429, count: 2 },
-  { id: NEW_FEATURE_NOTICES.oauthImportScheduling, oldId: NEW_FEATURE_NOTICES.oauthInitialDisableScheduling429, count: 2 },
-  { id: NEW_FEATURE_NOTICES.oauthInitialTOTPRotation429, oldId: NEW_FEATURE_NOTICES.protocolFeatureSwitches, count: 1 },
-  { id: NEW_FEATURE_NOTICES.oauthInitialDisableScheduling429, oldId: NEW_FEATURE_NOTICES.oauthInitialTOTPRotation429, count: 1 },
-  { id: NEW_FEATURE_NOTICES.oauthInitialRPM, oldId: NEW_FEATURE_NOTICES.accountRPMDefault, count: 1 },
-  { id: NEW_FEATURE_NOTICES.oauthChannelScheduling, oldId: NEW_FEATURE_NOTICES.openaiAPIKeyFallback, count: 1 },
- ])('shows the $id notice despite dismissed $oldId and hides every copy without changing settings', async ({ id, oldId, count }) => {
+ it.each([NEW_FEATURE_NOTICES.oauthInitialWSSettings, NEW_FEATURE_NOTICES.oauthImportScheduling])('shares and remembers the %s notice across its controls per admin', async (id) => {
+  const oldId = NEW_FEATURE_NOTICES.oauthInitialDisableScheduling429
   useNewFeatureNoticeStore().dismiss(1, oldId)
   const w = mount(AutoConfigView); await flushPromises()
-  const badges = w.findAllComponents(NewFeatureBadge).filter(badge => badge.props('noticeId') === id)
-  expect(badges).toHaveLength(count)
-  expect(badges.every(badge => badge.find('button').exists())).toBe(true)
-  const values = () => w.findAll<HTMLInputElement>('input, select').map(control => [control.element.value, control.element.checked])
-  const before = values()
-  await badges[0]!.get('button').trigger('click')
-  expect(values()).toEqual(before)
-  expect(badges.every(badge => !badge.find('button').exists())).toBe(true)
-  expect(useNewFeatureNoticeStore().isDismissed(1, id)).toBe(true)
+  const wsNotices = (view: typeof w) => view.findAllComponents(NewFeatureBadge).filter(badge => badge.props('noticeId') === id)
+  expect(wsNotices(w)).toHaveLength(2)
+  expect(wsNotices(w).every(badge => badge.find('[data-testid="new-feature-badge"]').exists())).toBe(true)
+  expect(w.findAllComponents(NewFeatureBadge).find(badge => badge.props('noticeId') === oldId)!.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  await wsNotices(w)[0]!.get('[data-testid="new-feature-badge"]').trigger('click')
+  expect(wsNotices(w).every(badge => !badge.find('[data-testid="new-feature-badge"]').exists())).toBe(true)
+  expect(w.get<HTMLSelectElement>('[data-testid="initial-ws-mode-select"]').element.value).toBe('ctx_pool')
+  expect(w.get<HTMLInputElement>('[data-testid="initial-ws-sse-acceleration-enabled"]').element.checked).toBe(false)
   expect(saveAutoConfig).not.toHaveBeenCalled()
   w.unmount()
+  setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(wsNotices(reloaded).every(badge => !badge.find('[data-testid="new-feature-badge"]').exists())).toBe(true)
+  expect(useNewFeatureNoticeStore().isDismissed(1, oldId)).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'future-ws-announcement-test', userId: 1 } })
+  expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  const otherAdmin = mount(NewFeatureBadge, { props: { noticeId: id, userId: 2 } })
+  expect(otherAdmin.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  reloaded.unmount(); future.unmount(); otherAdmin.unmount()
+ })
+ it('keeps the new 429 notice independent of old dismissals and persists its dismissal', async () => {
+  const id = NEW_FEATURE_NOTICES.oauthInitialTOTPRotation429
+  const oldId = NEW_FEATURE_NOTICES.protocolFeatureSwitches
+  useNewFeatureNoticeStore().dismiss(1, oldId)
+  const w = mount(AutoConfigView); await flushPromises()
+  const rotationNotice = (view: typeof w) => view.findAllComponents(NewFeatureBadge).find(badge => badge.props('noticeId') === id)!
+  const other = mount(NewFeatureBadge, { props: { noticeId: id, userId: 1 } })
+  expect(rotationNotice(w).find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  expect(other.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  await rotationNotice(w).get('[data-testid="new-feature-badge"]').trigger('click')
+  expect(rotationNotice(w).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(w.get('[data-testid="initial-model-selection"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  expect(other.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(w.get<HTMLInputElement>('[data-testid="totp-rotate-on-429"]').element.checked).toBe(false)
+  w.unmount(); other.unmount()
+  setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(rotationNotice(reloaded).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(useNewFeatureNoticeStore().isDismissed(1, oldId)).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'future-announcement-test', userId: 1 } })
+  expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  reloaded.unmount(); future.unmount()
+ })
+ it('saves the 429 2FA opt-in with initial OAuth configuration and reloads it', async () => {
+  const w = mount(AutoConfigView); await flushPromises()
+  const checkbox = '[data-testid="totp-rotate-on-429"]'
+  expect(w.get<HTMLInputElement>(checkbox).element.checked).toBe(false)
+  expect(w.get(checkbox).element.closest('section')).toBe(w.get('[data-testid="initial-enabled"]').element.closest('section'))
+  await w.get('[data-testid="initial-enabled"]').setValue(true)
+  await w.get('[data-testid="initial-group-5"]').setValue(true)
+  await w.get(checkbox).setValue(true)
+  await w.get('form').trigger('submit'); await flushPromises()
+  expect(saveAutoConfig).toHaveBeenCalledWith({ ...config, enabled: true, group_ids: [5], openai_totp_rotate_on_429: true })
+  expect(w.get<HTMLInputElement>(checkbox).element.checked).toBe(true)
+  w.unmount()
+  vi.mocked(getAutoConfig).mockResolvedValueOnce({ ...config, openai_totp_rotate_on_429: true })
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(reloaded.get<HTMLInputElement>(checkbox).element.checked).toBe(true)
+  await reloaded.get('[data-testid="platform"]').setValue('anthropic')
+  expect(reloaded.find(checkbox).exists()).toBe(false)
+  await reloaded.get('form').trigger('submit'); await flushPromises()
+  expect(saveAutoConfig).toHaveBeenLastCalledWith({ ...config, platform: 'anthropic', selected_models: null, quality_rule: null, model_mappings: [] })
+  reloaded.unmount()
+ })
+ it('keeps the 429 2FA option off for legacy settings', async () => {
+  const { openai_totp_rotate_on_429: _rotation, ...legacy } = config
+  vi.mocked(getAutoConfig).mockResolvedValueOnce(legacy)
+  const w = mount(AutoConfigView); await flushPromises()
+  expect(w.get<HTMLInputElement>('[data-testid="totp-rotate-on-429"]').element.checked).toBe(false)
+  await w.get('form').trigger('submit'); await flushPromises()
+  expect(saveAutoConfig).toHaveBeenCalledWith(config)
+  w.unmount()
+ })
+ it('shows the scheduling notice after the 2FA notice was dismissed and remembers its own dismissal', async () => {
+  const id = NEW_FEATURE_NOTICES.oauthInitialDisableScheduling429
+  const oldId = NEW_FEATURE_NOTICES.oauthInitialTOTPRotation429
+  useNewFeatureNoticeStore().dismiss(1, oldId)
+  const w = mount(AutoConfigView); await flushPromises()
+  const schedulingNotice = (view: typeof w) => view.findAllComponents(NewFeatureBadge).find(badge => badge.props('noticeId') === id)!
+  const rotationNotice = (view: typeof w) => view.findAllComponents(NewFeatureBadge).find(badge => badge.props('noticeId') === oldId)!
+  const threshold = '[data-testid="disable-scheduling-on-429-7d-threshold"]'
+  expect(w.get(threshold).element.closest('fieldset')).toBe(schedulingNotice(w).element.closest('fieldset'))
+  const other = mount(NewFeatureBadge, { props: { noticeId: id, userId: 1 } })
+  expect(schedulingNotice(w).find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  expect(rotationNotice(w).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  await schedulingNotice(w).get('[data-testid="new-feature-badge"]').trigger('click')
+  expect(schedulingNotice(w).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(other.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(w.get<HTMLInputElement>('[data-testid="disable-scheduling-on-429"]').element.checked).toBe(false)
+  expect(w.get<HTMLInputElement>(threshold).element.value).toBe('98')
+  w.unmount(); other.unmount()
+  setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(schedulingNotice(reloaded).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(rotationNotice(reloaded).find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  expect(reloaded.get('[data-testid="initial-model-selection"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'future-scheduling-announcement-test', userId: 1 } })
+  expect(future.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+  reloaded.unmount(); future.unmount()
  })
  it.each([
   { disable: true, rotate: false },
@@ -472,7 +575,8 @@ describe('AutoConfigView', () => {
   const w = mount(AutoConfigView); await flushPromises()
   const checkbox = '[data-testid="disable-scheduling-on-429"]'
   expect(w.get<HTMLInputElement>(checkbox).element.checked).toBe(false)
-  await w.get('[data-testid="initial-enabled"]').trigger('click')
+  expect(w.get(checkbox).element.closest('section')).toBe(w.get('[data-testid="initial-enabled"]').element.closest('section'))
+  await w.get('[data-testid="initial-enabled"]').setValue(true)
   await w.get('[data-testid="initial-group-5"]').setValue(true)
   await w.get(checkbox).setValue(disable)
   await w.get('[data-testid="totp-rotate-on-429"]').setValue(rotate)
@@ -504,16 +608,12 @@ describe('AutoConfigView', () => {
   expect(w.get<HTMLInputElement>(threshold).element.disabled).toBe(true)
   w.unmount()
  })
- it.each([
-  { keys: ['openai_totp_rotate_on_429'] as const, testid: 'totp-rotate-on-429' },
-  { keys: ['openai_disable_scheduling_on_429', 'openai_disable_scheduling_on_429_7d_threshold_percent'] as const, testid: 'disable-scheduling-on-429' },
- ])('keeps $testid off when loading or saving legacy settings', async ({ keys, testid }) => {
-  const legacy: Partial<AutoConfig> = structuredClone(config)
-  keys.forEach(key => delete legacy[key])
-  vi.mocked(getAutoConfig).mockResolvedValueOnce(legacy as AutoConfig)
-  vi.mocked(saveAutoConfig).mockResolvedValueOnce(legacy as AutoConfig)
+ it('keeps automatic scheduling shutdown off when loading or saving legacy settings', async () => {
+  const { openai_disable_scheduling_on_429: _scheduling, openai_disable_scheduling_on_429_7d_threshold_percent: _threshold, ...legacy } = config
+  vi.mocked(getAutoConfig).mockResolvedValueOnce(legacy)
+  vi.mocked(saveAutoConfig).mockResolvedValueOnce(legacy)
   const w = mount(AutoConfigView); await flushPromises()
-  const checkbox = `[data-testid="${testid}"]`
+  const checkbox = '[data-testid="disable-scheduling-on-429"]'
   expect(w.get<HTMLInputElement>(checkbox).element.checked).toBe(false)
   await w.get('form').trigger('submit'); await flushPromises()
   expect(saveAutoConfig).toHaveBeenCalledWith(config)
@@ -587,10 +687,10 @@ describe('AutoConfigView', () => {
  })
  it('starts with the Luna 10x rule disabled and saves model billing independently', async () => {
   const w = mount(AutoConfigView); await flushPromises()
-  expect(w.get('[data-testid="model-billing-enabled"]').attributes('aria-checked')).toBe('false')
+  expect(w.get<HTMLInputElement>('[data-testid="model-billing-enabled"]').element.checked).toBe(false)
   expect(w.get<HTMLInputElement>('[data-testid="model-billing-model-0"]').element.value).toBe('gpt-6-luna*')
   expect(w.get<HTMLInputElement>('[data-testid="model-billing-multiplier-0"]').element.value).toBe('10')
-  await w.get('[data-testid="model-billing-enabled"]').trigger('click')
+  await w.get('[data-testid="model-billing-enabled"]').setValue(true)
   await w.get('[data-testid="model-billing-multiplier-0"]').setValue(2.5)
   await w.get('[data-testid="model-billing-add"]').trigger('click')
   expect(w.get<HTMLInputElement>('[data-testid="model-billing-multiplier-1"]').element.value).toBe('10')
@@ -609,14 +709,14 @@ describe('AutoConfigView', () => {
  })
  it('requires a rule when enabled and rejects duplicate patterns', async () => {
   const w = mount(AutoConfigView); await flushPromises()
-  await w.get('[data-testid="model-billing-enabled"]').trigger('click')
+  await w.get('[data-testid="model-billing-enabled"]').setValue(true)
   await w.get('[data-testid="model-billing-add"]').trigger('click')
   await w.get('[data-testid="model-billing-model-1"]').setValue(' GPT-6-LUNA* ')
   await w.get('form').trigger('submit'); expect(saveAutoConfig).not.toHaveBeenCalled()
   await w.get('[data-testid="model-billing-remove-1"]').trigger('click')
   await w.get('[data-testid="model-billing-remove-0"]').trigger('click')
   await w.get('form').trigger('submit'); expect(saveAutoConfig).not.toHaveBeenCalled()
-  await w.get('[data-testid="model-billing-enabled"]').trigger('click')
+  await w.get('[data-testid="model-billing-enabled"]').setValue(false)
   await w.get('form').trigger('submit'); await flushPromises()
   expect(saveAutoConfig).toHaveBeenCalledWith({ ...config, model_billing: { enabled: false, rules: [] } })
   w.unmount()
@@ -626,9 +726,10 @@ describe('AutoConfigView', () => {
   const w = mount(AutoConfigView); await flushPromises()
   expect(w.find('[data-testid="mapping-enabled"]').exists()).toBe(false)
   expect(w.find('[data-testid="mapping-platform"]').exists()).toBe(false)
+  expect(w.get('[data-testid="initial-model-mappings"]').element.closest('section')).toBe(w.get('[data-testid="initial-enabled"]').element.closest('section'))
   expect(w.get<HTMLInputElement>('[data-testid="mapping-from-0"]').element.value).toBe('gpt-5.4')
   expect(w.get<HTMLInputElement>('[data-testid="mapping-to-0"]').element.value).toBe('gpt-5.5')
-  await w.get('[data-testid="initial-enabled"]').trigger('click')
+  await w.get('[data-testid="initial-enabled"]').setValue(true)
   await w.get('[data-testid="initial-group-5"]').setValue(true)
   await w.get('[data-testid="mapping-to-0"]').setValue(' custom-model ')
   await w.get('form').trigger('submit'); await flushPromises()
@@ -667,7 +768,7 @@ describe('AutoConfigView', () => {
  it('saves model mappings and billing rules together without resetting either', async () => {
   const w = mount(AutoConfigView); await flushPromises()
   await w.get('[data-testid="mapping-to-0"]').setValue('gpt-6-luna')
-  await w.get('[data-testid="model-billing-enabled"]').trigger('click')
+  await w.get('[data-testid="model-billing-enabled"]').setValue(true)
   await w.get('[data-testid="model-billing-multiplier-0"]').setValue(12.5)
   await w.get('form').trigger('submit'); await flushPromises()
   expect(saveAutoConfig).toHaveBeenLastCalledWith({
@@ -710,7 +811,7 @@ describe('AutoConfigView', () => {
 
  it('saves initial OAuth values without enabling upgrades', async () => {
   const w = mount(AutoConfigView); await flushPromises()
-  await w.get('[data-testid="initial-enabled"]').trigger('click'); await w.get('[data-testid="initial-group-5"]').setValue(true)
+  await w.get('[data-testid="initial-enabled"]').setValue(true); await w.get('[data-testid="initial-group-5"]').setValue(true)
   await w.get('[data-testid="priority"]').setValue(0); await w.get('[data-testid="load_factor"]').setValue(90); await w.get('[data-testid="concurrency"]').setValue(7)
   expect(w.find('[data-testid="initial-group-6"]').exists()).toBe(false)
   await w.get('form').trigger('submit'); await flushPromises()
@@ -718,7 +819,7 @@ describe('AutoConfigView', () => {
   expect(saveAutoConfig).toHaveBeenCalledWith({ ...config, enabled: true, priority: 0, load_factor: 90, concurrency: 7, group_ids: [5] }); w.unmount()
  })
  it('enables upgrades independently and validates scope', async () => {
-  const w = mount(AutoConfigView); await flushPromises(); await w.get('[data-testid="upgrade-enabled"]').trigger('click')
+  const w = mount(AutoConfigView); await flushPromises(); await w.get('[data-testid="upgrade-enabled"]').setValue(true)
   await w.get('form').trigger('submit'); expect(saveAutoConfig).not.toHaveBeenCalled()
   await w.get('[data-testid="upgrade-group-6"]').setValue(true); await w.get('form').trigger('submit'); await flushPromises()
   expect(saveAutoConfig).toHaveBeenCalledWith({ ...config, upgrade_enabled: true, upgrade_group_ids: [6] }); w.unmount()
@@ -779,8 +880,8 @@ it('preserves the saved quality copy if listing fails and allows opting out', as
 describe('new 2FA admission configuration', () => {
  it('saves independently and validates active OpenAI isolation groups', async () => {
   const w = mount(AutoConfigView); await flushPromises()
-  expect(w.get('[data-testid="admission-enabled"]').attributes('aria-checked')).toBe('false')
-  await w.get('[data-testid="admission-enabled"]').trigger('click')
+  expect(w.get<HTMLInputElement>('[data-testid="admission-enabled"]').element.checked).toBe(false)
+  await w.get('[data-testid="admission-enabled"]').setValue(true)
   await w.get('form').trigger('submit'); await flushPromises()
   expect(saveAutoConfig).not.toHaveBeenCalled()
   await w.get('[data-testid="admission-group"]').setValue('5')
@@ -868,94 +969,6 @@ it('keeps scopes during a group page failure, retries all pages and preserves ID
 })
 
 
-describe('OpenAI account plan defaults', () => {
- it('preserves the API-managed shared pool through tier edits and save without aliasing its IDs', async () => {
-  const defaults = { ...structuredClone(native), dedicated_proxy_country_codes: [], shared_proxy_ids: [21, 7] }
-  const payload = openaiAccountDefaultsPayload(defaults)
-  expect(payload.shared_proxy_ids).toEqual([21, 7])
-  expect(payload.shared_proxy_ids).not.toBe(defaults.shared_proxy_ids)
-  vi.mocked(getAutoConfig).mockResolvedValueOnce({ ...structuredClone(config), enabled: true, group_ids: [5], openai_account_defaults: defaults })
-  const w = mount(AutoConfigView); await flushPromises()
-  await w.get('[data-testid="openai-tier-concurrency-business"]').setValue(24)
-  await w.get('[data-testid="openai-tier-load-business"]').setValue('')
-  await w.get('form').trigger('submit'); await flushPromises()
-  const saved = vi.mocked(saveAutoConfig).mock.lastCall?.[0].openai_account_defaults
-  expect(saved?.shared_proxy_ids).toEqual([21, 7])
-  expect(saved?.dedicated_proxy_country_codes).toEqual([])
-  expect(saved?.templates.business.concurrency).toBe(24)
-  expect(saved?.templates.business.load_factor).toBeNull()
-  expect(defaults.shared_proxy_ids).toEqual([21, 7])
-  w.unmount()
- })
- const native = {
-  enabled: true,
-  legacy_account_ids: [88, 195],
-  templates: { business: { concurrency: 20, load_factor: 20, priority: 2, model_mappings: [{ from: 'gpt-6-astra', to: 'gpt-6-astra' }, { from: 'gpt-6-sol', to: 'gpt-6.1-sol' }] } },
-  model_exclusions: { '88': ['gpt-6-luna'] },
-  dedicated_proxy_country_codes: ['US', 'GB']
- }
- it('edits tier fields and preserves existing exclusions, billing and BPS configuration', async () => {
-  vi.mocked(getAutoConfig).mockResolvedValueOnce({ ...structuredClone(config), enabled: true, group_ids: [5], openai_account_defaults: structuredClone(native) })
-  const w = mount(AutoConfigView); await flushPromises()
-  expect(w.find('[data-testid="priority"]').exists()).toBe(false)
-  expect(w.find('[data-testid="initial-model-mappings"]').exists()).toBe(false)
-  await w.get('[data-testid="openai-tier-concurrency-business"]').setValue(24)
-  await w.get('[data-testid="openai-tier-load-business"]').setValue('')
-  await w.get('[data-testid="openai-tier-model-to-business-1"]').setValue(' custom-sol ')
-  await w.get('[data-testid="openai-proxy-countries"]').setValue('us, de, US')
-  await w.get('form').trigger('submit'); await flushPromises()
-  expect(saveAutoConfig).toHaveBeenCalledWith({
-   ...config, enabled: true, group_ids: [5],
-   openai_account_defaults: { ...native, templates: { business: { ...native.templates.business, concurrency: 24, load_factor: null, model_mappings: [{ from: 'gpt-6-astra', to: 'gpt-6-astra' }, { from: 'gpt-6-sol', to: 'custom-sol' }] } }, dedicated_proxy_country_codes: ['US', 'DE'] }
-  })
-  expect(w.get<HTMLInputElement>('[data-testid="openai-tier-load-business"]').element.value).toBe('')
-  w.unmount()
- })
- it('round-trips Business Premium prefixes and the cross-platform Self priority without trimming spaces', async () => {
-  const premium = { ...structuredClone(native.templates.business), concurrency: 50, load_factor: null, priority: 1, name_prefix: '#Bus5x ' }
-  const defaults = { ...structuredClone(native), self_priority: 6, templates: { ...structuredClone(native.templates), business_premium: premium } }
-  vi.mocked(getAutoConfig).mockResolvedValueOnce({ ...structuredClone(config), enabled: true, group_ids: [5], openai_account_defaults: defaults })
-  const w = mount(AutoConfigView); await flushPromises()
-  expect(w.get<HTMLInputElement>('[data-testid="openai-tier-name-prefix-business_premium"]').element.value).toBe('#Bus5x ')
-  expect(w.get<HTMLInputElement>('[data-testid="openai-self-priority"]').element.value).toBe('6')
-  await w.get('[data-testid="openai-tier-name-prefix-business_premium"]').setValue('#Bus5x ')
-  await w.get('[data-testid="openai-self-priority"]').setValue(6)
-  await w.get('form').trigger('submit'); await flushPromises()
-  expect(vi.mocked(saveAutoConfig).mock.lastCall?.[0].openai_account_defaults).toEqual(defaults)
-  w.unmount()
- })
- it('starts disabled without inventing templates and requires model rules before enabling', async () => {
-  const w = mount(AutoConfigView); await flushPromises()
-  expect(w.get('[data-testid="openai-defaults-enabled"]').attributes('aria-checked')).toBe('false')
-  expect(w.find('[data-testid="openai-tier-business"]').exists()).toBe(false)
-  await w.get('[data-testid="openai-defaults-enabled"]').trigger('click')
-  await w.get('form').trigger('submit')
-  expect(saveAutoConfig).not.toHaveBeenCalled()
-  expect(w.get('[role="alert"]').text()).toContain('templatesRequired')
-  await w.get('[data-testid="openai-tier-plan"]').setValue('business')
-  await w.get('[data-testid="openai-tier-add"]').trigger('click')
-  await w.get('form').trigger('submit')
-  expect(w.get('[role="alert"]').text()).toContain('modelsRequired')
-  await w.get('[data-testid="openai-tier-model-add-business"]').trigger('click')
-  await w.get('[data-testid="openai-tier-model-from-business-0"]').setValue('gpt-6-astra')
-  await w.get('[data-testid="openai-tier-model-to-business-0"]').setValue('gpt-6-astra')
-  await w.get('form').trigger('submit'); await flushPromises()
-  expect(saveAutoConfig).toHaveBeenCalled()
-  w.unmount()
- })
- it('retains native rules while another platform uses the common settings', async () => {
-  vi.mocked(getAutoConfig).mockResolvedValueOnce({ ...structuredClone(config), openai_account_defaults: structuredClone(native) })
-  const w = mount(AutoConfigView); await flushPromises()
-  await w.get('[data-testid="platform"]').setValue('anthropic')
-  expect(w.find('[data-testid="openai-account-defaults"]').exists()).toBe(false)
-  expect(w.find('[data-testid="priority"]').exists()).toBe(true)
-  expect(w.find('[data-testid="initial-model-mappings"]').exists()).toBe(true)
-  await w.get('form').trigger('submit'); await flushPromises()
-  expect(saveAutoConfig).toHaveBeenCalledWith({ ...config, platform: 'anthropic', selected_models: null, quality_rule: null, model_mappings: [], openai_account_defaults: native })
-  w.unmount()
- })
-})
-
 describe('initial model selection real page interactions', () => {
  it('selects platform models, excludes Luna, persists and reloads, and distinguishes none from unset', async () => {
   const w = mount(AutoConfigView); await flushPromises()
@@ -996,25 +1009,6 @@ describe('initial model selection real page interactions', () => {
  })
 })
 
-
-describe('OpenAI plan name and Self priority validation', () => {
- it('accepts null load, trailing prefix space and optional Self priority; rejects byte overflow and controls', () => {
-  const config = defaultOpenAIAccountDefaults()
-  config.self_priority = 6
-  config.templates.business_premium = { concurrency: 50, load_factor: null, priority: 1, name_prefix: '#Bus5x ', model_mappings: [{ from: 'gpt-6-astra', to: 'gpt-6-astra' }] }
-  expect(openaiAccountDefaultsError(config)).toBeNull()
-  config.templates.business_premium!.name_prefix = '界'.repeat(34)
-  expect(openaiAccountDefaultsError(config)).toBe('autoConfig.accountDefaults.invalidNamePrefix')
-  config.templates.business_premium!.name_prefix = 'bad\n'
-  expect(openaiAccountDefaultsError(config)).toBe('autoConfig.accountDefaults.invalidNamePrefix')
-  config.templates.business_premium!.name_prefix = '#Bus5x '
-  config.self_priority = 6.5
-  expect(openaiAccountDefaultsError(config)).toBe('autoConfig.accountDefaults.invalidSelfPriority')
-  config.self_priority = null
-  expect(openaiAccountDefaultsError(config)).toBeNull()
- })
-})
-
 describe('OAuth initial RPM configuration', () => {
  it('defaults missing configuration to 200, saves a custom limit and retains explicit zero on reload', async () => {
   const legacy = { ...config }; delete legacy.base_rpm
@@ -1047,6 +1041,21 @@ describe('OAuth initial RPM configuration', () => {
   expect(w.text()).toContain('autoConfig.rpm.invalid')
   w.unmount()
  })
+ it('keeps the RPM notice independent of the account editor announcement and persists dismissal', async () => {
+  useNewFeatureNoticeStore().dismiss(1, NEW_FEATURE_NOTICES.accountRPMDefault)
+  const w = mount(AutoConfigView); await flushPromises()
+  const badge = w.get('[data-testid="auto-rpm-setting"]').getComponent(NewFeatureBadge)
+  expect(badge.props('noticeId')).toBe(NEW_FEATURE_NOTICES.oauthInitialRPM)
+  expect(badge.find('button').exists()).toBe(true)
+  await badge.get('button').trigger('click')
+  w.unmount(); setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(reloaded.get('[data-testid="auto-rpm-setting"]').getComponent(NewFeatureBadge).find('button').exists()).toBe(false)
+  expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.accountRPMDefault)).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'rpm-next-fixture', userId: 1 } })
+  expect(future.find('button').exists()).toBe(true)
+  reloaded.unmount(); future.unmount()
+ })
 })
 
 
@@ -1063,5 +1072,22 @@ describe('OAuth channel scheduling policy', () => {
   expect(saved.openai_apikey_fallback?.pool_policy).toMatchObject({ capacity_enabled: true, metric_enabled: false, recovery_action: 'pause', observe_only: true })
   expect(saved.apikey_disposition).toEqual(config.apikey_disposition)
   w.unmount()
+ })
+ it('announces the unified panel separately from prior features and persists dismissal', async () => {
+  const notices = useNewFeatureNoticeStore()
+  notices.dismiss(1, NEW_FEATURE_NOTICES.openaiAPIKeyFallback)
+  const w = mount(AutoConfigView); await flushPromises()
+  const badge = w.findAllComponents(NewFeatureBadge).find(c => c.props('noticeId') === NEW_FEATURE_NOTICES.oauthChannelScheduling)!
+  expect(badge.exists()).toBe(true)
+  await badge.find('button').trigger('click')
+  expect(badge.find('button').exists()).toBe(false)
+  expect(notices.isDismissed(1, NEW_FEATURE_NOTICES.oauthChannelScheduling)).toBe(true)
+  w.unmount(); setActivePinia(createPinia())
+  const reloaded = mount(AutoConfigView); await flushPromises()
+  expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.oauthChannelScheduling)).toBe(true)
+  expect(useNewFeatureNoticeStore().isDismissed(1, NEW_FEATURE_NOTICES.openaiAPIKeyFallback)).toBe(true)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'future-pool-policy-test', userId: 1 } })
+  expect(future.find('button').exists()).toBe(true)
+  future.unmount(); reloaded.unmount()
  })
 })

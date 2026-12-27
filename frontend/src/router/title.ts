@@ -1,5 +1,4 @@
 import { i18n } from '@/i18n'
-import { consoleRouteTitle } from '@/utils/consoleShell'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import type { CustomMenuItem } from '@/types'
 import type { SiteBillingMode } from '@/utils/siteBillingMode'
@@ -32,7 +31,6 @@ export interface RouteTitleOptions {
    * 仅充值 → 「充值」，仅订阅 → 「订阅」，缺省/两者都有 → 「充值/订阅」。
    */
   billingMode?: SiteBillingMode
-  observer?: boolean
 }
 
 export interface RouteMetaKeys {
@@ -45,7 +43,7 @@ export const PURCHASE_ROUTE_NAME = 'PurchaseSubscription'
 
 /**
  * 解析路由的 i18n 标题/描述 key。绝大多数路由直接取 meta；
- * /purchase 随站点计费模式切换文案，控制台页面标题与 document.title 共用这一处判断。
+ * /purchase 随站点计费模式切换文案，AppHeader 与 document.title 共用这一处判断。
  */
 export function resolveRouteMetaKeys(
   route: Pick<RouteLocationNormalizedLoaded, 'name' | 'meta'>,
@@ -66,13 +64,11 @@ export function resolveRouteMetaKeys(
 }
 
 export function resolveRouteDocumentTitle(
-  route: Pick<RouteLocationNormalizedLoaded, 'name' | 'params' | 'meta'> & Partial<Pick<RouteLocationNormalizedLoaded, 'path' | 'query'>>,
+  route: Pick<RouteLocationNormalizedLoaded, 'name' | 'params' | 'meta'>,
   siteName: string | undefined,
   customMenuItems: CustomMenuItem[] = [],
   options: RouteTitleOptions = {},
 ): string {
-  const consoleTitle = consoleRouteTitle(route.path || '', route.query || {}, i18n.global.locale?.value || 'en', options.observer)
-  if (consoleTitle) return resolveDocumentTitle(consoleTitle, siteName)
   const id = typeof route.params.id === 'string' ? route.params.id : ''
   const menuItem = route.name === 'CustomPage' && id
     ? customMenuItems.find((item) => item.id === id)

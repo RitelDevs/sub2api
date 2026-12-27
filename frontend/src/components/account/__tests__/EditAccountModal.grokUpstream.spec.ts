@@ -104,7 +104,6 @@ vi.mock('vue-i18n', async () => {
 })
 
 import EditAccountModal from '../EditAccountModal.vue'
-import { independentEditorStubs } from './accountFormStubs'
 
 const ModelWhitelistSelectorStub = defineComponent({
   name: 'ModelWhitelistSelector',
@@ -194,7 +193,6 @@ function mountModal(account: any, attachTo?: HTMLElement) {
     global: {
       plugins: [pinia],
       stubs: {
-        ...independentEditorStubs,
         BaseDialog: BaseDialogStub,
         Select: true,
         Icon: true,
@@ -221,7 +219,6 @@ function mountLiveSelectorModal(account: any) {
     global: {
       plugins: [pinia],
       stubs: {
-        ...independentEditorStubs,
         BaseDialog: BaseDialogStub,
         Select: true,
         Icon: true,
@@ -242,12 +239,6 @@ async function openDiagnosticsDetails(wrapper: ReturnType<typeof mountModal>) {
     await button.trigger('click')
     await flushPromises()
   }
-}
-
-async function save(wrapper: ReturnType<typeof mountModal>) {
-  await wrapper.get('form#edit-account-form').trigger('submit.prevent')
-  await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
-  return updateAccountMock.mock.calls[0]?.[1]
 }
 
 describe('EditAccountModal Grok OAuth upstream config', () => {
@@ -285,7 +276,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     const input = wrapper.get('[data-testid="grok-custom-base-url-input"]')
     await input.setValue('https://my-relay.example.com')
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.base_url).toBe('https://my-relay.example.com')
   })
 
@@ -298,7 +292,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     await wrapper.get('[data-testid="grok-custom-base-url-toggle"]').trigger('click')
     await wrapper.get('[data-testid="grok-custom-base-url-input"]').setValue('https://api.x.ai/v1')
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.base_url).toBe('https://api.x.ai/v1')
   })
 
@@ -337,7 +334,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     const input = wrapper.get('[data-testid="grok-custom-base-url-input"]')
     expect((input.element as HTMLInputElement).value).toBe('https://my-relay.example.com')
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.base_url).toBe('https://my-relay.example.com')
   })
 
@@ -355,7 +355,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
 
     const wrapper = mountModal(account)
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.header_override_enabled).toBe(true)
     expect(payload?.credentials?.header_overrides).toEqual({
       'user-agent': 'grok-pager/0.2.93',
@@ -395,7 +398,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect(toggle.attributes('aria-checked')).toBe('true')
 
     await toggle.trigger('click')
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.extra?.custom_setting).toBe('keep-me')
     expect(payload?.extra?.grok_client_tool_cache_enabled).toBe(false)
   })
@@ -408,7 +414,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     const toggle = wrapper.get('[data-testid="grok-client-tool-cache-toggle"]')
     expect(toggle.attributes('aria-checked')).toBe('true')
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.extra).toMatchObject({
       grok_client_tool_cache_enabled: true,
       custom_setting: 'keep-me'
@@ -429,7 +438,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     const toggle = wrapper.get('[data-testid="grok-client-tool-cache-toggle"]')
     expect(toggle.attributes('aria-checked')).toBe('false')
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.extra).toMatchObject({
       grok_client_tool_cache_enabled: false,
       custom_setting: 'keep-me'
@@ -506,7 +518,9 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect((wrapper.get('input[placeholder="admin.accounts.actualModel"]').element as HTMLInputElement).value).toBe('grok-4.5')
     expect(showSuccessMock).not.toHaveBeenCalled()
     expect(showWarningMock).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsMetadataIncomplete')
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.model_mapping).toEqual({ friendly: 'grok-4.5' })
     expect(JSON.stringify(payload)).not.toContain('extra-catalog-id')
     expect(JSON.stringify(payload)).not.toContain('catalog-only-model')
@@ -948,7 +962,9 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect(getByIdMock.mock.calls.length).toBe(getsAfterOpen + 1)
     expect(showSuccessMock).not.toHaveBeenCalled()
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.model_mapping).toEqual({ friendly: 'grok-4.5' })
     expect(JSON.stringify(payload?.credentials?.model_mapping)).not.toContain('new-catalog-id')
     expect(payload?.credentials?.grok_model_diagnostics).toBeUndefined()
@@ -1089,7 +1105,9 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     await flushPromises()
     expect((input.element as HTMLInputElement).value).toBe('https://draft.example.com')
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.base_url).toBe('https://draft.example.com')
     expect(payload?.credentials?.model_mapping).toEqual({
       'new-catalog-id': 'new-catalog-id'
@@ -1119,7 +1137,9 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect((baseUrl.element as HTMLInputElement).value).toBe('https://draft-api.example.com')
     expect(showErrorMock).toHaveBeenCalledTimes(1)
 
-    const payload = await save(wrapper)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+    const payload = updateAccountMock.mock.calls[0]?.[1]
     expect(payload?.credentials?.base_url).toBe('https://draft-api.example.com')
     expect(payload?.credentials?.model_mapping).toEqual({ friendly: 'grok-4.7' })
     expect(JSON.stringify(payload?.credentials?.model_mapping)).not.toContain('new-catalog-id')
@@ -1244,6 +1264,10 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect(translateMock).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.mappingFromAria', { index: 1 })
     expect(translateMock).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.mappingTargetAria', { index: 1 })
     expect(translateMock).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.removeMappingAria', { index: 1 })
+    const remove = editor.get('[data-testid="grok-model-mapping-row"]').findAll('button').at(-1)
+    expect(remove?.classes()).toEqual(expect.arrayContaining(['text-gray-500', 'dark:text-gray-400']))
+    expect(remove?.classes()).not.toContain('text-gray-400')
+    expect(remove?.classes()).not.toContain('text-red-500')
     await wrapper.get('[data-testid="grok-model-mapping-add"]').trigger('click')
     expect(wrapper.findAll('[data-testid="grok-model-mapping-row"]')).toHaveLength(2)
     expect(translateMock).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.mappingFromAria', { index: 2 })
@@ -1274,16 +1298,18 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     const to = wrapper.get('input[placeholder="admin.accounts.actualModel"]')
     expect(from.attributes('aria-label')).toBeUndefined()
     expect(to.attributes('aria-label')).toBeUndefined()
-    const remove = from.element.closest('label')?.parentElement?.querySelector('button')
-    expect(remove?.getAttribute('aria-label')).toBe('consoleFields.remove')
+    const remove = from.element.parentElement?.querySelector('button')
+    expect(remove?.getAttribute('aria-label')).toBeNull()
+    expect(remove?.className.split(/\s+/)).toEqual(expect.arrayContaining(['text-red-500']))
+    expect(remove?.className.split(/\s+/)).not.toContain('text-gray-500')
     const mode = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.modelMapping'))
     expect(mode?.attributes('aria-pressed')).toBeUndefined()
-    expect(mode?.attributes('role')).toBe('radio')
-    expect(mode?.attributes('aria-checked')).toBe('true')
+    expect(mode?.classes()).toContain('flex-1')
     const add = wrapper.findAll('button').find(button =>
-      button.text().includes('admin.accounts.addMapping') && button.classes().includes('btn-secondary')
+      button.text().includes('admin.accounts.addMapping') && button.classes().includes('border-dashed')
     )
     expect(add).toBeTruthy()
+    expect(add?.classes()).toEqual(expect.arrayContaining(['w-full', 'border-dashed']))
     expect(wrapper.find('[data-testid="sync-upstream-models"]').exists()).toBe(true)
     expect(getByIdMock).not.toHaveBeenCalled()
     const before = wrapper.findAll('input[placeholder="admin.accounts.requestModel"]').length
@@ -1325,7 +1351,8 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
       await preset!.trigger('click')
       expect(rows()).toHaveLength(2)
 
-      await save(wrapper)
+      await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+      await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
       expect(updateAccountMock.mock.calls[0]?.[1]?.credentials?.model_mapping).toEqual({
         friendly: longTarget,
         'grok-latest': 'grok-4.5'
@@ -1376,8 +1403,8 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
       )
       const mapping = tabs.findAll('button').find(button => button.text().includes('admin.accounts.modelMapping'))
       const whitelist = tabs.findAll('button').find(button => button.text().includes('admin.accounts.modelWhitelist'))
-      expect(mapping?.attributes('aria-checked')).toBe('true')
-      expect(whitelist?.attributes('aria-checked')).toBe('false')
+      expect(mapping?.attributes('aria-pressed')).toBe('true')
+      expect(whitelist?.attributes('aria-pressed')).toBe('false')
       expect(wrapper.findAll('[data-testid="grok-diagnostics-sync"]')).toHaveLength(1)
       expect(wrapper.find('[data-testid="sync-upstream-models"]').exists()).toBe(false)
 
@@ -1394,8 +1421,8 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
       expect(settings.find('[data-testid="grok-model-mapping-editor"]').exists()).toBe(false)
       expect(wrapper.findAll('[data-testid="grok-diagnostics-sync"]')).toHaveLength(1)
       expect(wrapper.find('[data-testid="sync-upstream-models"]').exists()).toBe(false)
-      expect(whitelist?.attributes('aria-checked')).toBe('true')
-      expect(mapping?.attributes('aria-checked')).toBe('false')
+      expect(whitelist?.attributes('aria-pressed')).toBe('true')
+      expect(mapping?.attributes('aria-pressed')).toBe('false')
       const fill = settings.findAll('button').find(button => button.text().includes('admin.accounts.fillRelatedModels'))
       expect(fill).toBeTruthy()
       expect(panel.element.compareDocumentPosition(fill!.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
@@ -1442,7 +1469,8 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
       expect(wrapper.find('[data-testid="grok-model-diagnostics"]').exists()).toBe(true)
       expect(wrapper.findAll('[data-testid="grok-diagnostics-sync"]')).toHaveLength(1)
 
-      await save(wrapper)
+      await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+      await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
       expect(updateAccountMock.mock.calls[0]?.[1]?.credentials?.model_mapping).toEqual({
         [custom]: custom,
         friendly: 'grok-4.7-kept'

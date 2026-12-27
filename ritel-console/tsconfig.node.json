@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "skipLibCheck": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowSyntheticDefaultImports": true,
+    "outDir": "./node_modules/.cache/ritel-vite-config",
+    "tsBuildInfoFile": "./node_modules/.cache/ritel-vite-config/tsconfig.node.tsbuildinfo"
+  },
+  "include": [
+    "vite.config.ts",
+    "build/firstPaintBranding.ts",
+    "vite.adminSettingsSearch.ts",
+    "src/utils/settingsIndex.d.ts",
+    "src/utils/accountOrigin.ts"
+  ]
+}

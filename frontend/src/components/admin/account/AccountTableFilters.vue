@@ -1,52 +1,25 @@
 <template>
-  <div class="account-filter-fields" :class="{ 'is-compact': compact }">
-    <SearchInput :label="t('admin.accounts.searchAccounts')"
+  <div class="grid min-w-0 w-full grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+    <SearchInput
       :model-value="searchQuery"
       :placeholder="t('admin.accounts.searchAccounts')"
-      class="account-search"
+      class="col-span-2 min-w-0 w-full sm:w-56"
       @update:model-value="$emit('update:searchQuery', $event)"
-      @search="!compact && $emit('change')"
+      @search="$emit('change')"
     />
-    <button v-if="compact" type="button" class="btn btn-secondary filter-toggle" :aria-expanded="expanded" :aria-controls="extraFilterIds.join(' ')" @click="expanded = !expanded">
-      <Icon name="filter" size="sm" aria-hidden="true" />{{ t('admin.accounts.moreFilters') }}<span v-if="applied">({{ applied }})</span>
-    </button>
-    <label v-show="!compact || expanded" :id="extraFilterIds[0]" data-field-role="filter" class="block min-w-0">
-      <span class="sr-only">{{ t('admin.accounts.allPlatforms') }}</span>
-      <Select :model-value="filters.platform" :aria-label="t('admin.accounts.allPlatforms')" class="account-filter" :options="pOpts" @update:model-value="updatePlatform" @change="$emit('change')" />
-    </label>
-    <label data-field-role="filter" class="account-status-filter block min-w-0">
-      <span class="sr-only">{{ t('admin.accounts.allStatus') }}</span>
-      <Select :model-value="filters.status" :aria-label="t('admin.accounts.allStatus')" class="account-filter" :options="sOpts" @update:model-value="updateStatus" @change="$emit('change')" />
-    </label>
-    <label v-show="!compact || expanded" :id="extraFilterIds[1]" data-field-role="filter" class="block min-w-0">
-      <span class="sr-only">{{ t('admin.accounts.allTypes') }}</span>
-      <Select :model-value="filters.type" :aria-label="t('admin.accounts.allTypes')" class="account-filter" :options="tOpts" @update:model-value="updateType" @change="$emit('change')" />
-    </label>
-    <label v-show="!compact || expanded" :id="extraFilterIds[2]" data-field-role="filter" class="block min-w-0">
-      <span class="sr-only">{{ t('admin.accounts.allPrivacyModes') }}</span>
-      <Select :model-value="filters.privacy_mode" :aria-label="t('admin.accounts.allPrivacyModes')" class="account-filter" :options="privacyOpts" @update:model-value="updatePrivacyMode" @change="$emit('change')" />
-    </label>
-    <label v-show="!compact || expanded" :id="extraFilterIds[3]" data-field-role="filter" class="block min-w-0">
-      <span class="sr-only">{{ t('admin.accounts.allGroups') }}</span>
-      <Select :model-value="filters.group" :aria-label="t('admin.accounts.allGroups')" class="account-filter" :options="gOpts" @update:model-value="updateGroup" @change="$emit('change')" />
-    </label>
+    <Select :model-value="filters.platform" :aria-label="t('admin.accounts.allPlatforms')" class="min-w-0 w-full sm:w-36" :options="pOpts" @update:model-value="updatePlatform" @change="$emit('change')" />
+    <Select :model-value="filters.status" :aria-label="t('admin.accounts.allStatus')" class="min-w-0 w-full sm:w-36" :options="sOpts" @update:model-value="updateStatus" @change="$emit('change')" />
+    <Select :model-value="filters.type" :aria-label="t('admin.accounts.allTypes')" class="min-w-0 w-full sm:w-36" :options="tOpts" @update:model-value="updateType" @change="$emit('change')" />
+    <Select :model-value="filters.privacy_mode" :aria-label="t('admin.accounts.allPrivacyModes')" class="min-w-0 w-full sm:w-36" :options="privacyOpts" @update:model-value="updatePrivacyMode" @change="$emit('change')" />
+    <Select :model-value="filters.group" :aria-label="t('admin.accounts.allGroups')" class="min-w-0 w-full sm:w-36" :options="gOpts" @update:model-value="updateGroup" @change="$emit('change')" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
-import { useI18n } from 'vue-i18n'
-import Select from '@/components/common/Select.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
-import Icon from '@/components/icons/Icon.vue'
+import { computed } from 'vue'; import { useI18n } from 'vue-i18n'; import Select from '@/components/common/Select.vue'; import SearchInput from '@/components/common/SearchInput.vue'
 import type { AdminGroup } from '@/types'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
-const props = defineProps<{ searchQuery: string; filters: Record<string, any>; groups?: AdminGroup[]; compact?: boolean }>()
-const expanded = ref(false)
-const id = useId()
-const secondaryFields = ['platform', 'type', 'privacy_mode', 'group'] as const
-const extraFilterIds = secondaryFields.map(field => `${id}-${field}`)
-const applied = computed(() => secondaryFields.filter(field => props.filters[field]).length)
+const props = defineProps<{ searchQuery: string; filters: Record<string, any>; groups?: AdminGroup[] }>()
 const emit = defineEmits(['update:searchQuery', 'update:filters', 'change']); const { t } = useI18n()
 const matchesAccountPlatform = (group: AdminGroup, platform: unknown) =>
   platform === 'gateway' ? !group.require_oauth_only : group.platform === platform
@@ -78,14 +51,3 @@ const gOpts = computed(() => [
     .map(g => ({ value: String(g.id), label: g.name }))
 ])
 </script>
-
-<style scoped>
-.account-filter-fields { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; width: 100%; }
-.account-search { flex: 1 1 12rem; min-width: 11rem; }
-.account-filter { width: 8.75rem; }
-.is-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.is-compact .account-search { grid-column: 1 / -1; }
-.is-compact :is(.account-search, .account-status-filter) { order: -1; }
-.is-compact .filter-toggle { order: -1; }
-.is-compact .account-filter { width: 100%; }
-</style>

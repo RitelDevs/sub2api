@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
-import { useThemeChartColors } from '@/composables/useThemeChartColors'
-import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, BarElement, CategoryScale, Legend, LinearScale, Tooltip } from 'chart.js'
 import { Bar } from 'vue-chartjs'
@@ -20,12 +17,12 @@ interface Props {
 
 const props = defineProps<Props>()
 const { t } = useI18n()
-const chartTheme = useChartTheme()
-const palette = useThemeChartColors()
 
+const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
 const colors = computed(() => ({
-  ...chartTheme.value,
-  blue: palette.value.series[2]!
+  blue: '#3b82f6',
+  grid: isDarkMode.value ? '#374151' : '#f3f4f6',
+  text: isDarkMode.value ? '#9ca3af' : '#6b7280'
 }))
 
 const hasData = computed(() => (props.latencyData?.total_requests ?? 0) > 0)
@@ -57,23 +54,19 @@ const options = computed(() => {
   const c = colors.value
   return {
     responsive: true,
-    animation: false as const,
     maintainAspectRatio: false,
     plugins: {
-      legend: { display: false },
-      tooltip: { ...chartTheme.value.tooltip }
+      legend: { display: false }
     },
     scales: {
       x: {
-        border: { color: chartTheme.value.grid },
         grid: { display: false },
-        ticks: { color: c.text, font: { size: 13 } }
+        ticks: { color: c.text, font: { size: 10 } }
       },
       y: {
-        border: { color: chartTheme.value.grid },
         beginAtZero: true,
         grid: { color: c.grid, borderDash: [4, 4] },
-        ticks: { color: c.text, font: { size: 13 } }
+        ticks: { color: c.text, font: { size: 10 } }
       }
     }
   }
@@ -81,9 +74,9 @@ const options = computed(() => {
 </script>
 
 <template>
-  <div class="open-section flex h-full flex-col">
+  <div class="flex h-full flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
     <div class="mb-4 flex items-center justify-between">
-      <AppHeading variant="subsection" as="h3" class="flex items-center gap-2 text-gray-900 dark:text-white">
+      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
         <svg class="h-4 w-4 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             stroke-linecap="round"
@@ -94,13 +87,13 @@ const options = computed(() => {
         </svg>
         {{ t('admin.ops.latencyHistogram') }}
         <HelpTooltip :content="t('admin.ops.tooltips.latencyHistogram')" />
-      </AppHeading>
+      </h3>
     </div>
 
     <div class="min-h-0 flex-1">
       <Bar v-if="state === 'ready' && chartData" :data="chartData" :options="options" />
       <div v-else class="flex h-full items-center justify-center">
-        <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400" role="status" aria-busy="true">{{ t('common.loading') }}</div>
+        <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400">{{ t('common.loading') }}</div>
         <EmptyState v-else :title="t('common.noData')" :description="t('admin.ops.charts.emptyRequest')" />
       </div>
     </div>

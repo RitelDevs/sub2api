@@ -3,15 +3,12 @@ import { mount } from '@vue/test-utils'
 import AccountStatusIndicator from '../AccountStatusIndicator.vue'
 import type { Account } from '@/types'
 
-const i18nLocale = vi.hoisted(() => ({ value: 'en' }))
-
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key,
-      locale: i18nLocale
+      t: (key: string) => key
     })
   }
 })
@@ -145,28 +142,63 @@ describe('AccountStatusIndicator', () => {
     await wrapper.setProps({ account: { ...account, current_rpm: 0, rpm_paused: false, rpm_reset_at: undefined } })
     expect(wrapper.text()).not.toContain('admin.accounts.status.rpmPaused')
   })
-  it.each<[Account['platform'], string[], string[]]>([
-    ['antigravity', ['claude-opus-5', 'claude-sonnet-5', 'claude-sonnet-5-5'], ['COpus5', 'CSon5', 'CSon55']],
-    ['anthropic', ['claude-fable-5-2'], ['CFable52']],
-    ['anthropic', ['claude-mythos-5-2'], ['CMythos52']]
-  ])('shows short rate-limit badges for %s models %j', (platform, models, aliases) => {
+  it('Claude 5 系列模型限流时显示 Opus 和 Sonnet 的短别名', () => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {
         account: makeAccount({
-          platform,
           extra: {
-            model_rate_limits: Object.fromEntries(models.map(model => [model, {
-              rate_limited_at: '2026-07-28T00:00:00Z',
-              rate_limit_reset_at: '2099-07-28T00:00:00Z'
-            }]))
+            model_rate_limits: {
+              'claude-opus-5': {
+                rate_limited_at: '2026-07-28T00:00:00Z',
+                rate_limit_reset_at: '2099-07-28T00:00:00Z'
+              },
+              'claude-sonnet-5': {
+                rate_limited_at: '2026-07-28T00:00:00Z',
+                rate_limit_reset_at: '2099-07-28T00:00:00Z'
+              },
+              'claude-sonnet-5-5': {
+                rate_limited_at: '2026-09-28T00:00:00Z',
+                rate_limit_reset_at: '2099-09-28T00:00:00Z'
+              }
+            }
+          }
+        })
+      },
+      global: {
+        stubs: {
+          Icon: true
+        }
+      }
+    })
+
+    expect(wrapper.text()).toContain('COpus5')
+    expect(wrapper.text()).toContain('CSon5')
+    expect(wrapper.text()).toContain('CSon55')
+    expect(wrapper.text()).not.toContain('claude-sonnet-5')
+  })
+
+  it.each([
+    ['claude-fable-5-2', 'CFable52'],
+    ['claude-mythos-5-2', 'CMythos52']
+  ])('shows a short rate-limit badge for %s', (model, alias) => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: {
+        account: makeAccount({
+          platform: 'anthropic',
+          extra: {
+            model_rate_limits: {
+              [model]: {
+                rate_limited_at: '2026-11-10T00:00:00Z',
+                rate_limit_reset_at: '2099-11-10T00:00:00Z'
+              }
+            }
           }
         })
       },
       global: { stubs: { Icon: true } }
     })
-
-    for (const alias of aliases) expect(wrapper.text()).toContain(alias)
-    for (const model of models) expect(wrapper.text()).not.toContain(model)
+    expect(wrapper.text()).toContain(alias)
+    expect(wrapper.text()).not.toContain(model)
   })
 
   it('Grok 账号额度限流时显示自动恢复时间而非临时不可调度', () => {
@@ -194,200 +226,120 @@ describe('AccountStatusIndicator', () => {
     expect(wrapper.text()).not.toContain('admin.accounts.status.tempUnschedulable')
   })
 
-  const exhausted = 'admin.accounts.status.creditsExhausted'
-  it.each<[string, boolean, string[], string[], string[]]>([
-    ['模型限流 + overages 启用 + 无 AICredits key → 显示 ⚡ (credits_active)', true, ['claude-sonnet-4-5'], ['⚡', 'CSon45'], []],
-    ['模型限流 + overages 未启用 → 普通限流样式（无 ⚡）', false, ['claude-sonnet-4-5'], ['CSon45'], ['⚡']],
-    ['AICredits key 生效 → 显示积分已用尽 (credits_exhausted)', true, ['AICredits'], [exhausted], []],
-    ['模型限流 + overages 启用 + AICredits key 生效 → 普通限流样式（积分耗尽，无 ⚡）', true, ['claude-sonnet-4-5', 'AICredits'], ['CSon45', exhausted], ['⚡']]
-  ])('%s', (_title, overages, keys, shown, hidden) => {
+  it('模型限流 + overages 启用 + 无 AICredits key → 显示 ⚡ (credits_active)', () => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {
         account: makeAccount({
+          id: 1,
+          name: 'ag-1',
           extra: {
-            ...(overages ? { allow_overages: true } : {}),
-            model_rate_limits: Object.fromEntries(keys.map(key => [key, {
-              rate_limited_at: '2026-03-15T00:00:00Z',
-              rate_limit_reset_at: '2099-03-15T00:00:00Z'
-            }]))
+            allow_overages: true,
+            model_rate_limits: {
+              'claude-sonnet-4-5': {
+                rate_limited_at: '2026-03-15T00:00:00Z',
+                rate_limit_reset_at: '2099-03-15T00:00:00Z'
+              }
+            }
           }
         })
       },
-      global: { stubs: { Icon: true } }
+      global: {
+        stubs: {
+          Icon: true
+        }
+      }
     })
 
-    for (const text of shown) expect(wrapper.text()).toContain(text)
-    for (const text of hidden) expect(wrapper.text()).not.toContain(text)
-  })
-})
-
-describe('Borrowing quality requirement labels', () => {
-  it('shows a confirmed account degradation from the 6.3 Astra high probe on both borrowed routes', () => {
-    const record = { version: 1, model: 'gpt-6.3-astra', reasoning_effort: 'high', state: 'degraded', correct: 2, total: 4 }
-    const account = makeAccount({ platform: 'openai', extra: {
-      openai_gateway_borrow_quality_mode: 'astra_controls_sol_v2',
-      openai_gateway_borrow_quality_pending: false,
-      openai_gateway_borrow_models: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol'],
-      quality_candy: record,
-      quality_candy_models: { 'gpt-6.3-astra': record, 'gpt-6.1-sol': { state: 'healthy' } },
-    } })
-    const wrapper = mount(AccountStatusIndicator, { props: { account }, global: { stubs: { Icon: true } } })
-    const badges = wrapper.findAll('[data-testid="borrow-required-badge"]')
-    expect(badges).toHaveLength(2)
-    expect(badges[0].text()).toContain('Astra')
-    expect(badges[1].text()).toContain('6.1 Sol')
-    for (const badge of badges) expect(badge.attributes('title')).toBe('admin.astraGateway.borrowRequiredDegradedHint')
-    for (const route of wrapper.findAll('[data-testid="borrow-route-badge"]')) expect(route.text()).toContain('routeStates.unknown')
-    wrapper.unmount()
+    expect(wrapper.text()).toContain('⚡')
+    expect(wrapper.text()).toContain('CSon45')
   })
 
-  it('shows only models requiring borrowing and does not imply current route readiness', () => {
-    const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { openai_gateway_borrow_models: ['gpt-6.1-sol'], quality_candy_models: { 'gpt-6-astra': { state: 'healthy' }, 'gpt-6.1-sol': { state: 'degraded' } } } }) }, global: { stubs: { Icon: true } } })
-    const badges = w.findAll('[data-testid="borrow-required-badge"]')
-    expect(badges).toHaveLength(1)
-    expect(badges[0].text()).toContain('6.1 Sol')
-    expect(badges[0].attributes('title')).toBe('admin.astraGateway.borrowRequiredDegradedHint')
-    w.unmount()
+  it('模型限流 + overages 未启用 → 普通限流样式（无 ⚡）', () => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: {
+        account: makeAccount({
+          id: 2,
+          name: 'ag-2',
+          extra: {
+            model_rate_limits: {
+              'claude-sonnet-4-5': {
+                rate_limited_at: '2026-03-15T00:00:00Z',
+                rate_limit_reset_at: '2099-03-15T00:00:00Z'
+              }
+            }
+          }
+        })
+      },
+      global: {
+        stubs: {
+          Icon: true
+        }
+      }
+    })
+
+    expect(wrapper.text()).toContain('CSon45')
+    expect(wrapper.text()).not.toContain('⚡')
   })
 
-  it('recognizes model-specific native degraded evidence and aliases, without guessing from inconclusive results', () => {
-    const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { openai_gateway_borrow_models: ['gpt-6-sol', 'gpt-6-astra'], quality_candy_models: { 'gpt-6-astra': { state: 'degraded' } } } }) }, global: { stubs: { Icon: true } } })
-    expect(w.findAll('[data-testid="borrow-required-badge"]')).toHaveLength(2)
-    w.unmount()
-    const noRequirement = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { quality_candy_models: { 'gpt-6-astra': { state: 'inconclusive' }, 'gpt-6.1-sol': { state: 'healthy' } } } }) }, global: { stubs: { Icon: true } } })
-    expect(noRequirement.find('[data-testid="borrow-required-badge"]').exists()).toBe(false)
-    noRequirement.unmount()
+  it('AICredits key 生效 → 显示积分已用尽 (credits_exhausted)', () => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: {
+        account: makeAccount({
+          id: 3,
+          name: 'ag-3',
+          extra: {
+            allow_overages: true,
+            model_rate_limits: {
+              'AICredits': {
+                rate_limited_at: '2026-03-15T00:00:00Z',
+                rate_limit_reset_at: '2099-03-15T00:00:00Z'
+              }
+            }
+          }
+        })
+      },
+      global: {
+        stubs: {
+          Icon: true
+        }
+      }
+    })
+
+    expect(wrapper.text()).toContain('admin.accounts.status.creditsExhausted')
   })
 
-  it('does not show OAuth borrowing labels on other account types', () => {
-    const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', type: 'apikey', extra: { openai_gateway_borrow_models: ['gpt-6-astra'] } }) }, global: { stubs: { Icon: true } } })
-    expect(w.find('[data-testid="borrow-required-badge"]').exists()).toBe(false)
-    w.unmount()
-  })
-})
+  it('模型限流 + overages 启用 + AICredits key 生效 → 普通限流样式（积分耗尽，无 ⚡）', () => {
+    const wrapper = mount(AccountStatusIndicator, {
+      props: {
+        account: makeAccount({
+          id: 4,
+          name: 'ag-4',
+          extra: {
+            allow_overages: true,
+            model_rate_limits: {
+              'claude-sonnet-4-5': {
+                rate_limited_at: '2026-03-15T00:00:00Z',
+                rate_limit_reset_at: '2099-03-15T00:00:00Z'
+              },
+              'AICredits': {
+                rate_limited_at: '2026-03-15T00:00:00Z',
+                rate_limit_reset_at: '2099-03-15T00:00:00Z'
+              }
+            }
+          }
+        })
+      },
+      global: {
+        stubs: {
+          Icon: true
+        }
+      }
+    })
 
-describe('Independent borrowing policy and route readiness', () => {
-  const expiry = '2099-01-01T00:00:00Z'
-  const routes = [
-    { account_id: 1, model: 'gpt-6-astra', state: 'ready', reason: 'target_probe_passed', expires_at: expiry, remaining_seconds: 100, active: true },
-    { account_id: 1, model: 'gpt-6.1-sol', state: 'failed', reason: 'target_quality_failed', retry_at: '2099-01-01T00:00:30Z', remaining_seconds: 0, active: false }
-  ]
-  it('does not label legacy unclassified policy as confirmed native degradation', () => {
-    const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { openai_gateway_borrow_models: ['gpt-6.1-sol'] } }) }, global: { stubs: { Icon: true } } })
-    expect(w.get('[data-testid="borrow-required-badge"]').attributes('title')).toBe('admin.astraGateway.borrowRequiredHint')
-    expect(w.get('[data-testid="borrow-route-badge"]').text()).toContain('routeStates.unknown')
-    w.unmount()
-  })
-  it('requires a policy marker instead of treating native quality evidence as configured borrowing', () => {
-    const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { quality_candy_models: { 'gpt-6-astra': { state: 'degraded' } } } }) }, global: { stubs: { Icon: true } } })
-    expect(w.find('[data-testid="borrow-required-badge"]').exists()).toBe(false)
-    w.unmount()
-  })
-  it('shows ready Astra and failed Sol separately and expires readiness without another request', async () => {
-    const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { openai_gateway_borrow_models: ['gpt-6-astra', 'gpt-6.1-sol'] } }), borrowRoutes: routes, borrowRuntimeLoaded: true, borrowNow: Date.parse('2098-12-31T23:59:59Z') }, global: { stubs: { Icon: true } } })
-    const badges = w.findAll('[data-testid="borrow-route-badge"]')
-    expect(badges[0].text()).toContain('routeStates.ready')
-    expect(badges[1].text()).toContain('routeStates.unavailable')
-    expect(badges[1].attributes('title')).toContain('testReasons.answerFailed')
-    expect(w.get('[data-testid="borrow-retry-at"]').text()).toContain('retryAt')
-    await w.setProps({ borrowNow: Date.parse(expiry) })
-    expect(w.findAll('[data-testid="borrow-route-badge"]')[0].text()).toContain('routeStates.expired')
-    await w.setProps({ borrowRuntimeError: true })
-    expect(w.findAll('[data-testid="borrow-route-badge"]')[0].text()).toContain('routeStates.unknown')
-    w.unmount()
-  })
-  it('does not borrow another account or model readiness', () => {
-    const w = mount(AccountStatusIndicator, { props: { account: makeAccount({ platform: 'openai', extra: { openai_gateway_borrow_models: ['gpt-6.1-sol'] } }), borrowRoutes: [routes[0], { ...routes[0], account_id: 2, model: 'gpt-6.1-sol' }], borrowRuntimeLoaded: true, borrowNow: Date.parse('2098-12-31T23:59:59Z') }, global: { stubs: { Icon: true } } })
-    expect(w.get('[data-testid="borrow-route-badge"]').text()).toContain('routeStates.waiting')
-    w.unmount()
-  })
-})
-
-
-describe('Compact account status summary', () => {
-  const now = Date.parse('2026-10-28T12:00:00Z')
-  const account = makeAccount({ platform: 'openai', extra: { openai_gateway_borrow_models: ['gpt-6-astra', 'gpt-6.1-sol'] } })
-  const routes = [
-    { account_id: 1, model: 'gpt-6-astra', state: 'ready', reason: 'target_probe_passed', expires_at: '2026-10-28T12:00:01Z', remaining_seconds: 1, active: true },
-    { account_id: 1, model: 'gpt-6.1-sol', state: 'failed', reason: 'target_quality_failed', retry_at: '2026-10-28T12:05:00Z', remaining_seconds: 0, active: false },
-  ]
-  it.each(['zh', 'zh-CN'])('uses Simplified Chinese compact labels for actual locale %s', currentLocale => {
-    i18nLocale.value = currentLocale
-    const wrapper = mount(AccountStatusIndicator, { props: { compact: true, account, borrowNow: now }, global: { stubs: { Icon: true } } })
-    try {
-      const summary = wrapper.get('[data-testid="compact-account-status"]')
-      expect(summary.find('.account-status-primary').exists()).toBe(false)
-      expect(summary.findAll('[data-testid="compact-borrow-route"]').map(item => item.text())).toEqual(['Astra · 未核验', 'Sol · 未核验'])
-      expect(summary.text()).not.toContain('未核驗')
-    } finally {
-      wrapper.unmount()
-      i18nLocale.value = 'en'
-    }
-  })
-
-  it('keeps borrowing and per-model readiness concise without showing an unverified account as active', async () => {
-    const wrapper = mount(AccountStatusIndicator, { props: { compact: true, account, borrowNow: now }, global: { stubs: { Icon: true } } })
-    const summary = wrapper.get('[data-testid="compact-account-status"]')
-    expect(summary.text()).not.toContain('Borrowing required')
-    expect(summary.find('.account-status-primary').exists()).toBe(false)
-    expect(summary.findAll('[data-testid="compact-borrow-route"]').map(item => item.text())).toEqual(['Astra · Unverified', 'Sol · Unverified'])
-    expect(summary.text()).not.toContain('admin.accounts.status.active')
-    expect(summary.text()).not.toContain('retryAt')
-    expect(summary.find('.badge').exists()).toBe(false)
-    wrapper.unmount()
-  })
-  it('keeps per-model lines separate from BPS and the details control without a repeated borrowing heading', () => {
-    const wrapper = mount(AccountStatusIndicator, { props: {
-      compact: true, borrowNow: now, account: { ...account, extra: { ...account.extra, openai_excel_bps: true } }
-    }, global: { stubs: { Icon: true } } })
-    const summary = wrapper.get('[data-testid="compact-account-status"]')
-    expect(summary.get('.account-status-lines').findAll('[data-testid="compact-borrow-route"]').map(item => item.text())).toEqual(['Astra · Unverified', 'Sol · Unverified'])
-    expect(summary.get('.account-status-controls').text()).toBe('bps')
-    expect(summary.get('.account-status-lines').text()).not.toContain('bps')
-    expect(summary.find('.account-status-primary').exists()).toBe(false)
-    expect(summary.text()).not.toContain('admin.accounts.status.active')
-    wrapper.unmount()
-  })
-
-  it('keeps failed Sol separate from ready Astra, then expires route readiness and retains details in the popover', async () => {
-    const wrapper = mount(AccountStatusIndicator, { attachTo: document.body, props: { compact: true, account, borrowNow: now, borrowRuntimeLoaded: true, borrowRoutes: routes }, global: { stubs: { Icon: true } } })
-    const summary = wrapper.get('[data-testid="compact-account-status"]')
-    expect(summary.findAll('[data-testid="compact-borrow-route"]').map(item => item.text())).toEqual(['Astra · Ready', 'Sol · Unavailable'])
-    await summary.trigger('click')
-    const detail = document.body.querySelector<HTMLElement>('[data-testid="account-status-details"]')!
-    expect(detail.closest<HTMLElement>('[role="tooltip"]')!.style.display).not.toBe('none')
-    expect(detail.textContent).toContain('admin.astraGateway.retryAt')
-    expect(detail.querySelectorAll('[data-testid="borrow-required-badge"]')).toHaveLength(2)
-    expect(detail.querySelectorAll('[data-testid="borrow-route-badge"]')[1].getAttribute('title')).toContain('testReasons.answerFailed')
-    await wrapper.setProps({ borrowNow: now + 1000 })
-    expect(summary.findAll('[data-testid="compact-borrow-route"]')[0].text()).toContain('Expired')
-    await wrapper.setProps({ borrowRuntimeError: true })
-    expect(summary.findAll('[data-testid="compact-borrow-route"]')[0].text()).toContain('Unverified')
-    wrapper.unmount()
-  })
-  it('does not repeat rate-limit prose in the main summary and recovers at the exact reset boundary', async () => {
-    const wrapper = mount(AccountStatusIndicator, { props: { compact: true, account: makeAccount({ rate_limit_reset_at: '2026-10-28T12:00:01Z' }), borrowNow: now }, global: { stubs: { Icon: true } } })
-    const summary = wrapper.get('[data-testid="compact-account-status"]')
-    expect(summary.text()).toBe('429 · admin.accounts.status.rateLimited')
-    expect(summary.text()).not.toContain('rateLimitedAutoResume')
-    await wrapper.setProps({ borrowNow: now + 1000 })
-    expect(summary.text()).toBe('admin.accounts.status.active')
-    wrapper.unmount()
-  })
-  it('keeps errors and inactive states ahead of borrowed readiness', () => {
-    for (const state of ['error', 'inactive'] as const) {
-      const wrapper = mount(AccountStatusIndicator, { props: { compact: true, account: { ...account, status: state }, borrowRuntimeLoaded: true, borrowRoutes: routes, borrowNow: now }, global: { stubs: { Icon: true } } })
-      expect(wrapper.get('.account-status-primary').text()).toBe(`admin.accounts.status.${state}`)
-      wrapper.unmount()
-    }
-  })
-  it('counts model limits once in the main row while retaining exact models in details', () => {
-    const wrapper = mount(AccountStatusIndicator, { props: { compact: true, account: makeAccount({ extra: { model_rate_limits: {
-      'claude-opus-5': { rate_limited_at: '2026-10-28T11:00:00Z', rate_limit_reset_at: '2026-10-28T13:00:00Z' },
-      'claude-sonnet-5': { rate_limited_at: '2026-10-28T11:00:00Z', rate_limit_reset_at: '2026-10-28T13:00:00Z' },
-    } } }), borrowNow: now }, global: { stubs: { Icon: true } } })
-    expect(wrapper.get('[data-testid="compact-model-limits"]').text()).toBe('2 model limits')
-    expect(wrapper.get('[data-testid="compact-account-status"]').text()).not.toContain('COpus5')
-    wrapper.unmount()
+    // 模型限流 + 积分耗尽 → 不应显示 ⚡
+    expect(wrapper.text()).toContain('CSon45')
+    expect(wrapper.text()).not.toContain('⚡')
+    // AICredits 积分耗尽状态应显示
+    expect(wrapper.text()).toContain('admin.accounts.status.creditsExhausted')
   })
 })

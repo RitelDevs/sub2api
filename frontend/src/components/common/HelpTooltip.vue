@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useOwnedPopover } from '@/composables/overlayLifecycle'
 import { useResizeObserver } from '@vueuse/core'
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, nextTick } from 'vue'
 
@@ -15,7 +14,6 @@ const props = withDefaults(defineProps<{
 const show = ref(false)
 const triggerRef = useTemplateRef<HTMLElement>('trigger')
 const tooltipRef = useTemplateRef<HTMLElement>('tooltip')
-useOwnedPopover(show, { root: () => tooltipRef.value, trigger: () => triggerRef.value?.querySelector<HTMLElement>('button, [tabindex]') ?? triggerRef.value, close: () => { show.value = false } })
 const tooltipStyle = ref({ top: '0px', left: '0px' })
 const arrowLeft = ref('50%')
 const below = ref(false)
@@ -73,6 +71,12 @@ function onDocumentClick(event: MouseEvent) {
   closeTooltip()
 }
 
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    closeTooltip()
+  }
+}
+
 function onViewportChange() {
   if (!show.value) return
   updatePosition()
@@ -105,12 +109,14 @@ useResizeObserver(tooltipRef, () => {
 
 onMounted(() => {
   document.addEventListener('click', onDocumentClick, true)
+  document.addEventListener('keydown', onDocumentKeydown)
   window.addEventListener('resize', onViewportChange)
   window.addEventListener('scroll', onViewportChange, true)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick, true)
+  document.removeEventListener('keydown', onDocumentKeydown)
   window.removeEventListener('resize', onViewportChange)
   window.removeEventListener('scroll', onViewportChange, true)
 })
@@ -151,7 +157,7 @@ onBeforeUnmount(() => {
         v-show="show"
         role="tooltip"
         :class="[
-          'fixed z-[99999] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] whitespace-normal break-words rounded-[20px] bg-[var(--ritel-fg)] p-4 text-sm leading-relaxed text-[var(--ritel-bg)] [box-shadow:var(--ritel-lift)] selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:selection:bg-primary-200 dark:selection:text-gray-900',
+          'fixed z-[99999] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] whitespace-normal break-words rounded-lg bg-gray-900 p-3 text-xs leading-relaxed text-white shadow-xl ring-1 ring-white/10 selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:bg-gray-800 dark:selection:bg-primary-200 dark:selection:text-gray-900',
           props.widthClass,
           below ? 'before:bottom-full' : 'before:top-full',
         ]"

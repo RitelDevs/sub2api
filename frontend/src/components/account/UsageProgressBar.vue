@@ -2,25 +2,22 @@
   <div>
     <!-- Window stats row (above progress bar) -->
     <div
-      v-if="showWindowDetails && windowStats && (windowStats.requests > 0 || windowStats.tokens > 0)"
+      v-if="windowStats && (windowStats.requests > 0 || windowStats.tokens > 0)"
       class="mb-0.5 flex items-center"
     >
-      <div class="flex items-center gap-1.5 text-xs text-ink-muted" :class="{ 'flex-wrap': showReferenceCost }">
-        <span class="rounded-full bg-surface-3 px-1.5 py-0.5">
+      <div class="flex items-center gap-1.5 text-[9px] text-gray-500 dark:text-gray-400">
+        <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
           {{ formatRequests }} req
         </span>
-        <span class="rounded-full bg-surface-3 px-1.5 py-0.5">
+        <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800">
           {{ formatTokens }}
         </span>
-        <ApiEquivalentCost
-          class="rounded-full bg-surface-3 px-1.5 py-0.5"
-          :cost="windowStats.api_equivalent_cost"
-          :unpriced-requests="windowStats.api_equivalent_unpriced_requests"
-          :internal-priced-requests="windowStats.api_equivalent_internal_priced_requests"
-        />
+        <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t('usage.accountBilled')">
+          A ${{ formatAccountCost }}
+        </span>
         <span
           v-if="windowStats?.user_cost != null"
-          class="rounded-full bg-surface-3 px-1.5 py-0.5"
+          class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
           :title="t('usage.userBilled')"
         >
           U ${{ formatUserCost }}
@@ -28,69 +25,48 @@
         <span
           v-if="estimatedTotalCost != null"
           data-test="estimated-total-cost"
-          class="rounded-full bg-surface-3 px-1.5 py-0.5"
+          class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
           :title="t('admin.accounts.usageWindow.estimatedTotalCostTooltip')"
         >
-          {{ t('admin.accounts.usageWindow.estimatedTotalCost', { cost: formatDisplayAmount(estimatedTotalCost, 2) }) }}
+          {{ t('admin.accounts.usageWindow.estimatedTotalCost', { cost: estimatedTotalCost.toFixed(2) }) }}
         </span>
       </div>
     </div>
 
     <!-- Progress bar row -->
-    <div class="flex items-center" :class="showReferenceCost ? 'flex-wrap gap-x-[3px] gap-y-1' : 'gap-1.5'">
-      <span :class="[labelSizeClass, 'text-ink-muted']">
+    <div class="flex items-center gap-1">
+      <!-- Label badge: minimum width for compact labels, or capped/truncated auto mode. -->
+      <span :class="[labelSizeClass, labelClass]">
         {{ label }}
       </span>
 
       <!-- Progress bar container -->
-      <div
-        class="h-1.5 overflow-hidden rounded-full bg-surface-4"
-        :class="showReferenceCost ? 'max-w-8 grow basis-3' : 'min-w-8 max-w-40 flex-1'"
-      >
+      <div class="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
         <div
-          :role="utilizationUnknown ? undefined : 'meter'"
-          :aria-label="utilizationUnknown ? undefined : label"
-          :aria-valuenow="meterValue" :aria-valuemin="utilizationUnknown ? undefined : 0" :aria-valuemax="utilizationUnknown ? undefined : 100"
-          :aria-valuetext="meterText"
-          :class="['h-full transition-[width] duration-300 motion-reduce:transition-none', grade.bar]"
-          :style="{ width: `${meterValue ?? 0}%` }"
+          :class="['h-full transition-all duration-300', barClass]"
+          :style="{ width: barWidth }"
         ></div>
       </div>
 
       <!-- Percentage -->
-      <span :aria-hidden="!utilizationUnknown" :class="['w-[32px] shrink-0 text-right text-xs font-medium', grade.text]">
+      <span :class="['w-[32px] shrink-0 text-right text-[10px] font-medium', textClass]">
         {{ displayPercent }}
       </span>
 
-      <span
-        v-if="(showStandardCost || showReferenceCost) && (useReferenceCost || !compactStandardCost || formattedWindowCost !== '—')"
-        class="usage-window-standard text-xs tabular-nums"
-        :class="{ 'is-compact': compactStandardCost }"
-        :data-test="useReferenceCost ? 'reference-window-cost' : 'standard-window-cost'"
-        :title="windowCostTooltip"
-        :aria-label="`${windowCostLabel.full} ${formattedWindowCost}`"
-      >
-        {{ windowCostLabel.display }} {{ formattedWindowCost }}
-      </span>
-
       <!-- Reset time -->
-      <span v-if="shouldShowResetTime" class="min-w-12 shrink-0 text-right text-xs tabular-nums text-ink-muted" :class="{ 'ml-auto': showReferenceCost }">
+      <span v-if="shouldShowResetTime" class="shrink-0 text-[10px] text-gray-400">
         {{ formatResetTime }}
       </span>
     </div>
-    <div v-if="referenceNote" class="text-right text-xs text-ink-muted">{{ referenceNote }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { formatAmount as formatDisplayAmount, formatTimestamp as formatDisplayTimestamp } from '@/utils/consoleDisplay'
-
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import type { WindowStats } from '@/types'
 import { formatCompactNumber } from '@/utils/format'
-import ApiEquivalentCost from './ApiEquivalentCost.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -98,15 +74,8 @@ const props = withDefaults(
     utilization: number // Percentage (0-100+)
     utilizationUnknown?: boolean
     resetsAt?: string | null
-    /** 标签不再上色，只为仍在传值的 MonitorQuotaView 保留。 */
-    color?: string
+    color: 'indigo' | 'emerald' | 'purple' | 'amber'
     windowStats?: WindowStats | null
-    showWindowDetails?: boolean
-    showStandardCost?: boolean
-    showReferenceCost?: boolean
-    compactStandardCost?: boolean
-    windowStartsAt?: string | null
-    windowStatsUntil?: string | null
     estimatedTotalCost?: number | null
     showNowWhenIdle?: boolean
     remainingCapacity?: boolean
@@ -114,7 +83,7 @@ const props = withDefaults(
     labelWidth?: 'fixed' | 'auto'
     precisePercent?: boolean
   }>(),
-  { labelWidth: 'fixed', showWindowDetails: true, showStandardCost: false, compactStandardCost: false }
+  { labelWidth: 'fixed' }
 )
 
 const { t } = useI18n()
@@ -147,28 +116,66 @@ watch(
   },
 )
 
+// Label background colors
+const labelClass = computed(() => {
+  const colors = {
+    indigo: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300',
+    emerald: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+    purple: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
+    amber: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+  }
+  return colors[props.color]
+})
+
 // Keep short labels aligned, but let longer labels reserve space before the bar.
 const labelSizeClass = computed(() =>
   props.labelWidth === 'auto'
-    ? 'max-w-[72px] shrink-0 truncate text-left text-xs font-medium'
-    : 'min-w-[32px] shrink-0 whitespace-nowrap text-center text-xs font-medium'
+    ? 'max-w-[72px] shrink-0 truncate rounded px-1 text-left text-[10px] font-medium'
+    : 'min-w-[32px] shrink-0 whitespace-nowrap rounded px-1 text-center text-[10px] font-medium'
 )
 
-const grades = {
-  normal: { bar: 'bg-[var(--ritel-leaf-deep)]', text: 'text-ink-muted', label: '' },
-  warning: { bar: 'bg-[var(--ritel-gold-deep)]', text: 'text-[var(--ritel-gold-deep)]', label: 'common.warning' },
-  critical: { bar: 'bg-[var(--ritel-danger)]', text: 'text-[var(--ritel-danger)]', label: 'common.critical' },
-}
-const grade = computed(() => {
-  if (props.utilizationUnknown) return grades.normal
-  const value = props.utilization
-  if (props.remainingCapacity) return value <= 20 ? grades.critical : value <= 50 ? grades.warning : grades.normal
-  return value >= 90 ? grades.critical : value >= 75 ? grades.warning : grades.normal
+// Progress bar color based on utilization
+const barClass = computed(() => {
+  if (props.remainingCapacity) {
+    if (props.utilization <= 20) {
+      return 'bg-red-500'
+    } else if (props.utilization <= 50) {
+      return 'bg-amber-500'
+    }
+    return 'bg-green-500'
+  }
+  if (props.utilization >= 90) {
+    return 'bg-red-500'
+  } else if (props.utilization >= 75) {
+    return 'bg-amber-500'
+  } else {
+    return 'bg-green-500'
+  }
 })
-const meterValue = computed(() => props.utilizationUnknown ? undefined : Math.min(Math.max(props.utilization, 0), 100))
-const meterText = computed(() => {
-  if (props.utilizationUnknown) return undefined
-  return grade.value.label ? `${displayPercent.value} · ${t(grade.value.label)}` : displayPercent.value
+
+// Text color based on utilization
+const textClass = computed(() => {
+  if (props.remainingCapacity) {
+    if (props.utilization <= 20) {
+      return 'text-red-600 dark:text-red-400'
+    } else if (props.utilization <= 50) {
+      return 'text-amber-600 dark:text-amber-400'
+    }
+    return 'text-gray-600 dark:text-gray-400'
+  }
+  if (props.utilization >= 90) {
+    return 'text-red-600 dark:text-red-400'
+  } else if (props.utilization >= 75) {
+    return 'text-amber-600 dark:text-amber-400'
+  } else {
+    return 'text-gray-600 dark:text-gray-400'
+  }
+})
+
+// Bar width (capped at 100%)
+const barWidth = computed(() => {
+  if (props.utilizationUnknown) return '0%'
+  return `${Math.min(Math.max(props.utilization, 0), 100)}%`
 })
 
 // Display percentage (cap at 999% for readability)
@@ -220,75 +227,6 @@ const formatResetTime = computed(() => {
   }
 })
 
-// Older responses have only the persisted billing total. An explicit null
-// reference means unpriced, and must never silently fall back to that total.
-const useReferenceCost = computed(() => {
-  const stats = props.windowStats
-  return props.showReferenceCost && (!stats || 'reference_cost' in stats || !('standard_cost' in stats))
-})
-const windowCostLabel = computed(() => {
-  if (useReferenceCost.value) {
-    const full = t('admin.accounts.usageWindow.referenceWindowLabel')
-    return { full, display: props.compactStandardCost ? t('admin.accounts.usageWindow.referenceWindowShort') : full }
-  }
-  return {
-    full: t('admin.accounts.usageWindow.standardWindowLabel'),
-    display: props.compactStandardCost ? t('admin.accounts.usageWindow.standardWindowShort') : t('usage.standardCost')
-  }
-})
-const hasCurrentWindow = computed(() => {
-  const start = props.windowStartsAt ? Date.parse(props.windowStartsAt) : NaN
-  const until = props.windowStatsUntil ? Date.parse(props.windowStatsUntil) : NaN
-  const reset = props.resetsAt ? Date.parse(props.resetsAt) : NaN
-  return Number.isFinite(start) && Number.isFinite(until) && Number.isFinite(reset)
-    && start <= until && until < reset && start <= now.value.getTime() && now.value.getTime() < reset
-})
-function windowDollars(value: number | null | undefined, partial = false) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—'
-  return `${partial ? '≥' : ''}$${value.toFixed(2)}`
-}
-const referenceCounts = computed(() => ({
-  unpriced: props.windowStats?.reference_unpriced_requests ?? 0,
-  excluded: props.windowStats?.reference_excluded_requests ?? 0
-}))
-const referenceNote = computed(() => {
-  if (!props.compactStandardCost || !useReferenceCost.value || !hasCurrentWindow.value) return ''
-  const { unpriced, excluded } = referenceCounts.value
-  const notes = []
-  if (unpriced > 0) notes.push(t('admin.accounts.usageWindow.referenceUnpriced', { count: unpriced }))
-  if (excluded > 0) notes.push(t('admin.accounts.usageWindow.referenceExcluded', { count: excluded }))
-  return notes.join(' · ')
-})
-const formattedWindowCost = computed(() => {
-  if (!hasCurrentWindow.value) return '—'
-  const stats = props.windowStats
-  return useReferenceCost.value
-    ? windowDollars(stats?.reference_cost, referenceCounts.value.unpriced > 0)
-    : windowDollars(stats?.standard_cost)
-})
-const windowCostTooltip = computed(() => {
-  const stats = props.windowStats
-  if (!stats || !hasCurrentWindow.value) {
-    return useReferenceCost.value
-      ? t('admin.accounts.usageWindow.referenceWindowUnavailable')
-      : t('admin.accounts.usageWindow.standardWindowUnavailable')
-  }
-  const range = {
-    start: formatDisplayTimestamp(props.windowStartsAt!),
-    until: formatDisplayTimestamp(props.windowStatsUntil!)
-  }
-  if (useReferenceCost.value) {
-    return t('admin.accounts.usageWindow.referenceWindowTooltip', {
-      ...range,
-      ...referenceCounts.value,
-      standard: windowDollars(stats.standard_cost)
-    })
-  }
-  return formattedWindowCost.value === '—'
-    ? t('admin.accounts.usageWindow.standardWindowUnavailable')
-    : t('admin.accounts.usageWindow.standardWindowCostTooltip', range)
-})
-
 // Window stats formatters
 const formatRequests = computed(() => {
   if (!props.windowStats) return ''
@@ -300,13 +238,14 @@ const formatTokens = computed(() => {
   return formatCompactNumber(props.windowStats.tokens)
 })
 
+const formatAccountCost = computed(() => {
+  if (!props.windowStats) return '0.00'
+  return props.windowStats.cost.toFixed(2)
+})
+
 const formatUserCost = computed(() => {
   if (!props.windowStats || props.windowStats.user_cost == null) return '0.00'
-  return formatDisplayAmount(props.windowStats.user_cost, 2)
+  return props.windowStats.user_cost.toFixed(2)
 })
 
 </script>
-
-<style scoped>
-.usage-window-standard { display: inline-block; flex-shrink: 0; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
-</style>

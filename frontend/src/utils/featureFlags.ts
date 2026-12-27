@@ -52,7 +52,7 @@
  *   8. Frontend `api/admin/settings.ts`        → admin DTO typings
  *   9. **Frontend `utils/featureFlags.ts` (this file)** → register via `defineFlag`
  *  10. Frontend `views/admin/SettingsView.vue` → Toggle UI + form defaults + save payload
- *  11. Frontend `navigation/useConsoleNavSource.ts` → attach via `makeSidebarFlag`
+ *  11. Frontend `components/layout/AppSidebar.vue` → attach via `makeSidebarFlag`
  *
  * ## Usage
  *
@@ -66,10 +66,11 @@
  *
  * `isFeatureFlagEnabled(flag)` returns the resolved boolean (`true` = show).
  * `makeSidebarFlag(flag)` returns a `() => boolean | undefined` compatible with
- * `NavItem.featureFlag` (navigation/useConsoleNavSource.ts), where `false` hides the menu entry.
+ * `AppSidebar.NavItem.featureFlag`, where `false` hides the menu entry.
  */
 import { useAppStore } from '@/stores/app'
 import type { PublicSettings } from '@/types'
+import { DEFAULT_INTERVAL_SECONDS } from '@/constants/channelMonitor'
 
 export type FeatureFlagMode = 'opt-in' | 'opt-out'
 
@@ -195,7 +196,7 @@ export function resolveFeatureFlag(
 /**
  * Sidebar NavItem.featureFlag accepts a getter that returns
  * `false` to hide. Keeping the same contract lets callers swap in
- * registry-backed flags without changing the console navigation filter.
+ * registry-backed flags without changing AppSidebar's filter logic.
  */
 export function makeSidebarFlag(flag: FeatureFlagDefinition): () => boolean {
   return () => isFeatureFlagEnabled(flag)
@@ -225,6 +226,12 @@ export function isChannelMonitorV2Mode(): boolean {
 
 export function isChannelMonitorV3Mode(): boolean {
   return isChannelMonitorRouteEnabled() && getChannelMonitorMode() === 'v3'
+}
+
+export function getChannelMonitorRefreshIntervalSeconds(): number {
+  const appStore = useAppStore()
+  const configured = appStore.cachedPublicSettings?.channel_monitor_default_interval_seconds
+  return configured && configured > 0 ? configured : DEFAULT_INTERVAL_SECONDS
 }
 
 /** Hide RPM/TPM on user-facing monitor (scale privacy). Admin always shows full metrics. */

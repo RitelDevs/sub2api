@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
@@ -53,7 +50,7 @@ const examples = computed<HeaderExample[]>(() => {
 <template>
   <div>
     <div class="flex items-center">
-      <label :id="'field-' + fieldLabelScope + '-caption-1'" class="input-label">{{ t('admin.accounts.upstreamRequestIdHeader') }}</label>
+      <label class="input-label">{{ t('admin.accounts.upstreamRequestIdHeader') }}</label>
       <HelpTooltip width-class="w-80">
         <p>{{ t('admin.accounts.upstreamRequestIdHeaderHelp.intro') }}</p>
         <template v-if="examples.length">
@@ -61,16 +58,16 @@ const examples = computed<HeaderExample[]>(() => {
           <ul class="mt-1 space-y-1.5">
             <li v-for="item in examples" :key="item.label">
               <div class="flex items-center justify-between gap-3">
-                <span class="text-ink-muted">{{ item.label }}</span>
-                <code class="select-all rounded-full bg-white/10 px-1.5 py-0.5 font-mono text-xs text-white">{{ item.header }}</code>
+                <span class="text-gray-300">{{ item.label }}</span>
+                <code class="select-all rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-white">{{ item.header }}</code>
               </div>
-              <p v-if="item.note" class="mt-0.5 text-ink-muted">{{ item.note }}</p>
+              <p v-if="item.note" class="mt-0.5 text-gray-400">{{ item.note }}</p>
             </li>
           </ul>
         </template>
       </HelpTooltip>
     </div>
-    <input :aria-labelledby="'field-' + fieldLabelScope + '-caption-1'"
+    <input
       v-model="model"
       data-testid="upstream-request-id-header"
       type="text"

@@ -13,14 +13,9 @@ const active = { ...disabled, status: 'active' }
 function panel(locale = 'zh') {
   return mount(Panel, { props: { userId: 306 }, global: { plugins: [createI18n({ legacy: false, locale, messages: { zh: { admin: zh }, en: { admin: en } }, missingWarn: false, fallbackWarn: false })] } })
 }
-async function authorizedPanel() {
-  const wrapper = panel(); await flushPromises()
+async function authorize(wrapper: ReturnType<typeof panel>) {
   await wrapper.get('[data-test="enable-reason"]').setValue(' reviewed disable source ')
   await wrapper.get('[data-test="enable-confirm"]').setValue(true)
-  return wrapper
-}
-async function enable(wrapper: ReturnType<typeof panel>) {
-  await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
 }
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -55,7 +50,7 @@ describe('user management quick enable from moderation controls', () => {
     expect(wrapper.get('[data-test="enable-user"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-test="enable-reason"]').setValue('reviewed disable source')
     get.mockResolvedValueOnce(disabled).mockResolvedValueOnce(active)
-    await enable(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     expect(update).toHaveBeenCalledTimes(1)
     expect(update).toHaveBeenCalledWith(306, { status: 'active', reason: 'reviewed disable source' })
     expect(manage).not.toHaveBeenCalled()
@@ -67,9 +62,9 @@ describe('user management quick enable from moderation controls', () => {
   })
 
   it('refreshes a stale active user without writing or claiming success', async () => {
-    const wrapper = await authorizedPanel()
+    const wrapper = panel(); await flushPromises(); await authorize(wrapper)
     get.mockResolvedValue(active)
-    await enable(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     expect(update).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="already-active"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="enable-success"]').exists()).toBe(false)
@@ -77,19 +72,19 @@ describe('user management quick enable from moderation controls', () => {
   })
 
   it('does not write when the fresh status cannot be read', async () => {
-    const wrapper = await authorizedPanel()
+    const wrapper = panel(); await flushPromises(); await authorize(wrapper)
     get.mockRejectedValue(new Error('status unavailable'))
-    await enable(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     expect(update).not.toHaveBeenCalled()
     expect(wrapper.get('[role="alert"]').text()).toContain('status unavailable')
     expect(wrapper.find('[data-test="enable-success"]').exists()).toBe(false)
   })
 
   it.each([403, 409, 500])('surfaces HTTP %s and reads current state without success', async status => {
-    const wrapper = await authorizedPanel()
+    const wrapper = panel(); await flushPromises(); await authorize(wrapper)
     update.mockRejectedValue({ response: { status, data: { message: `enable failed ${status}` } } })
     get.mockResolvedValueOnce(disabled).mockResolvedValueOnce(active)
-    await enable(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain(`enable failed ${status}`)
     expect(wrapper.get('[data-test="already-active"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="enable-success"]').exists()).toBe(false)
@@ -97,17 +92,17 @@ describe('user management quick enable from moderation controls', () => {
   })
 
   it('does not claim success when the server readback is still disabled', async () => {
-    const wrapper = await authorizedPanel()
-    await enable(wrapper)
+    const wrapper = panel(); await flushPromises(); await authorize(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     expect(wrapper.find('[data-test="enable-success"]').exists()).toBe(false)
     expect(wrapper.get('[role="alert"]').text()).toContain('仍为禁用')
     expect(wrapper.emitted('changed')?.[0]?.[0]).toEqual(disabled)
   })
 
   it('clears stale state if readback fails after a successful write', async () => {
-    const wrapper = await authorizedPanel()
+    const wrapper = panel(); await flushPromises(); await authorize(wrapper)
     get.mockResolvedValueOnce(disabled).mockRejectedValue(new Error('readback unavailable'))
-    await enable(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     expect(update).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[role="alert"]').text()).toContain('readback unavailable')
     expect(wrapper.find('[data-test="current-state"]').exists()).toBe(false)
@@ -117,9 +112,9 @@ describe('user management quick enable from moderation controls', () => {
   it('blocks duplicate submissions and ignores completion after switching UID', async () => {
     const pending = deferred<{ id: number; status: string }>()
     update.mockReturnValue(pending.promise)
-    const wrapper = await authorizedPanel()
-    await enable(wrapper)
-    await enable(wrapper)
+    const wrapper = panel(); await flushPromises(); await authorize(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     expect(update).toHaveBeenCalledTimes(1)
     get.mockResolvedValue({ ...active, user_id: 307 })
     await wrapper.setProps({ userId: 307 }); await flushPromises()
@@ -132,9 +127,9 @@ describe('user management quick enable from moderation controls', () => {
 
   it('ignores an old preflight after switching UID and never writes to either user', async () => {
     const pending = deferred<typeof disabled>()
-    const wrapper = await authorizedPanel()
+    const wrapper = panel(); await flushPromises(); await authorize(wrapper)
     get.mockReturnValueOnce(pending.promise)
-    await enable(wrapper)
+    await wrapper.get('[data-test="enable-user"]').trigger('click'); await flushPromises()
     get.mockResolvedValue({ ...active, user_id: 307 })
     await wrapper.setProps({ userId: 307 }); await flushPromises()
     pending.resolve(disabled); await flushPromises()

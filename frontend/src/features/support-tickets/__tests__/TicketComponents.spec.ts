@@ -18,7 +18,12 @@ vi.mock('@/api/supportTickets', async (importOriginal) => ({
 }))
 
 const DialogStub = { props: ['show', 'title'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }
-const stubs = { BaseDialog: DialogStub }
+const SelectStub = {
+  props: ['modelValue', 'options'],
+  emits: ['update:modelValue'],
+  template: '<div><button v-for="o in options" :key="o.value" type="button" :data-value="o.value" @click="$emit(\'update:modelValue\', o.value)">{{ o.label }}</button></div>',
+}
+const stubs = { BaseDialog: DialogStub, Select: SelectStub }
 
 const message = (id: number, role: 'user' | 'admin', extra: Partial<SupportTicketMessage> = {}): SupportTicketMessage => ({
   id, author_role: role, body: `message ${id}`, created_at: '2026-10-07T06:00:00Z', ...extra,
@@ -47,12 +52,15 @@ describe('ticket conversation', () => {
     const wrapper = mount(TicketConversation, { props: { messages, viewer: 'user' } })
     const rows = wrapper.findAll('[data-testid="ticket-message"]')
     expect(rows.map((row) => row.get('[data-testid="ticket-message-author"]').text())).toEqual(['supportTickets.detail.you', 'supportTickets.detail.staff'])
+    expect(rows[0].classes()).toContain('justify-end')
+    expect(rows[1].classes()).toContain('justify-start')
   })
 
   it('shows admins which admin answered', () => {
     const wrapper = mount(TicketConversation, { props: { messages: [...messages, message(3, 'admin')], viewer: 'admin' } })
     const rows = wrapper.findAll('[data-testid="ticket-message"]')
     expect(rows.map((row) => row.get('[data-testid="ticket-message-author"]').text())).toEqual(['supportTickets.detail.user', 'root', 'supportTickets.detail.staff'])
+    expect(rows[1].classes()).toContain('justify-end')
   })
 })
 
@@ -71,7 +79,7 @@ describe('ticket reply box', () => {
 
     await wrapper.get('textarea').setValue('字'.repeat(10001))
     expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":10001')
-    expect(wrapper.get('[data-testid="ticket-reply-body"]').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('[data-testid="ticket-reply-counter"]').classes()).toContain('text-red-600')
     expect(send.attributes('disabled')).toBeDefined()
 
     await wrapper.setProps({ modelValue: 'ok', sending: true })
@@ -85,53 +93,6 @@ describe('create ticket dialog', () => {
     unread_count: 0, open_count: 1, max_open: 5, categories: ['账户与充值', '其他'], notice: '工作时间 9–21 点', banned: false, max_message_chars: 10000, ...extra,
   })
 
-  it('prefills editable references and sends only after explicit submission', async () => {
-    mocks.createTicket.mockResolvedValue({ ticket: { id: 9 }, messages: [] })
-    const wrapper = mount(CreateTicketDialog, { props: { show: true, summary: summary({ categories: [] }), initialDraft: { body: 'request_id: req_123\norder_id: 42\n\n' } }, global: { stubs } })
-    expect((wrapper.get('[data-testid="ticket-body"]').element as HTMLTextAreaElement).value).toContain('request_id: req_123')
-    expect(mocks.createTicket).not.toHaveBeenCalled()
-    expect(wrapper.text()).not.toContain('supportTickets.form.secretWarning')
-    expect(wrapper.find('[data-testid="ticket-body-counter"]').exists()).toBe(true)
-    await wrapper.get('[data-testid="ticket-title"]').setValue('Please check')
-    await wrapper.get('[data-testid="ticket-body"]').setValue('request_id: req_123\norder_id: 42\nI was charged twice.')
-    await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(mocks.createTicket).toHaveBeenCalledWith({ category: '', title: 'Please check', body: 'request_id: req_123\norder_id: 42\nI was charged twice.', attachment_ids: [] })
-  })
-
-  it('waits for the real summary before permitting submission', async () => {
-    const wrapper = mount(CreateTicketDialog, { props: { show: true, summary: null, initialDraft: { title: 'help', body: 'order_id: 42' } }, global: { stubs } })
-    expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('form').trigger('submit')
-    expect(mocks.createTicket).not.toHaveBeenCalled()
-  })
-
-  it('applies the configured code point limit to prefilled titles and edited messages', async () => {
-    const wrapper = mount(CreateTicketDialog, {
-      props: { show: true, summary: summary({ categories: [], max_message_chars: 2 }), initialDraft: { title: 'abc', body: '👍👍' } },
-      global: { stubs },
-    })
-    const submit = wrapper.get('[data-testid="ticket-submit"]')
-    expect(submit.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="ticket-title"]').attributes('aria-invalid')).toBe('true')
-    await wrapper.get('[data-testid="ticket-title"]').setValue('👍好')
-    expect(submit.attributes('disabled')).toBeUndefined()
-    await wrapper.get('[data-testid="ticket-body"]').setValue('👍👍!')
-    expect(wrapper.get('[data-testid="ticket-body-counter"]').text()).toContain('"count":3,"max":2')
-    expect(submit.attributes('disabled')).toBeDefined()
-  })
-
-  it.each([{ banned: true }, { temp_banned_until: '2099-01-01T00:00:00Z' }])('blocks restricted creation from other entry points (%o)', async restriction => {
-    const wrapper = mount(CreateTicketDialog, {
-      props: { show: true, summary: summary({ categories: [], ...restriction }), initialDraft: { title: 'Help', body: 'Please check' } },
-      global: { stubs },
-    })
-    expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="ticket-attachment-add"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('form').trigger('submit')
-    expect(mocks.createTicket).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-
   it('needs a category, title and body, then submits trimmed values', async () => {
     const detail = { ticket: { id: 9 }, messages: [] }
     mocks.createTicket.mockResolvedValue(detail)
@@ -142,7 +103,7 @@ describe('create ticket dialog', () => {
     await wrapper.get('[data-testid="ticket-title"]').setValue('  401 报错 ')
     await wrapper.get('[data-testid="ticket-body"]').setValue(' key 用不了 ')
     expect(submit.attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-testid="ticket-category"]').setValue('其他')
+    await wrapper.get('[data-value="其他"]').trigger('click')
     expect(submit.attributes('disabled')).toBeUndefined()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -165,8 +126,8 @@ describe('create ticket dialog', () => {
     expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
   })
 
-  it('shows the server reason and keeps the question editable for retry', async () => {
-    mocks.createTicket.mockRejectedValueOnce({ reason: 'SUPPORT_TICKET_TOO_FAST', metadata: { max: '5' }, message: 'fast' })
+  it('shows the server reason when submitting fails', async () => {
+    mocks.createTicket.mockRejectedValue({ reason: 'SUPPORT_TICKET_TOO_FAST', metadata: { max: '5' }, message: 'fast' })
     const wrapper = mount(CreateTicketDialog, { props: { show: true, summary: summary({ categories: [] }) }, global: { stubs } })
     await wrapper.get('[data-testid="ticket-title"]').setValue('t')
     await wrapper.get('[data-testid="ticket-body"]').setValue('b')
@@ -174,13 +135,5 @@ describe('create ticket dialog', () => {
     await flushPromises()
     expect(mocks.error).toHaveBeenCalledWith('supportTickets.errors.SUPPORT_TICKET_TOO_FAST:{"max":"5"}')
     expect(wrapper.emitted('created')).toBeUndefined()
-    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('b')
-    const created = { ticket: { id: 7 }, messages: [] }
-    mocks.createTicket.mockResolvedValueOnce(created)
-    await wrapper.get('textarea').setValue('updated')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(mocks.createTicket).toHaveBeenLastCalledWith({ title: 't', category: '', body: 'updated', attachment_ids: [] })
-    expect(wrapper.emitted('created')).toEqual([[created]])
   })
 })

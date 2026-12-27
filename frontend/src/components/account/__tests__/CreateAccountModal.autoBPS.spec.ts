@@ -82,7 +82,6 @@ function mountModal() {
     props: { show: true, proxies: [], groups: [] },
     global: {
       stubs: {
-        RouterLink: true,
         NewFeatureBadge: true,
         BaseDialog: BaseDialogStub,
         OAuthAuthorizationFlow: OAuthAuthorizationFlowStub,

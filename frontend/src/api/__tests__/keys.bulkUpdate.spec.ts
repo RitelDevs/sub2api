@@ -1,6 +1,5 @@
-// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setImmediate as flushPromises } from 'node:timers/promises'
+import { flushPromises } from '@vue/test-utils'
 import { bulkUpdate } from '../keys'
 
 const { put } = vi.hoisted(() => ({ put: vi.fn() }))

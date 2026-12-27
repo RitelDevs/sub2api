@@ -1,76 +1,98 @@
 <template>
-  <div class="min-w-0">
-    <div class="mb-5 grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_7rem]">
-      <span class="col-span-2 min-h-[1lh] text-sm text-gray-500 sm:col-span-1">
-        <template v-if="items.length">{{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}</template>
-      </span>
-      <Select v-model="sortBy" :options="sortableColumns.map(col => ({ value: col.key, label: t(col.label) }))" :aria-label="t('common.sort')" />
-      <Select v-model="limit" :options="limitOptions" :aria-label="t('common.resultLimit')" />
+  <!-- 用量页"用户排行"tab 内容：无卡片外观，依赖父级统一卡片；筛选/时间范围复用页面级筛选栏 -->
+  <div>
+    <!-- Toolbar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700/50 sm:px-6">
+      <p class="text-xs text-gray-400 dark:text-gray-500">{{ t('admin.usage.tokenRanking.subtitle') }}</p>
+      <div class="flex items-center gap-3">
+        <span v-if="!loading && items.length > 0" class="text-xs text-gray-400 dark:text-gray-500">
+          {{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}
+        </span>
+        <div class="w-28">
+          <Select v-model="limit" :options="limitOptions" @change="load" />
+        </div>
+      </div>
     </div>
-    <div v-if="analyticsErrors.has('ranking')" role="alert" class="flex flex-wrap items-center justify-between gap-3 text-sm">
-      {{ t('admin.usage.failedToLoad') }}
-      <button type="button" class="btn btn-secondary" @click="load">{{ t('common.retry') }}</button>
-    </div>
-    <div v-else class="relative overflow-x-auto overflow-y-hidden">
-      <table class="w-full min-w-[650px] table-fixed text-sm tabular-nums">
-        <colgroup><col class="w-14" /><col class="w-[36%]" /><col /><col /><col /><col class="w-10" /></colgroup>
-        <thead><tr class="border-b border-gray-200 text-xs text-gray-500 dark:border-dark-700">
-          <th scope="col" class="py-3 pr-3 text-left">#</th>
-          <th scope="col" class="px-3 py-3 text-left">{{ t('admin.usage.tokenRanking.columns.user') }}</th>
-          <th v-for="col in primaryColumns" :key="col.key" scope="col" class="px-3 py-3 text-right" :aria-sort="sortBy === col.key ? 'descending' : 'none'">
-            <button type="button" class="inline-flex min-h-8 items-center justify-end gap-1" @click="sortBy = col.key">{{ t(col.label) }}<span v-if="sortBy === col.key" aria-hidden="true">↓</span></button>
-          </th>
-          <th scope="col"><span class="sr-only">{{ t('common.expand') }}</span></th>
-        </tr></thead>
-        <tbody v-if="loading">
-          <tr><td colspan="6" class="py-12 text-center"><LoadingSpinner /></td></tr>
+
+    <!-- Table -->
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-max divide-y divide-gray-200 dark:divide-dark-700">
+        <thead class="bg-gray-50 dark:bg-dark-800">
+          <tr>
+            <th class="w-16 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400 sm:px-6">#</th>
+            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
+              {{ t('admin.usage.tokenRanking.columns.user') }}
+            </th>
+            <th
+              v-for="col in sortableColumns"
+              :key="col.key"
+              class="cursor-pointer select-none whitespace-nowrap px-4 py-3 text-right text-xs font-medium uppercase tracking-wider transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
+              :class="sortBy === col.key ? 'text-primary-600 dark:text-primary-400' : 'text-gray-500 dark:text-dark-400'"
+              @click="setSort(col.key)"
+            >
+              {{ t(col.label) }}
+              <span v-if="sortBy === col.key" aria-hidden="true">↓</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-900">
+          <tr v-if="loading">
+            <td :colspan="sortableColumns.length + 2" class="py-12 text-center">
+              <LoadingSpinner />
+            </td>
+          </tr>
+          <tr v-else-if="items.length === 0">
+            <td :colspan="sortableColumns.length + 2" class="py-12 text-center text-sm text-gray-400">
+              {{ t('admin.dashboard.noDataAvailable') }}
+            </td>
+          </tr>
+          <tr
+            v-for="(item, index) in items"
+            v-else
+            :key="item.user_id"
+            class="cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-dark-700/40"
+            :title="rowHint || t('admin.usage.tokenRanking.rowHint')"
+            @click="$emit('select-user', item.user_id, item.email)"
+          >
+            <td class="px-4 py-3 sm:px-6">
+              <span
+                v-if="index < 3"
+                class="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold"
+                :class="RANK_BADGE_CLASSES[index]"
+              >{{ index + 1 }}</span>
+              <span v-else class="inline-block w-6 text-center text-sm tabular-nums text-gray-400">{{ index + 1 }}</span>
+            </td>
+            <td class="max-w-[260px] truncate px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-200" :title="item.email">
+              {{ item.email || `User #${item.user_id}` }}
+              <span class="ml-1 font-normal text-gray-400 dark:text-gray-500">#{{ item.user_id }}</span>
+            </td>
+            <td class="whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ item.requests.toLocaleString() }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ fmtTokens(item.input_tokens) }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ fmtTokens(item.output_tokens) }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ fmtTokens(item.cache_tokens) }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-right text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">{{ fmtTokens(item.total_tokens) }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-right text-sm font-medium tabular-nums text-green-600 dark:text-green-400">${{ fmtCost(item.actual_cost) }}</td>
+          </tr>
         </tbody>
-        <tbody v-else-if="items.length === 0">
-          <tr><td colspan="6" class="py-12 text-center text-gray-500">{{ t('admin.dashboard.noDataAvailable') }}</td></tr>
-        </tbody>
-        <DocumentRows v-else as="tbody" :items="rankingRows" item-key="key" :source-count="items.length" :colspan="6" :estimate-height="72" :item-attrs="rankingRowAttrs">
-          <template #default="{ item: entry }">
-            <template v-if="entry.kind === 'main'">
-              <td class="py-4 pr-3 text-gray-500">{{ entry.rank }}</td>
-              <td class="px-3 py-4"><button type="button" class="max-w-full truncate text-left font-medium underline decoration-transparent underline-offset-4 hover:decoration-current" :title="rowHint || entry.item.email" @click.stop="$emit('select-user', entry.item.user_id, entry.item.email)">{{ entry.item.email || `User #${entry.item.user_id}` }}</button><span class="ml-2 text-xs text-gray-500">#{{ entry.item.user_id }}</span></td>
-              <td class="px-3 py-4 text-right">{{ entry.item.requests.toLocaleString() }}</td>
-              <td class="px-3 py-4 text-right">{{ fmtTokens(entry.item.total_tokens) }}</td>
-              <td class="px-3 py-4 text-right font-medium">${{ fmtCost(entry.item.actual_cost) }}</td>
-              <td class="py-4 text-right"><button type="button" class="inline-grid h-8 w-8 place-items-center" :aria-label="`${t('common.expand')}: ${entry.item.email || entry.item.user_id}`" :aria-expanded="expanded.has(entry.item.user_id)" @click.stop="toggleDetails(entry.item.user_id)"><svg aria-hidden="true" class="h-4 w-4" :class="{ 'rotate-90': expanded.has(entry.item.user_id) }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m9 5 7 7-7 7" /></svg></button></td>
-            </template>
-            <template v-else><td colspan="6" class="border-b border-gray-200 py-5 dark:border-dark-700"><dl class="flex flex-wrap gap-8">
-              <div><dt class="mb-2 text-xs text-gray-500">{{ t('admin.usage.tokenRanking.columns.inputTokens') }}</dt><dd>{{ fmtTokens(entry.item.input_tokens) }}</dd></div>
-              <div><dt class="mb-2 text-xs text-gray-500">{{ t('admin.usage.tokenRanking.columns.outputTokens') }}</dt><dd>{{ fmtTokens(entry.item.output_tokens) }}</dd></div>
-              <div><dt class="mb-2 text-xs text-gray-500">{{ t('admin.usage.tokenRanking.columns.cacheTokens') }}</dt><dd>{{ fmtTokens(entry.item.cache_tokens) }}</dd></div>
-            </dl></td></template>
-          </template>
-        </DocumentRows>
       </table>
     </div>
-    <button v-if="items.length > 10" type="button" class="mt-4 inline-flex items-center gap-2 text-sm text-gray-500"
-      data-testid="user-ranking-toggle" :aria-expanded="showAll" @click="showAll = !showAll">
-      {{ t(showAll ? 'common.collapse' : 'common.expand') }} <span v-if="!showAll">(+{{ items.length - 10 }})</span>
-    </button>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getUserBreakdown, type UserBreakdownParams } from '@/api/admin/dashboard'
-import { useUsageSections } from '@/composables/useUsageSections'
 import { formatCompactNumber, formatCostFixed } from '@/utils/format'
 import type { UserBreakdownItem } from '@/types'
 import Select from '@/components/common/Select.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import DocumentRows from '@/components/common/DocumentRows.vue'
 
 const props = defineProps<{
   startDate: string
   endDate: string
   filters: Record<string, unknown>
   model?: string
-  refreshKey?: number
   initialSort?: NonNullable<UserBreakdownParams['sort_by']>
   rowHint?: string
 }>()
@@ -96,57 +118,57 @@ const limitOptions = [
   { value: 200, label: 'Top 200' },
 ]
 
-const primaryColumns = sortableColumns.filter(col => ['requests', 'total_tokens', 'actual_cost'].includes(col.key))
-const expanded = ref(new Set<number>())
-function toggleDetails(id: number) {
-  const next = new Set(expanded.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  expanded.value = next
-}
+// 前三名金/银/铜徽章
+const RANK_BADGE_CLASSES = [
+  'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400',
+  'bg-gray-200 text-gray-600 dark:bg-gray-500/20 dark:text-gray-300',
+  'bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-400',
+]
 
 const items = ref<UserBreakdownItem[]>([])
-// Expanded details are distinct presentation rows; ranks always follow the server's record order.
-const showAll = ref(false)
-const visibleItems = computed(() => showAll.value ? items.value : items.value.slice(0, 10))
-const rankingRows = computed(() => visibleItems.value.flatMap((item, index) => {
-  const main = { key: `user-${item.user_id}`, kind: 'main' as 'main' | 'detail', item, rank: index + 1 }
-  return expanded.value.has(item.user_id) ? [main, { ...main, key: `detail-${item.user_id}`, kind: 'detail' as const }] : [main]
-}))
-const rankingRowAttrs = (entry: typeof rankingRows.value[number]) => ({
-  class: entry.kind === 'main' ? 'ranking-main-row cursor-pointer border-b border-gray-200 dark:border-dark-700 hover:bg-gray-50/50 dark:hover:bg-dark-800/30' : 'ranking-detail-row',
-  'data-user-id': entry.kind === 'main' ? entry.item.user_id : undefined,
-  onClick: entry.kind === 'main' ? () => toggleDetails(entry.item.user_id) : undefined
-})
-const { analyticsRequests, analyticsErrors, loadSection } = useUsageSections<'ranking'>()
-const loading = computed(() => analyticsRequests.has('ranking'))
+const loading = ref(false)
 const sortBy = ref<SortKey>(props.initialSort ?? 'total_tokens')
 const limit = ref(50)
+let reqSeq = 0
 
 const fmtTokens = (v: number) => formatCompactNumber(v)
-const fmtCost = (v: number) => formatCostFixed(v, 2)
+const fmtCost = (v: number) => formatCostFixed(v, 4)
 
-function load() {
-  const params: UserBreakdownParams = {
-    ...props.filters,
-    start_date: props.startDate,
-    end_date: props.endDate,
-    sort_by: sortBy.value,
-    limit: limit.value,
-  }
-  if (props.model) params.model = props.model
-  items.value = []
-  return loadSection('ranking', signal => getUserBreakdown(params, { signal }), ({ users }) => {
-    if (!Array.isArray(users)) throw new Error('Missing user ranking')
-    items.value = users
-  })
+const setSort = (key: SortKey) => {
+  if (sortBy.value === key) return
+  sortBy.value = key
+  load()
 }
 
-// A rolling refresh updates both the date range and refresh key in one render.
+const load = async () => {
+  const seq = ++reqSeq
+  loading.value = true
+  try {
+    const params: UserBreakdownParams = {
+      ...props.filters,
+      start_date: props.startDate,
+      end_date: props.endDate,
+      sort_by: sortBy.value,
+      limit: limit.value,
+    }
+    if (props.model) params.model = props.model
+    const res = await getUserBreakdown(params)
+    if (seq !== reqSeq) return
+    items.value = res.users || []
+  } catch {
+    if (seq !== reqSeq) return
+    items.value = []
+  } finally {
+    if (seq === reqSeq) loading.value = false
+  }
+}
+
+// Reload when the shared filters / date range / model change.
 watch(
-  [() => props.startDate, () => props.endDate, () => props.model, () => JSON.stringify(props.filters),
-    () => props.refreshKey, sortBy, limit],
-  load,
+  () => [props.startDate, props.endDate, props.model, JSON.stringify(props.filters)],
+  () => load(),
   { immediate: true }
 )
+
+defineExpose({ reload: load })
 </script>

@@ -1,371 +1,303 @@
-import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia } from 'pinia'
 import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import AppLayout from '../AppLayout.vue'
-import FeatureSearch from '../FeatureSearch.vue'
+import AppSidebar from '../AppSidebar.vue'
 import zh from '@/i18n/locales/zh'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import { buildFeatureSearchEntries } from '@/utils/featureSearch'
-import type { CustomMenuItem, PublicSettings, User } from '@/types'
 
-const services = vi.hoisted(() => ({ keys: vi.fn(), payment: vi.fn(), settings: vi.fn() }))
-const auth = reactive({
-  user: { id: 1177, role: 'user' } as Pick<User, 'id' | 'role' | 'supplier_id'>,
-  isAuthenticated: true, sessionIdentity: 'test', isSimpleMode: false,
-  get isAdmin() { return this.user.role === 'admin' },
-  get isObserver() { return this.user.role === 'observer' },
-})
-const app = reactive({
-  mobileOpen: false, backendModeEnabled: false, docUrl: '', cachedPublicSettings: {} as Partial<PublicSettings>,
-  setMobileOpen(value: boolean) { app.mobileOpen = value },
-})
-const admin = reactive({
-  customMenuItems: [] as CustomMenuItem[], smartOpsHiddenMenuItems: [] as string[],
-  sidebarHiddenMenuItems: [] as string[], fetch: services.settings,
-})
+const fixture = vi.hoisted(() => ({ auth: {} as any, app: {} as any, admin: {} as any }))
 vi.mock('@/stores', () => ({
-  useAuthStore: () => auth, useAppStore: () => app, useAdminSettingsStore: () => admin,
-  useSupportTicketStore: () => ({ userUnread: 123, adminPending: 2 }),
+  useAuthStore: () => fixture.auth, useAppStore: () => fixture.app,
+  useAdminSettingsStore: () => fixture.admin,
+  useOnboardingStore: () => ({ isCurrentStep: () => false }),
+  useSupportTicketStore: () => ({ userUnread: 123, adminPending: 2 })
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
-vi.mock('@/api/payment', () => ({ paymentAPI: { getConfig: services.payment } }))
-vi.mock('@/composables/useBatchImageAccess', () => ({
-  useBatchImageAccess: () => ({ canUseBatchImage: { value: false }, refreshBatchImageAccess: services.keys }),
-}))
-
-let wrapper: VueWrapper
-const optional = ['/connect', '/billing', '/video-tasks', '/settings/app-grants']
-const noticeKey = 'sub2api:new-feature-notices:v1:1177'
+vi.mock('@/stores/app', () => ({ useAppStore: () => fixture.app }))
+vi.mock('@/composables/useBatchImageAccess', () => ({ useBatchImageAccess: () => ({ canUseBatchImage: { value: false }, refreshBatchImageAccess: vi.fn() }) }))
+let wrapper: ReturnType<typeof mount> | undefined
 beforeEach(() => {
-  sessionStorage.clear()
   localStorage.clear()
-  vi.clearAllMocks()
-  auth.user = { id: 1177, role: 'user' }
-  auth.isSimpleMode = app.mobileOpen = app.backendModeEnabled = false
-  app.docUrl = 'https://example.com/docs'
-  app.cachedPublicSettings = { payment_enabled: true, subscription_enabled: true, support_ticket_enabled: true, channel_monitor_enabled: true }
-  admin.customMenuItems = []
-  admin.smartOpsHiddenMenuItems = []
-  admin.sidebarHiddenMenuItems = []
-  services.payment.mockResolvedValue({ data: { enabled: false } })
+  fixture.auth = reactive({ isAdmin: false, isObserver: false, isSimpleMode: false, user: { id: 1177 } })
+  fixture.app = reactive({ sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0, siteName: 'Preview', docUrl: 'https://example.com/docs', publicSettingsLoaded: true,
+    cachedPublicSettings: { payment_enabled: true, subscription_enabled: true, support_ticket_enabled: true, channel_monitor_enabled: true },
+    backendModeEnabled: false, setMobileOpen(value: boolean) { fixture.app.mobileOpen = value }, toggleSidebar() { fixture.app.sidebarCollapsed = !fixture.app.sidebarCollapsed } })
+  fixture.admin = reactive({ customMenuItems: [], smartOpsHiddenMenuItems: [], fetch: vi.fn() })
 })
 afterEach(() => { wrapper?.unmount(); document.body.innerHTML = ''; vi.restoreAllMocks() })
-
-async function setup(path = '/dashboard', enabled = optional) {
-  // Keep optional routes distinct from the fallback record, just like a reduced installation.
-  const routes = ['/dashboard', '/keys', '/usage', '/custom/:id', '/support-tickets/:id', '/supplier/:section?', ...enabled, '/:pathMatch(.*)*']
-  const router = createRouter({ history: createMemoryHistory(), routes: routes.map(path => ({ path, name: path === '/custom/:id' ? 'CustomPage' : undefined, component: { template: '<div />' } })) })
-  await router.push(path)
-  wrapper = mount(AppLayout, { attachTo: document.body, global: {
-    plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })],
-    stubs: { CustomerSidebarSummary: true, VersionBadge: true, HeaderNotice: true, AnnouncementBell: true, LocaleSwitcher: true },
-  } })
+async function setup(hubs = false, video = false, appGrants = false) {
+  const paths = ['/dashboard', '/keys', '/usage', '/purchase', '/orders', '/redeem', '/subscriptions', '/profile', '/monitor', '/support-tickets', '/support-tickets/:id', '/security-records', ...(hubs ? ['/connect', '/billing'] : [])]
+  if (video) paths.push('/video-tasks')
+  if (appGrants) paths.push('/settings/app-grants')
+  const router = createRouter({ history: createMemoryHistory(), routes: [...paths.map(path => ({ path, component: { template: '<div />' } })), { path: '/:pathMatch(.*)*', component: { template: '<div />' } }] })
+  await router.push('/dashboard')
+  await router.isReady()
+  wrapper = mount(AppSidebar, { attachTo: document.body, global: { plugins: [createPinia(), router, createI18n({ legacy: false, locale: 'zh', messages: { zh } })], stubs: { CustomerSidebarSummary: true, VersionBadge: true, AnnouncementBell: { template: '<button>公告</button>' } } } })
   await flushPromises()
   return router
 }
-function directory() {
-  const search = wrapper.findComponent(FeatureSearch)
-  return search.exists() ? buildFeatureSearchEntries(search.props('items')).map(entry => entry.path) : []
-}
-function rail() { return wrapper.findAll('.rail .nav-item[href^="/"]').map(link => link.attributes('href')) }
-async function switchWorkspace() {
-  await wrapper.get('.rail-workspace [aria-checked="false"]').trigger('click')
-  await flushPromises()
-}
-async function search(query = '') {
-  await wrapper.get('.search-trigger').trigger('click')
-  await flushPromises()
-  const input = new DOMWrapper(document.querySelector<HTMLInputElement>('[role="combobox"]')!)
-  await input.setValue(query)
-  return input
-}
-const notice = (path: string) => `a[href="${path}"] + .tab-notice button, .nav-item[href="${path}"] + [data-testid="new-feature-badge"]`
+const paths = () => wrapper!.findAll('nav a').map(link => link.attributes('href'))
 
-describe('2027 console navigation', () => {
-  it('keeps hidden custom pages addressable and retains their workspace and title', async () => {
-    auth.user.role = 'admin'
-    const item = { id: 'docs', label: 'Docs', visibility: 'user' as const, icon_svg: '', url: 'https://example.com', sort_order: 1 }
-    app.cachedPublicSettings.custom_menu_items = [item]
-    admin.customMenuItems = [{ ...item, id: 'tools', label: 'Tools', visibility: 'admin' }]
-    const router = await setup('/custom/docs')
-    expect(rail()).toContain('/custom/docs')
-    app.cachedPublicSettings.custom_menu_items[0].hide_in_sidebar = true
+describe('customer navigation rendered behavior', () => {
+  it('keeps custom pages configured when their sidebar links are hidden', async () => {
+    fixture.auth.isAdmin = true
+    fixture.app.cachedPublicSettings.custom_menu_items = [{ id: 'docs', label: 'Docs', visibility: 'user' }]
+    fixture.admin.customMenuItems = [{ id: 'tools', label: 'Tools', visibility: 'admin' }]
+    await setup()
+    expect(paths()).toEqual(expect.arrayContaining(['/custom/docs', '/custom/tools']))
+    fixture.app.cachedPublicSettings.custom_menu_items[0].hide_in_sidebar = true
+    fixture.admin.customMenuItems[0].hide_in_sidebar = true
     await flushPromises()
-    expect(directory()).not.toContain('/custom/docs')
-    await router.push('/custom/tools')
-    expect(rail()).toContain('/custom/tools')
-    admin.customMenuItems[0].hide_in_sidebar = true
-    await flushPromises()
-    expect(rail()).not.toContain('/custom/tools')
-    expect(directory()).not.toContain('/custom/tools')
-    expect(directory()).toContain('/admin/settings')
-    expect(wrapper.get('h1').text()).toBe('Tools')
+    expect(paths().filter(path => path?.startsWith('/custom/'))).toEqual([])
   })
-
-  it('filters optional links before grouping and search, but keeps direct access', async () => {
-    const hidden = [...optional, '/security-records']
-    app.cachedPublicSettings.sidebar_hidden_menu_items = hidden
-    const router = await setup()
-    for (const path of hidden) expect([...rail(), ...directory()]).not.toContain(path)
-    await wrapper.get('.rail .account-pill').trigger('click')
-    expect(wrapper.find('a[href="/security-records"]').exists()).toBe(false)
-    await search()
-    expect(document.querySelector('[role=listbox]')!.textContent).not.toMatch(/已授权应用|视频任务|安全记录/)
+  it('filters optional tools from the menu and search while keeping direct access', async () => {
+    const hidden = ['/connect', '/video-tasks', '/settings/app-grants', '/billing', '/security-records']
+    fixture.app.cachedPublicSettings.sidebar_hidden_menu_items = hidden
+    const router = await setup(true, true, true)
+    for (const path of hidden) expect(paths()).not.toContain(path)
+    expect(wrapper!.find('[data-customer-section="connect"]').exists()).toBe(false)
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role=listbox]')!.textContent).not.toMatch(/接入中心|已授权应用|视频任务|账单与兑换|安全记录/)
     await router.push('/connect')
     expect(router.currentRoute.value.path).toBe('/connect')
-    app.cachedPublicSettings.sidebar_hidden_menu_items = []
+    fixture.app.cachedPublicSettings.sidebar_hidden_menu_items = []
     await flushPromises()
-    expect(directory()).toEqual(expect.arrayContaining(hidden))
-    expect(wrapper.get('.rail a[href="/connect"]').attributes('aria-current')).toBe('page')
+    expect(paths()).toEqual(expect.arrayContaining(hidden))
   })
-
-  it.each([false, true])('applies combined preferences to nested and simple-mode links (simple=%s)', async simple => {
-    auth.user.role = 'admin'
-    auth.isSimpleMode = simple
-    app.cachedPublicSettings.sidebar_hidden_menu_items = ['/settings/app-grants']
-    admin.sidebarHiddenMenuItems = ['/connect', '/admin/media-generation', '/admin/proxies', '/admin/ip-audit', '/admin/redeem', '/admin/promo-codes']
-    await setup('/admin/accounts')
-    for (const path of [...admin.sidebarHiddenMenuItems, '/settings/app-grants']) expect(directory()).not.toContain(path)
-    expect(wrapper.find('.section-tabs a[href="/admin/proxies"]').exists()).toBe(false)
-    expect(directory()).toContain('/admin/settings')
-    if (!simple) {
-      await switchWorkspace()
-      expect(directory()).not.toContain('/connect')
-      expect(directory()).not.toContain('/settings/app-grants')
-    }
+  it.each([false, true])('applies admin and personal preferences in simple mode=%s', async simple => {
+    Object.assign(fixture.auth, { isAdmin: true, isSimpleMode: simple })
+    fixture.app.cachedPublicSettings.risk_control_enabled = false
+    fixture.admin.sidebarHiddenMenuItems = ['/connect', '/settings/app-grants', '/admin/media-generation',
+      '/admin/proxies', '/admin/ip-audit', '/admin/redeem', '/admin/promo-codes']
+    await setup(true, true, true)
+    for (const path of fixture.admin.sidebarHiddenMenuItems) expect(paths()).not.toContain(path)
+    expect(wrapper!.text()).not.toContain('安全审计')
+    expect(paths()).toContain('/admin/settings')
   })
-
-  it('keeps one desktop entry per task, a grouped dock and no duplicate account card', async () => {
-    app.cachedPublicSettings.teams_enabled = true
-    const router = await setup()
-    for (const path of ['/dashboard', '/teams/7']) {
-      await router.push(path)
-      expect(wrapper.find('[data-testid="customer-sidebar-summary"]').exists()).toBe(false)
-      expect(wrapper.text()).not.toContain('今日已用')
-      for (const destination of ['/keys', '/usage?view=analysis', '/usage?view=records', '/billing', '/teams']) {
-        expect(rail().filter(link => link === destination)).toHaveLength(1)
+  it('keeps billing, purchase and usage in navigation without a duplicate account card', async () => {
+    fixture.app.cachedPublicSettings.teams_enabled = true
+    const router = await setup(true)
+    for (const route of ['/dashboard', '/teams/7']) {
+      await router.push(route)
+      await flushPromises()
+      expect(wrapper!.find('[data-testid="customer-sidebar-summary"]').exists()).toBe(false)
+      expect(wrapper!.text()).not.toContain('今日已用')
+      for (const path of ['/usage', '/billing', '/purchase', '/teams']) {
+        const links = wrapper!.findAll(`a[href="${path}"]`)
+        expect(links).toHaveLength(1)
+        expect(links[0].element.closest('nav')).not.toBeNull()
       }
-      expect(wrapper.findAll('.dock a[href^="/usage"]')).toHaveLength(1)
     }
-    expect(wrapper.get('.rail a[href="/teams"]').attributes('aria-current')).toBe('page')
   })
-
-  it('keeps video tasks available in the drawer and search for ordinary users only', async () => {
+  it('exposes video history in the user tools section and mobile search only', async () => {
+    await setup(false, true)
+    expect(paths()).toContain('/video-tasks')
+    expect(wrapper!.get('a[href="/video-tasks"]').text()).toContain('视频任务')
+    fixture.auth.isAdmin = true
+    await flushPromises()
+    expect(paths()).not.toContain('/video-tasks')
+  })
+  it('uses the configured documentation URL and rejects unsafe schemes', async () => {
     await setup()
-    expect(directory()).toContain('/video-tasks')
-    await wrapper.get('.dock button').trigger('click')
+    expect(wrapper!.get('a[href="https://example.com/docs"]').attributes('rel')).toBe('noopener noreferrer')
+    fixture.app.docUrl = 'javascript:alert(1)'
     await flushPromises()
-    expect(document.querySelector('[role=dialog] a[href="/video-tasks"]')).not.toBeNull()
-    auth.user.role = 'admin'
-    await flushPromises()
-    expect(directory()).not.toContain('/video-tasks')
-    expect(document.querySelector('[role=dialog] a[href="/video-tasks"]')).toBeNull()
+    expect(wrapper!.find('nav a[target="_blank"]').exists()).toBe(false)
   })
-
-  it('uses the configured guide safely and links to Visora', async () => {
+  it('groups visible routes and does not mistake catch-all routes for optional hubs', async () => {
     await setup()
-    expect(wrapper.get('a[href="https://example.com/docs"]').attributes('rel')).toBe('noopener noreferrer')
-    expect(wrapper.get('a[href="https://visora.ritel.si"]').text()).toBe('Visora')
-    app.docUrl = 'javascript:alert(1)'
+    expect(wrapper!.findAll('[data-customer-section]').map(section => section.attributes('data-customer-section'))).toEqual(['workspace', 'account', 'support'])
+    expect(paths()).toContain('/keys')
+    expect(paths()).not.toContain('/connect')
+    expect(paths()).not.toContain('/settings/app-grants')
+    expect(paths()).not.toContain('/billing')
+    expect(wrapper!.get('[data-customer-section="support"]').text()).toContain('99+')
+  })
+  it('shows authorized apps in tools when its route exists without the connect hub', async () => {
+    await setup(false, false, true)
+    expect(wrapper!.get('[data-customer-section="connect"] a[href="/settings/app-grants"]').text()).toContain('已授权应用')
+    expect(paths()).not.toContain('/connect')
+    Object.assign(fixture.auth, { isAdmin: true, isSimpleMode: true })
     await flushPromises()
-    expect(wrapper.find('a[href^="javascript:"]').exists()).toBe(false)
+    expect(paths().filter(path => path === '/settings/app-grants')).toHaveLength(1)
   })
-
-  it('does not mistake the fallback for optional hubs, and preserves capped unread counts', async () => {
-    await setup('/dashboard', [])
-    for (const path of optional) expect(directory()).not.toContain(path)
-    expect(rail()).toContain('/keys')
-    expect(wrapper.get('.rail a[href="/support-tickets"] .nav-badge').text()).toBe('99+')
-    expect(wrapper.get('.rail a[href="/support-tickets"] .nav-badge').attributes('aria-label')).toContain('123')
-  })
-
-  it('offers grants independently of connect, including simple management', async () => {
-    await setup('/dashboard', ['/settings/app-grants'])
-    expect(wrapper.get('.rail details a[href="/settings/app-grants"]').exists()).toBe(true)
-    expect(directory()).not.toContain('/connect')
-    auth.user.role = 'admin'
-    auth.isSimpleMode = true
-    await flushPromises()
-    expect(directory().filter(path => path === '/settings/app-grants')).toHaveLength(1)
-  })
-
   it('uses one billing entry for balance, orders and redemption', async () => {
-    await setup('/billing?tab=redeem')
-    expect(rail()).toContain('/billing')
-    expect(directory()).not.toContain('/redeem')
-    expect(wrapper.get('.section-tabs a[aria-current="page"]').attributes('href')).toBe('/billing')
-    expect(wrapper.find('.section-tabs a[href="/orders"]').exists()).toBe(true)
+    await setup(true)
+    expect(paths()).toContain('/billing')
+    expect(paths()).not.toContain('/redeem')
+    expect(wrapper!.get('a[href="/billing"]').text()).toContain('账单与兑换')
   })
-
   it('filters payment, subscription, tickets and batch images before grouping and searching', async () => {
-    Object.assign(app.cachedPublicSettings, { payment_enabled: false, subscription_enabled: false, support_ticket_enabled: false })
-    await setup()
-    for (const path of ['/purchase', '/orders', '/subscriptions', '/support-tickets', '/batch-image']) expect(directory()).not.toContain(path)
-    await search()
+    Object.assign(fixture.app.cachedPublicSettings, { payment_enabled: false, subscription_enabled: false, support_ticket_enabled: false })
+    await setup(true)
+    for (const path of ['/purchase', '/orders', '/subscriptions', '/support-tickets', '/batch-image']) expect(paths()).not.toContain(path)
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
+    await flushPromises()
     const options = document.querySelector('[role=listbox]')!.textContent!
-    expect(options).toContain('API 密钥')
-    expect(options).not.toMatch(/我的订单|系统设置|网站工单/)
+    expect(options).toContain('接入中心')
+    expect(options).not.toContain('我的订单')
+    expect(options).not.toContain('系统设置')
   })
-
-  it('reveals nested routes and reopens folded tools on a repeated search selection', async () => {
-    const router = await setup('/support-tickets/42')
-    expect(wrapper.get('.rail a[href="/support-tickets"]').attributes('aria-current')).toBe('page')
-    await router.push('/settings/app-grants')
-    const tools = wrapper.get('details').element as HTMLDetailsElement
-    expect(tools.open).toBe(true)
-    tools.open = false
-    const input = await search('/settings/app-grants')
-    await input.trigger('keydown', { key: 'Enter' })
+  it('reveals the active nested route after search/deep navigation and supports icon mode', async () => {
+    const router = await setup(true)
+    const toggle = wrapper!.get('[data-customer-section="support"] button')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await router.push('/support-tickets/42')
     await flushPromises()
-    expect(tools.open).toBe(true)
-    expect(router.currentRoute.value.path).toBe('/settings/app-grants')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper!.get('a[href="/support-tickets"]').attributes('aria-current')).toBe('page')
+    await toggle.trigger('click')
+    fixture.app.sidebarCollapsed = true
+    await flushPromises()
+    expect(wrapper!.get('a[href="/support-tickets"]').isVisible()).toBe(true)
+    expect(wrapper!.get('a[href="/keys"]').attributes('aria-label')).toBe('API 密钥')
   })
-
-  it('preserves simple mode and excludes backend-only customers from search', async () => {
-    auth.isSimpleMode = true
+  it('reopens the current section when search selects the same route', async () => {
     await setup()
-    expect(rail()).toContain('/connect')
-    for (const path of ['/usage?view=analysis', '/usage?view=records', '/purchase', '/billing', '/redeem']) expect(directory()).not.toContain(path)
-    app.backendModeEnabled = true
+    const toggle = wrapper!.get('[data-customer-section="workspace"] button')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.search-trigger').exists()).toBe(false)
-    expect(rail()).toEqual([])
+    const input = document.querySelector<HTMLInputElement>('[role="combobox"]')!
+    input.value = '/dashboard'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
   })
-
-  it('keeps QQ active on nested routes and clears it when leaving', async () => {
-    auth.user.role = 'admin'
-    const router = await setup('/admin/qqbot/records')
-    expect(wrapper.get('.section-tabs a[aria-current="page"]').attributes('href')).toBe('/admin/qqbot/overview')
+  it('preserves simple mode and excludes backend-only customers from search', async () => {
+    fixture.auth.isSimpleMode = true
+    await setup(true)
+    expect(paths()).toContain('/connect')
+    for (const path of ['/usage', '/purchase', '/billing', '/redeem']) expect(paths()).not.toContain(path)
+    fixture.app.backendModeEnabled = true
+    await flushPromises()
+    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
+  })
+  it('keeps the QQ sidebar entry active on direct subpage visits and clears it when leaving', async () => {
+    fixture.auth.isAdmin = true
+    const router = await setup()
+    await router.push('/admin/qqbot/records')
+    await flushPromises()
+    expect(wrapper!.get('nav a.sidebar-link-active[aria-current="page"]').attributes('href')).toBe('/admin/qqbot/overview')
     await router.push('/admin/lottery')
-    expect(wrapper.get('.section-tabs a[aria-current="page"]').attributes('href')).toBe('/admin/lottery')
+    await flushPromises()
+    expect(wrapper!.get('nav a.sidebar-link-active').attributes('href')).toBe('/admin/lottery')
   })
-
-  it('puts load balancing and collaboration in their own management sections and respects simple mode', async () => {
-    auth.user.role = 'admin'
+  it('groups load balancing and collaboration under smart ops and preserves simple mode', async () => {
+    fixture.auth.isAdmin = true
     const router = await setup()
-    expect(directory()).not.toContain('/admin/load-balancer')
-    expect(directory()).not.toContain('/admin/collaboration')
+    expect(paths()).not.toContain('/admin/load-balancer')
+    expect(paths()).not.toContain('/admin/collaboration')
+
     await router.push('/admin/load-balancer')
-    expect(wrapper.get('.section-tabs a[aria-current="page"]').attributes('href')).toBe('/admin/load-balancer')
-    expect(directory()).toContain('/admin/collaboration')
-    auth.isSimpleMode = true
     await flushPromises()
-    expect(directory()).toContain('/admin/load-balancer')
-    expect(directory()).toContain('/admin/ai-ops')
-    for (const path of ['/admin/usage-discount', '/admin/collaboration', '/admin/lottery']) expect(directory()).not.toContain(path)
+    expect(wrapper!.get('nav a.sidebar-link-active').text()).toBe('负载均衡')
+    expect(wrapper!.get('nav a[href="/admin/collaboration"]').text()).toBe('团队分站')
+    fixture.auth.isSimpleMode = true
+    await flushPromises()
+    expect(paths()).toContain('/admin/load-balancer')
+    expect(paths()).not.toContain('/admin/collaboration')
   })
-
-  it.each((['admin', 'user', 'observer'] as const).flatMap(role => [false, true].flatMap(backend =>
+  it('hides the usage discount entry in the admin sidebar in simple mode', async () => {
+    Object.assign(fixture.auth, { isAdmin: true, isSimpleMode: true })
+    await setup()
+    const smartOps = wrapper!.findAll('button.sidebar-link').find(button => button.text().includes('智能运维'))
+    expect(smartOps).toBeDefined()
+    await smartOps!.trigger('click')
+    await flushPromises()
+    expect(paths()).not.toContain('/admin/usage-discount')
+    expect(paths()).toContain('/admin/ai-ops')
+  })
+  it.each(['admin', 'user', 'observer'].flatMap(role => [false, true].flatMap(backend =>
     [false, true].map(simple => ({ role, backend, simple }))
-  )))('scopes both workspaces for $role (backend=$backend, simple=$simple)', async ({ role, backend, simple }) => {
-    auth.user.role = role
-    app.backendModeEnabled = backend
-    auth.isSimpleMode = simple
-    const management = role !== 'user'
+  )))('keeps permitted personal links for $role (backend=$backend, simple=$simple)', async ({ role, backend, simple }) => {
+    Object.assign(fixture.auth, { isAdmin: role === 'admin', isObserver: role === 'observer', isSimpleMode: simple })
+    fixture.app.backendModeEnabled = backend
+    await setup(true)
+    const visible = paths()
     const personal = role === 'admin' ? !simple : !backend
-    await setup(personal ? '/dashboard' : management ? '/admin/accounts' : '/dashboard')
-    expect(wrapper.find('.rail-workspace').exists()).toBe(personal && management)
-    if (personal) {
-      const paths = directory()
-      for (const path of ['/keys', '/profile', '/dashboard']) expect(paths).toContain(path)
-      expect(paths.includes('/usage?view=records')).toBe(!simple || role === 'observer')
-      expect(paths.some(path => path.startsWith('/admin/'))).toBe(false)
-      expect(paths.includes('/video-tasks')).toBe(!simple && role === 'user')
-      if (management) await switchWorkspace()
+    expect(visible.filter(value => value === '/keys')).toHaveLength(role === 'admin' || personal ? 1 : 0)
+    expect(visible.filter(value => value === '/profile')).toHaveLength(personal ? 1 : 0)
+    const usage = role === 'observer' || (role === 'admin' ? !simple : !backend && !simple)
+    expect(visible.filter(value => value === '/usage')).toHaveLength(usage ? 1 : 0)
+    expect(visible.includes('/admin/accounts')).toBe(role !== 'user')
+    expect(visible.includes('/admin/users')).toBe(role === 'admin' && !simple)
+    expect(wrapper!.find('[data-customer-section]').exists()).toBe(role !== 'admin' && !backend)
+    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(role === 'admin' || !backend)
+    if (role === 'observer') {
+      expect(visible.filter(path => path?.startsWith('/admin/'))).toEqual(['/admin/accounts'])
+      expect(visible.includes('/dashboard')).toBe(!backend)
+      if (backend) expect(visible).toEqual(['/admin/accounts', '/usage'])
     }
-    if (management) {
-      const paths = directory()
-      expect(paths).toContain('/admin/accounts')
-      expect(paths.includes('/admin/users')).toBe(role === 'admin' && !simple)
-      expect(paths.includes('/admin/suppliers')).toBe(role === 'admin')
-      expect(paths.includes('/admin/profit-operations')).toBe(role === 'admin')
-      expect(paths).not.toContain('/profile')
-      if (role === 'observer') expect(paths).toEqual(backend ? ['/admin/accounts', '/usage?view=records'] : ['/admin/accounts'])
-    } else if (backend) expect(directory()).toEqual([])
   })
-
-  it('limits observer search by workspace and feature switches, and closes the drawer on selection', async () => {
-    auth.user.role = 'observer'
-    auth.isSimpleMode = true
-    Object.assign(app.cachedPublicSettings, { payment_enabled: false, subscription_enabled: false, support_ticket_enabled: false })
-    const router = await setup()
-    await search()
-    const results = document.querySelector('[role=listbox]')!.textContent!
-    expect(results).toContain('API 密钥')
-    expect(results).toContain('个人资料')
-    expect(results).not.toMatch(/我的订单|我的订阅|网站工单|用户管理|系统设置|账号管理/)
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  it('keeps observer search aligned with permitted navigation and feature switches', async () => {
+    fixture.auth.isObserver = true
+    Object.assign(fixture.app.cachedPublicSettings, { payment_enabled: false, subscription_enabled: false, support_ticket_enabled: false })
+    await setup(true)
+    for (const path of ['/keys', '/usage', '/profile', '/admin/accounts']) expect(paths()).toContain(path)
+    for (const path of ['/purchase', '/orders', '/subscriptions', '/support-tickets']) expect(paths()).not.toContain(path)
+    await wrapper!.get('[aria-haspopup="dialog"]').trigger('click')
     await flushPromises()
-    await switchWorkspace()
-    expect(router.currentRoute.value.path).toBe('/admin/accounts')
-    expect(directory()).toEqual(['/admin/accounts'])
-    app.backendModeEnabled = true
-    await wrapper.get('.dock button').trigger('click')
-    await flushPromises()
-    expect(app.mobileOpen).toBe(true)
-    await wrapper.get('.dock a[href="/usage?view=records"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/usage?view=records')
-    expect(app.mobileOpen).toBe(false)
+    const options = document.querySelector('[role=listbox]')!.textContent!
+    for (const label of ['账号管理', 'API 密钥', '使用记录', '个人资料']) expect(options).toContain(label)
+    for (const label of ['我的订单', '我的订阅', '工单', '系统设置', '用户管理']) expect(options).not.toContain(label)
   })
-
-  it.each(['user', 'admin'] as const)('keeps the owner notice independent of collaboration for %s', async role => {
-    auth.user.role = role
-    app.cachedPublicSettings.subsites_enabled = true
-    localStorage.setItem(noticeKey, JSON.stringify([NEW_FEATURE_NOTICES.companyCollaboration]))
-    await setup('/my-sites')
-    await wrapper.get(notice('/my-sites')).trigger('click')
-    expect(wrapper.find(notice('/my-sites')).exists()).toBe(false)
-    expect(JSON.parse(localStorage.getItem(noticeKey)!)).toEqual(expect.arrayContaining([
-      NEW_FEATURE_NOTICES.companyCollaboration, NEW_FEATURE_NOTICES.subsiteConsole,
+  it('keeps observer usage reachable in simple icon mode and closes mobile navigation on selection', async () => {
+    Object.assign(fixture.auth, { isObserver: true, isSimpleMode: true })
+    const router = await setup(true)
+    Object.assign(fixture.app, { sidebarCollapsed: true, mobileOpen: true })
+    await flushPromises()
+    for (const path of ['/keys', '/usage', '/profile']) expect(wrapper!.get(`nav a[href="${path}"]`).isVisible()).toBe(true)
+    expect(wrapper!.get('nav a[href="/usage"]').attributes('aria-label')).toBe('使用记录')
+    await wrapper!.get('nav a[href="/usage"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/usage')
+    await vi.waitFor(() => expect(fixture.app.mobileOpen).toBe(false))
+    fixture.app.backendModeEnabled = true
+    await flushPromises()
+    expect(paths()).toEqual(['/admin/accounts', '/usage'])
+    expect(wrapper!.find('[aria-haspopup="dialog"]').exists()).toBe(false)
+  })
+  it.each([false, true])('keeps the owner notice independent of collaboration (admin: %s)', async (admin) => {
+    fixture.auth.isAdmin = admin
+    fixture.app.cachedPublicSettings.subsites_enabled = true
+    const key = 'sub2api:new-feature-notices:v1:1177'
+    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.companyCollaboration]))
+    await setup(true)
+    const badge = 'a[href="/my-sites"] [data-testid="new-feature-badge"]'
+    await wrapper!.get(badge).trigger('click')
+    expect(wrapper!.find(badge).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(expect.arrayContaining([
+      NEW_FEATURE_NOTICES.companyCollaboration, NEW_FEATURE_NOTICES.subsiteConsole
     ]))
-    wrapper.unmount()
-    await setup('/my-sites')
-    expect(wrapper.find(notice('/my-sites')).exists()).toBe(false)
+    wrapper!.unmount()
+    await setup(true)
+    expect(wrapper!.find(badge).exists()).toBe(false)
   })
-
-  it('persists independent team, connect and billing notices without reviving older dismissals', async () => {
-    auth.user.role = 'admin'
-    app.cachedPublicSettings.teams_enabled = true
-    localStorage.setItem(noticeKey, JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches, NEW_FEATURE_NOTICES.companyCollaboration]))
-    const router = await setup('/teams')
-    await wrapper.get(notice('/teams')).trigger('click')
-    expect(wrapper.find(notice('/teams')).exists()).toBe(false)
-    await wrapper.get(notice('/connect')).trigger('click')
-    await router.push('/billing')
-    expect(wrapper.find(notice('/billing')).exists()).toBe(true)
-    expect(JSON.parse(localStorage.getItem(noticeKey)!)).toEqual(expect.arrayContaining([
-      NEW_FEATURE_NOTICES.protocolFeatureSwitches, NEW_FEATURE_NOTICES.teamWorkspace, NEW_FEATURE_NOTICES.connectHub,
-    ]))
-    wrapper.unmount()
-    await setup('/teams')
-    expect(wrapper.find(notice('/connect')).exists()).toBe(false)
-    expect(wrapper.find(notice('/teams')).exists()).toBe(false)
-  })
-
-  it('keeps supplier navigation, search and the account menu separate from personal tools', async () => {
-    auth.user.supplier_id = 5
-    app.cachedPublicSettings.payment_enabled = false
-    const router = await setup('/supplier/accounts')
-    const paths = ['/supplier', '/supplier/accounts', '/supplier/usage', '/supplier/billing']
-    expect(directory()).toEqual(paths)
-    expect(rail()).toEqual(paths)
-    expect(wrapper.findAll('.dock a').map(link => link.attributes('href'))).toEqual(paths)
-    expect(wrapper.get('.rail-logo').attributes('href')).toBe('/supplier')
-    expect(wrapper.find('.rail-workspace').exists()).toBe(false)
-    expect(wrapper.get('.rail a[aria-current="page"]').attributes('href')).toBe('/supplier/accounts')
-    await wrapper.get('.rail .account-pill').trigger('click')
-    expect(wrapper.find('.account-balance, a[href="/profile"], announcement-bell-stub').exists()).toBe(false)
-    expect(wrapper.get('.account-menu').text()).toContain('退出登录')
-    await wrapper.get('.dock a[href="/supplier/usage"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/supplier/usage')
-    expect(services.keys).not.toHaveBeenCalled()
-    expect(services.settings).not.toHaveBeenCalled()
-    expect(services.payment).not.toHaveBeenCalled()
+  it('shows and persists independent admin notices without reviving older dismissed features', async () => {
+    fixture.auth.isAdmin = true
+    fixture.app.cachedPublicSettings.teams_enabled = true
+    const key = 'sub2api:new-feature-notices:v1:1177'
+    localStorage.setItem(key, JSON.stringify([NEW_FEATURE_NOTICES.protocolFeatureSwitches, NEW_FEATURE_NOTICES.companyCollaboration]))
+    await setup(true)
+    const teamNotice = 'a[href="/teams"] [data-testid="new-feature-badge"]'
+    await wrapper!.get(teamNotice).trigger('click')
+    expect(wrapper!.find(teamNotice).exists()).toBe(false)
+    expect(JSON.parse(localStorage.getItem(key)!)).toContain(NEW_FEATURE_NOTICES.teamWorkspace)
+    const connect = wrapper!.get('a[href="/connect"]')
+    await connect.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(wrapper!.get('a[href="/billing"]').find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    expect(JSON.parse(localStorage.getItem(key)!)).toContain(NEW_FEATURE_NOTICES.protocolFeatureSwitches)
+    wrapper!.unmount()
+    await setup(true)
+    expect(wrapper!.find(teamNotice).exists()).toBe(false)
+    expect(wrapper!.get('a[href="/connect"]').find('[data-testid="new-feature-badge"]').exists()).toBe(false)
   })
 })

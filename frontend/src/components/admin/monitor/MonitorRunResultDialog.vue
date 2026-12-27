@@ -9,21 +9,21 @@
       <div
         v-for="r in results"
         :key="r.model"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-2 p-4 text-sm"
+        class="flex items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-dark-600"
       >
-        <div class="flex min-w-0 flex-col break-all">
-          <span class="font-medium text-ink">{{ formatMonitorModel(r.model) }}</span>
-          <span v-if="r.message" class="text-xs text-ink-muted">{{ r.message }}</span>
+        <div class="flex flex-col">
+          <span class="font-medium text-gray-900 dark:text-white">{{ formatMonitorModel(r.model) }}</span>
+          <span v-if="r.message" class="text-xs text-gray-500 dark:text-gray-400">{{ r.message }}</span>
           <MonitorQuotaView :snapshot="r.quota" class="mt-1" />
         </div>
         <div class="flex items-center gap-2">
           <span
-            class="inline-flex items-center rounded-full px-2 py-0.5 text-2xs"
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px]"
             :class="statusBadgeClass(r.status)"
           >
             {{ statusLabel(r.status) }}
           </span>
-          <span class="text-xs text-ink-muted">{{ formatLatency(r.latency_ms) }}{{ r.latency_ms == null ? '' : ' ms' }}</span>
+          <span class="text-xs text-gray-500 dark:text-gray-400">{{ formatLatency(r.latency_ms) }} ms</span>
         </div>
       </div>
     </div>

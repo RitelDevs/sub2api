@@ -1,16 +1,16 @@
 <template>
   <div>
     <div class="mb-1.5 flex items-center justify-between gap-3">
-      <label :for="fieldId" class="input-label mb-0">{{ label }}</label>
+      <label class="input-label mb-0">{{ label }}</label>
       <div ref="menuRef" class="relative">
         <button
           type="button"
           data-testid="group-i18n-menu"
-          class="flex items-center gap-1.5 rounded-[18px] px-2 py-1 text-xs font-medium transition-colors"
+          class="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors"
           :class="
             activeLocale
-              ? 'bg-[var(--ritel-primary-container)] text-[var(--ritel-primary)]'
-              : 'text-ink-muted hover:bg-surface-3 hover:text-ink'
+              ? 'bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400'
+              : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-700 dark:hover:text-gray-200'
           "
           :aria-expanded="menuOpen"
           @click="menuOpen = !menuOpen"
@@ -32,19 +32,19 @@
             :data-locale="option.code || 'default'"
             class="dropdown-item w-full whitespace-nowrap text-left"
             :class="{
-              'bg-[var(--ritel-primary-container)] text-[var(--ritel-primary)]':
+              'bg-primary-50 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400':
                 option.active
             }"
             @click="selectLocale(option.code)"
           >
             <span>{{ option.label }}</span>
-            <Icon v-if="option.active" name="check" size="sm" class="ml-auto text-[var(--ritel-primary)]" />
+            <Icon v-if="option.active" name="check" size="sm" class="ml-auto text-primary-500" />
           </button>
         </div>
       </div>
     </div>
-    <textarea v-if="multiline" :id="fieldId"
-
+    <textarea
+      v-if="multiline"
       v-bind="$attrs"
       ref="controlRef"
       class="input"
@@ -53,8 +53,8 @@
       :placeholder="currentPlaceholder"
       @input="onInput"
     ></textarea>
-    <input v-else :id="fieldId"
-
+    <input
+      v-else
       v-bind="$attrs"
       ref="controlRef"
       type="text"
@@ -68,16 +68,13 @@
 </template>
 
 <script setup lang="ts">
-import { useId } from 'vue'
-const fieldId = `group-i18n-${useId()}`
-
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { availableLocales } from '@/i18n'
 import type { GroupI18n } from '@/types'
 
-// 透传的属性（rows、data-testid 等）落在输入控件上，而不是外层容器
+// 透传的属性（rows、data-tour 等）落在输入控件上，而不是外层容器
 defineOptions({ inheritAttrs: false })
 
 const props = withDefaults(

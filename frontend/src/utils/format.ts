@@ -4,7 +4,6 @@
  */
 
 import { i18n, getLocale } from '@/i18n'
-import { browserTimezone, formatAmount, formatMoney, formatTimestamp } from './consoleDisplay'
 
 /**
  * 格式化相对时间
@@ -12,7 +11,24 @@ import { browserTimezone, formatAmount, formatMoney, formatTimestamp } from './c
  * @returns 相对时间字符串，如 "5m ago", "2h ago", "3d ago"
  */
 export function formatRelativeTime(date: string | Date | null | undefined): string {
-  return formatTimestamp(date) || '—'
+  if (!date) return i18n.global.t('common.time.never')
+
+  const now = new Date()
+  const past = new Date(date)
+  const diffMs = now.getTime() - past.getTime()
+
+  // 处理未来时间或无效日期
+  if (diffMs < 0 || isNaN(diffMs)) return i18n.global.t('common.time.never')
+
+  const diffSecs = Math.floor(diffMs / 1000)
+  const diffMins = Math.floor(diffSecs / 60)
+  const diffHours = Math.floor(diffMins / 60)
+  const diffDays = Math.floor(diffHours / 24)
+
+  if (diffDays > 0) return i18n.global.t('common.time.daysAgo', { n: diffDays })
+  if (diffHours > 0) return i18n.global.t('common.time.hoursAgo', { n: diffHours })
+  if (diffMins > 0) return i18n.global.t('common.time.minutesAgo', { n: diffMins })
+  return i18n.global.t('common.time.justNow')
 }
 
 /**
@@ -42,8 +58,20 @@ export function formatNumber(num: number | null | undefined): string {
  * @param currency 货币代码，默认 USD
  * @returns 格式化后的字符串，如 "$1.25"
  */
-export function formatCurrency(amount: number | null | undefined, currency = 'USD'): string {
-  return formatMoney(amount, currency)
+export function formatCurrency(amount: number | null | undefined, currency: string = 'USD'): string {
+  if (amount === null || amount === undefined) return '$0.00'
+
+  const locale = getLocale()
+
+  // For very small amounts, show more decimals
+  const fractionDigits = amount > 0 && amount < 0.01 ? 6 : 2
+
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: currency,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits
+  }).format(amount)
 }
 
 /**
@@ -89,8 +117,21 @@ export function formatDate(
   const d = new Date(date)
   if (isNaN(d.getTime())) return ''
 
-  void localeOverride
-  return formatTimestamp(d, !options.hour && !options.minute)
+  const locale = localeOverride ?? getLocale()
+  return new Intl.DateTimeFormat(locale, options).format(d)
+}
+
+/**
+ * 格式化日期（只显示日期部分）
+ * @param date 日期字符串或 Date 对象
+ * @returns 格式化后的日期字符串
+ */
+export function formatDateOnly(date: string | Date | null | undefined): string {
+  return formatDate(date, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  })
 }
 
 /**
@@ -212,7 +253,11 @@ export function parseDateTimeLocalInput(value: string): number | null {
  * 获取浏览器当前使用的 IANA 时区
  */
 export function getBrowserTimeZone(): string {
-  return browserTimezone()
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
 }
 
 /**
@@ -260,6 +305,21 @@ export function reasoningEffortValuesEqual(
   return a !== '' && a === b
 }
 
+/** Requested vs forwarded effort for usage export; one value when they match. */
+export function formatReasoningEffortMapping(
+  requested: string | null | undefined,
+  forwarded: string | null | undefined,
+): string {
+  const requestedLabel = formatReasoningEffort(requested)
+  const forwardedLabel = formatReasoningEffort(forwarded)
+  if (requestedLabel === '-' && forwardedLabel === '-') return '-'
+  if (requestedLabel === '-' || reasoningEffortValuesEqual(requested, forwarded)) {
+    return forwardedLabel === '-' ? requestedLabel : forwardedLabel
+  }
+  if (forwardedLabel === '-') return requestedLabel
+  return `${requestedLabel} → ${forwardedLabel}`
+}
+
 /**
  * 格式化时间（显示时分秒）
  * @param date 日期字符串或 Date 对象
@@ -275,13 +335,33 @@ export function formatTime(date: string | Date | null | undefined): string {
 }
 
 /**
+ * 格式化数字（千分位分隔，不使用紧凑单位）
+ * @param num 数字
+ * @returns 格式化后的字符串，如 "12,345"
+ */
+export function formatNumberLocaleString(num: number): string {
+  return num.toLocaleString()
+}
+
+/**
  * 格式化金额（固定小数位，不带货币符号）
  * @param amount 金额
  * @param fractionDigits 小数位数，默认 4
  * @returns 格式化后的字符串，如 "1.2345"
  */
-export function formatCostFixed(amount: number, fractionDigits: number = 2): string {
-  return formatAmount(amount, fractionDigits)
+export function formatCostFixed(amount: number, fractionDigits: number = 4): string {
+  return amount.toFixed(fractionDigits)
+}
+
+/**
+ * 格式化 token 数量（>=1M 显示为 M，>=1K 显示为 K，保留 1 位小数）
+ * @param tokens token 数量
+ * @returns 格式化后的字符串，如 "950", "1.2K", "3.5M"
+ */
+export function formatTokensK(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
+  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}K`
+  return tokens.toString()
 }
 
 /**

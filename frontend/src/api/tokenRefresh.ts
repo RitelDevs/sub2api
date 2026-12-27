@@ -1,4 +1,3 @@
-import { centralAccountEnabled } from '@/utils/accountConfig'
 import axios from 'axios'
 import type { ApiResponse } from '@/types'
 import { getAPIBaseURL } from './url'
@@ -34,14 +33,7 @@ interface AuthSnapshot {
 
 let inFlightRefresh: Promise<RefreshTokenResponse> | null = null
 
-export function clearAuthToken(): void {
-  localStorage.removeItem(AUTH_TOKEN_KEY)
-  localStorage.removeItem(REFRESH_TOKEN_KEY)
-  localStorage.removeItem(AUTH_USER_KEY)
-  localStorage.removeItem(TOKEN_EXPIRES_AT_KEY)
-}
-
-export function getStoredUserID(): number | null {
+function getStoredUserID(): number | null {
   const rawUser = localStorage.getItem(AUTH_USER_KEY)
   if (!rawUser) {
     return null
@@ -221,7 +213,6 @@ async function runRefresh(options: RefreshAuthTokensOptions): Promise<RefreshTok
 export function refreshAuthTokens(
   options: RefreshAuthTokensOptions = {}
 ): Promise<RefreshTokenResponse> {
-  if (centralAccountEnabled) return Promise.reject(new Error('Native token refresh is owned by the console BFF'))
   if (inFlightRefresh) {
     return inFlightRefresh
   }

@@ -1,6 +1,8 @@
 <template>
   <AppLayout>
-    <PublicTransitView admin-preview />
+    <div class="-m-4 md:-m-6 lg:-m-8">
+      <PublicTransitView :admin-preview="true" />
+    </div>
   </AppLayout>
 </template>
 

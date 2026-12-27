@@ -17,11 +17,11 @@
         {{ t('admin.usage.cleanup.warning') }}
       </div>
 
-      <div class="open-section pt-4">
+      <div class="rounded-xl border border-gray-200 p-4 dark:border-dark-700">
         <div class="flex items-center justify-between">
-          <AppHeading as="h4" variant="minor" class="text-gray-700 dark:text-gray-200">
+          <h4 class="text-sm font-semibold text-gray-700 dark:text-gray-200">
             {{ t('admin.usage.cleanup.recentTasks') }}
-          </AppHeading>
+          </h4>
           <button type="button" class="btn btn-ghost btn-sm" @click="loadTasks">
             {{ t('common.refresh') }}
           </button>
@@ -34,9 +34,11 @@
           <div v-else-if="tasks.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
             {{ t('admin.usage.cleanup.noTasks') }}
           </div>
-          <DocumentRows v-else :items="tasks" item-key="id" :estimate-height="100" item-class="pb-2">
-            <template #default="{ item: task }"><div
-              class="flex flex-col gap-2 border-b border-gray-100 py-3 text-sm text-gray-600 dark:border-dark-700 dark:text-gray-300"
+          <div v-else class="space-y-2">
+            <div
+              v-for="task in tasks"
+              :key="task.id"
+              class="flex flex-col gap-2 rounded-lg border border-gray-100 px-3 py-2 text-sm text-gray-600 dark:border-dark-700 dark:text-gray-300"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
@@ -64,11 +66,22 @@
               <div v-if="task.error_message" class="text-xs text-rose-500">
                 {{ task.error_message }}
               </div>
-            </div></template>
-          </DocumentRows>
+            </div>
+          </div>
         </div>
 
-        <InfiniteListSentinel :loading="tasksLoading || taskList.loadingMore.value || taskList.refreshing.value" :error="taskList.error.value" :has-more="taskList.hasMore.value" @load-more="taskList.loadMore" @retry="taskList.retry" />
+        <Pagination
+          v-if="tasksTotal > tasksPageSize"
+          class="mt-4"
+          :total="tasksTotal"
+          :page="tasksPage"
+          :page-size="tasksPageSize"
+          :page-size-options="[5]"
+          :show-page-size-selector="false"
+          :show-jump="true"
+          @update:page="handleTaskPageChange"
+          @update:pageSize="handleTaskPageSizeChange"
+        />
       </div>
     </div>
 
@@ -86,7 +99,6 @@
 
   <ConfirmDialog
     :show="confirmVisible"
-    :busy="submitting"
     :title="t('admin.usage.cleanup.confirmTitle')"
     :message="t('admin.usage.cleanup.confirmMessage')"
     :confirm-text="t('admin.usage.cleanup.confirmSubmit')"
@@ -99,7 +111,6 @@
 
   <ConfirmDialog
     :show="cancelConfirmVisible"
-    :busy="canceling"
     :title="t('admin.usage.cleanup.cancelConfirmTitle')"
     :message="t('admin.usage.cleanup.cancelConfirmMessage')"
     :confirm-text="t('admin.usage.cleanup.cancelConfirm')"
@@ -110,18 +121,12 @@
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
-
-import DocumentRows from '@/components/common/DocumentRows.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import { useConfirmedAction } from '@/composables/useConfirmation'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import { useInfiniteList } from '@/composables/useInfiniteList'
+import Pagination from '@/components/common/Pagination.vue'
 import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import { adminUsageAPI } from '@/api/admin/usage'
 import type { AdminUsageQueryParams, UsageCleanupTask, CreateUsageCleanupTaskRequest } from '@/api/admin/usage'
@@ -151,23 +156,18 @@ const cleanupModelOptions = computed(() => {
   return model && !options.includes(model) ? [model, ...options] : options
 })
 
-const taskList = useInfiniteList<UsageCleanupTask>({
-  keyOf: task => task.id, pageSize: 20,
-  fetchPage: page => adminUsageAPI.listCleanupTasks({ page, page_size: 20 }),
-})
-const { items: tasks, loading: tasksLoading } = taskList
-watch(taskList.error, error => {
-  if (error) appStore.showError(t('admin.usage.cleanup.loadFailed'))
-})
-const submitAction = useConfirmedAction(() => ({ active: props.show, identity: [localFilters.value, localStartDate.value, localEndDate.value] }))
-const cancelAction = useConfirmedAction(() => ({ active: props.show }))
-const submitting = submitAction.busy
-let submitTarget: CreateUsageCleanupTaskRequest | null = null
+const tasks = ref<UsageCleanupTask[]>([])
+const tasksLoading = ref(false)
+const tasksPage = ref(1)
+const tasksPageSize = ref(5)
+const tasksTotal = ref(0)
+const submitting = ref(false)
 const confirmVisible = ref(false)
 const cancelConfirmVisible = ref(false)
-const canceling = cancelAction.busy
+const canceling = ref(false)
 const cancelTarget = ref<UsageCleanupTask | null>(null)
 let pollTimer: number | null = null
+let taskRequestId = 0
 
 const noop = () => {}
 
@@ -186,6 +186,8 @@ const resetFilters = () => {
     stream: props.filters.stream,
     billing_type: props.filters.billing_type
   }
+  tasksPage.value = 1
+  tasksTotal.value = 0
 }
 
 const startPolling = () => {
@@ -203,13 +205,13 @@ const stopPolling = () => {
 }
 
 const handleClose = () => {
-  submitAction.invalidate()
-  cancelAction.invalidate()
-  taskList.cancel()
+  taskRequestId++
   stopPolling()
   confirmVisible.value = false
   cancelConfirmVisible.value = false
+  canceling.value = false
   cancelTarget.value = null
+  submitting.value = false
   emit('close')
 }
 
@@ -235,7 +237,12 @@ const statusClass = (status: string) => {
   return map[status] || 'bg-gray-100 text-gray-600'
 }
 
-const formatDateTime = (value?: string | null) => { return displayTimestamp(value) }
+const formatDateTime = (value?: string | null) => {
+  if (!value) return '--'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString()
+}
 
 const formatRange = (task: UsageCleanupTask) => {
   const start = formatDateTime(task.filters.start_time)
@@ -252,17 +259,45 @@ const getUserTimezone = () => {
 }
 
 const loadTasks = async () => {
-  if (!props.show || tasksLoading.value || taskList.loadingMore.value || taskList.refreshing.value) return
-  await taskList.refresh()
+  if (!props.show) return
+  const requestId = ++taskRequestId
+  tasksLoading.value = true
+  try {
+    const res = await adminUsageAPI.listCleanupTasks({
+      page: tasksPage.value,
+      page_size: tasksPageSize.value
+    })
+    if (requestId !== taskRequestId) return
+    tasks.value = res.items || []
+    tasksTotal.value = res.total || 0
+    if (res.page) {
+      tasksPage.value = res.page
+    }
+    if (res.page_size) {
+      tasksPageSize.value = res.page_size
+    }
+  } catch (error) {
+    if (requestId !== taskRequestId) return
+    console.error('Failed to load cleanup tasks:', error)
+    appStore.showError(t('admin.usage.cleanup.loadFailed'))
+  } finally {
+    if (requestId === taskRequestId) tasksLoading.value = false
+  }
+}
+
+const handleTaskPageChange = (page: number) => {
+  tasksPage.value = page
+  loadTasks()
+}
+
+const handleTaskPageSizeChange = (size: number) => {
+  if (!Number.isFinite(size) || size <= 0) return
+  tasksPageSize.value = size
+  tasksPage.value = 1
+  loadTasks()
 }
 
 const openConfirm = () => {
-  if (!props.show || submitting.value || confirmVisible.value) return
-  submitTarget = cleanupPayload.value
-  if (!submitTarget) {
-    appStore.showError(t('admin.usage.cleanup.missingRange'))
-    return
-  }
   confirmVisible.value = true
 }
 
@@ -271,8 +306,7 @@ const canCancel = (task: UsageCleanupTask) => {
 }
 
 const openCancelConfirm = (task: UsageCleanupTask) => {
-  if (!props.show || canceling.value || cancelConfirmVisible.value) return
-  cancelTarget.value = { ...task }
+  cancelTarget.value = task
   cancelConfirmVisible.value = true
 }
 
@@ -334,69 +368,63 @@ const cleanupScope = computed(() => {
 })
 
 const submitCleanup = async () => {
-  const payload = submitTarget
-  if (!props.show || !confirmVisible.value || !payload) return
-  await submitAction.run(async (isCurrent) => {
-    try {
-      await adminUsageAPI.createCleanupTask(payload)
-      if (!isCurrent()) return
-      confirmVisible.value = false
-      submitTarget = null
-      appStore.showSuccess(t('admin.usage.cleanup.submitSuccess'))
-      loadTasks()
-    } catch (error) {
-      if (!isCurrent()) return
-      console.error('Failed to create cleanup task:', error)
-      appStore.showError(t('admin.usage.cleanup.submitFailed'))
-    }
-  })
+  const payload = cleanupPayload.value
+  if (!payload) {
+    appStore.showError(t('admin.usage.cleanup.missingRange'))
+    confirmVisible.value = false
+    return
+  }
+  submitting.value = true
+  confirmVisible.value = false
+  try {
+    await adminUsageAPI.createCleanupTask(payload)
+    appStore.showSuccess(t('admin.usage.cleanup.submitSuccess'))
+    loadTasks()
+  } catch (error) {
+    console.error('Failed to create cleanup task:', error)
+    appStore.showError(t('admin.usage.cleanup.submitFailed'))
+  } finally {
+    submitting.value = false
+  }
 }
 
 const cancelTask = async () => {
   const task = cancelTarget.value
-  if (!props.show || !cancelConfirmVisible.value || !task) return
-  await cancelAction.run(async (isCurrent) => {
-    try {
-      await adminUsageAPI.cancelCleanupTask(task.id)
-      if (!isCurrent()) return
-      cancelConfirmVisible.value = false
-      cancelTarget.value = null
-      appStore.showSuccess(t('admin.usage.cleanup.cancelSuccess'))
-      loadTasks()
-    } catch (error) {
-      if (!isCurrent()) return
-      console.error('Failed to cancel cleanup task:', error)
-      appStore.showError(t('admin.usage.cleanup.cancelFailed'))
-    }
-  })
-}
-
-watch(() => [props.show, localFilters.value, localStartDate.value, localEndDate.value], () => {
-  confirmVisible.value = false
-  submitTarget = null
-}, { deep: true, flush: 'sync' })
-watch(() => props.show, () => {
+  if (!task) {
+    cancelConfirmVisible.value = false
+    return
+  }
+  canceling.value = true
   cancelConfirmVisible.value = false
-  cancelTarget.value = null
-}, { flush: 'sync' })
+  try {
+    await adminUsageAPI.cancelCleanupTask(task.id)
+    appStore.showSuccess(t('admin.usage.cleanup.cancelSuccess'))
+    loadTasks()
+  } catch (error) {
+    console.error('Failed to cancel cleanup task:', error)
+    appStore.showError(t('admin.usage.cleanup.cancelFailed'))
+  } finally {
+    canceling.value = false
+    cancelTarget.value = null
+  }
+}
 
 watch(
   () => props.show,
   (show) => {
     if (show) {
       resetFilters()
-      void taskList.reset()
+      loadTasks()
       startPolling()
     } else {
-      taskList.cancel()
+      taskRequestId++
       stopPolling()
     }
-  },
-  { immediate: true }
+  }
 )
 
 onUnmounted(() => {
-  taskList.cancel()
+  taskRequestId++
   stopPolling()
 })
 </script>

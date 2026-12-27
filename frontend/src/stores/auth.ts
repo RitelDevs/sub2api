@@ -3,14 +3,10 @@
  * Manages user authentication state, login/logout, token refresh, and token persistence
  */
 
-import { centralAccountEnabled } from '@/utils/accountConfig'
-import { initializeCentralAccount, centralSessionUID, logoutCentralAccount, markCentralUnavailable, type CentralSession } from '@/utils/centralAccount'
 import { defineStore } from 'pinia'
 import { ref, computed, readonly, watch } from 'vue'
-import { setViewCacheScope } from '@/utils/viewCache'
-import { keyAccessRevision } from '@/api/batchImageKeys'
-import { clearAuthToken, getStoredUserID } from '@/api/tokenRefresh'
-import { useTeamsStore } from '@/stores/teams'
+import {setViewCacheScope} from '@/utils/viewCache'
+import {useTeamsStore} from '@/stores/teams'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
   User,
@@ -22,9 +18,6 @@ import type {
 
 const AUTH_TOKEN_KEY = 'auth_token'
 const AUTH_USER_KEY = 'auth_user'
-const LEGACY_CENTRAL_SHELL_USER_KEY = 'ritel_central_shell_user'
-const CENTRAL_SHELL_HINT_KEY = 'ritel_central_shell_hint'
-const CENTRAL_SHELL_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const REFRESH_TOKEN_KEY = 'refresh_token'
 const TOKEN_EXPIRES_AT_KEY = 'token_expires_at' // 存储过期时间戳而非有效期
 const PENDING_AUTH_SESSION_KEY = 'pending_auth_session'
@@ -87,17 +80,8 @@ export const useAuthStore = defineStore('auth', () => {
   // ==================== State ====================
 
   const user = ref<User | null>(null)
+ watch(()=>user.value?.id,id=>{useTeamsStore().clear();setViewCacheScope(`${id??'anonymous'}:${typeof location==='undefined'?'':location.origin}`)},{flush:'sync'})
   const token = ref<string | null>(null)
-  const centralSessionAuthenticated = ref(false)
-  const centralShellPending = ref(false)
-  const sessionRevision = ref(0)
-  let centralAuthInitialized = false
-  let centralInitPromise: Promise<void> | null = null
-  let centralIdentity: string | null = null
-  let unauthenticatedHandler: (() => void) | undefined
-  const sessionIdentity = computed(() => centralAccountEnabled
-    ? centralSessionAuthenticated.value && user.value ? `central:${user.value.id}:${sessionRevision.value}` : null
-    : token.value ? `native:${sessionRevision.value}` : null)
   const refreshTokenValue = ref<string | null>(null)
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
   const runMode = ref<'standard' | 'simple'>('standard')
@@ -105,73 +89,11 @@ export const useAuthStore = defineStore('auth', () => {
   let refreshIntervalId: ReturnType<typeof setInterval> | null = null
   let tokenRefreshTimeoutId: ReturnType<typeof setTimeout> | null = null
   let authSessionGeneration = 0
-  let rotatingToken = false
-  let profileRequest = 0
-  let appliedProfileRequest = 0
-
-  function persistCentralShellHint(uid: string | null, profile: User): void {
-    if (!centralAccountEnabled || !uid || uid !== `sub2api:${profile.id}`) return
-    try {
-      localStorage.removeItem(LEGACY_CENTRAL_SHELL_USER_KEY)
-      localStorage.setItem(CENTRAL_SHELL_HINT_KEY, JSON.stringify({
-        v: 1,
-        savedAt: Date.now()
-      }))
-    } catch { /* Storage unavailable; session remains functional in memory. */ }
-  }
-
-  function clearCentralShellSnapshot(): void {
-    try {
-      localStorage.removeItem(LEGACY_CENTRAL_SHELL_USER_KEY)
-      localStorage.removeItem(CENTRAL_SHELL_HINT_KEY)
-    } catch { /* Ignore */ }
-  }
-
-  function restoreCentralShellSnapshot(): boolean {
-    if (!centralAccountEnabled) return false
-    try { localStorage.removeItem(LEGACY_CENTRAL_SHELL_USER_KEY) } catch { /* Ignore */ }
-    if (centralAuthInitialized || centralSessionAuthenticated.value || centralShellPending.value) {
-      return centralSessionAuthenticated.value || centralShellPending.value
-    }
-    try {
-      const raw = localStorage.getItem(CENTRAL_SHELL_HINT_KEY)
-      if (!raw) return false
-      const parsed = JSON.parse(raw) as { v?: number; savedAt?: number } | null
-      if (
-        !parsed ||
-        typeof parsed.savedAt !== 'number' ||
-        Date.now() - parsed.savedAt > CENTRAL_SHELL_MAX_AGE_MS
-      ) {
-        clearCentralShellSnapshot()
-        return false
-      }
-      clearAuthToken()
-      clearPendingAuthSessionStorage()
-      centralShellPending.value = true
-      return true
-    } catch {
-      clearCentralShellSnapshot()
-      return false
-    }
-  }
-
-  // Invalidate outstanding reads even if the same account returns in one tick.
-  watch([token, () => user.value?.id], ([access, id], [previousAccess, previousId]) => {
-    if (rotatingToken && id === previousId) return
-    authSessionGeneration++
-    if (access && previousAccess && access !== previousAccess) sessionRevision.value++
-    if (id === previousId) return
-    keyAccessRevision.value++
-    useTeamsStore().clear()
-    setViewCacheScope(`${id ?? 'anonymous'}:${typeof location === 'undefined' ? '' : location.origin}`)
-  }, { flush: 'sync' })
 
   // ==================== Computed ====================
 
   const isAuthenticated = computed(() => {
-    return centralAccountEnabled
-      ? centralSessionAuthenticated.value && !!user.value
-      : !!token.value && !!user.value
+    return !!token.value && !!user.value
   })
 
   const isAdmin = computed(() => {
@@ -191,51 +113,8 @@ export const useAuthStore = defineStore('auth', () => {
    * Call this on app startup to restore session
    * Also starts auto-refresh and immediately fetches latest user data
    */
-  async function initializeCentralAuth(options?: { onUnauthenticated?: () => void }): Promise<void> {
-    if (options?.onUnauthenticated) unauthenticatedHandler = options.onUnauthenticated
-    if (!centralAccountEnabled || centralAuthInitialized) return
-    if (centralInitPromise) return centralInitPromise
-    try { localStorage.removeItem(LEGACY_CENTRAL_SHELL_USER_KEY) } catch { /* Ignore */ }
-    // A new central build must never inherit a legacy bearer or pending OAuth token.
-    if (!centralSessionAuthenticated.value && !centralShellPending.value) clearAuth()
-    centralInitPromise = initializeCentralAccount(async (session: CentralSession) => {
-      const identity = session.user?.uid ?? null
-      const wasPendingShell = centralShellPending.value
-      if (centralAuthInitialized && centralIdentity !== null && identity !== centralIdentity) {
-        clearAuth()
-        if (identity !== null && typeof location !== 'undefined') {
-          location.reload()
-        }
-        return // The coordinator reloads to discard every identity-owned page/store.
-      }
-      centralIdentity = identity
-      if (!session.user) {
-        clearAuth()
-        centralAuthInitialized = true
-        if (wasPendingShell) unauthenticatedHandler?.()
-        return
-      }
-      centralSessionAuthenticated.value = true
-      try {
-        await refreshUser()
-        centralShellPending.value = false
-        centralAuthInitialized = true
-      } catch (error) {
-        if (!centralSessionAuthenticated.value) {
-          centralShellPending.value = false
-          if (wasPendingShell) unauthenticatedHandler?.()
-        }
-        throw error
-      }
-    }).finally(() => {
-      centralInitPromise = null
-    })
-    return centralInitPromise
-  }
-
-  function checkAuth() {
+  function checkAuth(): void {
     authSessionGeneration += 1
-    if (centralAccountEnabled) return
     const savedToken = localStorage.getItem(AUTH_TOKEN_KEY)
     const savedUser = localStorage.getItem(AUTH_USER_KEY)
     const savedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
@@ -249,9 +128,8 @@ export const useAuthStore = defineStore('auth', () => {
         refreshTokenValue.value = savedRefreshToken
         tokenExpiresAt.value = savedExpiresAt ? parseInt(savedExpiresAt, 10) : null
 
-        // The first page can observe this read without delaying navigation or retaining a user in route metadata.
-        const initialProfile = refreshUser().then(() => {})
-        initialProfile.catch((error) => {
+        // Immediately refresh user data from backend (async, don't block)
+        refreshUser().catch((error) => {
           console.error('Failed to refresh user on init:', error)
         })
 
@@ -263,7 +141,6 @@ export const useAuthStore = defineStore('auth', () => {
         if (savedRefreshToken && tokenExpiresAt.value !== null) {
           scheduleTokenRefreshAt(tokenExpiresAt.value)
         }
-        return { initialProfile }
       } catch (error) {
         console.error('Failed to parse saved user data:', error)
         clearAuth({ preservePendingAuthSession: true })
@@ -351,24 +228,26 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const response = await authAPI.refreshToken()
 
+      let storedUserID: number | null = null
+      try {
+        const storedUser = localStorage.getItem(AUTH_USER_KEY)
+        storedUserID = storedUser ? (JSON.parse(storedUser) as User).id : null
+      } catch {
+        return
+      }
       if (
         authSessionGeneration !== sessionGeneration ||
         refreshTokenValue.value !== refreshTokenSnapshot ||
         user.value?.id !== userIDSnapshot ||
-        getStoredUserID() !== userIDSnapshot ||
+        storedUserID !== userIDSnapshot ||
         localStorage.getItem(AUTH_TOKEN_KEY) !== response.access_token ||
         localStorage.getItem(REFRESH_TOKEN_KEY) !== response.refresh_token
       ) {
         return
       }
 
-      // A verified rotation belongs to the same session as outstanding reads.
-      rotatingToken = true
-      try {
-        token.value = response.access_token
-      } finally {
-        rotatingToken = false
-      }
+      // Update state
+      token.value = response.access_token
       refreshTokenValue.value = response.refresh_token
 
       // The refresh coordinator owns persistence; the store only updates memory and its timer.
@@ -396,7 +275,6 @@ export const useAuthStore = defineStore('auth', () => {
    * @throws Error if login fails
    */
   async function login(credentials: LoginRequest): Promise<LoginResponse> {
-    if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
     try {
       const response = await authAPI.login(credentials)
 
@@ -424,7 +302,6 @@ export const useAuthStore = defineStore('auth', () => {
    * @throws Error if 2FA verification fails
    */
   async function login2FA(tempToken: string, totpCode: string): Promise<User> {
-    if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
     try {
       const response = await authAPI.login2FA({ temp_token: tempToken, totp_code: totpCode })
       setAuthFromResponse(response)
@@ -436,7 +313,6 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function loginWithPasskey(proof?: ActionCaptchaRequestProof): Promise<User> {
-    if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
     try {
       const response = await passkeyAPI.login(proof)
       setAuthFromResponse(response)
@@ -453,7 +329,6 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function setAuthFromResponse(response: AuthResponse): void {
     authSessionGeneration += 1
-    if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
     // Store token and user
     token.value = response.access_token
 
@@ -472,7 +347,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     // Persist to localStorage
     localStorage.setItem(AUTH_TOKEN_KEY, response.access_token)
-    if (!centralAccountEnabled) localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
     clearPendingAuthSession()
 
     // Start auto-refresh interval for user data
@@ -492,7 +367,6 @@ export const useAuthStore = defineStore('auth', () => {
    * @throws Error if registration fails
    */
   async function register(userData: RegisterRequest): Promise<User> {
-    if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
     try {
       const response = await authAPI.register(userData)
 
@@ -514,7 +388,6 @@ export const useAuthStore = defineStore('auth', () => {
    */
   async function setToken(newToken: string): Promise<User> {
     authSessionGeneration += 1
-    if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
     // Clear any previous state first (avoid mixing sessions)
     // Note: Don't clear localStorage here as OAuth callback may have set refresh_token
     stopAutoRefresh()
@@ -522,7 +395,6 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = null
     user.value = null
 
-    localStorage.removeItem(AUTH_USER_KEY)
     token.value = newToken
     localStorage.setItem(AUTH_TOKEN_KEY, newToken)
 
@@ -530,10 +402,13 @@ export const useAuthStore = defineStore('auth', () => {
     const savedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
     const savedExpiresAt = localStorage.getItem(TOKEN_EXPIRES_AT_KEY)
 
-    refreshTokenValue.value = savedRefreshToken
-    tokenExpiresAt.value = savedExpiresAt ? parseInt(savedExpiresAt, 10) : null
+    if (savedRefreshToken) {
+      refreshTokenValue.value = savedRefreshToken
+    }
+    if (savedExpiresAt) {
+      tokenExpiresAt.value = parseInt(savedExpiresAt, 10)
+    }
 
-    const generation = authSessionGeneration
     try {
       const userData = await refreshUser()
       startAutoRefresh()
@@ -547,15 +422,12 @@ export const useAuthStore = defineStore('auth', () => {
       clearPendingAuthSession()
       return userData
     } catch (error) {
-      if (generation === authSessionGeneration && localStorage.getItem(AUTH_TOKEN_KEY) === newToken) {
-        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
-      }
+      clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
       throw error
     }
   }
 
   function setPendingAuthSession(session: PendingAuthSessionSummary | null): void {
-    if (centralAccountEnabled && session) throw new Error('Sign in and manage credentials at the account center')
     pendingAuthSession.value = session
 
     if (session) {
@@ -578,11 +450,6 @@ export const useAuthStore = defineStore('auth', () => {
     authSessionGeneration += 1
     stopAutoRefresh()
     stopTokenRefresh()
-    if (centralAccountEnabled) {
-      await logoutCentralAccount()
-      clearAuth()
-      return
-    }
     try {
       // Call API logout (revokes refresh token on server)
       await authAPI.logout()
@@ -602,58 +469,26 @@ export const useAuthStore = defineStore('auth', () => {
    * @throws Error if not authenticated or request fails
    */
   async function refreshUser(): Promise<User> {
-    if (centralAccountEnabled ? !centralSessionAuthenticated.value : !token.value) {
+    if (!token.value) {
       throw new Error('Not authenticated')
     }
-    const profile = await readProfile()
-    if (!profile) throw new Error('Account changed during profile refresh')
-    return profile
-  }
 
-  async function refreshUserIfCurrent(expectedUserId: number): Promise<User | null> {
-    if (!sessionIdentity.value || user.value?.id !== expectedUserId) return null
-    return readProfile(expectedUserId)
-  }
-
-  // A post-purchase read must be fresh. If it finishes first, an older read
-  // must not roll back the profile or invalidate the newly confirmed session.
-  async function readProfile(expectedUserId?: number): Promise<User | null> {
-    const generation = authSessionGeneration
-    const owner = user.value?.id
-    const request = ++profileRequest
     try {
       const response = await authAPI.getCurrentUser()
-      if (generation !== authSessionGeneration) return null
-      if (request < appliedProfileRequest) return user.value
-      if (expectedUserId !== undefined && response.data.id !== expectedUserId) return null
-      if (!centralAccountEnabled) {
-        const current = localStorage.getItem(AUTH_TOKEN_KEY)
-        // A verified rotation updates the store, a 401 retry uses the renewed bearer directly.
-        if (!current || (current !== token.value && response.config?.headers.Authorization !== `Bearer ${current}`)) return null
-        if (owner !== undefined && (owner !== response.data.id || owner !== getStoredUserID())) return null
+      if (response.data.run_mode) {
+        runMode.value = response.data.run_mode
       }
-      if (centralAccountEnabled && centralSessionUID() !== `sub2api:${response.data.id}`) {
-        markCentralUnavailable('业务用户与中央会话不一致，请重新检查。')
-        throw Object.assign(new Error('Business user does not match the central session'), {retryable: false})
-      }
-      appliedProfileRequest = request
-      if (response.data.run_mode) runMode.value = response.data.run_mode
       const { run_mode: _run_mode, ...userData } = response.data
       user.value = userData
-      if (centralAccountEnabled) {
-        persistCentralShellHint(centralSessionUID(), userData)
-      } else {
-        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
-      }
+
+      // Update localStorage
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(userData))
+
       return userData
     } catch (error) {
-      if (generation !== authSessionGeneration) throw error
-      if (request < appliedProfileRequest) return user.value
-      if (request === profileRequest && (error as { status?: number }).status === 401) {
-        const current = localStorage.getItem(AUTH_TOKEN_KEY)
-        if (centralAccountEnabled || !current || current === token.value) {
-          clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
-        }
+      // If refresh fails with 401, clear auth state
+      if ((error as { status?: number }).status === 401) {
+        clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
       }
       throw error
     }
@@ -670,18 +505,14 @@ export const useAuthStore = defineStore('auth', () => {
     // Stop token refresh
     stopTokenRefresh()
 
-    centralShellPending.value = false
-    centralSessionAuthenticated.value = false
-    sessionRevision.value++
-    if (centralAccountEnabled) {
-      runMode.value = 'standard'
-      clearCentralShellSnapshot()
-    }
     token.value = null
     refreshTokenValue.value = null
     tokenExpiresAt.value = null
     user.value = null
-    clearAuthToken()
+    localStorage.removeItem(AUTH_TOKEN_KEY)
+    localStorage.removeItem(AUTH_USER_KEY)
+    localStorage.removeItem(REFRESH_TOKEN_KEY)
+    localStorage.removeItem(TOKEN_EXPIRES_AT_KEY)
 
     if (options?.preservePendingAuthSession) {
       pendingAuthSession.value = getPersistedPendingAuthSession()
@@ -698,13 +529,11 @@ export const useAuthStore = defineStore('auth', () => {
     // State
     user,
     token,
-    sessionIdentity,
     runMode: readonly(runMode),
     pendingAuthSession: readonly(pendingAuthSession),
 
     // Computed
     isAuthenticated,
-    isSessionPending: readonly(centralShellPending),
     isAdmin,
     isObserver,
     canManageAccounts,
@@ -719,10 +548,7 @@ export const useAuthStore = defineStore('auth', () => {
     setToken,
     logout,
     checkAuth,
-    initializeCentralAuth,
-    restoreCentralShellSnapshot,
     refreshUser,
-    refreshUserIfCurrent,
     setPendingAuthSession,
     clearPendingAuthSession
   }

@@ -1,5 +1,3 @@
-import shared from './shared'
-
 export default {
     scheduledTests: {
       title: 'Scheduled Tests',
@@ -181,8 +179,6 @@ export default {
         hostPlaceholder: 'proxy.example.com',
         portPlaceholder: '8080'
       },
-      noMatch: 'No proxies match',
-      emptyPool: 'The OAuth proxy pool is empty',
       noProxiesYet: 'No proxies yet',
       createFirstProxy: 'Create your first proxy to route traffic through it.',
       // Batch import
@@ -271,8 +267,8 @@ export default {
 
     // Redeem Codes
     redeem: {
-      description: 'Generate and manage redeem codes',
       title: 'Redeem Code Management',
+      description: 'Generate and manage redeem codes',
       generateCodes: 'Generate Codes',
       searchCodes: 'Search codes or email...',
       allTypes: 'All Types',
@@ -281,6 +277,7 @@ export default {
       concurrency: 'Concurrency',
       subscription: 'Subscription',
       invitation: 'Invitation',
+      invitationHint: 'Invitation codes are used to restrict user registration. They are automatically marked as used after use.',
       unused: 'Unused',
       used: 'Used',
       columns: {
@@ -320,6 +317,7 @@ export default {
         'Are you sure you want to delete all unused (active) redeem codes? This action cannot be undone.',
       deleteAll: 'Delete All',
       generateCodesTitle: 'Generate Redeem Codes',
+      generatedSuccessfully: 'Generated Successfully',
       codesCreated: '{count} redeem code(s) created',
       codeType: 'Code Type',
       amount: 'Amount ($)',
@@ -368,6 +366,27 @@ export default {
         expired: 'Expired',
         disabled: 'Disabled'
       },
+      form: {
+        typeLabel: 'Type',
+        selectType: 'Select type',
+        valueLabel: 'Value',
+        valuePlaceholder: 'Enter value',
+        balanceHint: 'Balance amount (USD)',
+        concurrencyHint: 'Concurrency increment',
+        countLabel: 'Count',
+        countPlaceholder: 'Enter count',
+        countHint: 'Number of redeem codes to generate',
+        prefixLabel: 'Prefix (Optional)',
+        prefixPlaceholder: 'e.g., GIFT',
+        expiresLabel: 'Expires At (Optional)'
+      },
+      filters: {
+        type: 'Type',
+        allTypes: 'All Types',
+        status: 'Status',
+        allStatuses: 'All Status',
+        search: 'Search codes'
+      },
       copyCode: 'Copy',
       disableCode: 'Disable',
       enableCode: 'Enable',
@@ -383,8 +402,9 @@ export default {
 
     // Announcements
     announcements: {
-      description: 'Create announcements and target by conditions',
       title: 'Announcements',
+      description: 'Create announcements and target by conditions',
+      createFirstAnnouncement: 'No announcements yet. Create your first one.',
       createAnnouncement: 'Create Announcement',
       editAnnouncement: 'Edit Announcement',
       deleteAnnouncement: 'Delete Announcement',
@@ -415,8 +435,6 @@ export default {
         popup: 'Popup'
       },
       form: {
-        removeOrGroup: 'Remove group',
-        or: 'or',
         title: 'Title',
         content: 'Content (Markdown supported)',
         status: 'Status',
@@ -424,16 +442,17 @@ export default {
         includeSubsites: 'Include all subsites',
         includeSubsitesHint: 'By default, only main-site users can see this announcement. Enable to include subsite users who match the audience below.',
         showInHeader: 'Show in header',
-        showInHeaderHint: 'Only shown to matching users',
+        showInHeaderHint: 'Show the title and a short preview of the first line in the header for eligible users.',
+        notifyModeHint: 'Popup mode will show a popup notification to users',
         startsAt: 'Starts At',
         endsAt: 'Ends At',
         startsAtHint: 'Leave empty to start immediately',
-        endsAtHint: 'Leave empty to keep it up',
+        endsAtHint: 'Leave empty to never expire',
         targetingMode: 'Targeting',
         targetingAll: 'All users',
         targetingCustom: 'Custom rules',
-        addOrGroup: 'Add condition group',
-        addAndCondition: 'Add condition',
+        addOrGroup: 'Add OR group',
+        addAndCondition: 'Add AND condition',
         conditionType: 'Condition type',
         conditionSubscription: 'Subscription',
         conditionBalance: 'Balance',
@@ -442,6 +461,7 @@ export default {
         balanceValue: 'Balance threshold',
         selectPackages: 'Select packages',
         targetingUsers: 'Specific users',
+        targetingUsersHint: 'Only the selected users can see this announcement, e.g. to remind or warn one user. With the Popup notify mode it pops up after they sign in or reload the page, until they mark it as read.',
         selectUsers: 'Select users',
         selectUsersRequired: 'Select at least one user',
         searchUsersPlaceholder: 'Search by email or username',
@@ -477,8 +497,8 @@ export default {
 
     // Promo Codes
     promo: {
-      description: 'Create and manage registration promo codes',
       title: 'Promo Code Management',
+      description: 'Create and manage registration promo codes',
       createCode: 'Create Promo Code',
       editCode: 'Edit Promo Code',
       deleteCode: 'Delete Promo Code',
@@ -487,6 +507,8 @@ export default {
       columns: {
         code: 'Code',
         bonusAmount: 'Bonus Amount',
+        maxUses: 'Max Uses',
+        usedCount: 'Used',
         usage: 'Usage',
         status: 'Status',
         expiresAt: 'Expires At',
@@ -496,11 +518,13 @@ export default {
       // Form labels (flat structure for template usage)
       code: 'Promo Code',
       autoGenerate: 'auto-generate if empty',
+      codePlaceholder: 'Enter promo code or leave empty',
       bonusAmount: 'Bonus Amount ($)',
       maxUses: 'Max Uses',
-      zeroUnlimited: '0 means no limit',
+      zeroUnlimited: '0 = unlimited',
       expiresAt: 'Expires At',
       notes: 'Notes',
+      notesPlaceholder: 'Optional notes for this code',
       status: 'Status',
       neverExpires: 'Never expires',
       // Status labels
@@ -515,6 +539,8 @@ export default {
       userPrefix: 'User #{id}',
       copied: 'Copied!',
       // Messages
+      noCodesYet: 'No promo codes yet',
+      createFirstCode: 'Create your first promo code to offer registration bonuses.',
       codeCreated: 'Promo code created successfully',
       codeUpdated: 'Promo code updated successfully',
       codeDeleted: 'Promo code deleted successfully',
@@ -529,7 +555,111 @@ export default {
     },
 
     // Usage Records
-    usage: shared.usage,
+    usage: {
+      platform: 'Platform',
+      allPlatforms: 'All platforms',
+      unknownPlatform: 'Unknown (legacy)',
+      platformHistoryHint: 'Uses the platform recorded for each request. Older records without a platform remain under Unknown (legacy).',
+      platformCleanupUnavailable: 'Reset the platform filter before cleaning up records.',
+
+      title: 'Usage Records',
+      description: 'View and manage all user usage records',
+      userFilter: 'User',
+      searchUserPlaceholder: 'Search user by email...',
+      searchApiKeyPlaceholder: 'Search API key by name...',
+      searchAccountPlaceholder: 'Search account by name...',
+      selectedUser: 'Selected',
+      user: 'User',
+      username: 'Username',
+      account: 'Account',
+      group: 'Group',
+      requestId: 'Request ID',
+      upstreamRequestId: 'Upstream ID',
+      requestIdCopied: 'Request ID copied',
+      upstreamRequestIdCopied: 'Upstream ID copied',
+      allModels: 'All Models',
+      allAccounts: 'All Accounts',
+      allGroups: 'All Groups',
+      allTypes: 'All Types',
+      inputCost: 'Input Cost',
+      outputCost: 'Output Cost',
+      longContext: 'Long context',
+      longContextPricingTooltip: 'Long-context pricing was applied. Input and output rates depend on the pricing tier, not a uniform multiplier.',
+      cacheCreationCost: 'Cache Creation Cost',
+      cacheReadCost: 'Cache Read Cost',
+      inputTokens: 'Input Tokens',
+      outputTokens: 'Output Tokens',
+      cacheCreationTokens: 'Cache Creation Tokens',
+      cacheCreation5mTokens: 'Cache Write',
+      cacheCreation1hTokens: 'Cache Write',
+      cacheReadTokens: 'Cache Read Tokens',
+      failedToLoad: 'Failed to load usage records',
+      billingType: 'Billing Type',
+      allBillingTypes: 'All Billing Types',
+      billingTypeBalance: 'Balance',
+      billingTypeSubscription: 'Subscription',
+      billingMode: 'Billing Mode',
+      billingModeToken: 'Token',
+      billingModePerRequest: 'Per Request',
+      billingModeImage: 'Image',
+      billingModeVideo: 'Video',
+      allBillingModes: 'All Billing Modes',
+	  upstreamModelAudit: 'Upstream model audit',
+	  allUpstreamModelAudit: 'All response model states',
+	  upstreamModelMismatchOnly: 'Mismatched only',
+	  upstreamModelMatchedOnly: 'Matched only',
+      ipAddress: 'IP',
+      clickToViewBalance: 'Click to view balance history',
+      failedToLoadUser: 'Failed to load user info',
+      userDeletedBadge: 'Deleted',
+      tokenRanking: {
+        subtitle: 'Per-user token usage for the current filters and time range',
+        rowHint: "Click to view this user's usage details",
+        userCount: '{count} users',
+        columns: {
+          user: 'User',
+          requests: 'Requests',
+          inputTokens: 'Input Tokens',
+          outputTokens: 'Output Tokens',
+          cacheTokens: 'Cache Tokens',
+          totalTokens: 'Total Tokens',
+          cost: 'Cost'
+        }
+      },
+      cleanup: {
+        button: 'Cleanup',
+        title: 'Cleanup Usage Records',
+        warning: 'Cleanup is irreversible and will affect historical stats.',
+        calendarRangeRequired: 'Cleanup is unavailable for rolling or precise time ranges. Select calendar dates first; cleanup deletes the full selected days.',
+        submit: 'Submit Cleanup',
+        submitting: 'Submitting...',
+        confirmTitle: 'Confirm Cleanup',
+        confirmMessage: 'Are you sure you want to submit this cleanup task? This action cannot be undone.',
+        confirmSubmit: 'Confirm Cleanup',
+        cancel: 'Cancel',
+        cancelConfirmTitle: 'Confirm Cancel',
+        cancelConfirmMessage: 'Are you sure you want to cancel this cleanup task?',
+        cancelConfirm: 'Confirm Cancel',
+        cancelSuccess: 'Cleanup task canceled',
+        cancelFailed: 'Failed to cancel cleanup task',
+        recentTasks: 'Recent Cleanup Tasks',
+        loadingTasks: 'Loading tasks...',
+        noTasks: 'No cleanup tasks yet',
+        range: 'Range',
+        deletedRows: 'Deleted',
+        missingRange: 'Please select a date range',
+        submitSuccess: 'Cleanup task created',
+        submitFailed: 'Failed to create cleanup task',
+        loadFailed: 'Failed to load cleanup tasks',
+        status: {
+          pending: 'Pending',
+          running: 'Running',
+          succeeded: 'Succeeded',
+          failed: 'Failed',
+          canceled: 'Canceled'
+        }
+      }
+    },
 
     // Ops Monitoring
 }

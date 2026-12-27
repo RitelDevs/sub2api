@@ -6,7 +6,9 @@ import AIOpsRecoveryProbes from '../AIOpsRecoveryProbes.vue'
 import type { AIOpsRun } from '@/api/admin/aiOps'
 import type { AIOpsActionRecord, AIOpsFrozenProposal, AIOpsPolicy } from '@/api/admin/aiOpsControl'
 import en from '@/i18n/locales/en/aiOpsControl'
+import zh from '@/i18n/locales/zh/aiOpsControl'
 import enOps from '@/i18n/locales/en/aiOps'
+import zhOps from '@/i18n/locales/zh/aiOps'
 
 const { api, auth } = vi.hoisted(() => ({
   api: { policy: vi.fn(), savePolicy: vi.fn(), actions: vi.fn(), halt: vi.fn(), preview: vi.fn(), cancel: vi.fn(), apply: vi.fn(), rollback: vi.fn() },
@@ -36,8 +38,8 @@ const action = (): AIOpsActionRecord => ({
   id: 'action-1', proposal_id: 'proposal-1', run_id: 'run-a', action: 'set_concurrency', account_id: 3, before_value: 10, after_value: 9,
   status: 'propagation_pending', created_at: '2026-11-05T00:00:00Z', updated_at: '2026-11-05T00:00:00Z', observe_until: '2026-11-05T00:05:00Z', owner_revision: 9, target_revision: 8, reason_code: '', auto: false,
 })
-const mountControls = (compact = false) => mount(AIOpsControls, { props: { run: run(), compact }, global: {
-  plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { aiOpsControl: en, aiOps: enOps } } })],
+const mountControls = (locale: 'en' | 'zh' = 'en', compact = false) => mount(AIOpsControls, { props: { run: run(), compact }, global: {
+  plugins: [createI18n({ legacy: false, locale, messages: { en: { aiOpsControl: en, aiOps: enOps }, zh: { aiOpsControl: zh, aiOps: zhOps } } })],
   stubs: { NewFeatureBadge: true, AIOpsRecoveryProbes: true, BaseDialog: { props: ['show'], template: '<div v-if="show" role="dialog"><slot /><slot name="footer" /></div>' } },
 } })
 let wrapper: ReturnType<typeof mountControls> | undefined
@@ -57,9 +59,9 @@ beforeEach(() => {
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('AI operations controlled execution', () => {
-  it('renders controls with no writes until an explicit action', async () => {
-    wrapper = mountControls(); await flushPromises()
-    expect(wrapper.get('h2').text()).toBe(en.title)
+  it.each(['en', 'zh'] as const)('renders %s controls with no writes until an explicit action', async locale => {
+    wrapper = mountControls(locale); await flushPromises()
+    expect(wrapper.get('h2').text()).toBe((locale === 'zh' ? zh : en).title)
     expect(wrapper.get('[data-testid="ai-control-advanced"]').element.tagName).toBe('DIV')
     expect(api.policy).toHaveBeenCalledOnce(); expect(api.actions).toHaveBeenCalledOnce()
     for (const name of ['savePolicy', 'halt', 'preview', 'apply', 'rollback'] as const) expect(api[name]).not.toHaveBeenCalled()
@@ -81,24 +83,25 @@ describe('AI operations controlled execution', () => {
     expect(wrapper.get('[data-testid="ai-control-halt"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('keeps a compact read-only deployment separate from diagnostic readiness', async () => {
+  it.each(['en', 'zh'] as const)('keeps a compact read-only deployment separate from diagnostic readiness in %s', async locale => {
     api.policy.mockResolvedValue({ ...policy(), control_enabled: false, mode: 'disabled', halted: true })
-    wrapper = mountControls(true); await flushPromises()
-    expect(wrapper.get('[data-testid="ai-control-disabled"]').text()).toBe(en.readOnly)
+    wrapper = mountControls(locale, true); await flushPromises()
+    const messages = locale === 'zh' ? zh : en
+    expect(wrapper.get('[data-testid="ai-control-disabled"]').text()).toBe(messages.readOnly)
     expect(wrapper.find('[data-testid="ai-control-halt"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ai-control-halted"]').exists()).toBe(false)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     const advanced = wrapper.get('[data-testid="ai-control-advanced"]')
     expect(advanced.element.tagName).toBe('DETAILS')
     expect((advanced.element as HTMLDetailsElement).open).toBe(false)
-    expect(advanced.get('summary').text()).toBe(en.advancedDetails)
+    expect(advanced.get('summary').text()).toBe(messages.advancedDetails)
     expect(advanced.get('[data-testid="ai-policy-save"]').attributes('disabled')).toBeDefined()
     expect(wrapper.findComponent(AIOpsRecoveryProbes).exists()).toBe(true)
     for (const name of ['savePolicy', 'halt', 'preview', 'apply', 'rollback'] as const) expect(api[name]).not.toHaveBeenCalled()
   })
 
   it('preserves the frozen approval and mounted recovery controls when advanced controls are folded', async () => {
-    wrapper = mountControls(true); await flushPromises()
+    wrapper = mountControls('en', true); await flushPromises()
     const advanced = wrapper.get('[data-testid="ai-control-advanced"]')
     const details = advanced.element as HTMLDetailsElement
     expect(details.open).toBe(false)
@@ -125,7 +128,7 @@ describe('AI operations controlled execution', () => {
 
   it('keeps compact errors and emergency stop outside the disclosure when execution state is unknown', async () => {
     api.policy.mockRejectedValue(new Error('private service address'))
-    wrapper = mountControls(true); await flushPromises()
+    wrapper = mountControls('en', true); await flushPromises()
     const advanced = wrapper.get('[data-testid="ai-control-advanced"]')
     expect(advanced.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get('[role="alert"]').text()).toBe(en.loadFailed)
@@ -154,8 +157,8 @@ describe('AI operations controlled execution', () => {
     expect(wrapper.get('[data-testid="ai-control-action"]').text()).toContain(en.status.propagation_pending)
   })
 
-  it('cancels the exact frozen proposal and blocks later approval', async () => {
-    wrapper = mountControls(); await flushPromises()
+  it.each(['en', 'zh'] as const)('cancels the exact frozen proposal and blocks later approval in %s', async locale => {
+    wrapper = mountControls(locale); await flushPromises()
     await wrapper.get('[data-testid="ai-control-preview-0"]').trigger('click'); await flushPromises()
     await wrapper.get('[data-testid="ai-control-apply-consent"]').setValue(true)
     await wrapper.get('[data-testid="ai-control-cancel"]').trigger('click'); await flushPromises()
@@ -164,7 +167,7 @@ describe('AI operations controlled execution', () => {
     expect(api.apply).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="ai-control-cancel"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="ai-control-apply"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain(en.proposalCancelled)
+    expect(wrapper.text()).toContain((locale === 'zh' ? zh : en).proposalCancelled)
   })
 
   it('does not replay cancellation when its response is unknown', async () => {

@@ -1,167 +1,95 @@
-<script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useWindowSize } from '@vueuse/core'
-import { useI18n } from 'vue-i18n'
-import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import DialogLoadError from '@/components/common/DialogLoadError.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
-import FilterBar from '@/components/common/FilterBar.vue'
-import Pagination from '@/components/common/Pagination.vue'
-import RefreshButton from '@/components/common/RefreshButton.vue'
-import Select from '@/components/common/Select.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
-import Icon from '@/components/icons/Icon.vue'
-import VideoTaskDetailDialog from '@/components/videoTasks/VideoTaskDetailDialog.vue'
-import { statuses, useVideoPresentation } from '@/components/videoTasks/presentation'
-import { useClipboard } from '@/composables/useClipboard'
-import { useTaskDialogs } from '@/composables/useTaskDialogs'
-import { useVideoTasks } from '@/composables/useVideoTasks'
-import { browserTimezone, formatAdaptiveMoney, formatTimestamp } from '@/utils/consoleDisplay'
-
-const { t } = useI18n()
-const { filters, items, selected, keyOptions, page, pageSize, total, loading, detailLoading, error, detailError,
-  invalidDates, pollingPaused, visible, search, reset, refresh, changePage, changePageSize, open, close, retryDetail } = useVideoTasks()
-const { copyToClipboard } = useClipboard()
-const { badge, action, keyName, duration } = useVideoPresentation()
-const { lazy, retry } = useTaskDialogs()
-const VideoTaskGuideDialog = lazy(() => import('@/components/videoTasks/VideoTaskGuideDialog.vue'))
-const showGuide = ref(false)
-const timezone = browserTimezone()
-const keyFilterOptions = computed(() => [
-  { value: '', label: t('videoTasks.allKeys') },
-  ...keyOptions.value.map(key => ({ value: String(key.id), label: keyName(key.id, key.name) })),
-])
-const moreCount = computed(() => [filters.model, filters.api_key_id, filters.created_after, filters.created_before].filter(Boolean).length)
-const filtered = computed(() => !!(filters.task_id || filters.status || moreCount.value))
-const { width } = useWindowSize()
-const primary = computed(() => [
-  'prompt_summary', 'status', ...(width.value >= 768 ? ['actual_cost'] : []),
-  ...(width.value >= 1100 ? ['model'] : []), ...(width.value >= 1240 ? ['api_key_name'] : []), 'actions',
-])
-const columns = computed(() => [
-  { key: 'prompt_summary', label: t('videoTasks.columns.task_id'), weight: 2.3, minWidth: 180 },
-  { key: 'status', label: t('videoTasks.status'), width: 166 },
-  { key: 'model', label: t('videoTasks.model'), weight: 1.45 },
-  { key: 'api_key_name', label: t('videoTasks.apiKey'), weight: 1.2 },
-  { key: 'actual_cost', label: t('videoTasks.columns.actual_cost'), minWidth: 105 },
-  { key: 'task_id', label: t('videoTasks.taskID') },
-  { key: 'generation_duration_ms', label: t('videoTasks.columns.generation_duration_ms') },
-  { key: 'actions', label: t('common.actions'), class: 'text-center !px-1', width: 164 },
-])
-</script>
-
 <template>
-  <AppLayout :title="t('videoTasks.title')">
-    <template #actions>
-      <button type="button" class="btn btn-primary" data-testid="video-create-guide" @click="showGuide = true">
-        <Icon name="plus" size="md" />{{ t('videoTasks.create') }}
-      </button>
-    </template>
-    <TablePageLayout open class="video-list" data-testid="video-tasks-page">
-      <template #filters>
-        <FilterBar :active="moreCount" @submit="search" @reset="reset">
-          <div class="filter-bar-search relative" data-field-role="filter">
-            <input v-model="filters.task_id" type="search" class="input pr-12" data-testid="filter-task"
-              :placeholder="t('videoTasks.findTask')" :aria-label="t('videoTasks.taskID')" @search="!filters.task_id && search()" />
-            <button type="submit" class="btn btn-icon btn-ghost absolute inset-y-0 right-0 !min-h-11" :aria-label="t('videoTasks.search')">
-              <Icon name="search" size="md" />
-            </button>
-          </div>
-          <select v-model="filters.status" class="input" :aria-label="t('videoTasks.status')" @change="search">
-            <option value="">{{ t('videoTasks.allStatuses') }}</option>
-            <option v-for="status in statuses" :key="status" :value="status">{{ badge(status).label }}</option>
-          </select>
-          <template #more>
-            <label class="col-span-full sm:col-span-1">{{ t('videoTasks.model') }}
-              <input v-model="filters.model" class="input" data-testid="filter-model" :placeholder="t('videoTasks.model')" />
-            </label>
-            <div class="col-span-full min-w-0 sm:col-span-1">
-              <span class="mb-1.5 block text-sm text-ink-muted">{{ t('videoTasks.apiKey') }}</span>
-              <Select v-model="filters.api_key_id" :options="keyFilterOptions" searchable creatable :creatable-prefix="t('videoTasks.keyID')"
-                :aria-label="t('videoTasks.apiKey')" @change="search" />
-            </div>
-            <label class="col-span-full sm:col-span-1">{{ t('videoTasks.createdAfter') }} · {{ timezone }}
-              <input v-model="filters.created_after" type="datetime-local" class="input min-w-0" :aria-invalid="invalidDates" />
-            </label>
-            <label class="col-span-full sm:col-span-1">{{ t('videoTasks.createdBefore') }} · {{ timezone }}
-              <input v-model="filters.created_before" type="datetime-local" class="input min-w-0" :aria-invalid="invalidDates" />
-            </label>
-          </template>
-          <template #tools>
-            <RefreshButton :label="t('videoTasks.refresh')" :spinning="loading" :disabled="loading" @click="refresh" />
-          </template>
-        </FilterBar>
-        <p v-if="invalidDates" role="alert" class="input-error-text">{{ t('videoTasks.invalidDates') }}</p>
-        <div v-if="error || pollingPaused" :role="error ? 'alert' : 'status'" class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[22px] py-3 pl-5 pr-3"
-          :class="error ? 'card-tone-orange' : 'card-tone-blue'">
-          {{ t(error ? 'videoTasks.readError' : 'videoTasks.pollingPaused') }}
-          <button type="button" class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t(error ? 'videoTasks.retry' : 'videoTasks.resume') }}</button>
-        </div>
-      </template>
-      <template #table>
-        <DataTable v-if="!error || items.length" :columns="columns" :primary-columns="primary" :data="items" :loading="loading && !items.length"
-          row-key="id" column-order-key="table-columns:video-tasks:v1" :expandable-actions="false">
-          <template #cell-prompt_summary="{ row }">
-            <button type="button" class="block min-h-11 w-full text-left hover:underline" data-testid="task-detail" @click="open(row)">
-              <span class="block truncate text-base font-semibold" :title="row.prompt_summary || row.task_id">{{ row.prompt_summary || row.task_id }}</span>
-              <span class="cell-note font-normal tabular-nums"><span class="sr-only">{{ t('videoTasks.createdAt') }}</span>{{ formatTimestamp(row.created_at) }}</span>
-            </button>
-          </template>
-          <template #cell-status="{ row }">
-            <StatusBadge v-bind="badge(row.status)" />
-            <span v-if="row.refresh_error" class="cell-note">{{ t('videoTasks.stale') }}</span>
-            <span v-else-if="row.status === 'completed' && (row.video_duration_seconds != null || row.resolution)" class="cell-note tabular-nums">
-              {{ [row.video_duration_seconds == null ? '' : `${row.video_duration_seconds} s`, row.resolution].filter(Boolean).join(' · ') }}
-            </span>
-          </template>
-          <template #cell-task_id="{ row }">
-            <button type="button" class="inline-flex min-h-11 max-w-full items-center gap-2 text-left" :title="t('videoTasks.copy')" @click="copyToClipboard(row.task_id)">
-              <span class="min-w-0 break-all">{{ row.task_id }}</span><Icon name="copy" size="sm" class="shrink-0" />
-            </button>
-          </template>
-          <template #cell-api_key_name="{ row }">{{ keyName(row.api_key_id, row.api_key_name) }}</template>
+  <AppLayout>
+    <div class="space-y-5" data-testid="video-tasks-page">
+      <header class="flex flex-wrap items-start justify-between gap-3">
+        <div><h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('videoTasks.title') }}</h1><p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('videoTasks.description') }}</p></div>
+        <button type="button" class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t('videoTasks.refresh') }}</button>
+      </header>
+      <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('videoTasks.historyHint') }}</p>
+      <form class="card grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4" @submit.prevent="search">
+        <label class="space-y-1 text-sm"><span>{{ t('videoTasks.taskID') }}</span><input v-model="filters.task_id" class="input w-full" data-testid="filter-task" :placeholder="t('videoTasks.taskIDHint')" /></label>
+        <label class="space-y-1 text-sm"><span>{{ t('videoTasks.model') }}</span><input v-model="filters.model" class="input w-full" data-testid="filter-model" /></label>
+        <label class="space-y-1 text-sm"><span>{{ t('videoTasks.status') }}</span><select v-model="filters.status" class="input w-full"><option value="">{{ t('videoTasks.all') }}</option><option v-for="status in statuses" :key="status" :value="status">{{ statusLabel(status) }}</option></select></label>
+        <div class="space-y-1 text-sm"><label for="video-key-name">{{ t('videoTasks.apiKey') }}</label><div class="flex gap-2"><select id="video-key-name" v-model="filters.api_key_id" class="input min-w-0 flex-1"><option value="">{{ t('videoTasks.all') }}</option><option v-for="key in keyOptions" :key="key.id" :value="String(key.id)">{{ key.name || t('videoTasks.unnamedKey') }} (#{{ key.id }})</option></select><input v-model="filters.api_key_id" inputmode="numeric" class="input w-24" :aria-label="t('videoTasks.keyID')" :placeholder="t('videoTasks.keyID')" /></div></div>
+        <label class="min-w-0 space-y-1 text-sm"><span>{{ t('videoTasks.createdAfter') }}</span><input v-model="filters.created_after" type="datetime-local" class="input w-full min-w-0" /></label>
+        <label class="min-w-0 space-y-1 text-sm"><span>{{ t('videoTasks.createdBefore') }}</span><input v-model="filters.created_before" type="datetime-local" class="input w-full min-w-0" /></label>
+        <div class="flex flex-wrap items-end gap-2"><button type="submit" class="btn btn-primary">{{ t('videoTasks.search') }}</button><button type="button" class="btn btn-secondary" @click="reset">{{ t('videoTasks.reset') }}</button></div>
+        <p class="self-end text-xs text-gray-500 dark:text-dark-300">{{ t('videoTasks.timezone', { zone: timezone }) }}</p>
+      </form>
+      <p v-if="invalidDates" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t('videoTasks.invalidDates') }}</p>
+      <p v-if="error" role="alert" class="card p-4 text-red-600 dark:text-red-400">{{ t('videoTasks.readError') }} <button class="btn btn-secondary" @click="refresh">{{ t('videoTasks.retry') }}</button></p>
+      <p v-if="pollingPaused" class="card p-3 text-sm">{{ t('videoTasks.pollingPaused') }}</p>
+      <div class="card overflow-hidden">
+        <DataTable :columns="columns" :data="items" :loading="loading && !items.length" row-key="id">
+          <template #cell-task_id="{ row }"><button class="break-all text-left text-primary-600 dark:text-primary-400" data-testid="task-detail" @click="open(row)">{{ row.task_id }}</button><button type="button" class="ml-2 text-xs text-gray-500" :aria-label="t('videoTasks.copy')" @click="copyID(row.task_id)">{{ t('videoTasks.copy') }}</button></template>
+          <template #cell-status="{ row }"><span class="rounded-md bg-gray-100 px-2 py-1 text-xs dark:bg-dark-700">{{ statusLabel(row.status) }}</span><p v-if="row.refresh_error" class="mt-1 max-w-52 whitespace-normal text-xs text-amber-700 dark:text-amber-300">{{ t('videoTasks.statusUnavailable') }}</p></template>
+          <template #cell-prompt_summary="{ row }"><span class="block max-w-48 whitespace-normal break-words">{{ row.prompt_summary || unknown }}</span></template>
+          <template #cell-api_key_name="{ row }">{{ row.api_key_name || t('videoTasks.unnamedKey') }} <span class="text-xs text-gray-500">#{{ row.api_key_id }}</span></template>
+          <template #cell-output_count="{ row }">{{ row.output_count ?? unknown }}</template>
+          <template #cell-created_at="{ row }">{{ formatDate(row.created_at) }}</template>
           <template #cell-generation_duration_ms="{ row }">{{ duration(row.generation_duration_ms) }}</template>
-          <template #cell-actual_cost="{ row }">
-            <span v-if="row.actual_cost != null" class="tabular-nums">{{ formatAdaptiveMoney(Number(row.actual_cost)) }}</span>
-            <span v-else-if="['pending', 'refunded'].includes(row.refund_status)">{{ t(`videoTasks.${row.refund_status}`) }}</span>
-            <span v-else>{{ t('videoTasks.unknown') }}</span>
-          </template>
-          <template #cell-actions="{ row }">
-            <button type="button" class="btn btn-ghost btn-sm min-h-11 max-w-full !whitespace-normal" data-testid="video-action" @click="open(row)">
-              <Icon v-if="row.outputs?.length" name="play" size="sm" />{{ action(row) }}
-            </button>
-          </template>
-          <template #empty>
-            <EmptyState icon="play" shape="clover8" tone="violet" :title="t(filtered ? 'videoTasks.noMatches' : 'videoTasks.empty')"
-              :description="filtered ? '' : t('videoTasks.emptyHint')">
-              <template v-if="filtered" #action><button type="button" class="btn btn-secondary" @click="reset">{{ t('videoTasks.reset') }}</button></template>
-            </EmptyState>
-          </template>
+          <template #cell-actual_cost="{ row }">{{ cost(row.actual_cost) }}</template>
+          <template #cell-actions="{ row }"><button class="btn btn-secondary" @click="open(row)">{{ t('videoTasks.details') }}</button></template>
+          <template #empty><p class="p-6 text-gray-500 dark:text-dark-300">{{ t('videoTasks.empty') }}</p></template>
         </DataTable>
-      </template>
-      <template #pagination>
-        <Pagination v-if="total > 0" :page="page" :page-size="pageSize" :total="total" :page-size-options="[10, 20, 50, 100]"
-          @update:page="changePage" @update:page-size="changePageSize" />
-      </template>
-    </TablePageLayout>
-    <VideoTaskDetailDialog v-if="selected" :key="selected.id" :task="selected" :visible="visible" :loading="detailLoading" :error="detailError"
-      @refresh="retryDetail" @close="close" />
-    <VideoTaskGuideDialog v-if="showGuide" @close="showGuide = false" />
-    <DialogLoadError v-if="showGuide && retry" @retry="retry" @close="showGuide = false" />
+        <Pagination v-if="total > 0" :page="page" :page-size="pageSize" :total="total" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" />
+      </div>
+      <p role="status" class="text-xs text-gray-500 dark:text-dark-300">{{ copied ? t('videoTasks.copied') : t('videoTasks.pollingHint') }}</p>
+    </div>
+    <BaseDialog :show="Boolean(selected)" :title="t('videoTasks.details')" width="extra-wide" @close="close">
+      <div v-if="selected" class="space-y-5" data-testid="video-task-detail">
+        <div class="flex flex-wrap items-center justify-between gap-2"><code class="break-all text-sm">{{ selected.task_id }}</code><button class="btn btn-secondary" @click="copyID(selected.task_id)">{{ t('videoTasks.copy') }}</button></div>
+        <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+          <div v-for="field in detailFields" :key="field.label" class="min-w-0"><dt class="text-gray-500 dark:text-dark-300">{{ field.label }}</dt><dd class="mt-1 break-words text-gray-900 dark:text-white">{{ field.value }}</dd></div>
+        </dl>
+        <p class="text-xs text-gray-500 dark:text-dark-300">{{ t('videoTasks.durationHint') }}</p>
+        <p class="text-xs text-gray-500 dark:text-dark-300">{{ t('videoTasks.costHint') }}</p>
+        <p v-if="detailError || selected.refresh_error" role="alert" class="text-sm text-amber-700 dark:text-amber-300">{{ t('videoTasks.statusUnavailable') }}</p>
+        <button class="btn btn-secondary" :disabled="detailLoading" @click="retryDetail">{{ detailLoading ? t('videoTasks.loading') : t('videoTasks.refreshStatus') }}</button>
+        <div v-if="selected.outputs?.length" class="space-y-4">
+          <VideoTaskOutput v-for="(output, index) in selected.outputs" :key="selected.id + output.id" :task-id="selected.id" :output="output" :index="index" :visible="visible" />
+        </div>
+        <p v-else class="rounded-lg bg-gray-50 p-4 text-sm text-gray-600 dark:bg-dark-800 dark:text-dark-300">{{ t('videoTasks.noMedia') }}</p>
+      </div>
+    </BaseDialog>
   </AppLayout>
 </template>
 
-<style scoped>
-@media (max-width: 767px) {
-  .video-list :deep(.table-record > div) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
-  .video-list :deep(.table-record > div > *) { grid-column: 1 / -1; margin: 0; }
-  .video-list :deep([data-field='prompt_summary']:has(+ [data-field='status'])),
-  .video-list :deep(.table-record-field.is-actions) { grid-column: 1; }
-  .video-list :deep([data-field='prompt_summary'] + [data-field='status']) { grid-column: 2; grid-template-columns: minmax(0, 1fr); }
-  .video-list :deep([data-field='prompt_summary'] + [data-field='status'] .table-record-label) { display: none; }
-  .video-list :deep(.table-record-field.is-actions .table-record-value) { text-align: left; }
-  .video-list :deep(.table-record .table-details-toggle) { grid-column: 2; min-height: 44px; justify-self: end; }
-}
-</style>
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import DataTable from '@/components/common/DataTable.vue'
+import Pagination from '@/components/common/Pagination.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import VideoTaskOutput from '@/components/videoTasks/VideoTaskOutput.vue'
+import { useVideoTasks } from '@/composables/useVideoTasks'
+
+const { t, locale } = useI18n()
+const { filters, items, selected, keyOptions, page, pageSize, total, loading, detailLoading, error, detailError,
+  invalidDates, pollingPaused, visible, search, reset, refresh, changePage, changePageSize, open, close, retryDetail } = useVideoTasks()
+const statuses = ['submitted', 'queued', 'in_progress', 'completed', 'failed', 'cancelled', 'unknown']
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+const unknown = computed(() => t('videoTasks.unknown'))
+const statusLabel = (value: string) => t(`videoTasks.statuses.${statuses.includes(value) ? value : 'unknown'}`)
+const columns = computed(() => ['task_id', 'model', 'status', 'api_key_name', 'prompt_summary', 'output_count', 'created_at', 'generation_duration_ms', 'actual_cost', 'actions'].map(key => ({ key, label: t(`videoTasks.columns.${key}`) })))
+const formatDate = (value: string) => new Intl.DateTimeFormat(locale.value, { dateStyle: 'short', timeStyle: 'medium', timeZone: timezone }).format(new Date(value))
+const duration = (value: number | null) => value == null ? unknown.value : `${(value / 1000).toFixed(1)} s`
+const moneyState = (value: string) => ['precharged', 'review', 'settling', 'settled', 'released', 'pending', 'refunded'].includes(value) ? t(`videoTasks.${value}`) : unknown.value
+const cost = (value: string | null | undefined) => value == null ? unknown.value : `$${value} USD`
+const copied = ref(false)
+async function copyID(value: string) { copied.value = false; try { await navigator.clipboard.writeText(value); copied.value = true } catch { /* The selectable task ID remains available. */ } }
+const detailFields = computed(() => {
+  const task = selected.value
+  if (!task) return []
+  return [
+    ['model', task.model || unknown.value], ['status', statusLabel(task.status)], ['apiKey', `${task.api_key_name || t('videoTasks.unnamedKey')} (#${task.api_key_id})`],
+    ['endpoint', task.endpoint || unknown.value], ['resolution', task.resolution || unknown.value], ['requestedResolution', task.requested_resolution || unknown.value],
+    ['videoDuration', task.video_duration_seconds == null ? unknown.value : `${task.video_duration_seconds} s`],
+    ['requestedDuration', task.requested_duration_seconds == null ? unknown.value : `${task.requested_duration_seconds} s`],
+    ['generationDuration', duration(task.generation_duration_ms)], ['createdAt', formatDate(task.created_at)],
+    ['actualCost', cost(task.actual_cost)], ['settlement', moneyState(task.settlement_status)],
+    ['holdAmount', cost(task.precharged_amount)], ['refund', moneyState(task.refund_status)], ['refundAmount', cost(task.refund_amount)], ['prompt', task.prompt_summary || unknown.value]
+  ].map(([label, value]) => ({ label: t(`videoTasks.${label}`), value }))
+})
+</script>

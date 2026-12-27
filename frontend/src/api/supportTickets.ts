@@ -153,7 +153,6 @@ export interface SupportTicketUserSummary {
 
 export interface SupportTicketAdminSummary {
   pending_count: number
-  max_message_chars?: number
   categories: string[]
   attachment_max_bytes?: number
   attachment_max_per_message?: number

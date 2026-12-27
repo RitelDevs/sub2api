@@ -4,7 +4,7 @@
       <div
         v-if="show"
         class="modal-overlay"
-        :class="{ 'drawer-overlay': placement === 'right', 'fullscreen-overlay': fullscreen }"
+        :class="{ 'drawer-overlay': placement === 'right' }"
         :style="zIndexStyle"
         :aria-labelledby="dialogId"
         :aria-describedby="description ? dialogId + '-description' : undefined"
@@ -18,15 +18,15 @@
         <div ref="dialogRef" tabindex="-1" :class="['modal-content', widthClasses, contentClass, { 'drawer-content': placement === 'right', 'modal-fullscreen': fullscreen }]" @click.stop>
           <!-- Header -->
           <div class="modal-header">
-            <AppHeading variant="dialog" as="h2" :id="dialogId" class="modal-title">
+            <h3 :id="dialogId" class="modal-title">
               {{ title }}
-            </AppHeading>
+            </h3>
             <button
               v-if="showCloseButton"
-              type="button"
               @click="emit('close')"
-              class="modal-close"
-              :aria-label="t('common.close')"
+              type="button"
+              class="modal-close -mr-2 rounded-xl p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-2 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-dark-300 dark:focus-visible:ring-offset-dark-900"
+              aria-label="Close modal"
             >
               <Icon name="x" size="md" />
             </button>
@@ -34,7 +34,7 @@
 
           <!-- Body -->
           <div ref="modalBodyRef" class="modal-body" :class="bodyClass">
-            <p v-if="description" :id="dialogId + '-description'" class="mb-5 text-ink-muted">{{ description }}</p>
+            <p v-if="description" :id="dialogId + '-description'" class="mb-4 text-sm leading-6 text-gray-600 dark:text-gray-300">{{ description }}</p>
             <slot></slot>
           </div>
 
@@ -50,23 +50,29 @@
 
 <script lang="ts">
 let dialogIdCounter = 0
+const openDialogs = new Map<string, number>()
+const topDialogId = () => {
+  let top: string | undefined
+  let highest = -Infinity
+  for (const [id, zIndex] of openDialogs) {
+    if (zIndex >= highest) { top = id; highest = zIndex }
+  }
+  return top
+}
 </script>
 
 <script setup lang="ts">
-import { computed, watch, ref, nextTick } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { computed, watch, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
-import AppHeading from './AppHeading.vue'
-import { useModalLifecycle, provideModalContext } from '@/composables/overlayLifecycle'
+import '@/styles/customer-mobile.css'
 
 // 生成唯一ID以避免多个对话框时ID冲突
 const dialogId = `modal-title-${++dialogIdCounter}`
-const { t } = useI18n()
 
 // 焦点管理
 const dialogRef = ref<HTMLElement | null>(null)
 const modalBodyRef = ref<HTMLElement | null>(null)
-
+let previousActiveElement: HTMLElement | null = null
 
 type DialogWidth = 'narrow' | 'normal' | 'wide' | 'extra-wide' | 'full'
 
@@ -101,7 +107,6 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<Emits>()
-provideModalContext(computed(() => props.show))
 
 // Custom z-index style (overrides the default z-50 from CSS)
 const zIndexStyle = computed(() => {
@@ -144,35 +149,106 @@ const handleClose = () => {
   }
 }
 
-const lifecycle = useModalLifecycle({
-  root: () => dialogRef.value,
-  escape: () => emit('close'),
-  canEscape: () => props.closeOnEscape,
-  zIndex: () => props.zIndex
+const focusableElements = () => Array.from(dialogRef.value?.querySelectorAll<HTMLElement>(
+  'button, [href], input, select, textarea, [tabindex]'
+) ?? []).filter(element => {
+  if (element.tabIndex < 0 || element.matches(':disabled, input[type="hidden"]') || element.closest('[hidden], [inert]')) return false
+  // A v-show container may hide an otherwise focusable child.
+  for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+    const style = getComputedStyle(ancestor)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+    if (ancestor === dialogRef.value) break
+  }
+  return true
 })
-watch(() => props.show, async isOpen => {
-  if (isOpen) {
-    lifecycle.open()
-    await nextTick()
-    if (!props.show) return
-    if (modalBodyRef.value) modalBodyRef.value.scrollTop = 0
-    lifecycle.focus()
-  } else lifecycle.close()
-}, { immediate: true, flush: 'sync' })
+
+const handleKeydown = (event: KeyboardEvent) => {
+  if (!props.show || topDialogId() !== dialogId || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Escape' && props.closeOnEscape) {
+    event.preventDefault()
+    emit('close')
+  }
+  if (event.key !== 'Tab') return
+  const elements = focusableElements()
+  const first = elements[0]
+  const last = elements[elements.length - 1]
+  if (!first) {
+    event.preventDefault()
+    dialogRef.value?.focus()
+  } else if (event.shiftKey && (document.activeElement === first || !elements.includes(document.activeElement as HTMLElement))) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (document.activeElement === last || !elements.includes(document.activeElement as HTMLElement))) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+const updateScrollLock = (isOpen: boolean) => {
+  if (isOpen) openDialogs.set(dialogId, props.zIndex)
+  else openDialogs.delete(dialogId)
+  document.body.classList.toggle('modal-open', openDialogs.size > 0)
+}
+
+const releaseDialog = () => {
+  const wasTopmost = topDialogId() === dialogId
+  updateScrollLock(false)
+  if (wasTopmost) {
+    const remainingId = topDialogId()
+    const remainingPanel = remainingId
+      ? document.getElementById(remainingId)?.closest<HTMLElement>('.modal-content')
+      : null
+    if (previousActiveElement?.isConnected && (!remainingId || remainingPanel?.contains(previousActiveElement))) {
+      previousActiveElement.focus()
+    } else {
+      remainingPanel?.focus()
+    }
+  }
+  previousActiveElement = null
+}
+
+watch(() => props.zIndex, () => {
+  if (props.show) openDialogs.set(dialogId, props.zIndex)
+})
+
+// Prevent body scroll when modal is open and manage focus
+watch(
+  () => props.show,
+  async (isOpen) => {
+    if (isOpen) {
+      // 保存当前焦点元素
+      previousActiveElement = document.activeElement as HTMLElement
+      // 使用CSS类而不是直接操作style,更易于管理多个对话框
+      updateScrollLock(true)
+
+      // 等待DOM更新后设置焦点到对话框
+      await nextTick()
+      if (modalBodyRef.value) {
+        modalBodyRef.value.scrollTop = 0
+      }
+      if (props.show && topDialogId() === dialogId) {
+        (focusableElements()[0] ?? dialogRef.value)?.focus()
+      }
+    } else {
+      releaseDialog()
+    }
+  },
+  { immediate: true }
+)
+
+onMounted(() => {
+  document.addEventListener('keydown', handleKeydown)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleKeydown)
+  // Release focus and body lock even when the parent removes an open dialog.
+  releaseDialog()
+})
 </script>
 
 <style scoped>
-/* 抽屉贴着右边、四角都圆；手机上从底部升起。 */
-.modal-overlay.drawer-overlay { align-items: stretch; justify-content: flex-end; }
-.modal-overlay.fullscreen-overlay { padding: 0; }
-.modal-content.drawer-content { height: 100%; max-height: none; margin: 0; }
-.modal-enter-from .drawer-content, .modal-leave-to .drawer-content { transform: translateX(80px); }
-.modal-fullscreen { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-@media (max-width: 767px) {
-  .modal-enter-from .drawer-content, .modal-leave-to .drawer-content { transform: translateY(80px); }
-}
-@media (max-height: 480px) {
-  .modal-header, .modal-footer { padding-block: 8px; }
-  .modal-footer { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
-}
+.modal-overlay.drawer-overlay { padding: 0; justify-content: flex-end; align-items: stretch; }
+.modal-content.drawer-content { border-radius: 0; height: 100dvh; max-height: 100dvh; margin: 0; }
+.modal-enter-from .drawer-content, .modal-leave-to .drawer-content { transform: translateX(100%); }
 </style>

@@ -14,7 +14,7 @@
 
       <!-- Loading State -->
       <div v-if="loading" class="flex justify-center py-12">
-        <svg role="status" :aria-label="t('common.loading')" class="h-8 w-8 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
+        <svg class="h-8 w-8 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
         </svg>
@@ -39,7 +39,7 @@
         <div
           v-for="attr in attributes"
           :key="attr.id"
-          class="flex items-center gap-3 rounded-lg p-3 bg-surface-2"
+          class="flex items-center gap-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-dark-600 dark:bg-dark-800"
         >
           <!-- Drag Handle -->
           <div class="cursor-move text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" :title="t('admin.users.attributes.dragToReorder')">
@@ -106,8 +106,8 @@
     <form id="attribute-form" @submit.prevent="handleSave" class="space-y-4">
       <!-- Key -->
       <div>
-        <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.users.attributes.key') }}</label>
-        <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+        <label class="input-label">{{ t('admin.users.attributes.key') }}</label>
+        <input
           v-model="form.key"
           type="text"
           required
@@ -121,8 +121,8 @@
 
       <!-- Name -->
       <div>
-        <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.users.attributes.name') }}</label>
-        <input :aria-labelledby="'field-' + fieldLabelScope + '-2'"
+        <label class="input-label">{{ t('admin.users.attributes.name') }}</label>
+        <input
           v-model="form.name"
           type="text"
           required
@@ -133,8 +133,8 @@
 
       <!-- Type -->
       <div>
-        <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('admin.users.attributes.type') }}</label>
-        <Select :aria-labelledby="'field-' + fieldLabelScope + '-3'" :aria-label="t('admin.users.attributes.type')"
+        <label class="input-label">{{ t('admin.users.attributes.type') }}</label>
+        <Select
           v-model="form.type"
           :options="attributeTypes.map(type => ({ value: type, label: t(`admin.users.attributes.types.${type}`) }))"
         />
@@ -142,23 +142,23 @@
 
       <!-- Options (for select/multi_select) -->
       <div v-if="form.type === 'select' || form.type === 'multi_select'" class="space-y-2">
-        <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">{{ t('admin.users.attributes.options') }}</label>
+        <label class="input-label">{{ t('admin.users.attributes.options') }}</label>
         <div v-for="(option, index) in form.options" :key="getOptionKey(option)" class="flex items-center gap-2">
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-4'"
+          <input
             v-model="option.value"
             type="text"
             class="input flex-1 font-mono text-sm"
             :placeholder="t('admin.users.attributes.optionValue')"
             required
           />
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-4'"
+          <input
             v-model="option.label"
             type="text"
             class="input flex-1 text-sm"
             :placeholder="t('admin.users.attributes.optionLabel')"
             required
           />
-          <button :aria-label="t('consoleFields.remove')"
+          <button
             type="button"
             @click="removeOption(index)"
             class="rounded-lg p-1.5 text-gray-500 hover:bg-red-50 hover:text-red-600"
@@ -175,21 +175,18 @@
       <!-- Description -->
       <div>
         <label class="input-label">{{ t('admin.users.attributes.fieldDescription') }}</label>
-        <label class="block min-w-0">
-          <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.users.attributes.fieldDescriptionHint') }}</span>
-          <input
+        <input
           v-model="form.description"
           type="text"
           class="input"
           :placeholder="t('admin.users.attributes.fieldDescriptionHint')"
         />
-        </label>
       </div>
 
       <!-- Placeholder -->
       <div>
-        <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('admin.users.attributes.placeholder') }}</label>
-        <input :aria-labelledby="'field-' + fieldLabelScope + '-5'"
+        <label class="input-label">{{ t('admin.users.attributes.placeholder') }}</label>
+        <input
           v-model="form.placeholder"
           type="text"
           class="input"
@@ -200,11 +197,11 @@
       <!-- Required & Enabled -->
       <div class="flex items-center gap-6">
         <label class="flex items-center gap-2">
-          <input v-model="form.required" type="checkbox" />
+          <input v-model="form.required" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600" />
           <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('admin.users.attributes.required') }}</span>
         </label>
         <label class="flex items-center gap-2">
-          <input v-model="form.enabled" type="checkbox" />
+          <input v-model="form.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600" />
           <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('admin.users.attributes.enabled') }}</span>
         </label>
       </div>
@@ -227,21 +224,26 @@
   </BaseDialog>
 
   <!-- Delete Confirmation -->
-  <ConfirmationPrompt :confirmation="confirmation" />
+  <ConfirmDialog
+    :show="showDeleteDialog"
+    :title="t('admin.users.attributes.deleteAttribute')"
+    :message="t('admin.users.attributes.deleteConfirm', { name: deletingAttribute?.name })"
+    :confirm-text="t('common.delete')"
+    :cancel-text="t('common.cancel')"
+    :danger="true"
+    @confirm="handleDelete"
+    @cancel="showDeleteDialog = false"
+  />
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
 import { ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { UserAttributeDefinition, UserAttributeType, UserAttributeOption } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
-import { useConfirmation } from '@/composables/useConfirmation'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Select from '@/components/common/Select.vue'
 import { createStableObjectKeyResolver } from '@/utils/stableObjectKey'
@@ -266,8 +268,9 @@ const loading = ref(false)
 const saving = ref(false)
 const attributes = ref<UserAttributeDefinition[]>([])
 const showEditModal = ref(false)
-const confirmation = useConfirmation(() => ({ active: props.show }))
+const showDeleteDialog = ref(false)
 const editingAttribute = ref<UserAttributeDefinition | null>(null)
+const deletingAttribute = ref<UserAttributeDefinition | null>(null)
 const getOptionKey = createStableObjectKeyResolver<UserAttributeOption>('user-attr-option')
 
 const form = reactive({
@@ -377,29 +380,28 @@ const handleSave = async () => {
   }
 }
 
-const confirmDelete = async (attr: UserAttributeDefinition) => {
-  const targetId = attr.id
-  await confirmation.run({
-    title: t('admin.users.attributes.deleteAttribute'),
-    message: t('admin.users.attributes.deleteConfirm', { name: attr.name }),
-    confirmText: t('common.delete'), danger: true
-  }, async (isCurrent) => {
-    try {
-      await adminAPI.userAttributes.deleteDefinition(targetId)
-      if (!isCurrent()) return
-      appStore.showSuccess(t('admin.users.attributes.deleted'))
-      await loadAttributes()
-    } catch (error: any) {
-      if (isCurrent()) appStore.showError(error.response?.data?.detail || t('admin.users.attributes.failedToDelete'))
-    }
-  })
+const confirmDelete = (attr: UserAttributeDefinition) => {
+  deletingAttribute.value = attr
+  showDeleteDialog.value = true
+}
+
+const handleDelete = async () => {
+  if (!deletingAttribute.value) return
+
+  try {
+    await adminAPI.userAttributes.deleteDefinition(deletingAttribute.value.id)
+    appStore.showSuccess(t('admin.users.attributes.deleted'))
+    showDeleteDialog.value = false
+    deletingAttribute.value = null
+    loadAttributes()
+  } catch (error: any) {
+    appStore.showError(error.response?.data?.detail || t('admin.users.attributes.failedToDelete'))
+  }
 }
 
 watch(() => props.show, (isShow) => {
   if (isShow) {
     loadAttributes()
-  } else {
-    closeEditModal()
   }
-}, { flush: 'sync' })
+})
 </script>

@@ -1,0 +1,337 @@
+<template>
+  <BaseDialog :show="show" :title="t('admin.users.balanceHistoryTitle')" width="wide" :close-on-click-outside="true" :z-index="40" @close="$emit('close')">
+    <div v-if="user" class="space-y-4">
+      <!-- User header: two-row layout with full user info -->
+      <div class="rounded-xl bg-surface-2 p-4">
+        <!-- Row 1: avatar + email/username/created_at (left) + current balance (right) -->
+        <div class="flex items-center gap-3">
+          <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[var(--ritel-primary-container)]">
+            <span class="text-lg font-medium text-[var(--ritel-primary)]">
+              {{ user.email.charAt(0).toUpperCase() }}
+            </span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <p class="truncate font-medium text-ink">{{ user.email }}</p>
+              <span v-if="user.deleted_at" class="flex-shrink-0 inline-flex items-center rounded px-1 py-px text-xs font-medium leading-tight bg-[var(--ritel-rose-container)] text-[var(--ritel-danger)] ring-1 ring-inset ring-rose-200">
+                {{ t('admin.usage.userDeletedBadge') }}
+              </span>
+              <span
+                v-if="user.username"
+                class="flex-shrink-0 rounded bg-[var(--ritel-primary-container)] px-1.5 py-0.5 text-xs text-[var(--ritel-primary)]"
+              >
+                {{ user.username }}
+              </span>
+            </div>
+            <p class="text-xs text-ink-muted">
+              {{ t('admin.users.createdAt') }}: {{ formatDateTime(user.created_at) }}
+            </p>
+          </div>
+          <!-- Current balance: prominent display on the right -->
+          <div class="flex-shrink-0 text-right">
+            <p class="text-xs text-ink-muted">{{ t('admin.users.currentBalance') }}</p>
+            <p class="text-xl font-bold text-ink">
+              ${{ formatDisplayAmount(user.balance, 2) || '0.00' }}
+            </p>
+          </div>
+        </div>
+        <!-- Row 2: notes + total recharged -->
+        <div class="mt-2.5 flex items-center justify-between pt-2.5">
+          <p class="min-w-0 flex-1 truncate text-xs text-ink-muted" :title="user.notes || ''">
+            <template v-if="user.notes">{{ t('admin.users.notes') }}: {{ user.notes }}</template>
+            <template v-else>&nbsp;</template>
+          </p>
+          <p class="ml-4 flex-shrink-0 text-xs text-ink-muted">
+            {{ t('admin.users.totalRecharged') }}: <span class="font-semibold text-[var(--ritel-leaf-deep)]">${{ totalRecharged.toFixed(2) }}</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Type filter + Action buttons -->
+      <div class="flex items-center gap-3">
+        <label data-field-role="filter" class="block min-w-0 w-56">
+          <span class="sr-only">{{ t('admin.users.allTypes') }}</span>
+          <Select :aria-label="t('admin.users.allTypes')"
+          v-model="typeFilter"
+          :options="typeOptions"
+          class="w-56"
+          @change="loadHistory"
+        />
+        </label>
+        <!-- Deposit button - matches menu style -->
+        <button
+          v-if="!hideActions"
+          @click="emit('deposit')"
+          class="flex items-center gap-2 rounded-[18px] px-3 py-2 text-sm text-ink transition-colors hover:bg-surface-3 bg-surface-2"
+        >
+          <Icon name="plus" size="sm" class="text-[var(--ritel-leaf-deep)]" :stroke-width="2" />
+          {{ t('admin.users.deposit') }}
+        </button>
+        <!-- Withdraw button - matches menu style -->
+        <button
+          v-if="!hideActions"
+          @click="emit('withdraw')"
+          class="flex items-center gap-2 rounded-[18px] px-3 py-2 text-sm text-ink transition-colors hover:bg-surface-3 bg-surface-2"
+        >
+          <svg class="h-4 w-4 text-[var(--ritel-orange-deep)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" />
+          </svg>
+          {{ t('admin.users.withdraw') }}
+        </button>
+      </div>
+
+      <!-- Loading -->
+      <div v-if="loading" class="flex justify-center py-8">
+        <svg role="status" :aria-label="t('common.loading')" class="h-8 w-8 animate-spin text-[var(--ritel-primary)]" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+        </svg>
+      </div>
+
+      <!-- Empty state -->
+      <div v-else-if="history.length === 0" class="py-8 text-center">
+        <p class="text-sm text-ink-muted">{{ t('admin.users.noBalanceHistory') }}</p>
+      </div>
+
+      <!-- History list -->
+      <DocumentRows v-else :items="history" :item-key="item => `${item.type}:${item.id}`" :estimate-height="104" class="space-y-1">
+        <template #default="{ item }"><div
+          class="py-4"
+        >
+          <div class="flex items-start justify-between">
+            <!-- Left: type icon + description -->
+            <div class="flex items-start gap-3">
+              <div
+                :class="[
+                  'flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[18px]',
+                  getIconBg(item)
+                ]"
+              >
+                <Icon :name="getIconName(item)" size="sm" :class="getIconColor(item)" />
+              </div>
+              <div>
+                <p class="text-sm font-medium text-ink">
+                  {{ getItemTitle(item) }}
+                </p>
+                <template v-if="item.auto_credit">
+                  <p class="mt-0.5 text-xs text-ink-muted">
+                    {{ t('autoCredit.beforeAfter', { before: Number(item.auto_credit.balance_before).toFixed(2), after: Number(item.auto_credit.balance_after).toFixed(2) }) }}
+                  </p>
+                  <p v-if="item.auto_credit.settled_at" class="mt-0.5 text-xs text-ink-muted">
+                    {{ t('autoCredit.collectedBy', { id: item.auto_credit.settled_by }) }} · {{ formatDateTime(item.auto_credit.settled_at) }}
+                  </p>
+                </template>
+                <!-- Notes (admin adjustment reason) -->
+                <p
+                  v-if="item.notes"
+                  class="mt-0.5 text-xs text-ink-muted"
+                  :title="item.notes"
+                >
+                  {{ item.notes.length > 60 ? item.notes.substring(0, 55) + '...' : item.notes }}
+                </p>
+                <p class="mt-0.5 text-xs text-ink-muted">
+                  {{ formatDateTime(item.used_at || item.created_at) }}
+                </p>
+              </div>
+            </div>
+            <!-- Right: value -->
+            <div class="text-right">
+              <p :class="['text-sm font-semibold', getValueColor(item)]">
+                {{ formatValue(item) }}
+              </p>
+              <p
+                v-if="item.auto_credit"
+                class="text-xs text-ink-muted"
+              >
+                #{{ item.auto_credit.ledger_id }} · {{ t(`autoCredit.${item.auto_credit.status}`) }}
+              </p>
+              <p
+                v-else-if="isAdminType(item.type)"
+                class="text-xs text-ink-muted"
+              >
+                {{ t('redeem.adminAdjustment') }}
+              </p>
+              <p
+                v-else
+                class="font-mono text-xs text-ink-muted"
+              >
+                {{ item.code.slice(0, 8) }}...
+              </p>
+            </div>
+          </div>
+        </div></template>
+      </DocumentRows>
+
+      <InfiniteListSentinel
+        :loading="loading || historyList.loadingMore.value"
+        :error="historyList.error.value"
+        :has-more="historyList.hasMore.value"
+        @load-more="historyList.loadMore"
+        @retry="historyList.retry"
+      />
+    </div>
+  </BaseDialog>
+</template>
+
+<script setup lang="ts">
+import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
+
+import DocumentRows from '@/components/common/DocumentRows.vue'
+import { ref, computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { adminAPI, type BalanceHistoryItem } from '@/api/admin'
+import { formatDateTime } from '@/utils/format'
+import type { AdminUser } from '@/types'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import Select from '@/components/common/Select.vue'
+import Icon from '@/components/icons/Icon.vue'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import { useInfiniteList } from '@/composables/useInfiniteList'
+
+const props = defineProps<{ show: boolean; user: AdminUser | null; hideActions?: boolean }>()
+const emit = defineEmits(['close', 'deposit', 'withdraw'])
+const { t } = useI18n()
+
+const totalRecharged = ref(0)
+const typeFilter = ref('')
+const historyList = useInfiniteList<BalanceHistoryItem>({
+  pageSize: 15,
+  keyOf: item => `${item.type}:${item.id}`,
+  fetchPage: async (page, signal) => {
+    const user = props.user
+    if (!props.show || !user) return { items: [], total: 0 }
+    try {
+      const response = await adminAPI.users.getUserBalanceHistory(user.id, page, 15, typeFilter.value || undefined, { signal })
+      if (!signal.aborted) totalRecharged.value = response.total_recharged || 0
+      return response
+    } catch (error) {
+      if (!signal.aborted) console.error('Failed to load balance history:', error)
+      throw error
+    }
+  }
+})
+const { items: history, loading } = historyList
+
+// Type filter options
+const typeOptions = computed(() => [
+  { value: '', label: t('admin.users.allTypes') },
+  { value: 'balance', label: t('admin.users.typeBalance') },
+  { value: 'affiliate_balance', label: t('admin.users.typeAffiliateBalance') },
+  { value: 'affiliate_signup_bonus', label: t('admin.users.typeAffiliateSignupBonus') },
+  { value: 'affiliate_first_recharge_bonus', label: t('admin.users.typeAffiliateFirstRechargeBonus') },
+  { value: 'admin_balance', label: t('admin.users.typeAdminBalance') },
+  { value: 'auto_credit', label: t('autoCredit.title') },
+  { value: 'concurrency', label: t('admin.users.typeConcurrency') },
+  { value: 'admin_concurrency', label: t('admin.users.typeAdminConcurrency') },
+  { value: 'subscription', label: t('admin.users.typeSubscription') }
+])
+
+watch([() => props.show, () => props.user?.id], ([show]) => {
+  historyList.clear()
+  totalRecharged.value = 0
+  typeFilter.value = ''
+  if (show && props.user) void loadHistory()
+}, { immediate: true })
+
+async function loadHistory() {
+  if (props.show && props.user) await historyList.reset()
+}
+
+// Helper: check if admin type
+const isAdminType = (type: string) => type === 'admin_balance' || type === 'admin_concurrency'
+
+// Helper: check if balance type (includes admin_balance)
+const isBalanceType = (type: string) => type === 'balance' || type === 'admin_balance' || type === 'affiliate_balance' || type === 'affiliate_signup_bonus' || type === 'affiliate_first_recharge_bonus' || type === 'auto_credit'
+
+// Helper: check if subscription type
+const isSubscriptionType = (type: string) => type === 'subscription'
+
+// Icon name based on type
+const getIconName = (item: BalanceHistoryItem) => {
+  if (isBalanceType(item.type)) return 'dollar'
+  if (isSubscriptionType(item.type)) return 'badge'
+  return 'bolt' // concurrency
+}
+
+// Icon background color
+const getIconBg = (item: BalanceHistoryItem) => {
+  if (isBalanceType(item.type)) {
+    return item.value >= 0
+      ? 'bg-[var(--ritel-leaf-container)]'
+      : 'bg-[var(--ritel-rose-container)]'
+  }
+  if (isSubscriptionType(item.type)) return 'bg-[var(--ritel-violet-container)]'
+  return item.value >= 0
+    ? 'bg-[var(--ritel-blue-container)]'
+    : 'bg-[var(--ritel-orange-container)]'
+}
+
+// Icon text color
+const getIconColor = (item: BalanceHistoryItem) => {
+  if (isBalanceType(item.type)) {
+    return item.value >= 0
+      ? 'text-[var(--ritel-leaf-deep)]'
+      : 'text-[var(--ritel-danger)]'
+  }
+  if (isSubscriptionType(item.type)) return 'text-[var(--ritel-violet-deep)]'
+  return item.value >= 0
+    ? 'text-[var(--ritel-blue)]'
+    : 'text-[var(--ritel-orange-deep)]'
+}
+
+// Value text color
+const getValueColor = (item: BalanceHistoryItem) => {
+  if (isBalanceType(item.type)) {
+    return item.value >= 0
+      ? 'text-[var(--ritel-leaf-deep)]'
+      : 'text-[var(--ritel-danger)]'
+  }
+  if (isSubscriptionType(item.type)) return 'text-[var(--ritel-violet-deep)]'
+  return item.value >= 0
+    ? 'text-[var(--ritel-blue)]'
+    : 'text-[var(--ritel-orange-deep)]'
+}
+
+// Item title
+const getItemTitle = (item: BalanceHistoryItem) => {
+  switch (item.type) {
+    case 'auto_credit':
+      return t('autoCredit.title')
+    case 'balance':
+      return t('redeem.balanceAddedRedeem')
+    case 'affiliate_balance':
+      return t('redeem.balanceAddedAffiliate')
+    case 'affiliate_signup_bonus':
+      return t('admin.users.typeAffiliateSignupBonus')
+    case 'affiliate_first_recharge_bonus':
+      return t('admin.users.typeAffiliateFirstRechargeBonus')
+    case 'admin_balance':
+      return item.value >= 0 ? t('redeem.balanceAddedAdmin') : t('redeem.balanceDeductedAdmin')
+    case 'concurrency':
+      return t('redeem.concurrencyAddedRedeem')
+    case 'admin_concurrency':
+      return item.value >= 0 ? t('redeem.concurrencyAddedAdmin') : t('redeem.concurrencyReducedAdmin')
+    case 'subscription':
+      return t('redeem.subscriptionAssigned')
+    default:
+      return t('common.unknown')
+  }
+}
+
+// Format display value
+const formatValue = (item: BalanceHistoryItem) => {
+  if (item.auto_credit) return `+$${Number(item.auto_credit.amount).toFixed(2)}`
+  if (isBalanceType(item.type)) {
+    const sign = item.value >= 0 ? '+' : ''
+    return `${sign}$${item.value.toFixed(2)}`
+  }
+  if (isSubscriptionType(item.type)) {
+    const days = item.validity_days || Math.round(item.value)
+    const groupName = item.group?.name || ''
+    return groupName ? `${days}d - ${groupName}` : `${days}d`
+  }
+  // concurrency types
+  const sign = item.value >= 0 ? '+' : ''
+  return `${sign}${item.value}`
+}
+</script>

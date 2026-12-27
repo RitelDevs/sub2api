@@ -1,11 +1,11 @@
 <template>
-  <div class="pt-4 mt-4">
+  <div class="border-t border-gray-200 pt-4 mt-4 dark:border-dark-400">
     <div class="mb-3 flex items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
-        <label class="text-sm font-medium text-ink">
+        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t("admin.groups.codexModelsManifest.title") }}
         </label>
-        <p class="mt-1 text-xs text-ink-muted">
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
           {{ t("admin.groups.codexModelsManifest.hint") }}
         </p>
       </div>
@@ -20,12 +20,12 @@
     <div v-if="config.enabled">
       <p
         v-if="config.enabled"
-        class="mb-2 text-xs text-ink-muted"
+        class="mb-2 text-xs text-gray-500 dark:text-gray-400"
       >
         {{ t("admin.groups.codexModelsManifest.enabledHint") }}
       </p>
 
-      <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">
+      <label class="input-label">
         {{ t("admin.groups.codexModelsManifest.accounts") }}
       </label>
 
@@ -38,12 +38,12 @@
         <span
           v-for="id in config.account_ids"
           :key="id"
-          class="inline-flex items-center gap-1 rounded-full bg-[var(--ritel-primary-container)] px-2.5 py-1 text-xs font-medium text-[var(--ritel-primary)]"
+          class="inline-flex items-center gap-1 rounded-full bg-primary-100 px-2.5 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
         >
           {{ accountLabel(id) }}
           <button
             type="button"
-            class="ml-0.5 text-[var(--ritel-primary)] hover:text-[var(--ritel-primary)]"
+            class="ml-0.5 text-primary-500 hover:text-primary-700 dark:hover:text-primary-200"
             :aria-label="`remove account ${id}`"
             @click="removeAccount(id)"
           >
@@ -54,7 +54,7 @@
 
       <!-- 搜索输入 + 下拉 -->
       <div class="relative" ref="searchContainerRef">
-        <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+        <input
           v-model="searchKeyword"
           type="text"
           class="input text-sm"
@@ -65,12 +65,12 @@
         />
         <div
           v-if="showDropdown && (searchResults.length > 0 || searchKeyword.trim() !== '')"
-          class="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-[18px] bg-surface-2 [box-shadow:var(--ritel-lift)]"
+          class="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
           data-testid="codex-manifest-dropdown"
         >
           <p
             v-if="searchResults.length === 0"
-            class="px-3 py-2 text-sm text-ink-muted"
+            class="px-3 py-2 text-sm text-gray-400"
             data-testid="codex-manifest-search-empty"
           >
             {{ t("admin.groups.codexModelsManifest.searchEmpty") }}
@@ -79,7 +79,7 @@
             v-for="account in searchResults"
             :key="account.id"
             type="button"
-            class="w-full px-3 py-2 text-left text-sm hover:bg-surface-3"
+            class="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
             :class="{
               'opacity-50': config.account_ids.includes(account.id),
             }"
@@ -87,7 +87,7 @@
             @click="selectAccount(account)"
           >
             <span>{{ account.name }}</span>
-            <span class="ml-2 text-xs text-ink-muted">#{{ account.id }}</span>
+            <span class="ml-2 text-xs text-gray-400">#{{ account.id }}</span>
           </button>
         </div>
       </div>
@@ -95,10 +95,10 @@
       <!-- 回退子开关 -->
       <div class="mt-3 flex items-start justify-between gap-3">
         <div class="min-w-0 flex-1">
-          <label class="text-sm text-ink">
+          <label class="text-sm text-gray-700 dark:text-gray-300">
             {{ t("admin.groups.codexModelsManifest.fallback") }}
           </label>
-          <p class="mt-1 text-xs text-ink-muted">
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {{ t("admin.groups.codexModelsManifest.fallbackHint") }}
           </p>
         </div>
@@ -112,24 +112,24 @@
 
       <p
         v-if="showValidationError"
-        class="mt-2 text-xs text-[var(--ritel-danger)]"
+        class="mt-2 text-xs text-red-600 dark:text-red-400"
         role="alert"
         data-testid="codex-manifest-validation-error"
       >
         {{ t("admin.groups.codexModelsManifest.selectAtLeastOne") }}
       </p>
     </div>
-    <p v-else class="text-xs text-ink-muted">
+    <p v-else class="text-xs text-gray-500 dark:text-gray-400">
       {{ t("admin.groups.codexModelsManifest.disabledHint") }}
     </p>
 
     <!-- Independent of pinned accounts: also applies to scheduler discovery. -->
     <div class="mt-3 flex items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
-        <label class="text-sm text-ink">
+        <label class="text-sm text-gray-700 dark:text-gray-300">
           {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModes") }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexHiddenAutoModes" :user-id="authStore.user?.id" />
         </label>
-        <p class="mt-1 text-xs text-ink-muted">
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
           {{ t("admin.groups.codexModelsManifest.keepHiddenAutoModesHint") }}
         </p>
       </div>
@@ -144,9 +144,6 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue"
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices"
 import { useAuthStore } from "@/stores/auth"

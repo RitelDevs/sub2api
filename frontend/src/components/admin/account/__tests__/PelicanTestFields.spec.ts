@@ -12,16 +12,6 @@ function render(modelValue: Record<string, unknown> = config) {
   return mount(PelicanTestFields, { props: { modelValue: modelValue as any }, global: { stubs: { Select: SelectStub, TextArea: true, Input: true } } })
 }
 describe('PelicanTestFields question kinds', () => {
-  it('offers the scheduled reasoning levels and emits the selected effort with the original question', async () => {
-    const wrapper = render()
-    const picker = wrapper.get('[data-testid="pelican-reasoning"]')
-    expect(picker.findAll('option').map(item => item.attributes('value'))).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-    expect(picker.get('[value="xhigh"]').text()).toBe('admin.accounts.pelicanTest.reasoningXHigh')
-    await picker.setValue('ultra')
-    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([{ ...config, reasoning_effort: 'ultra' }])
-    wrapper.unmount()
-  })
-
   it('offers the state probe and switches to a prompt-free single run', async () => {
     const wrapper = render()
     expect(wrapper.find('text-area-stub').exists()).toBe(true)

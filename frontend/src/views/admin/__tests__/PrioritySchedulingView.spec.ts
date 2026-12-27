@@ -1,29 +1,41 @@
 import { describe, expect, it, vi } from 'vitest'
-import { client as apiClient, settle as flushPromises, analysis, config, deferred, overrideGet, performance, render, wrapper, fixture } from './prioritySchedulingFixture'
+import { client as apiClient, settle as flushPromises, analysis, config, deferred, overrideGet, performance, render, wrapper } from './prioritySchedulingFixture'
 import AccountPerformanceCell from '@/components/account/AccountPerformanceCell.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
-import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 describe('priority scheduling shares account performance', () => {
-  it('keeps upstream pools collapsed until requested and opens the exact pool from a deep link', async () => {
-    const endpoint = '/admin/accounts/upstream-pools'
-    overrideGet(url => url === endpoint ? { data: { items: [{ id: 1, name: 'Other pool', lines: [] }, { id: 42, name: 'Scoped pool', lines: [] }] } } : undefined)
-    const w = render()
-    await flushPromises()
-    expect(w.get('[data-testid="upstream-pools"]').attributes('open')).toBeUndefined()
-    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url === endpoint)).toBe(false)
-    w.unmount()
-    fixture.route.query = { pool_id: '42' }
-    const scoped = render()
-    await vi.dynamicImportSettled()
-    await flushPromises()
-    const pools = scoped.get('[data-testid="upstream-pools"]')
-    expect(pools.attributes('open')).toBeDefined()
-    expect(pools.text()).toContain('Scoped pool')
-    expect(pools.text()).not.toContain('Other pool')
-    expect(scoped.get('[data-testid="candidate-table"]').text()).toContain('Fixture 1')
-    expect(apiClient.post).not.toHaveBeenCalled()
+  it('uses the matching live snapshot, sorts by score and explains ties, priors and load', async () => {
+    const latest = analysis({ model: 'another-model', group_id: 17, minutes: 60 }).snapshot
+    latest.selection_policy = 'capacity_first'
+    Object.assign(latest.candidates[1]!, { score: 95, load_percent: 37, reasons: ['prior_pool_median'], tier: 'insufficient', priority_tie_breaker: true, economics_source: 'rate' })
+    latest.candidates[2]!.latency_recovery = true
+    overrideGet(url => {
+      if (url.endsWith('/config')) return { data: { ...config, models: [] } }
+      if (url.endsWith('/snapshot')) return { data: { snapshot: latest } }
+    })
+    render(); await flushPromises()
+    const matrix = wrapper!.get('[data-testid="group-matrix"]')
+    expect(matrix.get('[data-reading-account]').text()).toContain('Fixture 2')
+    expect(matrix.text()).toContain('37%')
+    expect(matrix.text()).toContain('priorityScheduling.economics.rate')
+    expect(matrix.text()).toContain('priorityScheduling.reasons.prior_pool_median')
+    expect(matrix.text()).toContain('priorityScheduling.dashboard.tie')
+    expect(matrix.get('[data-tier]').attributes('data-tier')).toBe('cold')
+    expect(matrix.find('[data-tier="recovery"]').exists()).toBe(true)
+  })
+
+  it('saves group selections without replacing custom weights and loads latency on demand', async () => {
+    render(); await flushPromises()
+    await wrapper!.get('[data-testid="groups"] input[value="11"]').setValue(true)
+    await wrapper!.get('[data-testid="mode-cost"]').trigger('click')
+    expect(apiClient.put).not.toHaveBeenCalled()
+    await wrapper!.get('form').trigger('submit'); await flushPromises()
+    expect(apiClient.put).toHaveBeenCalledWith('/admin/priority-scheduling/config', expect.objectContaining({ group_ids: [17,11], mode: 'cost', quality_weight: 30 }))
+    expect(wrapper!.findAll('[data-testid="group-matrix"]')).toHaveLength(2)
+    await wrapper!.get('[data-testid="refresh-latency"]').trigger('click'); await flushPromises()
+    expect(wrapper!.get('[data-testid="latency-panel"]').text()).toContain('priorityScheduling.latencyPanel.empty')
+    expect(wrapper!.findAllComponents(NewFeatureBadge).some(badge => badge.props('noticeId') === 'priority-scheduling-dashboard-20261225')).toBe(true)
   })
 
   it('renders the existing component and the exact evidence used by the server score', async () => {
@@ -39,6 +51,8 @@ describe('priority scheduling shares account performance', () => {
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('0.5%')
     expect(cells[0]!.get('[data-metric="upstream"]').text()).toContain('accountPerformance.localSample')
     expect(wrapper!.get('[data-testid="candidate-table"]').text()).toContain('75.0')
+    expect(wrapper!.find('[data-testid="latency-panel"]').exists()).toBe(true)
+    expect(wrapper!.get('[data-testid="score-bar"]').findAll('span')).toHaveLength(4)
     expect(apiClient.put).not.toHaveBeenCalled(); expect(apiClient.post).not.toHaveBeenCalled()
   })
 
@@ -75,11 +89,13 @@ describe('priority scheduling shares account performance', () => {
       if(url==='/admin/priority-scheduling/sticky-bindings/clear')return {data:{group_id:17,deleted:1,remaining:0,by_account:[]}}
       throw Error('unexpected mutation')
     })
+    const confirm=vi.spyOn(window,'confirm').mockReturnValue(false)
     render(); await flushPromises(); await wrapper!.get('[data-testid="recompute"]').trigger('click'); await flushPromises()
     await wrapper!.get('[data-testid="clear-changed-sticky"]').trigger('click'); await flushPromises()
-    expect(wrapper!.getComponent(ConfirmationPrompt).props('confirmation').show.value).toBe(true)
+    expect(confirm).toHaveBeenCalled()
     expect(vi.mocked(apiClient.post).mock.calls.some(([url])=>url.endsWith('/clear'))).toBe(false)
-    await wrapper!.getComponent(ConfirmationPrompt).props('confirmation').settle(true); await flushPromises()
+    confirm.mockReturnValue(true)
+    await wrapper!.get('[data-testid="clear-changed-sticky"]').trigger('click'); await flushPromises()
     expect(apiClient.post).toHaveBeenCalledWith('/admin/priority-scheduling/sticky-bindings/clear',{group_id:17,account_ids:[1]})
   })
 
@@ -118,11 +134,10 @@ describe('priority scheduling shares account performance', () => {
 describe('priority cache weight', () => {
   it('defaults an old response to zero and persists cache weight in every mode', async () => {
     render(); await flushPromises()
-    await wrapper!.get('[data-testid="priority-view-configuration"]').trigger('click')
     const weight = wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]')
     expect(weight.element.value).toBe('0')
     for (const mode of ['balanced', 'quality', 'cost', 'custom']) {
-      await wrapper!.get('[data-testid="mode"]').setValue(mode)
+      await wrapper!.get(`[data-testid="mode-${mode}"]`).trigger('click')
       await weight.setValue('25.5')
       await wrapper!.get('form').trigger('submit')
       await flushPromises()
@@ -133,123 +148,12 @@ describe('priority cache weight', () => {
     expect(apiClient.put).toHaveBeenLastCalledWith('/admin/priority-scheduling/config', expect.objectContaining({cache_weight:0}))
   })
 
-  it.each([['experience', 'quality'], ['profit', 'cost']])('opens legacy %s as %s and preserves weights on save', async (legacy, mode) => {
-    overrideGet(url => url.endsWith('/config') ? {
-      data: { ...config, mode: legacy, teams: [1], quality_weight: 22, cache_weight: 18.5, target_tps: 0 },
-    } : undefined)
-    const w = render()
-    await flushPromises()
-    await w.get('[data-testid="priority-view-configuration"]').trigger('click')
-    const form = w.get('[data-testid="priority-config"]')
-    expect(form.get<HTMLSelectElement>('[data-testid="mode"]').element.value).toBe(mode)
-    expect(form.findAll('output').map(item => item.text())).toEqual(mode === 'quality'
-      ? ['40%', '35%', '20%', '5%'] : ['20%', '15%', '20%', '45%'])
-    expect(apiClient.put).not.toHaveBeenCalled()
-    await form.trigger('submit')
-    await flushPromises()
-    const payload = vi.mocked(apiClient.put).mock.calls[0]![1]
-    expect(payload).toMatchObject({ mode, quality_weight: 22, cache_weight: 18.5, target_tps: 0 })
-    expect(payload).not.toHaveProperty('teams')
-  })
-
-  it('loads a saved weight without saving it and marks the new field once', async () => {
+  it('loads a saved weight and keeps header and field notices on the same ID', async () => {
     overrideGet(url => url === '/admin/priority-scheduling/config' ? { data: {...config,cache_weight:40} } : undefined)
     render(); await flushPromises()
     expect(wrapper!.get<HTMLInputElement>('[data-testid="cache-weight"]').element.value).toBe('40')
     const badges = wrapper!.findAllComponents(NewFeatureBadge).filter(b => b.props('noticeId') === NEW_FEATURE_NOTICES.priorityCacheWeight)
-    expect(badges).toHaveLength(1)
+    expect(badges).toHaveLength(2)
     expect(apiClient.put).not.toHaveBeenCalled()
-  })
-})
-
-vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { template: '<nav />' } }))
-
-
-describe('Ritel priority integration', () => {
-  it('saves the TPS and average TTFT targets', async () => {
-    render(); await flushPromises()
-    await wrapper!.get('[data-testid="target_tps"]').setValue(60)
-    await wrapper!.get('[data-testid="target_ttft_ms"]').setValue(5000)
-    await wrapper!.get('form').trigger('submit'); await flushPromises()
-    expect(apiClient.put).toHaveBeenCalledWith('/admin/priority-scheduling/config',expect.objectContaining({target_tps:60,target_ttft_ms:5000}))
-  })
-
-  it('scopes the candidate table to the linked account and retains the global configuration', async () => {
-    fixture.route.query = { account_id: '2' }
-    render(); await flushPromises()
-    const rows = wrapper!.findAllComponents(AccountPerformanceCell)
-    expect(rows).toHaveLength(1)
-    expect(rows[0].props('metrics').account_id).toBe(2)
-    expect(wrapper!.get<HTMLInputElement>('[data-testid="groups"]').element.value).toBe('')
-    expect(apiClient.put).not.toHaveBeenCalled()
-  })
-
-  it('formats candidate monetary values with grouped two-decimal amounts', async () => {
-    overrideGet((url, options) => {
-      if (url !== '/admin/priority-scheduling/analysis') return
-      const value = analysis(options.params, 1)
-      Object.assign(value.snapshot.candidates[0], { revenue: 2345.678, theoretical_cost: 1111.111, profit: 1234.567 })
-      return { data: value }
-    })
-    render(); await flushPromises()
-    const table = wrapper!.get('[data-testid="candidate-table"]')
-    expect(table.text()).toContain('$1,234.57')
-    await table.get('[data-test="toggle-details"]').trigger('click')
-    expect(table.text()).toContain('$2,345.68')
-    expect(table.text()).toContain('$1,111.11')
-  })
-})
-
-describe('priority cleanup confirmation boundaries', () => {
-  it('checks the actual pool again if a new selection arrives while the prompt is open', async () => {
-    const pool = analysis({ model: 'fixture-model', group_id: 17, minutes: 60 }).snapshot
-    let latest = pool
-    overrideGet(url => url.endsWith('/snapshot') ? { data: { snapshot: latest } } : undefined)
-    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: {
-      before: pool, after: pool, timed_out: false,
-      diff: [{ account_id: 1, account_name: 'Fixture 1', changed: true, old_score: 80, new_score: 77, old_weight: 1, new_weight: 2 }],
-    } })
-    const w = render()
-    await flushPromises()
-    await w.get('[data-testid="recompute"]').trigger('click')
-    await flushPromises()
-    await w.get('[data-testid="clear-changed-sticky"]').trigger('click')
-    await flushPromises()
-    const prompt = w.getComponent(ConfirmationPrompt).props('confirmation')
-    expect(prompt.show.value).toBe(true)
-    latest = { ...pool, at: '2026-11-11T03:00:00Z' }
-    prompt.settle(true)
-    await flushPromises()
-    expect(apiClient.post).toHaveBeenCalledTimes(1)
-    expect(w.find('[data-testid="clear-changed-sticky"]').exists()).toBe(false)
-    expect(w.get('[role="alert"]').text()).toContain('priorityScheduling.recompute.error')
-  })
-
-  it('loads bindings on demand, drops the old confirmation and clears only the reviewed group', async () => {
-    const endpoint = '/admin/priority-scheduling/sticky-bindings'
-    overrideGet((url, options) => url === endpoint ? { data: {
-      group_id: options.params.group_id, total: 5, by_account: [{ account_id: 1, count: 5 }],
-    } } : undefined)
-    const w = render()
-    await flushPromises()
-    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url === endpoint)).toBe(false)
-    await w.get('[data-testid="priority-view-sticky"]').trigger('click')
-    await flushPromises()
-    await w.get('[data-testid="sticky-clear-1"]').trigger('click')
-    const prompt = w.getComponent(ConfirmationPrompt).props('confirmation')
-    expect(prompt.message.value).toContain('Fixture 1')
-    await w.get('[data-testid="sticky-group"]').setValue(23)
-    expect(prompt.show.value).toBe(false)
-    prompt.settle(true)
-    expect(apiClient.post).not.toHaveBeenCalled()
-    await w.get('[data-testid="sticky-refresh"]').trigger('click')
-    await flushPromises()
-    await w.get('[data-testid="sticky-clear-all"]').trigger('click')
-    expect(prompt.message.value).toContain('priorityScheduling.sticky.confirmAll')
-    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { group_id: 23, by_account: [], deleted: 5, remaining: 0 } })
-    prompt.settle(true)
-    await flushPromises()
-    expect(apiClient.post).toHaveBeenCalledWith(`${endpoint}/clear`, { group_id: 23, account_ids: [] })
-    expect(w.get('[data-testid="sticky-scope"]').text()).toContain('priorityScheduling.sticky.total 0')
   })
 })

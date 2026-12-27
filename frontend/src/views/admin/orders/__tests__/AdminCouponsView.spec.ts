@@ -17,19 +17,11 @@ const users: SimpleUser[] = [
 ]
 let wrapper: VueWrapper
 
-async function mountCoupons() {
-  wrapper = shallowMount(AdminCouponsView, { global: { stubs: {
-    AppLayout: { template: '<div><slot /></div>' },
-    BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
-    SegmentedControl: false, TablePageLayout: false, FilterBar: false, Pagination: false,
-  } } })
-  await flushPromises()
-}
-
 async function mountView() {
-  await mountCoupons()
-  await wrapper.get('[data-testid="coupon-issue"]').trigger('click')
-  return wrapper.get('#coupon-issue-form')
+  wrapper = shallowMount(AdminCouponsView, { global: { stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+  await flushPromises()
+  await wrapper.findAll('form')[0]!.get('select').setValue('1')
+  return wrapper.findAll('form')[0]!
 }
 
 async function search(keyword: string) {
@@ -46,7 +38,7 @@ async function selectUser(id: number) {
   await option!.trigger('click')
 }
 
-describe('admin coupons', () => {
+describe('admin coupon issuance', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.resetAllMocks()
@@ -59,30 +51,6 @@ describe('admin coupons', () => {
   afterEach(() => {
     wrapper?.unmount()
     vi.useRealTimers()
-  })
-
-  it('pages and retries coupon records with the submitted search until the next submit', async () => {
-    api.list.mockResolvedValue({ data: { items: [], total: 21 } })
-    await mountCoupons()
-    await wrapper.get('[data-testid="coupon-view-records"]').trigger('click')
-    const input = wrapper.get<HTMLInputElement>('[aria-label="coupon.search"]')
-    await input.setValue('alice')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    await input.setValue('bob')
-    api.list.mockRejectedValueOnce(new Error('offline'))
-    await wrapper.get('[aria-label="pagination.next"]').trigger('click')
-    await flushPromises()
-    expect(api.list.mock.lastCall?.[0]).toMatchObject({ page: 2, search: 'alice' })
-    await wrapper.get('[role="alert"] button').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(api.list.mock.lastCall?.[0]).toMatchObject({ page: 2, search: 'alice' })
-    expect(input.element.value).toBe('bob')
-
-    await wrapper.get('form').trigger('submit')
-    expect(api.list.mock.lastCall?.[0]).toMatchObject({ page: 1, search: 'bob' })
   })
 
   it('searches account information, selects multiple users and reuses the request identifier after uncertain delivery', async () => {
@@ -108,10 +76,7 @@ describe('admin coupons', () => {
     await flushPromises()
     expect(api.issue.mock.calls[1]![0]).toEqual(first)
     expect(wrapper.text()).toContain('coupon.issueSuccess')
-    // 发放成功后弹窗关闭；再次打开时不会留着上一批用户。
-    expect(wrapper.find('#coupon-issue-form').exists()).toBe(false)
-    await wrapper.get('[data-testid="coupon-issue"]').trigger('click')
-    expect(wrapper.findAll('button[aria-label="coupon.removeUser"]')).toHaveLength(0)
+    expect(form.findAll('button[aria-label="coupon.removeUser"]')).toHaveLength(0)
   })
 
   it('excludes deleted and already selected users and allows removing a recipient', async () => {
@@ -134,7 +99,7 @@ describe('admin coupons', () => {
     await search('deanzfc')
     await form.trigger('submit')
     expect(api.issue).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-testid="coupon-issue-submit"]').attributes('disabled')).toBeDefined()
+    expect(form.get('button.btn-primary').attributes('disabled')).toBeDefined()
 
     await selectUser(10)
     await search('another')

@@ -140,7 +140,7 @@ describe('unified scheduling tasks with one-shot compatibility', () => {
     await wrapper.get('[data-test="timer-immediate"]').trigger('click')
     expect(wrapper.emitted('toggle')).toHaveLength(1)
   })
-  it('refreshes after manual changes and keeps the dialog controls labelled', async () => {
+  it('refreshes after manual changes and keeps an accessible narrow-screen dialog', async () => {
     render({ accountId: 7, refreshKey: 0 })
     await flushPromises()
     await wrapper.setProps({ refreshKey: 1 })
@@ -148,6 +148,7 @@ describe('unified scheduling tasks with one-shot compatibility', () => {
     expect(api.list).toHaveBeenCalledTimes(2)
     await openOnce()
     expect(wrapper.get('[data-test="timer-manage"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-test="timer-form"]').classes()).toContain('max-w-full')
     expect(wrapper.get('[data-test="timer-zone"]').attributes('aria-label')).toBeTruthy()
   })
   it('requests account reconciliation after a persisted one-shot execution changes the switch', async () => {
@@ -159,47 +160,4 @@ describe('unified scheduling tasks with one-shot compatibility', () => {
     await flushPromises()
     expect(wrapper.emitted('executed')).toHaveLength(1)
   })
-  it('keeps errors inside the dialog and restores the trigger after saving', async () => {
-    wrapper = mount(SchedulableTimerControl, { attachTo: document.body, global: { stubs: { teleport: true } }, props: { accountId: 7 } })
-    await flushPromises()
-    const trigger = wrapper.get('[data-test="timer-manage"]')
-    await trigger.trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-test="timer-plan-type"]').setValue('once')
-    api.preview.mockRejectedValueOnce({ response: { data: { reason: 'TIMER_timezone' } } })
-    await wrapper.get('[data-test="timer-preview"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[role="dialog"] [role="alert"]').text()).toContain('timer.errors.timezone')
-    await wrapper.get('[data-test="timer-preview"]').trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-test="timer-save"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(document.activeElement).toBe(trigger.element)
-  })
-
-  it('restores focus when closed during a background refresh', async () => {
-    vi.useFakeTimers()
-    try {
-      wrapper = mount(SchedulableTimerControl, { attachTo: document.body, global: { stubs: { teleport: true } }, props: { accountId: 7 } })
-      await flushPromises()
-      const trigger = wrapper.get('[data-test="timer-manage"]')
-      await trigger.trigger('click')
-      await flushPromises()
-      let finish!: (value: ReturnType<typeof snapshot>) => void
-      api.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-      await vi.advanceTimersByTimeAsync(30000)
-      expect(trigger.attributes('aria-disabled')).toBe('true')
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-      await flushPromises()
-      expect(document.activeElement).toBe(trigger.element)
-      const calls = api.list.mock.calls.length
-      await trigger.trigger('click')
-      expect(api.list).toHaveBeenCalledTimes(calls)
-      finish(snapshot())
-      await flushPromises()
-    } finally { vi.useRealTimers() }
-  })
-
-
 })

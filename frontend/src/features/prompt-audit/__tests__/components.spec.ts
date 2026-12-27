@@ -15,7 +15,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 const DialogStub = defineComponent({ props: ['show', 'title'], emits: ['close'], template: '<div v-if="show" data-test="dialog"><slot /><slot name="footer" /></div>' })
-const InfiniteListSentinelStub = defineComponent({ props: ['hasMore', 'loading', 'error'], emits: ['load-more', 'retry'], template: '<div data-test="infinite-list" />' })
+const PaginationStub = defineComponent({ props: ['total', 'page', 'pageSize'], emits: ['update:page', 'update:pageSize'], template: '<div data-test="pagination" />' })
 
 const endpoint = (): PromptAuditEndpointDraft => ({
   id: 'guard-1', name: 'Guard One', protocol: 'openai_compatible', base_url: 'http://127.0.0.1:8000',
@@ -90,26 +90,19 @@ describe('Prompt Audit components', () => {
       snapshot: { request_id: 'req-1', user_id: 1, username: 'alice', user_email: 'alice@example.test', api_key_id: 2, api_key_name: 'alice-key', group_id: 3, group_name: 'Alpha', provider: 'openai', endpoint: '/v1/chat/completions', protocol: 'openai_chat', model: 'gpt-test', prompt_hash: 'a'.repeat(64), redacted_preview: 'redacted preview', full_prompt: 'full prompt text', prompt_length: 10, message_count: 1, stage: 'http' },
     }
     const wrapper = mount(EventWorkspace, {
-      props: { events: [event], hasMore: false, filters: emptyEventFilters(), selectedIds: [], loading: false, error: '' },
-      global: { stubs: { InfiniteListSentinel: InfiniteListSentinelStub, MoreActions: { template: '<div><slot /></div>' }, CopyableText: { props: ['value'], template: '<span>{{ value }}</span>' } } },
+      props: { events: [event], total: 1, page: 1, pageSize: 20, filters: emptyEventFilters(), selectedIds: [], loading: false, error: '' },
+      global: { stubs: { Pagination: PaginationStub } },
     })
     expect(wrapper.text()).toContain('alice')
     expect(wrapper.text()).toContain('alice@example.test')
+    expect(wrapper.text()).toContain('alice-key')
     expect(wrapper.text()).toContain('admin.promptAudit.decisions.critical · admin.promptAudit.riskLevels.critical')
     expect(wrapper.text()).toContain('admin.promptAudit.scanners.pii')
     expect(wrapper.get('[data-test="filter-delete"]').attributes()).not.toHaveProperty('disabled')
     await wrapper.get('[data-test="filter-delete"]').trigger('click')
     expect(wrapper.emitted('preview-delete')).toHaveLength(1)
-    await wrapper.get('[aria-label="admin.promptAudit.events.selectEvent"]').trigger('click')
+    await wrapper.get('[aria-label="admin.promptAudit.events.selectEvent"]').setValue(true)
     expect(wrapper.emitted('selection')?.at(-1)?.[0]).toEqual([1])
-    expect(wrapper.text()).not.toContain('redacted preview')
-    await wrapper.get('[data-test="toggle-details"]').trigger('click')
-    expect(wrapper.text()).toContain('redacted preview')
-    expect(wrapper.text()).toContain('alice-key')
-    const action = wrapper.get('[aria-label="common.view"]')
-    await action.trigger('click')
-    expect(wrapper.emitted('view')?.at(-1)?.[0]).toBe(1)
-    expect(wrapper.text()).toContain('redacted preview')
   })
 
   it('resolves delete range presets to an epoch start and a cutoff end', () => {
@@ -236,12 +229,17 @@ describe('Prompt Audit components', () => {
       props: { show: true, event, loading: false },
       global: { stubs: { BaseDialog: DialogStub } },
     })
+    const panel = wrapper.get('[data-test="event-detail-tab-panel"]')
+    expect(panel.classes()).toContain('h-[min(62vh,36rem)]')
+    expect(panel.classes()).toContain('overflow-y-auto')
 
     const riskTab = wrapper.findAll('[role="tab"]').find((tab) => tab.text().includes('admin.promptAudit.events.tabs.risks'))
     expect(riskTab).toBeTruthy()
     await riskTab!.trigger('click')
+    expect(wrapper.get('[data-test="event-detail-tab-panel"]').classes()).toContain('h-[min(62vh,36rem)]')
     expect(wrapper.get('[data-test="risk-prompt-preview"]').text()).toContain('complete unmasked prompt body')
     expect(wrapper.get('[data-test="risk-prompt-preview"]').text()).not.toContain('redacted prompt body')
+    expect(wrapper.get('[data-test="risk-prompt-full"]').classes()).toContain('overflow-auto')
     expect(wrapper.get('[data-test="risk-guard-return"]').text()).toContain('"decision": "admin.promptAudit.decisions.critical"')
     expect(wrapper.get('[data-test="risk-guard-return"]').text()).toContain('admin.promptAudit.scanners.sexual_content_or_sexual_acts')
     expect(wrapper.get('[data-test="risk-issue"]').text()).toContain('admin.promptAudit.scanners.sexual_content_or_sexual_acts')

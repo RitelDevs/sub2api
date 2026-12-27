@@ -65,7 +65,6 @@ vi.mock('vue-i18n', async () => {
 
 // Render the scheduler-score cell slot for every row so the fallback logic is observable.
 const DataTableStub = {
-  name: 'DataTable',
   props: ['columns', 'data'],
   template: `
     <div data-test="data-table">
@@ -80,23 +79,16 @@ function mountView() {
   return mount(AccountsView, {
     global: {
       stubs: {
-        OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+        AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: {
-          template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
+          template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
         DataTable: DataTableStub,
-        ColumnSettings: {
-          name: 'ColumnSettings',
-          props: ['columns', 'hiddenColumns', 'requiredColumns'],
-          emits: ['toggle', 'reorder', 'reset'],
-          template: '<div />'
-        },
         HelpTooltip: true,
         Pagination: true,
         ConfirmDialog: true,
         AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
-        AccountTableFilters: { template: '<div><slot /></div>' },
+        AccountTableFilters: { template: '<div></div>' },
         AccountBulkActionsBar: true,
         AccountActionMenu: true,
         ImportDataModal: true,
@@ -207,7 +199,7 @@ describe('admin AccountsView scheduler score column', () => {
     await flushPromises()
 
     expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({
-      lite: '1', include_scheduler_score: '1'
+      include_scheduler_score: '0'
     }))
 
     const ungroupedCell = wrapper.find('[data-test="scheduler-score-1"]')
@@ -227,33 +219,28 @@ describe('admin AccountsView scheduler score column', () => {
     expect(groupedCell.text()).toContain('2')
   })
 
-  it('keeps scheduler data available in details through main-row changes and reset', async () => {
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({ version: 2, order: [], primary: { scheduler_score: false } }))
-    const wrapper = mountView()
+  it('keeps scheduler score hidden for old saved column settings until the admin opts in again', async () => {
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats']))
+
+    mountView()
     await flushPromises()
-    expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({ include_scheduler_score: '1' }))
-    const settings = wrapper.findComponent({ name: 'ColumnSettings' })
-    const scoreColumn = () => wrapper.findComponent({ name: 'DataTable' }).props('columns').find((column: { key: string }) => column.key === 'scheduler_score')
-    expect(scoreColumn().primary).toBe(false)
-    settings.vm.$emit('reset')
-    await flushPromises()
-    expect(listAccounts).toHaveBeenLastCalledWith(1, 20,
-      expect.objectContaining({ include_scheduler_score: '1' }), expect.anything())
-    settings.vm.$emit('toggle', 'scheduler_score')
-    await flushPromises()
-    expect(scoreColumn().primary).toBe(true)
-    expect(listAccounts).toHaveBeenLastCalledWith(1, 20,
-      expect.objectContaining({ include_scheduler_score: '1' }), expect.anything())
+
+    expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({
+      include_scheduler_score: '0'
+    }))
+    expect(JSON.parse(localStorage.getItem('account-hidden-columns') || '[]')).toContain('scheduler_score')
   })
 
-  it('fetches stats for unchecked detail columns before the user expands or promotes them', async () => {
-    localStorage.setItem('table-columns:accounts:v1', JSON.stringify({ version: 2, order: [], primary: { usage: false, today_stats: false, today_summary: false } }))
-    const wrapper = mountView()
+  it('requests scheduler scores when the migrated column settings explicitly show the column', async () => {
+    localStorage.setItem('account-hidden-columns', JSON.stringify(['today_stats']))
+    localStorage.setItem('account-hidden-columns-version', 'scheduler-score-hidden-by-default')
+
+    mountView()
     await flushPromises()
-    expect(getBatchTodayStats).toHaveBeenCalled()
-    wrapper.findComponent({ name: 'ColumnSettings' }).vm.$emit('reset')
-    await flushPromises()
-    expect(getBatchTodayStats).toHaveBeenCalled()
+
+    expect(listAccounts.mock.calls[0]?.[2]).toEqual(expect.objectContaining({
+      include_scheduler_score: '1'
+    }))
   })
 
   it('still shows a dash when no scheduler score is available', async () => {

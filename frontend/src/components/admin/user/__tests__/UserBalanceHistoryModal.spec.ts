@@ -29,29 +29,6 @@ async function openDialog() {
 }
 
 describe('UserBalanceHistoryModal request ordering', () => {
-  it.each([
-    ['signup gifts', -1, 'AFF-SIGNUP-1', 'affiliate_signup_bonus', 'admin.users.typeAffiliateSignupBonus'],
-    ['inviter first-recharge gifts', -2, 'AFF-FIRST-2', 'affiliate_first_recharge_bonus', 'admin.users.typeAffiliateFirstRechargeBonus'],
-  ])('shows %s as balance and supports the dedicated filter', async (_kind, id, code, type, label) => {
-    mocks.getUserBalanceHistory.mockResolvedValue({
-      items: [{ id, code, type, value: 5, notes: '' }],
-      total: 1,
-      total_recharged: 0
-    })
-    const wrapper = await openDialog()
-    await flushPromises()
-
-    expect(wrapper.text()).toContain(label)
-    expect(wrapper.text()).toContain('+$5.00')
-    const select = wrapper.findComponent({ name: 'Select' })
-    expect(select.props('options')).toEqual(expect.arrayContaining([{ value: type, label }]))
-    select.vm.$emit('update:modelValue', type)
-    await flushPromises()
-    select.vm.$emit('change', type)
-    await flushPromises()
-    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, type, { signal: expect.any(AbortSignal) })
-  })
-
   it('keeps the new user history when an old response finishes later', async () => {
     const old = deferred()
     mocks.getUserBalanceHistory.mockReturnValueOnce(old.promise).mockResolvedValueOnce(result(20))
@@ -102,19 +79,6 @@ describe('UserBalanceHistoryModal request ordering', () => {
     expect(console.error).toHaveBeenCalledWith('Failed to load balance history:', error)
     expect(wrapper.find('svg.animate-spin').exists()).toBe(false)
   })
-  it('appends money history without replacing previous records or changing the recharge summary', async () => {
-    mocks.getUserBalanceHistory.mockResolvedValueOnce({ ...result(1), total: 2, total_recharged: 500 })
-    const wrapper = await openDialog()
-    await flushPromises()
-    mocks.getUserBalanceHistory.mockResolvedValueOnce({ ...result(2), total: 2, total_recharged: 500 })
-    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
-    await flushPromises()
-    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 2, 15, undefined, { signal: expect.any(AbortSignal) })
-    expect(wrapper.text()).toContain('History 1')
-    expect(wrapper.text()).toContain('History 2')
-    expect(wrapper.text()).toContain('$500.00')
-    expect(wrapper.getComponent({ name: 'InfiniteListSentinel' }).props('hasMore')).toBe(false)
-  })
 })
 
 describe('VIP auto credit reconciliation', () => {
@@ -144,6 +108,6 @@ describe('VIP auto credit reconciliation', () => {
     await wrapper.vm.$nextTick()
     select.vm.$emit('change', 'auto_credit')
     await flushPromises()
-    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, 'auto_credit', { signal: expect.any(AbortSignal) })
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, 'auto_credit')
   })
 })

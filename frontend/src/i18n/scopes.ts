@@ -1,7 +1,7 @@
 // Adapted from kiss-kedaya/sub2api 672e62f2af972cd9aba3d645be4dd0aa8f72f729.
 // This SPA has no Nuxt runtime or subsite scopes.
-export type LocaleScope = 'core' | 'personal' | 'console' | 'admin' | 'supplier'
-type LocaleCode = 'en' | 'zh' | 'zh-Hant-HK'
+export type LocaleScope = 'core' | 'console' | 'admin' | 'supplier'
+type LocaleCode = 'en' | 'zh'
 
 const PUBLIC_CORE_PATHS = new Set([
   '/', '/home', '/login', '/register', '/forgot-password', '/reset-password',
@@ -10,15 +10,10 @@ const PUBLIC_CORE_PATHS = new Set([
   '/terms', '/privacy'
 ])
 
-const PERSONAL_PATHS = new Set(['/dashboard', '/keys', '/usage'])
-
 export function resolveRouteLocaleScopes(path: string, authenticated: boolean, administrator: boolean): LocaleScope[] {
-  if (/^\/supplier(?:\/|$)/i.test(path)) return ['core', 'supplier']
-  // The management navigation and feature search also use the supplier title on other pages.
-  if ((authenticated && administrator) || /^\/admin\/suppliers(?:\/|$)/i.test(path)) {
-    return ['core', 'console', 'admin', 'supplier']
-  }
-  if (PERSONAL_PATHS.has(path)) return ['core', 'personal']
+  if (path.startsWith('/supplier')) return ['core', 'supplier']
+  if (path.startsWith('/admin/suppliers')) return ['core', 'admin', 'supplier']
+  if (authenticated && administrator) return ['core', 'console', 'admin']
   // Unknown/new routes default to the console catalogue, preserving future pages.
   if (authenticated || !PUBLIC_CORE_PATHS.has(path)) return ['core', 'console']
   return ['core']
@@ -29,8 +24,7 @@ export function createLocaleScopeLoader(load: (locale: LocaleCode, scope: Locale
     loadedScopes: new Map<LocaleCode, Set<LocaleScope>>(),
     inflight: new Map<string, Promise<void>>()
   }
-  let active = new Set<LocaleScope>(['core'])
-  let pending: Set<LocaleScope> | undefined
+  const active = new Set<LocaleScope>(['core'])
 
   // Port of loadSingleScope from the source commit. The callback replaces
   // Nuxt's request-local composer and module table; caching/retry stays intact.
@@ -64,36 +58,19 @@ export function createLocaleScopeLoader(load: (locale: LocaleCode, scope: Locale
     }
   }
 
-  function switchingScopes() {
-    return pending ? new Set([...active, ...pending]) : active
-  }
-
   async function ensureActive(locale: LocaleCode): Promise<void> {
-    // A locale change can overlap the next route's navigation guard.
+    // A navigation may add a scope while another language is loading. Do not
+    // activate that language until the newly mounted page's messages are ready.
     do {
-      await Promise.all([...switchingScopes()].map(scope => loadSingleScope(locale, scope)))
-    } while ([...switchingScopes()].some(scope => !state.loadedScopes.get(locale)?.has(scope)))
-  }
-
-  function finishNavigation(success: boolean) {
-    if (success && pending) active = pending
-    pending = undefined
+      await Promise.all([...active].map(scope => loadSingleScope(locale, scope)))
+    } while ([...active].some(scope => !state.loadedScopes.get(locale)?.has(scope)))
   }
 
   return {
     ensureActive,
-    finishNavigation,
-    async ensure(locale: LocaleCode, scopes: LocaleScope[], activate: 'loaded' | 'navigation' = 'loaded') {
-      const required = new Set<LocaleScope>(['core', ...scopes])
-      pending = required
-      try {
-        await Promise.all([...required].map(scope => loadSingleScope(locale, scope)))
-      } catch (error) {
-        if (pending === required) finishNavigation(false)
-        throw error
-      }
-      // Route components can still fail or be cancelled after their translations load.
-      if (pending === required && activate === 'loaded') finishNavigation(true)
+    async ensure(locale: LocaleCode, scopes: LocaleScope[]) {
+      scopes.forEach(scope => active.add(scope))
+      await ensureActive(locale)
     }
   }
 }

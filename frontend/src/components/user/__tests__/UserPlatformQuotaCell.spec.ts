@@ -28,11 +28,15 @@ describe('UserPlatformQuotaCell', () => {
     expect(w.html()).not.toContain('admin.users.platformQuota.cellNotConfigured')
   })
 
-  it.each([
-    ['空数组', []],
-    ['平台有记录但全部 limit 为 null', [item({ platform: 'openai', daily_usage_usd: 5 })]],
-  ])('%s时视为未配置', (_name, quotas) => {
-    const w = mount(UserPlatformQuotaCell, { props: { quotas } })
+  it('空数组渲染「未配置」', () => {
+    const w = mount(UserPlatformQuotaCell, { props: { quotas: [] } })
+    expect(w.html()).toContain('admin.users.platformQuota.cellNotConfigured')
+  })
+
+  it('平台有记录但全部 limit 为 null 时视为未配置', () => {
+    const w = mount(UserPlatformQuotaCell, {
+      props: { quotas: [item({ platform: 'openai', daily_usage_usd: 5 })] },
+    })
     expect(w.html()).toContain('admin.users.platformQuota.cellNotConfigured')
   })
 

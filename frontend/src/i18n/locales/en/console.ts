@@ -1,39 +1,39 @@
-import personal from './personal'
-import overview from './admin/overview'
-import resources from './admin/resources'
-import batchImage from './batchImage'
+import fundsLedger from './fundsLedger'
+import userRecharges from './userRecharges'
 import publicTransit from './publicTransit'
+import subsiteAdmin from './subsiteAdmin'
 import companySites from './companySites'
-import connections from './connections'
-import consoleInline from './consoleInline'
-import dashboard from './dashboard'
-import errorInsights from './errorInsights'
-import ipAudit from './ipAudit'
-import lottery from './lottery'
-import mcp from './mcp'
-import securityRecords from './securityRecords'
-import supportTickets from './supportTickets'
 import teams from './teams'
-import videoTasks from './videoTasks'
 import loadBalancer from './loadBalancer'
+import videoTasks from './videoTasks'
 import connectHub from './connectHub'
 import billing from './billing'
+import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
 import upstreamPools from './upstreamPools'
 import matureProviders from './matureProviders'
 import autoCredit from './autoCredit'
 import accountPerformance from './accountPerformance'
+import apiKeyModelPolicy from './apiKeyModelPolicy'
+import lottery from './lottery'
 import accountTestTiming from './accountTestTiming'
 import openaiAuth from './openaiAuth'
 import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
 import priceCatalog from './priceCatalog'
 import mediaGeneration from './mediaGeneration'
+import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
 import channelOps from './channelOps'
+import ipAudit from './ipAudit'
+import usageApi from './usageApi'
+import connections from './connections'
+import securityRecords from './securityRecords'
 import siwc from './siwc'
+import priorityScheduling from './priorityScheduling'
 import qualityOps from './qualityOps'
+import controlledExperiments from './controlledExperiments'
 import accountOps from './accountOps'
 import aiOps from './aiOps'
 import aiOpsFoundation from './aiOpsFoundation'
@@ -43,55 +43,64 @@ import pelicanTests from './pelicanTests'
 import modelTrace from './modelTrace'
 import tokenGuardV2 from './tokenGuardV2'
 import adminAccessKeys from './adminAccessKeys'
-import gelv from './gelv'
-import paymentRetail from './paymentRetail'
-import squarespaceProvider from './squarespaceProvider'
+import mcp from './mcp'
 import landing from './landing'
 import common from './common'
+import dashboard from './dashboard'
 import channelMonitorV2 from './channelMonitorV2'
 import channelMonitorV3 from './channelMonitorV3'
+import supportTickets from './supportTickets'
+import batchImage from './batchImage'
+import overview from './admin/overview'
+import resources from './admin/resources'
 import channels from './admin/channels'
+const admin = { ...overview, ...resources, ...channels }
 import misc from './misc'
+
+import requestTiming from './requestTiming'
+import latencyObservability from './latencyObservability'
+
 import autoConfig from './autoConfig'
 
+import errorInsights from './errorInsights'
+
 export default {
-  ...personal,
-  ...dashboard,
-  ...supportTickets,
-  ...batchImage,
-  companySites,
-  connections,
-  consoleInline,
-  errorInsights,
-  ipAudit,
-  lottery,
-  mcp,
-  securityRecords,
-  teams,
-  videoTasks,
+ subsiteAdmin,companySites,
+ teams,
   loadBalancer,
+  videoTasks,
   connectHub,
   billing,
-  gelv,
-  paymentRetail,
-  squarespaceProvider,
+  errorInsights,
+  imageUsage,
   coupon,
   ...qqbot,
   upstreamPools,
   matureProviders,
+  apiKeyModelPolicy,
   autoCredit,
-  accountPerformance,
+ accountPerformance,
+	lottery,
   accountTestTiming,
   openaiAuth,
   upstreamEntities,
+  usageApi,
+  ipAudit,
+  connections,
+  securityRecords,
   siwc,
   autoConfig,
+  priorityScheduling,
   qualityOps,
   channelOps,
   upstreamOps,
   channelConfig,
   priceCatalog,
   mediaGeneration,
+  profitOps,
+  userRecharges,
+  fundsLedger,
+  controlledExperiments,
   usageDiscount: {
     enable: "Enable discounts",
     stop: "Disable discounts",
@@ -116,7 +125,16 @@ export default {
     draftSaved: "Global draft saved.",
     draftFailed: "Save failed. Your changes are still here. Try again later.",
     reloadDraft: "Reload draft",
-    ...personal.usageDiscount,
+    distribution: "Yesterday’s spending distribution",
+    topBand: "Around the top {percent}%",
+    lowSpend: "Lower spend",
+    highSpend: "Higher spend",
+    chartLegend: "Bars: payer distribution · Highlight: your band · Line & dots: indicative benefit levels",
+    chartAlt: "Your band is {bin} of {total}, from lower to higher spend.",
+    viewYesterday: "View yesterday's ranking",
+    rankSummary: 'Group #{group} · My rank yesterday: #{rank}',
+    siteRankSummary: 'My site-wide rank yesterday: #{rank}',
+    rateHint: 'See your group-specific rates on the API Keys page.',
     privateNote: "The simulated view shows only personal rank and the anonymous distribution.",
     privateTitle: 'Simulated user view', view: 'Preview as viewer',
     title: "Usage discounts",
@@ -203,10 +221,12 @@ export default {
   pelicanTests,
   modelTrace,
   tokenGuardV2,
+  requestTiming,
+  latencyObservability,
   adminAccessKeys,
+  mcp,
   apps: {
-    ...personal.apps,
-    grantCount: 'Authorized users', emptyGrants: 'No authorized apps yet',
+    adminDescription: 'Manage OAuth apps and user grants, and review requests and costs for each app.',
     accountChanged: 'Your account changed. Reopen the app.',
     group_unavailable: 'Group unavailable. Check your access or subscription.',
     model_unavailable: 'Default model unavailable. Contact your administrator.',
@@ -223,8 +243,8 @@ export default {
     requestError: 'The app request failed. Check your connection and try again.',
     app_disabled: 'This app is disabled.',
     invalid_scope: 'Requested permissions do not match the app configuration.',
-    title: 'OAuth apps', authorize: 'Authorize', open: 'Open in a new window',
-    error: 'Check the app configuration or restart authorization.', cost: 'This app will use a dedicated key. Model calls will be billed to your account.',
+    title: 'OAuth apps', grants: 'Authorized apps', authorize: 'Authorize', managed: 'App managed', open: 'Open in a new window',
+    error: 'Check the app configuration or restart authorization.', cost: 'This creates or reuses a dedicated key. Model calls will be billed to:',
     wallet: 'Wallet', subscription: 'Subscription', quota: 'Spending cap (USD)', unlimited: 'Unlimited', revoke: 'Revoke access',
     create: 'Create app', rotate: 'Rotate secret', once: 'This client secret is shown only once. Store it on the app server.', empty: 'No entries yet',
     confirm: 'Confirm this action?', change: 'Changes beyond the name, description, icon or default model require reauthorization.', calls: 'Requests', spend: 'Spend (USD)', last: 'Last used', user: 'User',
@@ -264,8 +284,11 @@ export default {
   },
   ...landing, ...publicTransit,
   ...common,
+  ...dashboard,
   ...channelMonitorV2,
   ...channelMonitorV3,
-  admin: { ...overview, ...resources, ...channels },
+  ...supportTickets,
+  ...batchImage,
+  admin,
   ...misc,
 }

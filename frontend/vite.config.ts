@@ -2,31 +2,49 @@ import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
 import { resolve } from 'path'
-import { readFileSync } from 'node:fs'
+import { settingsFields } from './vite.settingsFields'
 
-import { browserModulePath, resolveConsoleOrigin, validateAccountOrigin } from './src/utils/accountOrigin'
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character] || character)
+}
 
-import { injectBranding } from './build/firstPaintBranding'
-import { adminSettingsSearch } from './vite.adminSettingsSearch'
-
-/** 字体、颜色和形状先于应用样式到达，首屏不会先闪一次系统字体。
- * 中文字体按字分片，浏览器只下载用到的部分。 */
-function brandStylesheet(): Plugin {
-  const entry = '/ritel-brand.css'
-  return {
-    name: 'ritel-brand',
-    resolveId(id) {
-      if (id.split('?', 1)[0] === entry) return id
-    },
-    load(id) {
-      if (id.split('?', 1)[0] !== entry) return
-      return ['fonts.css', 'shapes.css', 'tokens.css'].map((name) => {
-        const file = resolve(__dirname, 'src/brand', name)
-        this.addWatchFile(file)
-        return readFileSync(file, 'utf8')
-      }).join('\n')
-    },
+function isSafeImageUrl(value: string): boolean {
+  const trimmed = value.trim()
+  if ((trimmed.startsWith('/') && !trimmed.startsWith('//')) || /^data:image\//i.test(trimmed)) {
+    return true
   }
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function injectBranding(html: string, config: { site_name?: string; site_logo?: string }): string {
+  let brandedHtml = html
+  const siteName = config.site_name?.trim()
+  if (siteName) {
+    brandedHtml = brandedHtml.replace(
+      /<title>[^<]*<\/title>/i,
+      `<title>${escapeHtml(siteName)} - AI API Gateway</title>`,
+    )
+  }
+
+  const siteLogo = config.site_logo?.trim()
+  if (siteLogo && isSafeImageUrl(siteLogo)) {
+    brandedHtml = brandedHtml.replace(
+      /<link\s+rel=["']icon["'][^>]*>/i,
+      `<link rel="icon" href="${escapeHtml(siteLogo)}" />`,
+    )
+  }
+  return brandedHtml
 }
 
 /**
@@ -63,52 +81,15 @@ function injectPublicSettings(backendUrl: string): Plugin {
 export default defineConfig(({ mode }) => {
   // 加载环境变量
   const env = loadEnv(mode, process.cwd(), '')
-  const accountOrigin = validateAccountOrigin(env.VITE_RITEL_ACCOUNT_ORIGIN)
   const backendUrl = env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080'
   const devPort = Number(env.VITE_DEV_PORT || 3000)
 
   return {
     plugins: [
-      adminSettingsSearch(),
+      settingsFields(),
       vue(),
-      accountOrigin && {
-        name: 'ritel-account-module',
-        apply: 'build',
-        transformIndexHtml() {
-          // One static import graph lets WebKit share the no-store dependencies.
-          // Only centralAccount starts a session and handles retries.
-          const origin = resolveConsoleOrigin(env.VITE_RITEL_CONSOLE_ORIGIN)
-          const imports = [browserModulePath, '/auth/oidc-browser.mjs', '/auth/activity-browser.mjs']
-            .map(path => `import ${JSON.stringify(path)}`).join('; ')
-          return [{
-            tag: 'script',
-            attrs: { nonce: '__CSP_NONCE_VALUE__' },
-            children: `if (location.origin === ${JSON.stringify(origin)}) {
-              const script = document.createElement('script')
-              script.type = 'module'
-              script.nonce = document.currentScript.nonce
-              script.textContent = ${JSON.stringify(imports)}
-              document.head.append(script)
-            }`,
-            injectTo: 'head-prepend',
-          }]
-        },
-      },
-      {
-        // Keep Vite 5's generated dependency lists and replace only its runtime
-        // cache, which treats pending and rejected downloads as already loaded.
-        name: 'ritel-resumable-preload',
-        apply: 'build',
-        enforce: 'pre',
-        resolveId(id) {
-          if (id === '\0vite/preload-helper.js') return resolve(__dirname, 'src/utils/preload.ts')
-        },
-      },
-      brandStylesheet(),
-      env.VITE_DISABLE_CHECKER !== '1' && checker({
-        vueTsc: true,
-        // build and verify:release run vue-tsc before bundling; keep live dev checks.
-        enableBuild: false
+      checker({
+        vueTsc: true
       }),
       injectPublicSettings(backendUrl)
     ],
@@ -125,7 +106,7 @@ export default defineConfig(({ mode }) => {
     __INTLIFY_JIT_COMPILATION__: true
   },
   build: {
-    outDir: accountOrigin ? 'dist' : '../backend/internal/web/dist',
+    outDir: '../backend/internal/web/dist',
     emptyOutDir: true,
     rollupOptions: {
       output: {
@@ -134,8 +115,6 @@ export default defineConfig(({ mode }) => {
          * 分离第三方库并按功能合并应用代码，避免循环依赖
          */
         manualChunks(id: string) {
-          // Keep the CommonJS interop used by FileSaver out of the QR encoder.
-          if (id === '\0commonjsHelpers.js') return 'vendor-vue'
           if (id.includes('node_modules')) {
             // Vue 核心库
             if (
@@ -148,7 +127,9 @@ export default defineConfig(({ mode }) => {
             }
 
             // UI 工具库（较大，单独分离）
-            if (id.includes('/xlsx/')) return 'vendor-xlsx'
+            if (id.includes('/xlsx/')) {
+              return 'vendor-xlsx'
+            }
             if (id.includes('/@vueuse/')) {
               return 'vendor-ui'
             }
@@ -173,10 +154,6 @@ export default defineConfig(({ mode }) => {
               return 'vendor-airwallex'
             }
 
-            // Only result tables / sortable lists and QR-code screens use these packages.
-            if (id.includes('/vue-draggable-plus/')) return 'vendor-draggable'
-            if (id.includes('/qrcode/') || id.includes('/dijkstrajs/')) return 'vendor-qrcode'
-
             // Leave route-only dependencies with their importing routes. A catch-all
             // vendor chunk would preload QR/export/editor code on public pages.
             return undefined
@@ -191,9 +168,7 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       port: devPort,
-      hmr: process.env.VITE_DISABLE_CHECKER === '1' ? { overlay: false } : undefined,
       proxy: {
-        ...(accountOrigin ? { '/auth': { target: backendUrl, changeOrigin: true } } : {}),
         '/api': {
           target: backendUrl,
           changeOrigin: true
@@ -202,7 +177,7 @@ export default defineConfig(({ mode }) => {
           target: backendUrl,
           changeOrigin: true
         },
-        '/setup/': {
+        '/setup': {
           target: backendUrl,
           changeOrigin: true
         }

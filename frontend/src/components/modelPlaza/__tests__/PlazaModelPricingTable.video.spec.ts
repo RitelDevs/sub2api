@@ -51,18 +51,6 @@ describe.each([
     })
   }
 
-  it('keeps independent media outside the group discount in the caption and rate labels', async () => {
-    const video = mediaModel('video')
-    const wrapper = render(video, { userRateMultiplier: 0.25, videoRateIndependent: true, videoRateMultiplier: 2 })
-    const labels = language.locale === 'zh' ? zh.modelPlaza : en.modelPlaza
-    expect(wrapper.get('caption').text()).toContain(labels.catalog.sitePrice)
-    expect(wrapper.get('thead th:last-child').text()).toBe(labels.filters.rateLabel)
-    expect(wrapper.get('tbody tr td:last-child').attributes('data-label')).toBe(labels.filters.rateLabel)
-    await wrapper.setProps({ models: [video, mediaModel('per_request')] })
-    expect(wrapper.get('caption').text()).toContain(labels.catalog.sitePrice)
-    expect(wrapper.findAll('tbody .pricing-main-row td:last-child').map(cell => cell.text())).toEqual(['2x', '0.5x0.25x'])
-  })
-
   it.each([
     { name: 'base price', tiers: false, props: {}, prices: ['$0.27'], rate: '0.5x' },
     { name: 'user discount', tiers: false, props: { userRateMultiplier: 0.25 }, prices: ['$0.135'], rate: '0.25x' },
@@ -75,7 +63,7 @@ describe.each([
       imageRateMultiplier: 9,
       ...props
     })
-    const cells = wrapper.findAll('tbody .pricing-main-row td')
+    const cells = wrapper.findAll('tbody td')
     expect(cells[0].text()).toContain(language.label)
     expect(cells[0].text()).not.toContain(language.requestLabel)
     expect(cells[1].attributes('colspan')).toBe('3')
@@ -94,7 +82,7 @@ describe.each([
       expect(cells[1].text()).toContain(prices[0])
     }
     expect(cells.at(-1)!.text()).toContain(rate)
-    expect(wrapper.findAll('[data-reference-field]').map(cell => cell.text())).toEqual(['-', '-', '-'])
+    expect(cells.slice(2, 5).map(cell => cell.text())).toEqual(['-', '-', '-'])
     expect(wrapper.text()).not.toContain('modelPlaza.table.')
   })
 
@@ -109,7 +97,7 @@ describe.each([
   })
 
   it.each(['image', 'per_request'] as const)('preserves %s labels, units and prices', (mode) => {
-    const cells = render(mediaModel(mode)).findAll('tbody .pricing-main-row td')
+    const cells = render(mediaModel(mode)).findAll('tbody td')
     expect(cells[0].text()).toContain(mode === 'image' ? language.imageLabel : language.requestLabel)
     expect(cells[1].text()).toContain(mode === 'image' ? language.imageSuffix : language.requestSuffix)
     expect(cells[1].text()).toContain('$0.27')
@@ -124,15 +112,15 @@ describe.each([
       cache_write_price: 4e-6, cache_read_price: 1e-6, per_request_price: null
     }
     const wrapper = render(model, { userRateMultiplier: 0.25 })
-    const cells = wrapper.findAll('tbody .pricing-main-row td')
-    expect(cells).toHaveLength(5)
-    expect(cells[0].text()).toContain(model.name)
+    const cells = wrapper.findAll('tbody td')
+    expect(cells).toHaveLength(8)
+    expect(cells[0].text()).toBe(model.name)
     expect(cells[1].text()).toBe('$0.50')
     expect(cells[2].text()).toBe('$2.00')
     expect(cells[3].text()).toContain('$1.00')
     expect(cells[3].text()).toContain('$0.25')
-    expect(wrapper.get('caption').text()).toContain(language.locale === 'zh' ? '/ 1M token' : '/ 1M tokens')
+    expect(wrapper.find('thead').text()).toContain(language.locale === 'zh' ? '/ 1M token' : '/ 1M tokens')
     expect(wrapper.find('tbody').text()).not.toContain(language.suffix)
-    expect(cells[4].text()).toContain('0.25x')
+    expect(cells[7].text()).toContain('0.25x')
   })
 })

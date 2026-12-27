@@ -2,8 +2,8 @@ import { mount, flushPromises, config } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@/i18n/locales/zh'
+import en from '@/i18n/locales/en'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import type { Component } from 'vue'
 import QQBotCheckinSettings from '@/components/admin/qqbot/QQBotCheckinSettings.vue'
 import QQBotGrowthSettings from '@/components/admin/qqbot/QQBotGrowthSettings.vue'
 import QQBotLotterySettings from '@/components/admin/qqbot/QQBotLotterySettings.vue'
@@ -17,20 +17,8 @@ vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { templ
 vi.mock('@/api/qqbot', () => ({ qqbotAPI: api }))
 const couponApi = vi.hoisted(() => ({ templates: vi.fn() }))
 vi.mock('@/api/coupons', () => ({ adminCouponAPI: couponApi }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
-const translation = createI18n({ legacy: false, locale: 'zh', messages: { zh } })
-async function render(component: Component) {
-  const w = mount(component, { global: { plugins: [translation] } })
-  await flushPromises()
-  return w
-}
-async function renderActivities(path = '/admin/qqbot/activities') {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/activities', component: QQBotActivitiesView }] })
-  await router.push(path)
-  const w = mount(QQBotActivitiesView, { global: { plugins: [translation, router], stubs: { RouterLink: true } } })
-  await flushPromises()
-  return { w, router }
-}
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
+function i18n(locale: 'zh' | 'en') { return createI18n({ legacy: false, locale, messages: { zh, en } }) }
 function rewardConfig(quantity = 0) { return { type: 'chances', amount: 0, quantity, prize_name: '', claim_instructions: '' } }
 function growthConfig(chances = [0, 0, 0]) {
   return { binding_chances: 0, first_usage_chances: 0, checkin_30_chances: 0, periodic_tasks: [], tasks: [
@@ -62,8 +50,10 @@ describe('QQ activity pages with real translations', () => {
     api.lotteryState.mockResolvedValue({ user_id: 7, recharge_total: 35, earned: 3, used: 1, remaining: 2, next_recharge: 5 })
   })
   afterEach(() => { try { expect(console.error).not.toHaveBeenCalled() } finally { delete config.global.stubs.RouterLink; vi.restoreAllMocks() } })
-  it('saves check-in range independently and rejects reversed endpoints', async () => {
-    const w = await render(QQBotCheckinSettings)
+  it.each(['zh', 'en'] as const)('%s saves check-in range independently and rejects reversed endpoints', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotCheckinSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect(w.text()).toContain(translation.global.t('qqbot.checkinCommand'))
     await w.get('[data-testid="min-amount"]').setValue('0.7')
     await w.get('form').trigger('submit')
@@ -86,8 +76,10 @@ describe('QQ activity pages with real translations', () => {
     expect(w.get('[role="status"]').text()).toBe(translation.global.t('common.saved'))
     w.unmount()
   })
-  it('validates, saves and reloads administrator reward probabilities', async () => {
-    const w = await render(QQBotCheckinSettings)
+  it.each(['zh', 'en'] as const)('%s validates, saves and reloads administrator reward probabilities', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotCheckinSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect((w.get('[data-testid="lower-half-percent"]').element as HTMLInputElement).value).toBe('70')
     expect((w.get('[data-testid="next-quarter-percent"]').element as HTMLInputElement).value).toBe('20')
     expect((w.get('[data-testid="upper-quarter-percent"]').element as HTMLInputElement).value).toBe('10')
@@ -104,7 +96,8 @@ describe('QQ activity pages with real translations', () => {
     await w.get('form').trigger('submit'); await flushPromises()
     expect(api.saveCheckin).toHaveBeenCalledWith(expect.objectContaining({ reward_distribution: { lower_half_bps: 6525, next_quarter_bps: 2475, upper_quarter_bps: 1000 } }))
     w.unmount()
-    const reloaded = await render(QQBotCheckinSettings)
+    const reloaded = mount(QQBotCheckinSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect((reloaded.get('[data-testid="lower-half-percent"]').element as HTMLInputElement).value).toBe('65.25')
     expect((reloaded.get('[data-testid="next-quarter-percent"]').element as HTMLInputElement).value).toBe('24.75')
     await reloaded.get('[data-testid="lower-half-percent"]').setValue('0')
@@ -114,8 +107,10 @@ describe('QQ activity pages with real translations', () => {
     expect(api.saveCheckin).toHaveBeenLastCalledWith(expect.objectContaining({ reward_distribution: { lower_half_bps: 0, next_quarter_bps: 0, upper_quarter_bps: 10000 } }))
     reloaded.unmount()
   })
-  it('validates and saves growth rewards independently', async () => {
-    const w = await render(QQBotGrowthSettings)
+  it.each(['zh', 'en'] as const)('%s validates and saves growth rewards independently', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect(w.text()).toContain(translation.global.t('qqbot.growth.commands'))
     expect(w.find('[data-testid="min-amount"]').exists()).toBe(false)
     for (const field of ['task-chances-0', 'task-chances-1', 'task-chances-2']) {
@@ -143,8 +138,9 @@ describe('QQ activity pages with real translations', () => {
     expect(w.get('[role="status"]').text()).toBe(translation.global.t('common.saved'))
     w.unmount()
   })
-  it('adds configurable milestones with stable identities and disabled defaults', async () => {
-    const w = await render(QQBotGrowthSettings)
+  it.each(['zh', 'en'] as const)('%s adds configurable milestones with stable identities and disabled defaults', async locale => {
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     expect(w.findAll('[data-testid="growth-task"]')).toHaveLength(3)
     expect(w.find('[data-testid="streak-days"]').exists()).toBe(false)
     const kinds = ['binding', 'usage_count', 'usage_days', 'model_count', 'recharge_total']
@@ -171,7 +167,9 @@ describe('QQ activity pages with real translations', () => {
     w.unmount()
   })
   it('validates task targets, limits task count, and preserves an empty list', async () => {
-    const w = await render(QQBotGrowthSettings)
+    const translation = i18n('zh')
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     for (const [kind, invalid, valid] of [
       ['usage_count', '1000001', '1000000'], ['usage_count', '1.5', '10'],
       ['usage_days', '3651', '30'], ['model_count', '0', '7'],
@@ -197,7 +195,8 @@ describe('QQ activity pages with real translations', () => {
     await w.get('form').trigger('submit'); await flushPromises()
     expect(api.saveCheckin.mock.calls.at(-1)![0].growth.tasks).toEqual([])
     w.unmount()
-    const reopened = await render(QQBotGrowthSettings)
+    const reopened = mount(QQBotGrowthSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     expect(reopened.findAll('[data-testid="growth-task"]')).toHaveLength(0)
     expect(reopened.text()).toContain(translation.global.t('qqbot.growth.empty'))
     reopened.unmount()
@@ -205,7 +204,8 @@ describe('QQ activity pages with real translations', () => {
   it('retains enabled legacy rewards when loading old configuration', async () => {
     const old = await api.checkinConfig()
     api.checkinConfig.mockResolvedValueOnce({ ...old, milestones: [{ id: 'checkin_30', name: '累计签到30天', kind: 'checkin_total', days: 30, enabled: true, reward: rewardConfig(4) }], growth: { ...growthConfig([2, 0, 0]), binding_chances: 2 } })
-    const w = await render(QQBotGrowthSettings)
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     expect((w.get('[data-testid="task-chances-0"]').element as HTMLInputElement).value).toBe('2')
     expect((w.get('[data-testid="task-enabled-0"]').element as HTMLInputElement).checked).toBe(true)
     expect((w.get('[data-testid="task-enabled-1"]').element as HTMLInputElement).checked).toBe(false)
@@ -213,8 +213,10 @@ describe('QQ activity pages with real translations', () => {
     expect(w.findAll('[data-testid="task-kind-0"] option').some(option => option.attributes('value') === 'checkin_total')).toBe(false)
     w.unmount()
   })
-  it('configures streak rewards in check-in and rejects invalid reward data', async () => {
-    const w = await render(QQBotCheckinSettings)
+  it.each(['zh', 'en'] as const)('%s configures streak rewards in check-in and rejects invalid reward data', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotCheckinSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     for (const invalid of ['', '0', '-1', '1.5', '3651']) {
       await w.get('[data-testid="streak-days"]').setValue(invalid)
       await w.get('form').trigger('submit')
@@ -244,8 +246,9 @@ describe('QQ activity pages with real translations', () => {
     expect(w.text()).not.toMatch(/qqbot\./)
     w.unmount()
   })
-  it('saves token and spending milestones with different rewards', async () => {
-    const w = await render(QQBotGrowthSettings)
+  it.each(['zh', 'en'] as const)('%s saves token and spending milestones with different rewards', async locale => {
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     await w.get('[data-testid="task-kind-1"]').setValue('usage_tokens')
     await w.get('[data-testid="task-target-1"]').setValue('1000000')
     await w.get('[data-testid="task-reward-type-1"]').setValue('balance')
@@ -264,8 +267,10 @@ describe('QQ activity pages with real translations', () => {
     expect(w.text()).not.toMatch(/qqbot\./)
     w.unmount()
   })
-  it('configures repeating thresholds and preserves independent drafts', async () => {
-    const w = await render(QQBotGrowthSettings)
+  it.each(['zh', 'en'] as const)('%s configures repeating thresholds and preserves independent drafts', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect(w.find('form form').exists()).toBe(false)
     expect(w.get('[data-testid="periodic-preset"]').findAll('option').map(option => option.attributes('value'))).toEqual(['usage_amount', 'usage_tokens', 'usage_count', 'recharge_total', 'usage_amount_days', 'usage_amount_streak', 'recharge_days', 'recharge_streak'])
     await w.get('[data-testid="add-periodic-task"]').trigger('click')
@@ -296,7 +301,8 @@ describe('QQ activity pages with real translations', () => {
     expect(w.text()).toContain(translation.global.t('qqbot.growth.periodicIdentityHelp'))
     expect(w.text()).not.toMatch(/qqbot\./)
     w.unmount()
-    const reopened = await render(QQBotGrowthSettings)
+    const reopened = mount(QQBotGrowthSettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     expect((reopened.get('[data-testid="periodic-target-0"]').element as HTMLInputElement).value).toBe('20')
     await reopened.get('[data-testid="periodic-remove-0"]').trigger('click')
     await reopened.get('[data-testid="periodic-growth-form"]').trigger('submit'); await flushPromises()
@@ -304,7 +310,8 @@ describe('QQ activity pages with real translations', () => {
     reopened.unmount()
   })
   it('validates recurring intervals and limits without saving invalid tasks', async () => {
-    const w = await render(QQBotGrowthSettings)
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     await w.get('[data-testid="add-periodic-task"]').trigger('click')
     for (const [kind, invalid, valid] of [
       ['usage_amount', '0', '10'], ['usage_amount', '10.001', '10.01'],
@@ -325,8 +332,10 @@ describe('QQ activity pages with real translations', () => {
     expect(api.saveCheckin.mock.lastCall![0].growth.periodic_tasks).toHaveLength(12)
     w.unmount()
   })
-  it('validates prize probability totals and saves the cumulative rule', async () => {
-    const w = await render(QQBotLotterySettings)
+  it.each(['zh', 'en'] as const)('%s validates prize probability totals and saves the cumulative rule', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotLotterySettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect(w.text()).toContain(translation.global.t('qqbot.lotteryCommand'))
     expect(w.text()).toContain(translation.global.t('qqbot.historicalRechargeHelp'))
     const form = w.findAll('form')[0]!
@@ -349,8 +358,10 @@ describe('QQ activity pages with real translations', () => {
     expect(w.text()).not.toContain('$35.00000000')
     expect(w.text()).toContain('User not found')
   })
-  it('configures an independent guaranteed pool and displays progress', async () => {
-    const w = await render(QQBotLotterySettings)
+  it.each(['zh', 'en'] as const)('%s configures an independent guaranteed pool and displays progress', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotLotterySettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect((w.get('[data-testid="guarantee-enabled"]').element as HTMLInputElement).checked).toBe(false)
     expect(w.find('[data-testid="guarantee-every"]').exists()).toBe(false)
     await w.get('[data-testid="guarantee-enabled"]').setValue(true)
@@ -412,15 +423,18 @@ describe('QQ activity pages with real translations', () => {
     { invite_reward: 1, invite_daily_limit: 0, expected: false }
   ])('loads the explicit invitation switch and infers legacy settings: %j', async ({ expected, ...config }) => {
     api.inviteConfig.mockResolvedValue({ ...config, min_recharge_total: 0, min_recharge_30d: 0 })
-    const w = await render(QQBotInviteSettings)
+    const w = mount(QQBotInviteSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     expect(w.get('[data-testid="invite-enabled"]').attributes('aria-checked')).toBe(String(expected))
     expect(w.text()).not.toContain(zh.qqbot.workspace.unsaved)
     w.unmount()
   })
-  it('keeps invitation rules and a disabled draft after a save failure', async () => {
+  it.each(['zh', 'en'] as const)('%s keeps invitation rules and a disabled draft after a save failure', async locale => {
+    const translation = i18n(locale)
     const rules = { coupon_template_id: 0, coupon_quantity: 0, _version: 'invite-1', enabled: true, invite_reward: 2.5, invite_daily_limit: 8, min_recharge_total: 20, min_recharge_30d: 10, recharge_window_days: 60 }
     api.inviteConfig.mockResolvedValue(rules)
-    const w = await render(QQBotInviteSettings)
+    const w = mount(QQBotInviteSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     const toggle = w.get('[data-testid="invite-enabled"]')
     expect(toggle.attributes('role')).toBe('switch')
     expect(w.text()).toContain(translation.global.t('qqbot.enableInvite'))
@@ -448,8 +462,11 @@ describe('QQ activity pages with real translations', () => {
     expect(api.saveInvite).toHaveBeenLastCalledWith(rules)
     w.unmount()
   })
-  it('preserves drafts while switching tabs and saves invitations independently', async () => {
-    const { w, router } = await renderActivities()
+  it.each(['zh', 'en'] as const)('%s preserves drafts while switching tabs and saves invitations independently', async locale => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/activities', component: QQBotActivitiesView }] })
+    await router.push('/admin/qqbot/activities')
+    const w = mount(QQBotActivitiesView, { global: { plugins: [i18n(locale), router], stubs: { RouterLink: true } } })
+    await flushPromises()
     expect(w.findAll('[role="tab"]')).toHaveLength(8)
     expect(api.checkinConfig).toHaveBeenCalledTimes(1)
     expect(api.lotteryConfig).not.toHaveBeenCalled()
@@ -491,8 +508,10 @@ describe('QQ activity pages with real translations', () => {
     expect(api.rewardCodes).toHaveBeenCalledWith('', '', 1)
     w.unmount()
   })
-  it('validates transfer limits and saves transfer settings independently', async () => {
-    const w = await render(QQBotTransferSettings)
+  it.each(['zh', 'en'] as const)('%s validates transfer limits and saves transfer settings independently', async locale => {
+    const translation = i18n(locale)
+    const w = mount(QQBotTransferSettings, { global: { plugins: [translation] } })
+    await flushPromises()
     expect(w.text()).toContain(translation.global.t('qqbot.transferCommand'))
     for (const [field, value, message] of [
       ['transfer-fee-percent', '101', 'invalidTransferFee'],
@@ -522,11 +541,13 @@ describe('QQ activity pages with real translations', () => {
     expect(w.get('[role="status"]').text()).toBe(translation.global.t('common.saved'))
     w.unmount()
   })
-  it('validates custom windows and defaults old settings to 30 days', async () => {
+  it.each(['zh', 'en'] as const)('%s validates custom windows and defaults old settings to 30 days', async locale => {
     for (const kind of ['checkin', 'invite'] as const) {
+      const translation = i18n(locale)
       const isInvite = kind === 'invite'
       const save = isInvite ? api.saveInvite : api.saveCheckin
-      const w = await render(isInvite ? QQBotInviteSettings : QQBotCheckinSettings)
+      const w = mount(isInvite ? QQBotInviteSettings : QQBotCheckinSettings, { global: { plugins: [translation] } })
+      await flushPromises()
       const input = w.get(isInvite ? '[data-testid="invite-recharge-window-days"]' : '[data-testid="recharge-window-days"]')
       expect((input.element as HTMLInputElement).value).toBe('30')
       for (const invalid of ['', '0', '-1', '1.5', '3651']) {
@@ -545,7 +566,10 @@ describe('QQ activity pages with real translations', () => {
     }
   })
   it('opens the linked tab and falls back to check-in for unknown tabs', async () => {
-    const { w, router } = await renderActivities('/admin/qqbot/activities?tab=invite')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/activities', component: QQBotActivitiesView }] })
+    await router.push('/admin/qqbot/activities?tab=invite')
+    const w = mount(QQBotActivitiesView, { global: { plugins: [i18n('zh'), router], stubs: { RouterLink: true } } })
+    await flushPromises()
     expect(w.get('#qqbot-tab-invite').attributes('aria-selected')).toBe('true')
     expect(api.checkinConfig).not.toHaveBeenCalled()
     await router.push('/admin/qqbot/activities?tab=unknown'); await flushPromises()
@@ -554,7 +578,10 @@ describe('QQ activity pages with real translations', () => {
   })
   it('opens rankings directly and preserves its independent draft across tabs', async () => {
     api.rankingConfig.mockResolvedValue({ enabled: true, rewards_enabled: false, effective_day: '', token_rewards: [{ rank: 1, reward: rewardConfig() }], amount_rewards: [] })
-    const { w } = await renderActivities('/admin/qqbot/activities?tab=rankings')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/activities', component: QQBotActivitiesView }] })
+    await router.push('/admin/qqbot/activities?tab=rankings')
+    const w = mount(QQBotActivitiesView, { global: { plugins: [i18n('zh'), router], stubs: { RouterLink: true } } })
+    await flushPromises()
     expect(w.find('#qqbot-tab-rankings').exists()).toBe(true)
     expect(w.find('[data-testid="periodic-growth-tasks"]').exists()).toBe(false)
     expect(w.find('form form').exists()).toBe(false)
@@ -570,7 +597,10 @@ describe('QQ activity pages with real translations', () => {
     w.unmount()
   })
   it('opens growth directly with accessible labels and no unsupported records link', async () => {
-    const { w } = await renderActivities('/admin/qqbot/activities?tab=growth')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/activities', component: QQBotActivitiesView }] })
+    await router.push('/admin/qqbot/activities?tab=growth')
+    const w = mount(QQBotActivitiesView, { global: { plugins: [i18n('zh'), router], stubs: { RouterLink: true } } })
+    await flushPromises()
     expect(w.get('#qqbot-tab-growth').text()).toBe('成长任务')
     expect(w.get('#qqbot-tab-growth').attributes('aria-selected')).toBe('true')
     expect(w.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe('qqbot-tab-growth')
@@ -584,7 +614,10 @@ describe('QQ activity pages with real translations', () => {
     w.unmount()
   })
   it.each(['growth', 'checkin'] as const)('preserves both drafts and saves when %s is saved first', async first => {
-    const { w } = await renderActivities()
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/activities', component: QQBotActivitiesView }] })
+    await router.push('/admin/qqbot/activities')
+    const w = mount(QQBotActivitiesView, { global: { plugins: [i18n('zh'), router], stubs: { RouterLink: true } } })
+    await flushPromises()
     await w.get('[data-testid="min-amount"]').setValue('0.3')
     await w.get('[data-testid="streak-chances"]').setValue('2')
     await w.get('[data-testid="streak-days"]').setValue('5')
@@ -619,7 +652,10 @@ describe('QQ activity pages with real translations', () => {
     w.unmount()
   })
   it('queues overlapping saves across tabs before refreshing the other settings', async () => {
-    const { w } = await renderActivities('/admin/qqbot/activities?tab=growth')
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/qqbot/activities', component: QQBotActivitiesView }] })
+    await router.push('/admin/qqbot/activities?tab=growth')
+    const w = mount(QQBotActivitiesView, { global: { plugins: [i18n('zh'), router], stubs: { RouterLink: true } } })
+    await flushPromises()
     const persist = api.saveCheckin.getMockImplementation()!
     let finishSave!: () => void
     api.saveCheckin.mockImplementationOnce(config => new Promise(resolve => {
@@ -642,12 +678,14 @@ describe('QQ activity pages with real translations', () => {
   })
   it('shows growth load errors and preserves drafts when refreshing before saving fails', async () => {
     api.checkinConfig.mockRejectedValueOnce(new Error('Load failed'))
-    const failed = await render(QQBotGrowthSettings)
+    const failed = mount(QQBotGrowthSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     expect(failed.get('[role="alert"]').text()).toBe('Load failed')
     expect(failed.find('[data-testid="one-time-growth-form"]').exists()).toBe(false)
     expect(failed.find('[data-testid="ranking-settings-form"]').exists()).toBe(false)
     failed.unmount()
-    const w = await render(QQBotGrowthSettings)
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     await w.get('[data-testid="task-chances-0"]').setValue('3')
     api.checkinConfig.mockRejectedValueOnce(new Error('Refresh failed'))
     await w.get('form').trigger('submit'); await flushPromises()
@@ -658,8 +696,21 @@ describe('QQ activity pages with real translations', () => {
     expect(w.get('[role="status"]').exists()).toBe(true)
     w.unmount()
   })
-  it('configures multiple cumulative check-in milestones and preserves them after reopening', async () => {
-    const w = await render(QQBotCheckinSettings)
+  it('keeps invitation input after a save failure and allows retrying', async () => {
+    const w = mount(QQBotInviteSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
+    await w.get('[data-testid="invite-reward"]').setValue('3')
+    api.saveInvite.mockRejectedValueOnce(new Error('Save failed'))
+    await w.get('form').trigger('submit'); await flushPromises()
+    expect(w.get('[role="alert"]').text()).toBe('Save failed')
+    expect((w.get('[data-testid="invite-reward"]').element as HTMLInputElement).value).toBe('3')
+    await w.get('form').trigger('submit'); await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.get('[role="status"]').exists()).toBe(true)
+  })
+  it.each(['zh', 'en'] as const)('%s configures multiple cumulative check-in milestones and preserves them after reopening', async locale => {
+    const w = mount(QQBotCheckinSettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     await w.get('[data-testid="milestone-preset-7"]').trigger('click')
     await w.get('[data-testid="milestone-preset-30"]').trigger('click')
     expect(w.findAll('[data-testid="checkin-milestone"]')).toHaveLength(2)
@@ -682,14 +733,16 @@ describe('QQ activity pages with real translations', () => {
     ])
     expect(new Set(saved.milestones.map((m: { id: string }) => m.id)).size).toBe(2)
     w.unmount()
-    const reopened = await render(QQBotCheckinSettings)
+    const reopened = mount(QQBotCheckinSettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     expect((reopened.get('[data-testid="milestone-days-1"]').element as HTMLInputElement).value).toBe('30')
     expect(reopened.get('[data-testid="milestone-repeat-1"]').attributes('disabled')).toBeDefined()
     expect(reopened.get('[data-testid="milestone-kind-1"]').attributes('disabled')).toBeDefined()
     reopened.unmount()
   })
   it('rejects invalid check-in milestones without losing the draft', async () => {
-    const w = await render(QQBotCheckinSettings)
+    const w = mount(QQBotCheckinSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     await w.get('[data-testid="add-checkin-milestone"]').trigger('click')
     for (const invalid of ['0', '1.5', '3651']) {
       await w.get('[data-testid="milestone-days-0"]').setValue(invalid)
@@ -702,8 +755,9 @@ describe('QQ activity pages with real translations', () => {
     expect(api.saveCheckin.mock.lastCall![0].milestones[0].days).toBe(90)
     w.unmount()
   })
-  it('adds daily and weekly playbooks once and validates their periods', async () => {
-    const w = await render(QQBotGrowthSettings)
+  it.each(['zh', 'en'] as const)('%s adds daily and weekly playbooks once and validates their periods', async locale => {
+    const w = mount(QQBotGrowthSettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     expect(w.get('[data-testid="task-preset"]').findAll('option').map(option => option.attributes('value'))).not.toContain('checkin_total')
     for (const preset of ['daily_sprint', 'weekly_regular', 'weekly_explorer', 'community_builder']) await w.get('[data-testid="challenge-preset-' + preset + '"]').trigger('click')
     expect(w.findAll('[data-testid="growth-task"]')).toHaveLength(7)
@@ -734,8 +788,9 @@ describe('QQ activity pages with real translations', () => {
     expect(w.text()).not.toMatch(/qqbot\./)
     w.unmount()
   })
-  it('saves try-again prizes and pure chance guarantees', async () => {
-    const w = await render(QQBotLotterySettings)
+  it.each(['zh', 'en'] as const)('%s saves try-again prizes and pure chance guarantees', async locale => {
+    const w = mount(QQBotLotterySettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     await w.get('[data-testid="prize-0-add-reward"]').trigger('click')
     for (const invalid of ['', '-1', '1.5', '1001']) {
       await w.get('[data-testid="prize-chances-0"]').setValue(invalid)
@@ -755,13 +810,14 @@ describe('QQ activity pages with real translations', () => {
     w.unmount()
   })
 
-  it('preserves every prize in existing bundles on save and reload', async () => {
+  it.each(['zh', 'en'] as const)('%s preserves every prize in existing bundles on save and reload', async locale => {
     const prizes = [
       { name: 'Bundle', amount: 1.12345678, chances: 2, coupon_template_id: 12, coupon_quantity: 3, probability_bps: 1000 },
       { name: 'Thanks', amount: 0, probability_bps: 9000 }
     ]
     api.lotteryConfig.mockResolvedValue({ enabled: true, title: 'Lottery', recharge_step: 10, chances_per_step: 1, prizes })
-    const w = await render(QQBotLotterySettings)
+    const w = mount(QQBotLotterySettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     const types = () => w.findAll('[data-testid^="prize-0-reward-type-"]').map(select => (select.element as HTMLSelectElement).value)
     expect(types()).toEqual(['balance', 'chances', 'coupon'])
     expect(w.findAll('[data-testid^="prize-1-reward-type-"]')).toHaveLength(0)
@@ -777,8 +833,9 @@ describe('QQ activity pages with real translations', () => {
     w.unmount()
   })
 
-  it('adds outcomes and clears removed or replaced prize types', async () => {
-    const w = await render(QQBotLotterySettings)
+  it.each(['zh', 'en'] as const)('%s adds outcomes and clears removed or replaced prize types', async locale => {
+    const w = mount(QQBotLotterySettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     await w.get('[data-testid="add-lottery-prize"]').trigger('click')
     expect(w.findAll('[data-testid^="prize-2-reward-type-"]')).toHaveLength(0)
     await w.get('[data-testid="prize-name-2"]').setValue('Coupon')
@@ -802,8 +859,9 @@ describe('QQ activity pages with real translations', () => {
     w.unmount()
   })
 
-  it('saves coupon-only guarantees and rejects empty guarantees', async () => {
-    const w = await render(QQBotLotterySettings)
+  it.each(['zh', 'en'] as const)('%s saves coupon-only guarantees and rejects empty guarantees', async locale => {
+    const w = mount(QQBotLotterySettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     await w.get('[data-testid="guarantee-enabled"]').setValue(true)
     await w.get('[data-testid="guarantee-0-reward-type-0"]').setValue('coupon')
     await w.get('form').trigger('submit'); await flushPromises()
@@ -818,12 +876,13 @@ describe('QQ activity pages with real translations', () => {
     await w.get('[data-testid="guarantee-0-remove-reward-0"]').trigger('click')
     await w.get('form').trigger('submit'); await flushPromises()
     expect(api.saveLottery).not.toHaveBeenCalled()
-    expect(w.get('[role="alert"]').text()).toBe(translation.global.t('qqbot.invalidGuaranteePrizes'))
+    expect(w.get('[role="alert"]').text()).toBe(i18n(locale).global.t('qqbot.invalidGuaranteePrizes'))
     w.unmount()
   })
 
-  it('rejects empty or over-precise lottery probabilities', async () => {
-    const w = await render(QQBotLotterySettings)
+  it.each(['zh', 'en'] as const)('%s rejects empty or over-precise lottery probabilities', async locale => {
+    const w = mount(QQBotLotterySettings, { global: { plugins: [i18n(locale)] } })
+    await flushPromises()
     for (const invalid of ['', '10.001']) {
       await w.get('[data-testid="probability-0"]').setValue(invalid)
       await w.get('form').trigger('submit'); await flushPromises()
@@ -836,7 +895,8 @@ describe('QQ activity pages with real translations', () => {
   })
 
   it.each(['checkin', 'invite'] as const)('%s adds coupon rewards and removes the old balance reward', async kind => {
-    const w = await render(kind === 'checkin' ? QQBotCheckinSettings : QQBotInviteSettings)
+    const w = mount(kind === 'checkin' ? QQBotCheckinSettings : QQBotInviteSettings, { global: { plugins: [i18n('zh')] } })
+    await flushPromises()
     const prefix = '[data-testid="' + kind
     await w.get(prefix + '-reward-type-0"]').setValue('coupon')
     expect(w.find(prefix + '-rewards"]').findAll('option').map(option => option.attributes('value'))).not.toContain('chances')
@@ -854,7 +914,7 @@ describe('QQ activity pages with real translations', () => {
   it('previews check-in milestones separately from API challenges', async () => {
     api.activityPreview.mockResolvedValue({ bound: true, checkin_eligible: true, checkin_rule: '', checkin_done: false, checkin_total: 7, checkin_expected: 0.1, invite_eligible: true, invite_rule: '', lottery: { remaining: 2, draws_until_guarantee: 8 }, lottery_expected: 0, lottery_next_expected: 0,
       checkin_milestones: [{ id: 'seven', name: 'Seven check-ins', progress: '7/7', eligible: true, status: 'awarded', reward: '2 chances' }], tasks: [{ id: 'daily', name: 'Daily sprint', progress: '2/3', status: 'in progress', reward: '1 chance', eligible: false }] })
-    const w = mount(QQActivityPreview, { global: { plugins: [translation] } })
+    const w = mount(QQActivityPreview, { global: { plugins: [i18n('zh')] } })
     await w.get('input').setValue('7')
     await w.get('form').trigger('submit'); await flushPromises()
     expect(w.get('[data-testid="preview-checkin-milestones"]').text()).toContain('Seven check-ins')

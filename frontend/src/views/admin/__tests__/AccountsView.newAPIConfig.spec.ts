@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import AccountsView from '../AccountsView.vue'
@@ -12,7 +12,7 @@ vi.mock('@/api/admin', () => ({ adminAPI: {
     probeUpstreamBilling: probe,
     syncUpstreamModels: syncModels,
     getUpstreamBillingRatesWithEtag: vi.fn().mockResolvedValue({ notModified: true, data: null })
-  }, proxies: { getAllWithCount: vi.fn().mockResolvedValue([]) }, groups: { getAll: vi.fn().mockResolvedValue([]) }
+  }, proxies: { getAll: vi.fn().mockResolvedValue([]) }, groups: { getAll: vi.fn().mockResolvedValue([]) }
 } }))
 vi.mock('@/api/admin/accounts', async () => ({ ...await vi.importActual('@/api/admin/accounts'), getNewAPIUpstreamConfig: getConfig, saveNewAPIUpstreamConfig: saveConfig }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn(), showInfo: vi.fn() }) }))
@@ -22,10 +22,9 @@ const row = { id: 7, name: 'current', platform: 'openai', type: 'apikey', status
 let wrapper: VueWrapper | undefined
 const open = async () => {
   wrapper = mount(AccountsView, { global: { plugins: [createPinia()], stubs: {
-        OpenAIWeeklyQuotaSummary: true,
-    AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+    AppLayout: { template: '<div><slot /></div>' },
     TablePageLayout: { template: '<div><slot name="table" /></div>' },
-    DataTable: { props: ['data'], template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-upstream_billing_rate" :row="row" /><slot name="cell-name" :row="row" :value="row.name" /><slot name="cell-actions" :row="row" /></div></div>' },
+    DataTable: { props: ['data'], template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-upstream_billing_rate" :row="row" /><slot name="cell-actions" :row="row" /></div></div>' },
     AccountTableActions: true, AccountTableFilters: true, AccountBulkActionsBar: true, Pagination: true,
     ConfirmDialog: true, AccountActionMenu: true, ImportDataModal: true, ReAuthAccountModal: true,
     AccountTestModal: true, AccountStatsModal: true, IQTestModal: true, ScheduledTestsPanel: true,
@@ -37,7 +36,6 @@ const open = async () => {
   return wrapper
 }
 beforeEach(() => {
-  setActivePinia(createPinia())
   localStorage.clear()
   vi.clearAllMocks()
   auth.isAdmin = true
@@ -62,10 +60,7 @@ describe('account page New API configuration', () => {
 
   it('opens the dialog for the clicked account and refreshes list bindings after saving', async () => {
     const wrapper = await open()
-    expect(getConfig).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-testid="new-api-user-id"]').exists()).toBe(false)
     await wrapper.get('[data-testid="upstream-billing-configure"]').trigger('click')
-    await vi.dynamicImportSettled()
     await flushPromises()
     expect(getConfig).toHaveBeenCalledWith(7)
     expect(wrapper.get<HTMLInputElement>('[data-testid="new-api-user-id"]').element.value).toBe('42')

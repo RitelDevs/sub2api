@@ -4,8 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import UsageView from '../UsageView.vue'
 import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import { createRouter, createMemoryHistory } from 'vue-router'
+import Pagination from '@/components/common/Pagination.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
@@ -18,7 +17,8 @@ const api = vi.hoisted(() => ({ errors: vi.fn(), list: vi.fn(), stats: vi.fn(), 
 vi.mock('vue-chartjs', () => ({ Doughnut: { template: '<div />' } }))
 vi.mock('@/api/admin/dashboard', () => ({ getUserBreakdown: api.breakdown }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: { allow_user_view_error_requests: true }, showError: vi.fn(), showSuccess: vi.fn(), showWarning: vi.fn() }) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: {}, showError: vi.fn(), showSuccess: vi.fn(), showWarning: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('@/api/admin', () => ({ adminAPI: {
   usage: { list: api.list, getStats: api.stats, searchUsers: vi.fn().mockResolvedValue([]), searchApiKeys: vi.fn().mockResolvedValue([]) },
   dashboard: { getModelStats: api.models, getSnapshotV2: api.snapshot },
@@ -30,17 +30,13 @@ vi.mock('xlsx', () => ({ utils: { aoa_to_sheet: vi.fn(() => ({})), sheet_add_aoa
 vi.mock('file-saver', () => ({ saveAs: vi.fn() }))
 
 let wrapper: VueWrapper
-async function render(locale = 'en', observerMode = false, realCharts = false) {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/usage', component: { template: '<div />' } }] })
-  await router.push(realCharts ? '/admin/usage?view=analysis' : '/admin/usage?view=records')
-  await router.isReady()
+function render(locale = 'en', observerMode = false, realCharts = false) {
   wrapper = mount(UsageView, { props: { observerMode }, global: {
-    plugins: [router, createPinia(), createI18n({ legacy: false, locale, messages: { zh, en } })],
+    plugins: [createPinia(), createI18n({ legacy: false, locale, messages: { zh, en } })],
     stubs: { AppLayout: { template: '<main><slot /></main>' }, Teleport: true,
       UsageStatsCards: true, UsageTable: true, UsageCleanupDialog: true, UsageExportProgress: true,
       UserBalanceHistoryModal: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
       UsageConnections: true, LatencyObservabilityPanel: true, UserTokenRanking: true,
-      MoreActions: { template: '<div><slot /></div>' },
       TokenUsageTrend: true, ModelDistributionChart: !realCharts, GroupDistributionChart: !realCharts, EndpointDistributionChart: !realCharts,
     },
   } })
@@ -60,7 +56,8 @@ describe('admin usage platform behavior with real filters', () => {
     localStorage.clear()
     setActivePinia(createPinia())
     vi.clearAllMocks()
-    api.list.mockResolvedValue({ items: Array.from({ length: 50 }, (_, i) => ({ id: i + 1 })), total: 220, pages: 5 })
+    api.list.mockResolvedValue({ items: [], total: 220, pages: 11 })
+    api.errors.mockResolvedValue({ items: [], total: 0 })
     api.stats.mockResolvedValue({ total_requests: 220 })
     api.models.mockResolvedValue({ models: [] })
     api.snapshot.mockResolvedValue({ trend: [], models: [], groups: [] })
@@ -73,7 +70,7 @@ describe('admin usage platform behavior with real filters', () => {
   })
 
   it.each(['en', 'zh'])('offers every supported platform, default all, and localized labels (%s)', async locale => {
-    await render(locale)
+    render(locale)
     await flushPromises()
     const filter = wrapper.get('[data-testid="usage-platform-filter"]')
     expect(filter.get('.select-trigger').text()).toBe(locale === 'en' ? 'All platforms' : '全部平台')
@@ -87,26 +84,21 @@ describe('admin usage platform behavior with real filters', () => {
   })
 
   it('combines group and identity filters, resets pagination, and exports the applied server query', async () => {
-    await render()
+    render()
     await flushPromises()
     const vm = wrapper.vm as any
     const filters = wrapper.findComponent(UsageFilters)
     Object.assign(filters.props('modelValue'), { user_id: 42, api_key_id: 8, account_id: 9, model: 'fixture-model', group_id: 7 })
-    api.list.mockResolvedValueOnce({ items: [{ id: 51 }], total: 220, pages: 5 })
-    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more')
+    wrapper.findComponent(Pagination).vm.$emit('update:page', 3)
     await flushPromises()
-    expect(api.list.mock.lastCall?.[0].page).toBe(2)
+    expect(api.list.mock.lastCall?.[0].page).toBe(3)
     for (const option of [...CONCRETE_PLATFORM_OPTIONS, { value: 'unknown', label: 'Unknown (legacy)' }]) {
       await choose(wrapper.get('[data-testid="usage-platform-filter"]'), option.label)
       const expected = { platform: option.value, group_id: 7, user_id: 42, api_key_id: 8, account_id: 9, model: 'fixture-model' }
       expect(api.list.mock.lastCall?.[0]).toMatchObject({ ...expected, page: 1, exact_total: true })
-      await vm.switchPage('analysis')
-      await flushPromises()
       expect(api.stats.mock.lastCall?.[0]).toMatchObject(expected)
       expect(api.models.mock.lastCall?.[0]).toMatchObject({ platform: option.value })
       expect(api.snapshot.mock.lastCall?.[0]).toMatchObject({ platform: option.value })
-      await vm.switchPage('records')
-      await flushPromises()
       await vm.exportToExcel()
       expect(api.export.mock.lastCall?.[0]).toMatchObject({ ...api.list.mock.lastCall?.[0], page_size: 100 })
     }
@@ -123,7 +115,7 @@ describe('admin usage platform behavior with real filters', () => {
   })
 
   it('pins platform and group across every export page while the visible filters change', async () => {
-    await render()
+    render()
     await flushPromises()
     await choose(wrapper.get('[data-testid="usage-platform-filter"]'), 'OpenAI')
     const vm = wrapper.vm as any
@@ -154,11 +146,11 @@ describe('admin usage platform behavior with real filters', () => {
     api.stats.mockResolvedValue({ total_requests: 1, endpoints: [{ ...totals, endpoint: '/v1/responses' }] })
     const user = (email: string) => ({ ...totals, user_id: 42, email })
     api.breakdown.mockResolvedValueOnce({ users: [user('before@example.invalid')] })
-    await render('en', false, true)
+    render('en', false, true)
     await vi.advanceTimersByTimeAsync(120)
     await flushPromises()
     const chart = wrapper.getComponent(component as any)
-    const row = () => chart.get('tbody button[aria-expanded]')
+    const row = () => chart.get('tbody tr')
     await row().trigger('click')
     await flushPromises()
     expect(chart.text()).toContain('before@example.invalid')
@@ -202,7 +194,7 @@ describe('admin usage platform behavior with real filters', () => {
         : selected.map(row => ({ ...totals, model: row.model })) }
     })
     api.breakdown.mockResolvedValue({ users: records.map((row, i) => ({ ...totals, user_id: i + 1, email: row.user })) })
-    await render('en', false, true)
+    render('en', false, true)
     await vi.advanceTimersByTimeAsync(120)
     await flushPromises()
     const chart = wrapper.getComponent(ModelDistributionChart)
@@ -213,7 +205,7 @@ describe('admin usage platform behavior with real filters', () => {
     await flushPromises()
     expect(api.models.mock.lastCall?.[0]).toMatchObject({ model: 'A', model_source: 'upstream' })
     expect(chart.props('upstreamModelStats')[0]).toMatchObject({ model: 'U', requests: 1 })
-    if (chart.find('tbody button[aria-expanded]').exists()) await chart.get('tbody button[aria-expanded]').trigger('click')
+    await chart.get('tbody tr').trigger('click')
     await flushPromises()
     expect(api.breakdown).not.toHaveBeenCalled()
     expect(chart.findComponent(UserBreakdownSubTable).exists()).toBe(false)
@@ -221,14 +213,14 @@ describe('admin usage platform behavior with real filters', () => {
     wrapper.findComponent(UsageFilters).vm.$emit('change')
     await flushPromises()
     expect(chart.props('upstreamModelStats')[0]).toMatchObject({ model: 'U', requests: 2 })
-    if (chart.find('tbody button[aria-expanded]').exists()) await chart.get('tbody button[aria-expanded]').trigger('click')
+    await chart.get('tbody tr').trigger('click')
     await flushPromises()
     expect(chart.text()).toContain('a@example.invalid')
     expect(chart.text()).toContain('b@example.invalid')
   })
 
-  it('clears the detail-only platform when switching tabs and disables unsupported cleanup', async () => {
-    await render()
+  it('shares platform between usage and errors, and clears it on unsupported tabs', async () => {
+    render()
     await flushPromises()
     await choose(wrapper.get('[data-testid="usage-platform-filter"]'), 'OpenAI')
     const cleanup = wrapper.findComponent(UsageFilters).findAll('button').find(b => b.classes().includes('btn-danger'))!
@@ -245,7 +237,7 @@ describe('admin usage platform behavior with real filters', () => {
     await tabs[2].trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="usage-platform-filter"]').exists()).toBe(false)
-    expect((wrapper.vm as any).filters.platform).toBeUndefined()
+    expect(api.stats.mock.lastCall?.[0].platform).toBeFalsy()
     await tabs[0].trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="usage-platform-filter"] .select-trigger').text()).toBe('All platforms')

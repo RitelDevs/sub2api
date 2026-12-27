@@ -1,51 +1,84 @@
 <template>
-  <div class="amount-input">
-    <div v-if="paymentType !== 'gelv_alipay' && filteredAmounts.length" class="amount-presets" role="group" :aria-label="t('payment.quickAmounts')">
-      <button
-        v-for="amt in filteredAmounts"
-        :key="amt"
-        type="button"
-        :aria-pressed="modelValue === amt"
-        :data-testid="`quick-amount-${amt}`"
-        @click="selectAmount(amt)"
-      >
-        <strong>{{ fixedOptions?.length ? `¥${fixedOptions.find(option => option.credits === amt)?.cash_cny}` : `${prefix}${amt}` }}</strong>
-        <span v-if="quoteFor(amt).percent > 0" class="amount-bonus" data-testid="quick-amount-bonus-badge">{{ badgeText(amt) }}</span>
-        <template v-if="fixedOptions?.length">
-          <small>{{ t('gelv.androidCredit', { amount: fixedOptions.find(option => option.credits === amt)?.android_credits }) }}</small>
-          <small>{{ t('gelv.iosCredit', { amount: fixedOptions.find(option => option.credits === amt)?.ios_credits }) }}</small>
-        </template>
-        <small v-if="showSecondLine" data-testid="quick-amount-credited">{{ secondLine(amt) }}</small>
-      </button>
+  <div class="space-y-4">
+    <!-- Quick Amount Buttons -->
+    <div>
+      <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+        {{ t('payment.quickAmounts') }}
+      </label>
+      <div class="grid grid-cols-3 gap-x-4 gap-y-4 pt-2">
+        <button
+          v-for="amt in filteredAmounts"
+          :key="amt"
+          type="button"
+          :class="[
+            'relative rounded-lg border-2 px-3 py-3 text-center font-medium transition-colors',
+            modelValue === amt
+              ? 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/40 dark:text-primary-300'
+              : quoteFor(amt).percent > 0
+                ? 'border-red-200 bg-white text-gray-700 hover:border-red-300 dark:border-red-500/40 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-red-400/60'
+                : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
+          ]"
+          :data-testid="`quick-amount-${amt}`"
+          @click="selectAmount(amt)"
+        >
+          <!-- 促销价签（单行）：仅命中档位的金额显示；红底白字、内圈点线、右侧圆孔、整体旋转 -->
+          <span
+            v-if="quoteFor(amt).percent > 0"
+            class="pointer-events-none absolute -right-2 -top-3 z-10 rotate-12"
+            data-testid="quick-amount-bonus-badge"
+          >
+            <span
+              class="relative flex items-center gap-1 whitespace-nowrap rounded bg-red-600 py-0.5 pl-1.5 pr-1 text-[11px] font-extrabold leading-tight tracking-tight text-white shadow-md ring-2 ring-white before:pointer-events-none before:absolute before:inset-[2px] before:rounded-sm before:border before:border-dotted before:border-white/70 dark:bg-red-500 dark:ring-dark-800"
+            >
+              <span>{{ badgeText(amt) }}</span>
+              <span class="h-1 w-1 shrink-0 rounded-full bg-white"></span>
+            </span>
+          </span>
+          <span class="block">{{ amt }}</span>
+          <!-- 配置了优惠阶梯时，所有按钮都显示第二行，保持高度一致：赠金显示到账 USD，折扣显示折后实付 -->
+          <span
+            v-if="showSecondLine"
+            :class="[
+              'mt-0.5 block text-[11px] font-normal leading-tight',
+              quoteFor(amt).percent > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500',
+            ]"
+            data-testid="quick-amount-credited"
+          >{{ secondLine(amt) }}</span>
+        </button>
+      </div>
     </div>
-    <label v-if="paymentType === 'gelv_alipay' || !fixedOptions?.length" class="amount-field">
-      <span>{{ t('payment.customAmount') }}</span>
-      <b aria-hidden="true">{{ prefix }}</b>
-      <input
-        type="text"
-        inputmode="decimal"
-        autocomplete="off"
-        class="ritel-number-display"
-        :aria-label="t('payment.customAmount')"
-        :value="customText"
-        :placeholder="placeholderText"
-        @input="handleInput"
-      />
-    </label>
+
+    <!-- Custom Amount Input -->
+    <div>
+      <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+        {{ t('payment.customAmount') }}
+      </label>
+      <div class="relative">
+        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500">
+          $
+        </span>
+        <input
+          type="text"
+          inputmode="decimal"
+          :value="customText"
+          :placeholder="placeholderText"
+          class="input w-full py-3 pl-8 pr-4"
+          @input="handleInput"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { RechargeBonusTier, TopupOption } from '@/types/payment'
+import type { RechargeBonusTier } from '@/types/payment'
 import { formatRechargeBonusNumber, quoteRechargeBonus, type RechargeBonusMode } from '@/utils/rechargeBonus'
 import { formatPaymentAmount, paymentCurrencyFractionDigits } from './currency'
 
 const props = withDefaults(defineProps<{
   amounts?: number[]
-  fixedOptions?: TopupOption[]
-  paymentType?: string
   modelValue: number | null
   min?: number
   max?: number
@@ -57,8 +90,6 @@ const props = withDefaults(defineProps<{
   multiplier?: number
   /** 支付币种（折扣模式第二行实付金额的币种与精度） */
   currency?: string
-  /** 输入框前的货币符号；报价按 USD 计时与支付币种不同 */
-  symbol?: string
 }>(), {
   amounts: () => [10, 20, 50, 100, 200, 500, 1000, 2000, 5000],
   min: 0,
@@ -67,7 +98,6 @@ const props = withDefaults(defineProps<{
   bonusMode: 'bonus',
   multiplier: 1,
   currency: undefined,
-  symbol: undefined,
 })
 
 const emit = defineEmits<{
@@ -77,7 +107,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const customText = ref('')
-const prefix = computed(() => props.symbol ?? (props.paymentType === 'gelv_alipay' ? '¥' : '$'))
 
 // 0 = no limit
 const filteredAmounts = computed(() =>
@@ -161,30 +190,3 @@ watch(() => props.modelValue, (v) => {
   }
 }, { immediate: true })
 </script>
-
-<style scoped>
-.amount-input { display: grid; gap: 14px; container-type: inline-size; }
-.amount-field { display: flex; min-width: 0; align-items: baseline; gap: 8px; padding: 12px 16px; border-radius: 18px; background: var(--ritel-surface-2); cursor: text; }
-.amount-field:focus-within { outline: 2px solid var(--ritel-focus); }
-.amount-field span { margin-inline-end: auto; font-weight: 600; }
-.amount-field b { color: var(--ritel-muted); }
-.amount-field input[type][inputmode][autocomplete] { min-width: 0; width: 50%; border: 0; outline: 0; background: transparent; color: inherit; font-size: 1.5rem; line-height: 1.25; }
-.amount-field input::placeholder { color: var(--ritel-muted); font-size: 1.1rem; }
-.amount-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.amount-presets button { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; align-items: center; gap: 3px 6px; overflow-wrap: anywhere; min-width: 0; min-height: 72px; padding: 10px 6px; border-radius: 20px; background: var(--ritel-surface-2); transition: background-color var(--ritel-duration-fx), color var(--ritel-duration-fx); }
-.amount-presets strong { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.amount-presets small { flex-basis: 100%; font-size: .8125rem; font-variant-numeric: tabular-nums; opacity: .85; text-wrap: balance; }
-.amount-bonus { padding: 1px 6px; border-radius: 999px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); font-size: .8125rem; font-weight: 700; }
-.amount-presets [aria-pressed='true'] { background: var(--ritel-primary); color: var(--ritel-on-primary); }
-@media (hover: hover) { .amount-presets [aria-pressed='false']:hover { background: var(--ritel-surface-3); } }
-@container (max-width: 370px) {
-  .amount-presets button { gap: 2px 4px; min-height: 62px; padding-block: 7px; }
-  .amount-presets strong { flex-basis: 100%; font-size: 1.125rem; }
-  .amount-field { flex-wrap: wrap; padding: 10px 12px; }
-  .amount-field input[type][inputmode][autocomplete] { flex: 1 1 7rem; }
-}
-@container (max-width: 285px) {
-  .amount-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .amount-field span { flex-basis: 100%; }
-}
-</style>

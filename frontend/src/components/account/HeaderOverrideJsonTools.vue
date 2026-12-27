@@ -1,14 +1,14 @@
 <template>
   <button
     type="button"
-    class="badge-primary rounded-[14px] px-3 py-1 text-xs transition-colors hover:bg-surface-3"
+    class="rounded-lg bg-primary-50 px-3 py-1 text-xs text-primary-700 transition-colors hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 dark:hover:bg-primary-900/50"
     @click="toggleImportPanel"
   >
     {{ t('admin.accounts.headerOverride.importJson') }}
   </button>
   <button
     type="button"
-    class="badge-primary rounded-[14px] px-3 py-1 text-xs transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
+    class="rounded-lg bg-primary-50 px-3 py-1 text-xs text-primary-700 transition-colors hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-primary-900/30 dark:text-primary-400 dark:hover:bg-primary-900/50"
     :disabled="!hasNamedRows"
     @click="copyAsJson"
   >
@@ -16,30 +16,30 @@
   </button>
 
   <div v-if="showImportPanel" ref="importPanelRef" class="w-full space-y-2">
-    <label class="block min-w-0 "><span class="mb-1 block text-xs text-ink-muted">{{ t('consoleFields.headerJson') }}</span><textarea
+    <textarea
       ref="importTextareaRef"
       v-model="importText"
       rows="5"
       class="input font-mono text-xs"
       :placeholder="IMPORT_JSON_PLACEHOLDER"
-    ></textarea></label>
+    ></textarea>
     <div class="flex gap-2">
       <button
         type="button"
-        class="bg-[var(--ritel-primary)] text-[var(--ritel-on-primary)] rounded-[14px] px-3 py-1 text-xs transition-colors hover:brightness-110"
+        class="rounded-lg bg-primary-600 px-3 py-1 text-xs text-white transition-colors hover:bg-primary-700"
         @click="applyImport"
       >
         {{ t('admin.accounts.headerOverride.importJsonApply') }}
       </button>
       <button
         type="button"
-        class="rounded-[14px] bg-surface-3 px-3 py-1 text-xs text-ink-muted transition-colors hover:bg-surface-4"
+        class="rounded-lg bg-gray-100 px-3 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-200 dark:bg-dark-600 dark:text-gray-400 dark:hover:bg-dark-500"
         @click="closeImportPanel"
       >
         {{ t('admin.accounts.headerOverride.importJsonCancel') }}
       </button>
     </div>
-    <p class="text-xs text-ink-muted">
+    <p class="text-xs text-gray-500 dark:text-gray-400">
       {{ t('admin.accounts.headerOverride.importJsonHint') }}
     </p>
   </div>

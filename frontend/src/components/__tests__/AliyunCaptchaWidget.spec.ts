@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import AliyunCaptchaWidget from '../AliyunCaptchaWidget.vue'
 
 interface CapturedInitOptions {
@@ -22,8 +22,6 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ locale: { value: 'zh-CN' }, t: (key: string) => key })
 }))
 
-enableAutoUnmount(afterEach)
-
 describe('AliyunCaptchaWidget', () => {
   let initOptions: CapturedInitOptions | null
 
@@ -42,16 +40,12 @@ describe('AliyunCaptchaWidget', () => {
     document.getElementById('aliyunCaptcha-mask')?.remove()
   })
 
-  async function mountReady() {
-    const wrapper = mount(AliyunCaptchaWidget, {
+  function mountWidget() {
+    return mount(AliyunCaptchaWidget, {
       props: { sceneId: 'scene-1', prefix: 'prefix-1', region: 'cn' as const },
       attachTo: document.body,
       global: { plugins: [i18nStub] }
     })
-    await Promise.resolve()
-    await Promise.resolve()
-    const vm = wrapper.vm as unknown as { verify: () => Promise<string | null>; reset: () => void }
-    return { wrapper, vm }
   }
 
   function createVisiblePopup(): HTMLElement {
@@ -63,7 +57,9 @@ describe('AliyunCaptchaWidget', () => {
   }
 
   it('渲染可见验证按钮并以 popup 模式初始化，全局配置就位', async () => {
-    const { wrapper } = await mountReady()
+    const wrapper = mountWidget()
+    await Promise.resolve()
+    await Promise.resolve()
 
     const button = wrapper.get('button')
     expect(button.text()).toContain('auth.captchaClickToVerify')
@@ -72,10 +68,14 @@ describe('AliyunCaptchaWidget', () => {
     expect(initOptions!.mode).toBe('popup')
     expect(initOptions!.SceneId).toBe('scene-1')
     expect(initOptions!.language).toBe('cn')
+
+    wrapper.unmount()
   })
 
   it('用户点击按钮进入验证中，验证完成后 emit verify 并置已通过', async () => {
-    const { wrapper } = await mountReady()
+    const wrapper = mountWidget()
+    await Promise.resolve()
+    await Promise.resolve()
 
     await wrapper.get('button').trigger('click')
     expect(wrapper.get('button').text()).toContain('auth.captchaVerifying')
@@ -87,20 +87,30 @@ describe('AliyunCaptchaWidget', () => {
     expect(wrapper.emitted('verify')).toEqual([['captcha-param-1']])
     expect(wrapper.get('button').text()).toContain('auth.captchaVerified')
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
+
+    wrapper.unmount()
   })
 
   it('verify() 在已预验证时直接复用缓存的 captchaVerifyParam', async () => {
-    const { wrapper, vm } = await mountReady()
+    const wrapper = mountWidget()
+    await Promise.resolve()
+    await Promise.resolve()
 
     await wrapper.get('button').trigger('click')
     initOptions!.captchaVerifyCallback('captcha-param-2')
 
+    const vm = wrapper.vm as unknown as { verify: () => Promise<string | null> }
     await expect(vm.verify()).resolves.toBe('captcha-param-2')
+
+    wrapper.unmount()
   })
 
   it('verify() 在未预验证时触发弹窗流程并等待结果', async () => {
-    const { wrapper, vm } = await mountReady()
+    const wrapper = mountWidget()
+    await Promise.resolve()
+    await Promise.resolve()
 
+    const vm = wrapper.vm as unknown as { verify: () => Promise<string | null> }
     const pending = vm.verify()
     await Promise.resolve()
     await Promise.resolve()
@@ -109,12 +119,17 @@ describe('AliyunCaptchaWidget', () => {
 
     initOptions!.captchaVerifyCallback('captcha-param-3')
     await expect(pending).resolves.toBe('captcha-param-3')
+
+    wrapper.unmount()
   })
 
   it('弹窗未出现前会按 tick 重试触发按钮（SDK 异步绑定兜底）', async () => {
     vi.useFakeTimers()
-    const { wrapper, vm } = await mountReady()
+    const wrapper = mountWidget()
+    await Promise.resolve()
+    await Promise.resolve()
 
+    const vm = wrapper.vm as unknown as { verify: () => Promise<string | null> }
     void vm.verify()
     await Promise.resolve()
     await Promise.resolve()
@@ -127,12 +142,16 @@ describe('AliyunCaptchaWidget', () => {
     expect(clickSpy.mock.calls.length).toBeGreaterThanOrEqual(3)
 
     button.removeEventListener('click', clickSpy)
+    wrapper.unmount()
   })
 
   it('弹窗出现后被用户关闭时 resolve null 并回到未验证态', async () => {
     vi.useFakeTimers()
-    const { wrapper, vm } = await mountReady()
+    const wrapper = mountWidget()
+    await Promise.resolve()
+    await Promise.resolve()
 
+    const vm = wrapper.vm as unknown as { verify: () => Promise<string | null> }
     const pending = vm.verify()
     await Promise.resolve()
     await Promise.resolve()
@@ -144,14 +163,22 @@ describe('AliyunCaptchaWidget', () => {
 
     await expect(pending).resolves.toBeNull()
     expect(wrapper.get('button').text()).toContain('auth.captchaClickToVerify')
+
+    wrapper.unmount()
   })
 
   it('reset() 清空缓存并取消进行中的验证', async () => {
-    const { wrapper, vm } = await mountReady()
+    const wrapper = mountWidget()
+    await Promise.resolve()
+    await Promise.resolve()
 
     await wrapper.get('button').trigger('click')
     initOptions!.captchaVerifyCallback('captcha-param-4')
 
+    const vm = wrapper.vm as unknown as {
+      verify: () => Promise<string | null>
+      reset: () => void
+    }
     vm.reset()
     await wrapper.vm.$nextTick()
     expect(wrapper.get('button').text()).toContain('auth.captchaClickToVerify')
@@ -161,6 +188,8 @@ describe('AliyunCaptchaWidget', () => {
     await Promise.resolve()
     initOptions!.captchaVerifyCallback('captcha-param-5')
     await expect(pending).resolves.toBe('captcha-param-5')
+
+    wrapper.unmount()
   })
 })
 

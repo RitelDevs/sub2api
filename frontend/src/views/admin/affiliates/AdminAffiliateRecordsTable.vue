@@ -1,24 +1,24 @@
 <template>
   <AppLayout>
-    <TablePageLayout open>
+    <TablePageLayout>
       <template #filters>
-        <FilterBar :active="[filters.start_at, filters.end_at].filter(Boolean).length" :submittable="false" @submit="reloadFromFirstPage" @reset="clearDates">
-          <input v-model="filters.search" type="search" class="input filter-bar-search" :aria-label="t('admin.affiliates.records.search')" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
-          <template #more>
-            <label>{{ t('consoleFields.startDate') }}<input v-model="filters.start_at" type="date" class="input" :max="filters.end_at || undefined" :title="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" /></label>
-            <label>{{ t('consoleFields.endDate') }}<input v-model="filters.end_at" type="date" class="input" :min="filters.start_at || undefined" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" /></label>
-          </template>
-          <template #tools>
-            <TableToolbarTarget kind="actions" />
-            <RefreshButton :spinning="loading || refreshing" :disabled="loading || refreshing" @click="loadRecords" />
-          </template>
-        </FilterBar>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="relative w-full md:w-80">
+            <Icon name="search" size="md" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input v-model="filters.search" type="text" class="input pl-10" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
+          </div>
+          <input v-model="filters.start_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" />
+          <input v-model="filters.end_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
+          <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
+            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+          </button>
+
+        </div>
       </template>
 
       <template #table>
-        <DataTable :column-order-key="`table-columns:affiliate-${type}:v1`"
+        <DataTable
           :columns="columns"
-          :primary-columns="type === 'rebates' ? ['order', 'inviter', 'invitee', 'rebate_amount', 'created_at'] : type === 'transfers' ? ['user', 'action', 'amount', 'available_quota_after', 'created_at'] : undefined"
           :data="records"
           :loading="loading"
           :server-side-sort="true"
@@ -37,7 +37,7 @@
             />
           </template>
           <template #cell-invitee="{ row }">
-            <span v-if="row.invitee_id == null" class="text-sm text-ink-muted">-</span>
+            <span v-if="row.invitee_id == null" class="text-sm text-gray-400 dark:text-dark-500">-</span>
             <UserCell
               v-else
               :id="row.invitee_id"
@@ -57,22 +57,22 @@
             />
           </template>
           <template #cell-aff_code="{ row }">
-            <span class="font-mono text-sm text-ink">{{ row.aff_code || '-' }}</span>
+            <span class="font-mono text-sm text-gray-700 dark:text-gray-300">{{ row.aff_code || '-' }}</span>
           </template>
           <template #cell-order="{ row }">
-            <span v-if="row.order_id == null" class="text-sm text-ink-muted">-</span>
+            <span v-if="row.order_id == null" class="text-sm text-gray-400 dark:text-dark-500">-</span>
             <div v-else class="space-y-0.5">
-              <div class="font-mono text-sm text-ink">#{{ row.order_id }}</div>
-              <div class="max-w-56 truncate text-sm text-ink-muted">{{ displayOrderNumber(row.out_trade_no) }}</div>
+              <div class="font-mono text-sm text-gray-900 dark:text-white">#{{ row.order_id }}</div>
+              <div class="max-w-56 truncate text-sm text-gray-500 dark:text-dark-400">{{ row.out_trade_no }}</div>
             </div>
           </template>
           <template #cell-payment_type="{ row }">
             <template v-if="row.payment_type">{{ t('payment.methods.' + row.payment_type, row.payment_type) }}</template>
-            <span v-else class="text-sm text-ink-muted">-</span>
+            <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
           </template>
           <template #cell-order_status="{ row }">
             <OrderStatusBadge v-if="row.order_status" :status="row.order_status" />
-            <span v-else class="text-sm text-ink-muted">-</span>
+            <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
           </template>
           <template #cell-total_rebate="{ row }">
             <AmountText :value="row.total_rebate" />
@@ -81,13 +81,13 @@
             <NullableAmountText :value="row.order_amount" />
           </template>
           <template #cell-pay_amount="{ row }">
-            <span v-if="row.pay_amount == null" class="text-sm text-ink-muted">-</span>
-            <span v-else class="text-sm text-ink">¥{{ formatAmount(row.pay_amount) }}</span>
+            <span v-if="row.pay_amount == null" class="text-sm text-gray-400 dark:text-dark-500">-</span>
+            <span v-else class="text-sm text-gray-900 dark:text-white">¥{{ formatAmount(row.pay_amount) }}</span>
           </template>
           <template #cell-rebate_amount="{ row }">
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-2">
               <AmountText :value="row.rebate_amount" strong />
-              <StatusBadge v-if="row.action === 'reverse'" status="reverse" tone="warning" :label="t('admin.affiliates.records.refundReversal')" />
+              <span v-if="row.action === 'reverse'" class="badge badge-warning whitespace-nowrap">{{ t('admin.affiliates.records.refundReversal') }}</span>
             </div>
           </template>
           <template #cell-action="{ row }">
@@ -111,18 +111,19 @@
             <NullableAmountText :value="row.history_quota_after" />
           </template>
           <template #cell-created_at="{ row }">
-            <span class="text-sm text-ink">{{ formatDateTime(row.created_at) }}</span>
+            <span class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(row.created_at) }}</span>
           </template>
         </DataTable>
       </template>
 
       <template #pagination>
-        <InfiniteListSentinel
-          :loading="loading || loadingMore || refreshing"
-          :error="listError"
-          :has-more="hasMore"
-          @load-more="loadMore"
-          @retry="retry"
+        <Pagination
+          v-if="pagination.total > 0"
+          :page="pagination.page"
+          :total="pagination.total"
+          :page-size="pagination.page_size"
+          @update:page="handlePageChange"
+          @update:pageSize="handlePageSizeChange"
         />
       </template>
     </TablePageLayout>
@@ -133,20 +134,24 @@
       :show="overviewDialog"
       :title="t('admin.affiliates.overview.title')"
       width="normal"
-      @close="overviewVersion++; overviewDialog = false"
+      @close="overviewDialog = false"
     >
       <div v-if="overviewLoading" class="flex justify-center py-8">
-        <LoadingSpinner />
+        <div class="h-6 w-6 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"></div>
       </div>
       <div v-else-if="selectedOverview" class="space-y-4">
-        <PersonCell :name="selectedOverview.username" :email="selectedOverview.email" :meta="`#${selectedOverview.user_id}`" />
+        <div class="rounded-lg border border-gray-100 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800">
+          <div class="font-mono text-sm text-gray-900 dark:text-white">#{{ selectedOverview.user_id }}</div>
+          <div class="mt-1 text-sm font-medium text-gray-900 dark:text-white">{{ selectedOverview.email || '-' }}</div>
+          <div class="mt-0.5 text-sm text-gray-500 dark:text-dark-400">{{ selectedOverview.username || '-' }}</div>
+        </div>
         <div class="grid gap-3 sm:grid-cols-2">
           <OverviewStat :label="t('admin.affiliates.overview.affCode')" :value="selectedOverview.aff_code || '-'" mono />
           <OverviewStat :label="t('admin.affiliates.overview.rebateRate')" :value="formatPercent(selectedOverview.rebate_rate_percent)" />
           <OverviewStat :label="t('admin.affiliates.overview.invitedCount')" :value="String(selectedOverview.invited_count)" />
           <OverviewStat :label="t('admin.affiliates.overview.rebatedInviteeCount')" :value="String(selectedOverview.rebated_invitee_count)" />
-          <OverviewStat :label="t('admin.affiliates.overview.availableQuota')" :value="formatAffiliateMoney(selectedOverview.available_quota)" />
-          <OverviewStat :label="t('admin.affiliates.overview.historyQuota')" :value="formatAffiliateMoney(selectedOverview.history_quota)" />
+          <OverviewStat :label="t('admin.affiliates.overview.availableQuota')" :value="formatUsd(selectedOverview.available_quota)" />
+          <OverviewStat :label="t('admin.affiliates.overview.historyQuota')" :value="formatUsd(selectedOverview.history_quota)" />
         </div>
       </div>
     </BaseDialog>
@@ -154,22 +159,14 @@
 </template>
 
 <script setup lang="ts">
-import FilterBar from '@/components/common/FilterBar.vue'
-import RefreshButton from '@/components/common/RefreshButton.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
-import { formatAffiliateMoney } from '@/features/user-affiliate/affiliateMoney'
-import { displayOrderNumber, formatAmount } from '@/utils/consoleDisplay'
-import { computed, defineComponent, h, onMounted, onUnmounted, watch, reactive, ref, type PropType } from 'vue'
+import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import { useInfiniteList } from '@/composables/useInfiniteList'
-import PersonCell from '@/components/admin/user/PersonCell.vue'
-import TableToolbarTarget from '@/components/common/TableToolbarTarget.vue'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import Icon from '@/components/icons/Icon.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import type { Column } from '@/components/common/types'
 import { useAppStore } from '@/stores/app'
@@ -187,8 +184,10 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const loading = ref(false)
+const records = ref<AffiliateRecord[]>([])
 const filters = reactive({ search: '', start_at: '', end_at: '' })
-const appliedSearch = ref('')
+const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 const overviewDialog = ref(false)
 const overviewLoading = ref(false)
 const selectedOverview = ref<AffiliateUserOverview | null>(null)
@@ -258,11 +257,11 @@ function userTimezone(): string {
   }
 }
 
-function buildParams(page: number): ListAffiliateRecordsParams {
+function buildParams(): ListAffiliateRecordsParams {
   return {
-    page,
-    page_size: 20,
-    search: appliedSearch.value.trim() || undefined,
+    page: pagination.page,
+    page_size: pagination.page_size,
+    search: filters.search.trim() || undefined,
     start_at: filters.start_at || undefined,
     end_at: filters.end_at || undefined,
     sort_by: sortState.sort_by,
@@ -281,32 +280,45 @@ async function fetchRecords(params: ListAffiliateRecordsParams): Promise<Paginat
   return affiliatesAPI.listTransferRecords(params)
 }
 
-const {
-  items: records, loading, loadingMore, refreshing, error: listError, hasMore,
-  reset: reloadFromFirstPage, refresh: loadRecords, loadMore, retry,
-} = useInfiniteList<AffiliateRecord>({
-  pageSize: 20,
-  // Rebate accruals have no unique ID in this API. Keep equal ledger entries.
-  fetchPage: page => fetchRecords(buildParams(page)),
-})
-watch(listError, error => {
-  if (error) appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
-})
-watch(() => props.type, () => {
-  Object.assign(sortState, loadInitialSortState())
-  void reloadFromFirstPage()
-})
-onUnmounted(() => { if (debounceTimer) clearTimeout(debounceTimer) })
+async function loadRecords() {
+  loading.value = true
+  try {
+    const res = await fetchRecords(buildParams())
+    records.value = res.items || []
+    pagination.total = res.total || 0
+  } catch (error) {
+    appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
+  } finally {
+    loading.value = false
+  }
+}
 
 function debounceLoad() {
   if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => { appliedSearch.value = filters.search; void reloadFromFirstPage() }, 300)
+  debounceTimer = setTimeout(() => reloadFromFirstPage(), 300)
+}
+
+function reloadFromFirstPage() {
+  pagination.page = 1
+  void loadRecords()
+}
+
+function handlePageChange(page: number) {
+  pagination.page = page
+  void loadRecords()
+}
+
+function handlePageSizeChange(size: number) {
+  pagination.page_size = size
+  pagination.page = 1
+  void loadRecords()
 }
 
 function handleSort(key: string, order: 'asc' | 'desc') {
   sortState.sort_by = key
   sortState.sort_order = order
-  void reloadFromFirstPage()
+  pagination.page = 1
+  void loadRecords()
 }
 
 
@@ -315,6 +327,15 @@ function outflowTypeLabel(action: string | null | undefined): string {
   return action === 'withdraw'
     ? t('admin.affiliates.outflowTypes.withdraw')
     : t('admin.affiliates.outflowTypes.transfer')
+}
+
+function formatAmount(value: number | null | undefined): string {
+  return Number(value || 0).toFixed(2)
+}
+
+function formatUsd(value: number | null | undefined): string {
+  const amount = formatAmount(value)
+  return amount.startsWith('-') ? `-$${amount.slice(1)}` : `$${amount}`
 }
 
 function formatPercent(value: number | null | undefined): string {
@@ -326,22 +347,18 @@ function formatDateTime(value: string | null | undefined): string {
   return value ? formatDisplayDateTime(value) : '-'
 }
 
-let overviewVersion = 0
 async function openUserOverview(userId: number) {
   if (!userId) return
-  const version = ++overviewVersion
   overviewDialog.value = true
   overviewLoading.value = true
   selectedOverview.value = null
   try {
-    const overview = await affiliatesAPI.getUserOverview(userId)
-    if (version === overviewVersion) selectedOverview.value = overview
+    selectedOverview.value = await affiliatesAPI.getUserOverview(userId)
   } catch (error) {
-    if (version !== overviewVersion) return
     overviewDialog.value = false
     appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
   } finally {
-    if (version === overviewVersion) overviewLoading.value = false
+    overviewLoading.value = false
   }
 }
 
@@ -354,11 +371,17 @@ const UserCell = defineComponent({
   },
   emits: ['open'],
   setup(cellProps, { emit }) {
-    return () => h(cellProps.clickable ? 'button' : 'div', {
-      class: 'min-h-11 max-w-full text-left hover:underline underline-offset-4',
-      type: cellProps.clickable ? 'button' : undefined,
-      onClick: cellProps.clickable ? () => emit('open', cellProps.id) : undefined,
-    }, [h(PersonCell, { name: cellProps.username, email: cellProps.email, meta: `#${cellProps.id}`, size: 34 })])
+    return () => h('div', { class: 'space-y-0.5' }, [
+      h('div', { class: 'font-mono text-sm text-gray-900 dark:text-white' }, `#${cellProps.id}`),
+      h(cellProps.clickable ? 'button' : 'div', {
+        class: cellProps.clickable
+          ? 'max-w-56 truncate text-left text-sm font-medium text-primary-600 hover:text-primary-700 hover:underline dark:text-primary-400 dark:hover:text-primary-300'
+          : 'max-w-56 truncate text-sm text-gray-700 dark:text-gray-300',
+        type: cellProps.clickable ? 'button' : undefined,
+        onClick: cellProps.clickable ? () => emit('open', cellProps.id) : undefined,
+      }, cellProps.email || '-'),
+      h('div', { class: 'max-w-56 truncate text-sm text-gray-500 dark:text-dark-400' }, cellProps.username || '-'),
+    ])
   },
 })
 
@@ -370,11 +393,11 @@ const AmountText = defineComponent({
   setup(amountProps) {
     return () => h('span', {
       class: !amountProps.strong
-        ? 'text-sm text-ink'
+        ? 'text-sm text-gray-900 dark:text-white'
         : amountProps.value < 0
-          ? 'text-sm font-semibold text-[var(--ritel-danger)]'
-          : 'text-sm font-semibold text-[var(--ritel-leaf-deep)]',
-    }, formatAffiliateMoney(amountProps.value))
+          ? 'text-sm font-semibold text-red-600 dark:text-red-400'
+          : 'text-sm font-semibold text-emerald-600 dark:text-emerald-400',
+    }, formatUsd(amountProps.value))
   },
 })
 
@@ -386,7 +409,7 @@ const NullableAmountText = defineComponent({
     return () => {
       const value = amountProps.value
       if (value === null || value === undefined) {
-        return h('span', { class: 'text-sm text-ink-muted' }, '-')
+        return h('span', { class: 'text-sm text-gray-400 dark:text-dark-500' }, '-')
       }
       return h(AmountText, { value })
     }
@@ -400,24 +423,18 @@ const OverviewStat = defineComponent({
     mono: { type: Boolean, default: false },
   },
   setup(statProps) {
-    return () => h('div', { class: 'rounded-[22px] bg-surface-2 p-4 [overflow-wrap:anywhere]' }, [
-      h('div', { class: 'text-sm text-ink-muted' }, statProps.label),
+    return () => h('div', { class: 'rounded-lg border border-gray-100 bg-white p-3 dark:border-dark-700 dark:bg-dark-900' }, [
+      h('div', { class: 'text-sm text-gray-500 dark:text-dark-400' }, statProps.label),
       h('div', {
         class: statProps.mono
-          ? 'mt-1 font-mono text-base font-semibold text-ink'
-          : 'mt-1 text-base font-semibold text-ink',
+          ? 'mt-1 font-mono text-base font-semibold text-gray-900 dark:text-white'
+          : 'mt-1 text-base font-semibold text-gray-900 dark:text-white',
       }, statProps.value),
     ])
   },
 })
 
 onMounted(() => {
-  void reloadFromFirstPage()
+  void loadRecords()
 })
-
-function clearDates() {
-  filters.start_at = ''
-  filters.end_at = ''
-  reloadFromFirstPage()
-}
 </script>

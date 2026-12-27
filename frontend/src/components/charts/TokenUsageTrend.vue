@@ -1,22 +1,22 @@
 <template>
-  <div class="open-section">
-    <AppHeading as="h2" variant="subsection" class="mb-4">
+  <div class="card p-4">
+    <h3 class="mb-4 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
       {{ t('admin.dashboard.tokenUsageTrend') }}
       <NewFeatureBadge
         v-if="showRate && noticeUserId != null"
         :notice-id="NEW_FEATURE_NOTICES.usageTrendRate"
         :user-id="noticeUserId"
       />
-    </AppHeading>
-    <div v-if="loading" class="flex h-72 items-center justify-center">
+    </h3>
+    <div v-if="loading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
     </div>
-    <div v-else-if="trendData.length > 0 && chartData" class="h-72">
-      <Line :aria-label="t('admin.dashboard.tokenUsageTrend')" :data="chartData" :options="lineOptions" />
+    <div v-else-if="trendData.length > 0 && chartData" class="h-48">
+      <Line :data="chartData" :options="lineOptions" />
     </div>
     <div
       v-else
-      class="flex h-72 items-center justify-center text-ink-muted"
+      class="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
     >
       {{ t('admin.dashboard.noDataAvailable') }}
     </div>
@@ -24,13 +24,8 @@
 </template>
 
 <script setup lang="ts">
-import { formatAmount as displayAmount } from '@/utils/consoleDisplay'
-
-import { useMediaQuery } from '@vueuse/core'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { computed } from 'vue'
-import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -62,7 +57,6 @@ ChartJS.register(
 )
 
 const { t } = useI18n()
-const chartTheme = useChartTheme()
 
 const props = withDefaults(defineProps<{
   trendData: TrendDataPoint[]
@@ -84,7 +78,6 @@ const props = withDefaults(defineProps<{
 
 const themeColors = useThemeChartColors()
 const chartColors = computed(() => ({
-  ...chartTheme.value,
   text: themeColors.value.text,
   grid: themeColors.value.grid,
   ...themeColors.value.tokens
@@ -97,7 +90,7 @@ const chartData = computed(() => {
     labels: props.trendData.map((d) => d.date),
     datasets: [
       {
-        label: t('common.chartSeries.input'),
+        label: 'Input',
         pointStyle: 'circle' as const,
         data: props.trendData.map((d) => d.input_tokens),
         borderColor: chartColors.value.input,
@@ -107,7 +100,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: t('common.chartSeries.output'),
+        label: 'Output',
         pointStyle: 'rect' as const,
         borderDash: [8, 3],
         data: props.trendData.map((d) => d.output_tokens),
@@ -118,7 +111,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: t('common.chartSeries.cacheWrite'),
+        label: 'Cache Creation',
         pointStyle: 'triangle' as const,
         borderDash: [2, 3],
         data: props.trendData.map((d) => d.cache_creation_tokens),
@@ -129,7 +122,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: t('common.chartSeries.cacheRead'),
+        label: 'Cache Read',
         pointStyle: 'rectRot' as const,
         borderDash: [10, 3, 2, 3],
         data: props.trendData.map((d) => d.cache_read_tokens),
@@ -140,7 +133,7 @@ const chartData = computed(() => {
         tension: 0.3
       },
       {
-        label: t('common.chartSeries.cacheHitRate'),
+        label: 'Cache Hit Rate',
         data: props.trendData.map((d) => {
           const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
           return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
@@ -157,7 +150,6 @@ const chartData = computed(() => {
   }
 })
 
-const compactCharts = useMediaQuery('(max-width: 640px)')
 const lineOptions = computed(() => ({
   animation: { duration: props.animationDuration },
   responsive: true,
@@ -180,12 +172,11 @@ const lineOptions = computed(() => ({
         boxHeight: 7,
         padding: 15,
         font: {
-          size: 13
+          size: 11
         }
       }
     },
     tooltip: {
-      ...chartTheme.value.tooltip,
       callbacks: {
         label: (context: any) => {
           if (context.dataset.yAxisID === 'yPercent') {
@@ -209,34 +200,29 @@ const lineOptions = computed(() => ({
   },
   scales: {
     x: {
-      border: { color: chartTheme.value.grid },
       grid: {
         color: chartColors.value.grid
       },
       ticks: {
-        maxTicksLimit: compactCharts.value ? 4 : 10,
-        maxRotation: 0,
         color: chartColors.value.text,
         font: {
-          size: 13
+          size: 10
         }
       }
     },
     y: {
-      border: { color: chartTheme.value.grid },
       grid: {
         color: chartColors.value.grid
       },
       ticks: {
         color: chartColors.value.text,
         font: {
-          size: 13
+          size: 10
         },
         callback: (value: string | number) => formatTokens(Number(value))
       }
     },
     yPercent: {
-      border: { color: chartTheme.value.grid },
       position: 'right' as const,
       min: 0,
       max: 100,
@@ -246,7 +232,7 @@ const lineOptions = computed(() => ({
       ticks: {
         color: chartColors.value.cacheHitRate,
         font: {
-          size: 13
+          size: 10
         },
         callback: (value: string | number) => `${value}%`
       }
@@ -265,5 +251,14 @@ const formatTokens = (value: number): string => {
   return value.toLocaleString()
 }
 
-const formatCost = (value: number): string => { return displayAmount(value) }
+const formatCost = (value: number): string => {
+  if (value >= 1000) {
+    return (value / 1000).toFixed(2) + 'K'
+  } else if (value >= 1) {
+    return value.toFixed(2)
+  } else if (value >= 0.01) {
+    return value.toFixed(3)
+  }
+  return value.toFixed(4)
+}
 </script>

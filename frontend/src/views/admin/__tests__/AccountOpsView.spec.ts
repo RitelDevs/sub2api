@@ -1,6 +1,4 @@
 import { listChannelRechargeTargets, listChannelCostRecords, createChannelCostRecord } from '@/api/admin/channelCostRecords'
-const contextRoute = vi.hoisted(() => ({ query: {} as Record<string, string> }))
-vi.mock('vue-router', () => ({ useRoute: () => contextRoute }))
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia } from 'pinia'
 import { reactive } from 'vue'
@@ -23,7 +21,7 @@ vi.mock('@/api/admin/accountOps', () => ({ refreshAccountOpsBalance: vi.fn(), ge
 const config = { enabled: false, recipient: '', balance_low: true, weekly_quota: true, cooldown_minutes: 60, webhooks: [], balance_thresholds: [], quota_thresholds: [] }
 const settings = () => ({ config: { ...config }, smtp_configured: true, dropped_signals: 0, storage_failures: 0, encryption_key_configured: true })
 const deferred = <T>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes }); return { promise, resolve } }
-const create = () => mount(AccountOpsView, { global: { plugins: [createPinia()], stubs: { teleport: true, RouterLink: true } } })
+const create = () => mount(AccountOpsView, { global: { plugins: [createPinia()], stubs: { teleport: true } } })
 const pollingGroups = (): AccountOpsGroup[] => [
   { id: 'manual-alpha', name: 'Alpha', default_name: 'Alpha', provider: 'sub2api', site: 'https://alpha.example', mode: 'manual', account_ids: [1] },
   { id: 'manual-beta', name: 'Beta', default_name: 'Beta', provider: 'newapi', site: 'https://beta.example', mode: 'manual', account_ids: [2, 60, 998] },
@@ -31,44 +29,8 @@ const pollingGroups = (): AccountOpsGroup[] => [
 const pollingAccounts = (): AccountOpsThresholdAccount[] => [1, 2, 60].map(id => ({
   account_id: id, account_name: `Demo ${id}`, platform: 'openai', type: 'apikey', balance: null, unit: 'USD', balance_status: 'unknown', received_at: null, usage_windows: [],
 }))
-beforeEach(() => {
-  vi.resetAllMocks()
-  contextRoute.query = {}
-  vi.mocked(listChannelRechargeTargets).mockResolvedValue([])
-  vi.mocked(listChannelCostRecords).mockResolvedValue({items:[],channels:[],total:0,page:1,page_size:20})
-  state.auth = reactive({ user: { id: 1, role: 'admin' } })
-  vi.mocked(getAccountOpsSettings).mockResolvedValue(settings())
-  vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [], has_more: false })
-  vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([])
-  vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([])
-  vi.mocked(saveAccountOpsGroups).mockResolvedValue(config)
-  vi.mocked(saveAccountOpsRulesBatch).mockResolvedValue(config)
-  vi.mocked(saveAccountOpsRuleGroups).mockResolvedValue(config)
-  vi.mocked(testAccountOpsWebhook).mockResolvedValue({ ok: true })
-  vi.mocked(saveAccountOpsNotificationSettings).mockImplementation(async c => ({ ...config, ...c }))
-})
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(listChannelRechargeTargets).mockResolvedValue([]); vi.mocked(listChannelCostRecords).mockResolvedValue({items:[],channels:[],total:0,page:1,page_size:20}); state.auth = reactive({ user: { id: 1, role: 'admin' } }); vi.mocked(getAccountOpsSettings).mockResolvedValue(settings()); vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [], has_more: false }); vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([]); vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([]); vi.mocked(saveAccountOpsGroups).mockResolvedValue(config); vi.mocked(saveAccountOpsRulesBatch).mockResolvedValue(config); vi.mocked(saveAccountOpsRuleGroups).mockResolvedValue(config); vi.mocked(testAccountOpsWebhook).mockResolvedValue({ ok: true }); vi.mocked(saveAccountOpsNotificationSettings).mockImplementation(async c => ({ ...config, ...c })) })
 describe('account operations tabs and independent saves', () => {
-  it('keeps failed settings visible with a working retry', async () => {
-    vi.mocked(getAccountOpsSettings).mockRejectedValueOnce(new Error('Settings unavailable'))
-    const wrapper = create()
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('Settings unavailable')
-    await wrapper.get('[role="alert"] button').trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).not.toContain('Settings unavailable')
-    expect(wrapper.get('[data-testid="edit-account-groups"]').exists()).toBe(true)
-    wrapper.unmount()
-  })
-  it('scopes loaded records and threshold accounts by exact account_id', async () => {
-    contextRoute.query.account_id = '2'
-    vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [{ account_id: 1, account_name: 'One' }, { account_id: 2, account_name: 'Two' }] as any, has_more: false })
-    vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([{ account_id: 1 }, { account_id: 2 }] as any)
-    const wrapper = create(); await flushPromises()
-    expect((wrapper.vm as any).filteredEvents.map((event: any) => event.account_id)).toEqual([2])
-    expect((wrapper.vm as any).scopedThresholdAccounts.map((account: any) => account.account_id)).toEqual([2])
-    wrapper.unmount()
-  })
-
   it('refreshes a CN balance and reloads the persisted threshold account through the rule list', async () => {
     const initial: AccountOpsThresholdAccount = { account_id: 1, account_name: 'CN fixture', platform: 'deepseek', type: 'apikey', balance: null, unit: 'CNY', balance_status: 'unknown', received_at: null, usage_windows: [], probe_enabled: true }
     vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([initial])
@@ -385,32 +347,13 @@ describe('account operations tabs and independent saves', () => {
   })
 
   it('releases pagination when Refresh invalidates an in-flight page response', async () => {
-    vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [{ id: 1, account_id: 1, account_name: 'One' }] as any, has_more: true })
+    vi.mocked(getAccountOpsEvents).mockResolvedValue({ items: [], has_more: true })
     const wrapper = create(); await flushPromises()
     const old = deferred<{ items: []; has_more: boolean }>(); vi.mocked(getAccountOpsEvents).mockReturnValueOnce(old.promise)
     const page = (wrapper.vm as any).more()
     await (wrapper.vm as any).load()
     old.resolve({ items: [], has_more: false }); await page
     expect((wrapper.vm as any).loadingMore).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('preserves rows after a failed append and refreshes the complete loaded range', async () => {
-    const one = { id: 1, account_id: 1, account_name: 'One' }
-    const two = { id: 2, account_id: 2, account_name: 'Two' }
-    vi.mocked(getAccountOpsEvents).mockResolvedValueOnce({ items: [one] as any, has_more: true })
-      .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [two] as any, has_more: false })
-      .mockResolvedValueOnce({ items: [one] as any, has_more: true }).mockResolvedValueOnce({ items: [two] as any, has_more: false })
-    const wrapper = create(); await flushPromises()
-    await (wrapper.vm as any).more()
-    expect((wrapper.vm as any).events).toHaveLength(1)
-    expect((wrapper.vm as any).listError).toBeTruthy()
-    expect((wrapper.vm as any).hasMore).toBe(true)
-    await (wrapper.vm as any).more()
-    expect((wrapper.vm as any).events).toHaveLength(2)
-    await (wrapper.vm as any).load()
-    expect((wrapper.vm as any).events).toHaveLength(2)
-    expect(vi.mocked(getAccountOpsEvents).mock.calls.map(call => call[0])).toEqual([0, 1, 1, 0, 1])
     wrapper.unmount()
   })
 
@@ -580,7 +523,7 @@ describe('account operations tabs and independent saves', () => {
     ])
     vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([{ id: 'manual-mixed', name: 'Mixed', default_name: 'Mixed', provider: 'sub2api', site: 'https://example.com', mode: 'manual', account_ids: [1, 2] }])
     const wrapper = create(); await flushPromises()
-    await wrapper.get('[data-testid="toggle-rule-manual-mixed"]').trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="toggle-rule-manual-mixed"]').setValue(false); await flushPromises()
     expect(saveAccountOpsRuleGroups).toHaveBeenCalledWith([{ account_ids: [1, 2], rule: { metric: 'balance', enabled: false, enabled_only: true } }])
     wrapper.unmount()
   })
@@ -599,7 +542,7 @@ describe('account operations tabs and independent saves', () => {
     vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([account])
     vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([{ id: 'manual-currency', name: 'Currency', default_name: 'Currency', provider: 'sub2api', site: 'https://example.com', mode: 'manual', account_ids: [1] }])
     const wrapper = create(); await flushPromises()
-    await wrapper.get('[data-testid="rule-row-manual-currency"] [data-test="select-row"]').setValue(true)
+    await wrapper.get('[data-testid="select-group-manual-currency"]').setValue(true)
     await wrapper.get('[data-testid="batch-edit-rules"]').trigger('click'); await flushPromises()
     await wrapper.get('[data-testid="batch-rule-threshold"]').setValue('5')
     vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([{ ...account, unit: 'CNY' }])
@@ -636,8 +579,6 @@ describe('account operations tabs and independent saves', () => {
   })
 })
 
-vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { template: '<nav />' } }))
-
 it('records the clicked wallet group while preserving the existing rules table', async () => {
  const group = { ...pollingGroups()[0]!, provider_id: 39 }
  const account = { ...pollingAccounts()[0]!, provider_id: 39 }
@@ -646,17 +587,15 @@ it('records the clicked wallet group while preserving the existing rules table',
  vi.mocked(listChannelRechargeTargets).mockResolvedValue([{ id: group.id, name: group.name, platform_url: 'https://provider.example' }])
  vi.mocked(createChannelCostRecord).mockResolvedValue({ id: 1, channel_id: group.id, channel_name: group.name, amount: '25.00', currency: 'CNY', payment_method: 'wechat', recharged_at: '2026-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' })
  // Attach for jsdom's live computed-style invalidation when v-show changes.
- const w = mount(AccountOpsView, { attachTo: document.body, props: { embedded: true }, global: { plugins: [createPinia()], stubs: { teleport: true, RouterLink: true } } })
+ const w = mount(AccountOpsView, { attachTo: document.body, props: { embedded: true }, global: { plugins: [createPinia()], stubs: { teleport: true } } })
  await flushPromises()
  expect(w.findAll('[role="tab"]').map(tab => tab.attributes('id'))).toEqual(['ops-tab-settings', 'ops-tab-records', 'ops-tab-costs', 'ops-tab-users', 'ops-tab-funds'])
  expect(w.find('[data-testid="channel-cost-table"]').exists()).toBe(false)
  expect(listChannelCostRecords).not.toHaveBeenCalled()
- await w.get('input[aria-label="accountOps.search"]').setValue('Alpha')
  const row = w.get('[data-testid="rule-row-manual-alpha"]')
  expect(row.get('[data-testid="edit-rule-manual-alpha"]').exists()).toBe(true)
  expect(row.get('[data-testid="channel-recharge"]').attributes('href')).toBe('https://provider.example')
  await row.get('[data-testid="channel-recharge-record"]').trigger('click')
- await vi.dynamicImportSettled()
  await flushPromises()
  expect((w.get('[data-testid="recharge-channel-name"]').element as HTMLInputElement).value).toBe('Alpha')
  await w.get('[data-testid="recharge-amount"]').setValue('25')
@@ -673,32 +612,7 @@ it('records the clicked wallet group while preserving the existing rules table',
  expect(w.get('[data-testid="account-ops-tab-costs"]').attributes('aria-selected')).toBe('true')
  expect(w.get('#ops-panel-costs').isVisible()).toBe(true)
  expect(listChannelCostRecords).toHaveBeenCalledTimes(requests)
- await w.get('[data-testid="account-ops-tab-costs"]').trigger('keydown', { key: 'Home' })
- expect(w.get<HTMLInputElement>('#ops-panel-settings input[aria-label="accountOps.search"]').element.value).toBe('Alpha')
  expect(saveAccountOpsRulesBatch).not.toHaveBeenCalled()
  expect(saveAccountOpsGroups).not.toHaveBeenCalled()
  w.unmount()
-})
-
-
-it('only resolves wallet links in the active embedded view and drops a stale response on a role change', async () => {
-  const group = { ...pollingGroups()[0]!, provider_id: 39 }
-  vi.mocked(getAccountOpsThresholdGroups).mockResolvedValue([group])
-  vi.mocked(getAccountOpsThresholdAccounts).mockResolvedValue([pollingAccounts()[0]!])
-  const pending = deferred<Awaited<ReturnType<typeof listChannelRechargeTargets>>>()
-  vi.mocked(listChannelRechargeTargets).mockReturnValueOnce(pending.promise)
-  const w = mount(AccountOpsView, { props: { embedded: true, active: false }, global: { plugins: [createPinia()], stubs: { RouterLink: true } } })
-  await flushPromises()
-  expect(listChannelRechargeTargets).not.toHaveBeenCalled()
-  await w.setProps({ active: true })
-  const signal = vi.mocked(listChannelRechargeTargets).mock.calls[0][0]!
-  expect(w.get('[data-testid="channel-recharge"]').attributes('disabled')).toBeDefined()
-  state.auth.user.role = 'observer'
-  expect(signal.aborted).toBe(true)
-  pending.resolve([{ id: group.id, name: group.name, platform_url: 'https://provider.example' }])
-  await flushPromises()
-  expect(w.find('[data-testid="channel-recharge"]').exists()).toBe(false)
-  expect(w.findAll('[role="tab"]').map(tab => tab.attributes('id'))).toEqual(['ops-tab-settings', 'ops-tab-records'])
-  expect(listChannelCostRecords).not.toHaveBeenCalled()
-  w.unmount()
 })

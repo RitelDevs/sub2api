@@ -1,5 +1,5 @@
 import { ref, onMounted, onUnmounted, type Ref } from 'vue'
-import type { VirtualItem } from '@tanstack/vue-virtual'
+import type { Virtualizer } from '@tanstack/vue-virtual'
 
 /**
  * WeChat-style swipe/drag to select rows in a DataTable,
@@ -29,21 +29,9 @@ export interface SwipeSelectAdapter {
   batchUpdate?: (updater: (draft: Set<number>) => void) => void
 }
 
-// Only the read contract is needed; avoid invariant element callback types from
-// the full TanStack instance when window and element virtualizers are combined.
-export interface SwipeSelectionVirtualizer {
-  scrollElement: HTMLElement | Window | null
-  getVirtualItems: () => VirtualItem[]
-  options: { estimateSize: (index: number) => number; scrollMargin?: number }
-}
-
 export interface SwipeSelectVirtualContext {
   /** Get the virtualizer instance */
-  getVirtualizer: () => SwipeSelectionVirtualizer | null
-  /** Explicit scroll owner also works before the virtualizer is enabled. */
-  getScrollElement?: () => HTMLElement | Window | null
-  /** Header excluded by legacy item coordinates; document rows include it in scrollMargin. */
-  getContentOffset?: () => number
+  getVirtualizer: () => Virtualizer<HTMLElement, Element> | null
   /** Get all sorted data */
   getSortedData: () => any[]
   /** Get row ID from data row */
@@ -101,7 +89,7 @@ export function useSwipeSelect(
   let initialSelectedSnapshot = new Map<number, boolean>()
   let cachedRows: HTMLElement[] = []
   let marqueeEl: HTMLDivElement | null = null
-  let cachedScrollParent: HTMLElement | Window | null = null
+  let cachedScrollParent: HTMLElement | null = null
 
   const DRAG_THRESHOLD = 5
   const SCROLL_ZONE = 60
@@ -158,16 +146,13 @@ export function useSwipeSelect(
   function findRowIndexAtYVirtual(clientY: number): number {
     const virt = virtualContext!.getVirtualizer()
     if (!virt) return -1
-    const scrollEl = virtualContext!.getScrollElement?.() ?? virt.scrollElement
+    const scrollEl = virt.scrollElement
     if (!scrollEl) return -1
 
-    const isDocumentScroll = !(scrollEl instanceof HTMLElement) || scrollEl === document.documentElement
-    const domRoot = isDocumentScroll ? containerRef.value : scrollEl as HTMLElement
-    const scrollRect = isDocumentScroll ? null : (scrollEl as HTMLElement).getBoundingClientRect()
-    const contentOffset = scrollRect ? virtualContext!.getContentOffset?.() ?? domRoot?.querySelector('thead')?.getBoundingClientRect().height ?? 0 : 0
-    const contentY = isDocumentScroll
-      ? clientY + window.scrollY
-      : clientY - scrollRect!.top - (scrollEl as HTMLElement).clientTop - contentOffset + (scrollEl as HTMLElement).scrollTop
+    const scrollRect = scrollEl.getBoundingClientRect()
+    const thead = scrollEl.querySelector('thead')
+    const theadHeight = thead ? thead.getBoundingClientRect().height : 0
+    const contentY = clientY - scrollRect.top - theadHeight + scrollEl.scrollTop
 
     // Search in rendered virtualItems first
     const items = virt.getVirtualItems()
@@ -178,7 +163,7 @@ export function useSwipeSelect(
     // Virtualization disabled (small list rendered in full): the window is empty, so
     // locate the row via real DOM rows instead of the (now-misleading) height estimate.
     if (items.length === 0) {
-      const domIdx = domRoot ? findRowIndexByDomPosition(domRoot, clientY) : -1
+      const domIdx = findRowIndexByDomPosition(scrollEl, clientY)
       if (domIdx >= 0) return domIdx
     }
 
@@ -186,7 +171,7 @@ export function useSwipeSelect(
     const totalCount = virtualContext!.getSortedData().length
     if (totalCount === 0) return -1
     const est = virt.options.estimateSize(0)
-    const guess = Math.floor((contentY - (virt.options.scrollMargin ?? 0)) / est)
+    const guess = Math.floor(contentY / est)
     return Math.max(0, Math.min(totalCount - 1, guess))
   }
 
@@ -197,10 +182,11 @@ export function useSwipeSelect(
   function createMarquee() {
     removeMarquee() // defensive: remove any stale marquee
     marqueeEl = document.createElement('div')
+    const isDark = document.documentElement.classList.contains('dark')
     Object.assign(marqueeEl.style, {
       position: 'fixed',
-      background: 'var(--theme-selection-fill)',
-      border: '1.5px solid var(--theme-selection-border)',
+      background: isDark ? 'rgba(96, 165, 250, 0.15)' : 'rgba(59, 130, 246, 0.12)',
+      border: isDark ? '1.5px solid rgba(96, 165, 250, 0.5)' : '1.5px solid rgba(59, 130, 246, 0.4)',
       borderRadius: '4px',
       pointerEvents: 'none',
       zIndex: '9999',
@@ -305,8 +291,8 @@ export function useSwipeSelect(
   function getScrollParent(el: HTMLElement): HTMLElement {
     let parent = el.parentElement
     while (parent && parent !== document.documentElement) {
-      const { overflowY } = getComputedStyle(parent)
-      if (/(auto|scroll)/.test(overflowY) && parent.scrollHeight > parent.clientHeight) return parent
+      const { overflow, overflowY } = getComputedStyle(parent)
+      if (/(auto|scroll)/.test(overflow + overflowY)) return parent
       parent = parent.parentElement
     }
     return document.documentElement
@@ -376,7 +362,7 @@ export function useSwipeSelect(
     // Skip clicks on any scrollbar (inner containers + document)
     if (isOnScrollbar(e)) return
 
-    if (target.closest('button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="combobox"], [role="dialog"], [role="checkbox"], [role="switch"], [contenteditable="true"], [data-document-detail]')) return
+    if (target.closest('button, a, input, select, textarea, [role="button"], [role="menuitem"], [role="combobox"], [role="dialog"]')) return
     if (shouldPreferNativeTextSelection(target)) return
     if (shouldPreferNativeSelectionOutsideRows(target)) return
 
@@ -487,7 +473,7 @@ export function useSwipeSelect(
 
     // In virtual mode, scroll parent is the virtualizer's scroll element
     const virt = virtualContext!.getVirtualizer()
-    cachedScrollParent = virtualContext!.getScrollElement?.() ?? virt?.scrollElement ?? (containerRef.value ? getScrollParent(containerRef.value) : null)
+    cachedScrollParent = virt?.scrollElement ?? (containerRef.value ? getScrollParent(containerRef.value) : null)
 
     createMarquee()
     updateMarquee(clientY)
@@ -561,12 +547,11 @@ export function useSwipeSelect(
     if (!scrollEl) return
 
     let dy = 0
-    const isDocumentScroll = !(scrollEl instanceof HTMLElement) || scrollEl === document.documentElement
-    if (isDocumentScroll) {
+    if (scrollEl === document.documentElement) {
       if (e.clientY < SCROLL_ZONE) dy = -SCROLL_SPEED
       else if (e.clientY > window.innerHeight - SCROLL_ZONE) dy = SCROLL_SPEED
     } else {
-      const rect = (scrollEl as HTMLElement).getBoundingClientRect()
+      const rect = scrollEl.getBoundingClientRect()
       if (e.clientY < rect.top + SCROLL_ZONE) dy = -SCROLL_SPEED
       else if (e.clientY > rect.bottom - SCROLL_ZONE) dy = SCROLL_SPEED
     }
@@ -574,23 +559,14 @@ export function useSwipeSelect(
     if (dy !== 0) {
       const findIdx = virtualContext ? findRowIndexAtYVirtual : findRowIndexAtY
       const apply = virtualContext ? applyRangeVirtual : applyRange
-      const readScrollTop = () => isDocumentScroll ? window.scrollY : (scrollEl as HTMLElement).scrollTop
-      let lastObservedScrollTop = readScrollTop()
-      const updateSelectionAfterScroll = () => {
-        const scrollTop = readScrollTop()
-        if (scrollTop === lastObservedScrollTop) return
-        lastObservedScrollTop = scrollTop
-        const rowIdx = findIdx(lastMouseY)
-        if (rowIdx >= 0 && rowIdx !== lastEndIndex) apply(rowIdx)
-      }
       const step = () => {
-        if (!isDragging.value || cachedScrollParent !== scrollEl) return
-        // A browser can commit scrollBy after it returns. Observe movement since
-        // the previous frame as well as any synchronous element/window scroll.
-        updateSelectionAfterScroll()
-        if (isDocumentScroll) window.scrollBy(0, dy)
-        else (scrollEl as HTMLElement).scrollTop += dy
-        updateSelectionAfterScroll()
+        const prevScrollTop = scrollEl.scrollTop
+        scrollEl.scrollTop += dy
+        // Only re-check selection if scroll actually moved
+        if (scrollEl.scrollTop !== prevScrollTop) {
+          const rowIdx = findIdx(lastMouseY)
+          if (rowIdx >= 0 && rowIdx !== lastEndIndex) apply(rowIdx)
+        }
         scrollRAF = requestAnimationFrame(step)
       }
       scrollRAF = requestAnimationFrame(step)

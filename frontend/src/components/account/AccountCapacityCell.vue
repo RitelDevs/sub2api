@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col items-start gap-0.5">
+  <div class="flex flex-col gap-0.5">
     <!-- 并发槽位 -->
     <CapacityBadge data-testid="account-concurrency" :color-class="concurrencyClass" :current="currentConcurrency ?? '—'" :max="account.concurrency" :tooltip="currentConcurrency === null ? t('admin.accounts.capacity.concurrencyUnavailable') : undefined">
       <svg class="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -39,8 +39,6 @@
 </template>
 
 <script setup lang="ts">
-import { formatAmount as displayAmount } from '@/utils/consoleDisplay'
-
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account } from '@/types'
@@ -66,9 +64,9 @@ const currentConcurrency = computed(() => {
 const concurrencyClass = computed(() => {
   const current = currentConcurrency.value
   const max = props.account.concurrency
-  if (current !== null && max > 0 && current >= max) return 'badge-danger'
-  if (current !== null && current > 0) return 'badge-warning'
-  return 'bg-surface-3 text-ink-muted'
+  if (current !== null && max > 0 && current >= max) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+  if (current !== null && current > 0) return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+  return 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'
 })
 
 // ====== 窗口费用 ======
@@ -90,10 +88,10 @@ const windowCostClass = computed(() => {
   const current = currentWindowCost.value
   const limit = props.account.window_cost_limit || 0
   const reserve = props.account.window_cost_sticky_reserve || 10
-  if (current >= limit + reserve) return 'badge-danger'
-  if (current >= limit) return 'badge-warning'
-  if (current >= limit * 0.8) return 'badge-warning'
-  return 'badge-success'
+  if (current >= limit + reserve) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+  if (current >= limit) return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
+  if (current >= limit * 0.8) return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+  return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
 })
 
 const windowCostTooltip = computed(() => {
@@ -119,9 +117,9 @@ const sessionLimitClass = computed(() => {
   if (!showSessionLimit.value) return ''
   const current = activeSessions.value
   const max = props.account.max_sessions || 0
-  if (current >= max) return 'badge-danger'
-  if (current >= max * 0.8) return 'badge-warning'
-  return 'badge-success'
+  if (current >= max) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+  if (current >= max * 0.8) return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+  return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
 })
 
 const sessionLimitTooltip = computed(() => {
@@ -159,18 +157,18 @@ const rpmClass = computed(() => {
   const base = props.account.base_rpm ?? 0
   const buffer = rpmBuffer.value
   if (isOpenAIOAuth.value) {
-    if (current >= base) return 'badge-danger'
-    if (current >= base * 0.8) return 'badge-warning'
-    return 'badge-success'
+    if (current >= base) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+    if (current >= base * 0.8) return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+    return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
   }
   if (rpmStrategy.value === 'tiered') {
-    if (current >= base + buffer) return 'badge-danger'
-    if (current >= base) return 'badge-warning'
+    if (current >= base + buffer) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+    if (current >= base) return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
   } else {
-    if (current >= base) return 'badge-warning'
+    if (current >= base) return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
   }
-  if (current >= base * 0.8) return 'badge-warning'
-  return 'badge-success'
+  if (current >= base * 0.8) return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+  return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
 })
 
 const rpmTooltip = computed(() => {
@@ -196,7 +194,10 @@ const rpmTooltip = computed(() => {
 })
 
 // 格式化费用显示
-const formatCost = (value: number | null | undefined) => { return displayAmount(value) }
+const formatCost = (value: number | null | undefined) => {
+  if (value === null || value === undefined) return '0'
+  return value.toFixed(2)
+}
 
 // ====== 配额 ======
 const isQuotaEligible = computed(() => supportsAccountQuota(props.account.type))

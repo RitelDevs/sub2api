@@ -92,21 +92,6 @@ function mountSection(g: ModelPlazaGroup) {
 
 const NOTE = 'modelPlaza.detail.longContextDisabledNote'
 
-describe('PlazaGroupSection 分组倍率', () => {
-  it.each([
-    { base: 1, paid: 0, displayed: '0×', struck: ['1×'] },
-    { base: 1, paid: 0.8, displayed: '0.8×', struck: ['1×'] },
-    { base: 1, paid: 1.5, displayed: '1.5×', struck: [] },
-    { base: 0.1 + 0.2, paid: 0.3, displayed: '0.3×', struck: [] },
-  ])('普通售价 $base×，实付 $paid× 时标题只为折扣划线', ({ base, paid, displayed, struck }) => {
-    const wrapper = mountSection(group({ rate_multiplier: base, user_rate_multiplier: paid }))
-    const header = wrapper.get('header')
-    expect(header.get('strong').text()).toBe(displayed)
-    expect(header.findAll('del').map(price => price.text())).toEqual(struck)
-    wrapper.unmount()
-  })
-})
-
 describe('PlazaGroupSection 长上下文说明', () => {
   it('passes display currency to the table without changing group rates', async () => {
     const wrapper = mountSection(group({ rate_multiplier: 0.5 }))
@@ -124,15 +109,28 @@ describe('PlazaGroupSection 长上下文说明', () => {
     })
     wrapper.unmount()
   })
+  it('分组关闭阶梯且组内有官方阶梯模型时显示说明', () => {
+    const wrapper = mountSection(group({ long_context_pricing_enabled: false }))
+    expect(wrapper.text()).toContain(NOTE)
+  })
 
-  it.each([
-    ['分组关闭阶梯且组内有官方阶梯模型', { long_context_pricing_enabled: false }, true],
-    ['分组开启阶梯', { long_context_pricing_enabled: true }, false],
-    ['分组关闭但没有官方阶梯模型', { long_context_pricing_enabled: false, models: [ladderModel(1)] }, false],
-    ['旧后端缺少开关字段', { long_context_pricing_enabled: undefined }, false],
-  ])('%s时按预期显示说明', (_case, overrides, shown) => {
-    const wrapper = mountSection(group(overrides))
-    expect(wrapper.text().includes(NOTE)).toBe(shown)
+  it('分组开启阶梯时不显示', () => {
+    const wrapper = mountSection(group({ long_context_pricing_enabled: true }))
+    expect(wrapper.text()).not.toContain(NOTE)
+  })
+
+  it('分组关闭但没有官方阶梯模型时不显示', () => {
+    const wrapper = mountSection(
+      group({ long_context_pricing_enabled: false, models: [ladderModel(1)] })
+    )
+    expect(wrapper.text()).not.toContain(NOTE)
+  })
+
+  it('旧后端缺少开关字段时不显示', () => {
+    const g = group()
+    delete (g as Partial<ModelPlazaGroup>).long_context_pricing_enabled
+    const wrapper = mountSection(g)
+    expect(wrapper.text()).not.toContain(NOTE)
   })
 })
 

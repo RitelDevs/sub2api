@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import RedeemView from '../RedeemView.vue'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 const { refreshLottery } = vi.hoisted(() => ({ refreshLottery: vi.fn() }))
 vi.mock('@/components/user/UserAutoCredit.vue', () => ({ default: { template: '<div data-testid="auto-credit-stub" />' } }))
 
@@ -35,22 +34,16 @@ vi.mock('vue-i18n', async () => {
   return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
 })
 
-function mountView() {
-  return mount(RedeemView, {
-    global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true, RouterLink: true } },
-  })
-}
-
 async function submitCode() {
-  const wrapper = mountView()
+  const wrapper = mount(RedeemView, {
+    global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
+  })
   await flushPromises()
   await wrapper.get('input#code').setValue(' REDEEM-CODE ')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   return wrapper
 }
-
-enableAutoUnmount(afterEach)
 
 describe('RedeemView refresh after redemption', () => {
   beforeEach(() => {
@@ -64,19 +57,6 @@ describe('RedeemView refresh after redemption', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
-  })
-
-  it('submits an embedded redemption only once while waiting for confirmation', async () => {
-    let done!: (data: unknown) => void
-    redeem.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
-    const wrapper = mount(RedeemView, { props: { embedded: true }, global: { stubs: { RouterLink: true } } })
-    await wrapper.get('#code').setValue('CODE')
-    await wrapper.get('form').trigger('submit')
-    await wrapper.get('form').trigger('submit')
-    expect(redeem).toHaveBeenCalledOnce()
-    done({ type: 'balance', value: 5, message: 'OK' })
-    await flushPromises()
-    expect(refreshUser).toHaveBeenCalledOnce()
   })
 
   it.each(['balance', 'concurrency', 'subscription'])(
@@ -100,94 +80,157 @@ describe('RedeemView refresh after redemption', () => {
       expect(getHistory).toHaveBeenCalledTimes(2)
       expect(wrapper.text()).toContain('REDEEM-C...')
       if (type === 'subscription') {
-        expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true, { afterWrite: true })
+        expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true)
       } else {
         expect(fetchActiveSubscriptions).not.toHaveBeenCalled()
       }
       expect(refreshLottery).toHaveBeenCalledTimes(type === 'balance' ? 2 : 1)
       if (type === 'balance') expect(refreshLottery).toHaveBeenLastCalledWith(true)
+      wrapper.unmount()
     }
   )
 
-  it('appends history and refreshes the loaded extent after redeeming', async () => {
-    getHistory.mockImplementation((page: number) => Promise.resolve({ items: [{
-      id: page, code: `ROW-${page}`, type: 'balance', value: 20, used_at: '2026-03-08T00:00:00Z',
-    }], total: 2 }))
-    const wrapper = mountView()
+  it('pages on the server, changes size, and resets page and total after redeeming', async () => {
+    getHistory.mockResolvedValue({ items: [], total: 101 })
+    const wrapper = mount(RedeemView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
+    })
     await flushPromises()
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    const button = (text: string) => wrapper.findAll('button').find(b => b.text() === text)!
+    expect(getHistory).toHaveBeenLastCalledWith(1, 20)
+    expect(button('pagination.previous').attributes('disabled')).toBeDefined()
+    await button('pagination.next').trigger('click')
     await flushPromises()
-    expect(getHistory).toHaveBeenLastCalledWith(2, 50)
-    expect(wrapper.text()).toContain('ROW-1')
-    expect(wrapper.text()).toContain('ROW-2')
-    expect(wrapper.getComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
-    expect(wrapper.find('select').exists()).toBe(false)
+    expect(getHistory).toHaveBeenLastCalledWith(2, 20)
+    await button('pagination.previous').trigger('click')
+    await flushPromises()
+    expect(getHistory).toHaveBeenLastCalledWith(1, 20)
+    expect(wrapper.findAll('select option').map(o => o.text())).toEqual(['20', '50', '100'])
+    await wrapper.get('select').setValue('50')
+    await flushPromises()
+    expect(getHistory).toHaveBeenLastCalledWith(1, 50)
+    await wrapper.get('select').setValue('100')
+    await flushPromises()
+    await button('pagination.next').trigger('click')
+    await flushPromises()
+    expect(getHistory).toHaveBeenLastCalledWith(2, 100)
+    expect(button('pagination.next').attributes('disabled')).toBeDefined()
+    getHistory.mockResolvedValue({ items: [], total: 102 })
     await wrapper.get('input#code').setValue('NEW-CODE')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(getHistory.mock.calls.slice(-2)).toEqual([[1, 50], [2, 50]])
-    expect(wrapper.text()).toContain('ROW-1')
-    expect(wrapper.text()).toContain('ROW-2')
+    expect(getHistory).toHaveBeenLastCalledWith(1, 100)
+    expect(wrapper.text()).toContain('102')
+    expect(button('pagination.previous').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
   })
 
-  it('keeps history after append failure and retries only explicitly', async () => {
-    const first = { id: 1, code: 'OLD-ROWS', type: 'balance', value: 20, used_at: '2026-03-08T00:00:00Z' }
-    getHistory.mockResolvedValueOnce({ items: [first], total: 2 })
-    const wrapper = mountView()
+  it('restores the loaded size and keeps rows and navigation usable after a size request fails', async () => {
+    const item = { id: 1, code: 'OLD-ROWS', type: 'balance', value: 20, used_at: '2026-03-08T00:00:00Z' }
+    getHistory.mockResolvedValue({ items: [item], total: 61 })
+    const wrapper = mount(RedeemView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
+    })
     await flushPromises()
-    getHistory.mockRejectedValueOnce(new Error('Network error'))
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    const button = (text: string) => wrapper.findAll('button').find(b => b.text() === text)!
+    await button('pagination.next').trigger('click')
     await flushPromises()
+    let rejectRequest!: (error: Error) => void
+    getHistory.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRequest = reject }))
+    await wrapper.get('select').setValue('50')
+    expect(getHistory).toHaveBeenLastCalledWith(1, 50)
+    expect(button('pagination.next').attributes('disabled')).toBeDefined()
+    rejectRequest(new Error('Network error'))
+    await flushPromises()
+    expect(wrapper.get('select').element.value).toBe('20')
     expect(wrapper.text()).toContain('OLD-ROWS')
+    expect(wrapper.text()).toContain('61')
+    expect(button('pagination.previous').attributes('disabled')).toBeUndefined()
+    expect(button('pagination.next').attributes('disabled')).toBeUndefined()
     expect(showError).toHaveBeenCalledWith('redeem.historyLoadFailed')
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    expect(wrapper.get('[role="alert"]').text()).toContain('redeem.historyLoadFailed')
+    await wrapper.get('[role="alert"] button').trigger('click')
     await flushPromises()
-    expect(getHistory).toHaveBeenCalledTimes(2)
-    getHistory.mockResolvedValueOnce({ items: [{ ...first, id: 2, code: 'NEW-ROWS' }], total: 2 })
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('retry')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await button('pagination.next').trigger('click')
     await flushPromises()
-    expect(getHistory).toHaveBeenLastCalledWith(2, 50)
-    expect(wrapper.text()).toContain('NEW-ROWS')
+    expect(getHistory).toHaveBeenLastCalledWith(3, 20)
+    await wrapper.get('select').setValue('50')
+    await flushPromises()
+    expect(getHistory).toHaveBeenLastCalledWith(1, 50)
+    expect(wrapper.get('select').element.value).toBe('50')
+    expect(button('pagination.previous').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
   })
 
-  it.each(['success', 'failure'])('ignores a stale history %s after a redemption refresh', async outcome => {
+  it.each(['success', 'failure'])('ignores a stale history %s after a newer size request succeeds', async (outcome) => {
     let resolveOld!: (value: unknown) => void
     let rejectOld!: (error: Error) => void
-    getHistory.mockReturnValueOnce(new Promise((resolve, reject) => { resolveOld = resolve; rejectOld = reject }))
-    const wrapper = mountView()
+    getHistory.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      resolveOld = resolve
+      rejectOld = reject
+    }))
+    const wrapper = mount(RedeemView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
+    })
+    getHistory.mockResolvedValue({ items: [{
+      id: 2, code: 'NEW-ROWS', type: 'balance', value: 30, used_at: '2026-03-08T00:00:00Z',
+    }], total: 61 })
+    // Force overlapping requests to exercise responses arriving out of order.
+    await wrapper.get('select').setValue('50')
     await flushPromises()
-    getHistory.mockResolvedValueOnce({ items: [{ id: 2, code: 'NEW-ROWS', type: 'balance', value: 30, used_at: '2026-03-08T00:00:00Z' }], total: 1 })
-    await wrapper.get('input#code').setValue('NEW-CODE')
-    await wrapper.get('form').trigger('submit')
+    const button = (text: string) => wrapper.findAll('button').find(b => b.text() === text)!
+    await button('pagination.next').trigger('click')
     await flushPromises()
-    if (outcome === 'success') resolveOld({ items: [], total: 0 })
-    else rejectOld(new Error('Stale error'))
+    expect(getHistory).toHaveBeenLastCalledWith(2, 50)
+    if (outcome === 'success') {
+      resolveOld({ items: [], total: 0 })
+    } else {
+      rejectOld(new Error('Stale network error'))
+    }
     await flushPromises()
+    expect(wrapper.get('select').element.value).toBe('50')
     expect(wrapper.text()).toContain('NEW-ROWS')
+    expect(wrapper.text()).toContain('61')
+    expect(button('pagination.previous').attributes('disabled')).toBeUndefined()
+    expect(button('pagination.next').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('select').attributes('disabled')).toBeUndefined()
     expect(showError).not.toHaveBeenCalled()
+    await button('pagination.previous').trigger('click')
+    await flushPromises()
+    expect(getHistory).toHaveBeenLastCalledWith(1, 50)
+    wrapper.unmount()
+  })
+
+  it('disables both paging buttons for empty history', async () => {
+    const wrapper = await submitCode()
+    for (const button of wrapper.findAll('button').filter(b => b.text().startsWith('pagination.'))) {
+      expect(button.attributes('disabled')).toBeDefined()
+    }
+    wrapper.unmount()
   })
 
   it('finishes normally without a warning when profile refresh succeeds', async () => {
-    redeem.mockResolvedValue({ type: 'balance', value: 20, new_balance: 30, message: 'Code applied' })
     const wrapper = await submitCode()
 
-    expect(wrapper.findAll('.redeem-form [role=status] dd').map(row => row.text())).toEqual(['$20.00', '$30.00'])
     expect(refreshUser).toHaveBeenCalledOnce()
     expect(showWarning).not.toHaveBeenCalled()
     expect(showError).not.toHaveBeenCalled()
     expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
     expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe('')
+    wrapper.unmount()
   })
 
   it('preserves the existing subscription refresh warning after successful redemption', async () => {
     redeem.mockResolvedValue({ type: 'subscription', value: 20, message: 'Code applied' })
     fetchActiveSubscriptions.mockRejectedValue(new Error('Network Error'))
-    await submitCode()
+    const wrapper = await submitCode()
 
     expect(showWarning).toHaveBeenCalledWith('redeem.subscriptionRefreshFailed')
     expect(showError).not.toHaveBeenCalled()
     expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
     expect(getHistory).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('keeps the code and reports failure when the redemption request itself fails', async () => {
@@ -203,5 +246,6 @@ describe('RedeemView refresh after redemption', () => {
     expect(getHistory).toHaveBeenCalledOnce()
     expect(showSuccess).not.toHaveBeenCalled()
     expect(showWarning).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 })

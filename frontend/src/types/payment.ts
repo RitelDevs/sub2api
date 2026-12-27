@@ -24,30 +24,10 @@ export type BEpusdtPaymentType =
   | `usdc.${'trc20' | 'erc20' | 'bep20' | 'polygon' | 'aptos' | 'solana' | 'xlayer' | 'arbitrum' | 'base'}`
   | 'tron.trx' | 'ethereum.eth' | 'bsc.bnb' | 'ton.gram'
 
-export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'squarespace' | 'gelv' | 'gelv_alipay' | 'bepusdt' | 'binance_pay' | 'okx_pay' | BEpusdtPaymentType
+export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'bepusdt' | 'binance_pay' | 'okx_pay' | BEpusdtPaymentType
 
 export type OrderType = 'balance' | 'subscription'
 export type SubscriptionRenewalMode = 'restart' | 'extend'
-
-export interface BalanceSubscriptionRequest {
-  expected_user_id: number
-  plan_id: number
-  purchase_nonce: string
-  expected_price: number
-  expected_currency: 'CNY'
-  expected_group_id: number
-  expected_validity_days: number
-  expected_validity_unit: string
-}
-
-export interface BalanceSubscriptionResult {
-  order_id: number
-  status: 'COMPLETED'
-  site_credit_amount: number
-  renewed: boolean
-}
-
-export type PaymentClaimMode = 'receipt_otp' | 'reference'
 
 // ==================== Configuration ====================
 
@@ -58,11 +38,7 @@ export interface RechargeBonusTier {
 }
 
 export interface PaymentConfig {
-  merchant_test_access?: boolean
-  /** Effective access returned by the protected /payment/config endpoint. */
-  enabled: boolean
-  /** Legacy frontend alias; checkout-info uses payment_enabled instead. */
-  payment_enabled?: boolean
+  payment_enabled: boolean
   min_amount: number
   max_amount: number
   daily_limit: number
@@ -70,7 +46,6 @@ export interface PaymentConfig {
   order_timeout_minutes: number
   balance_disabled: boolean
   balance_recharge_multiplier: number
-  balance_retail_pricing_enabled?: boolean
   subscription_usd_to_cny_rate: number
   enabled_payment_types: PaymentType[]
   help_image_url: string
@@ -84,19 +59,7 @@ export interface MethodFeeRates {
   fee_rate_max?: number
 }
 
-export interface TopupOption {
-  cash_cny: number
-  credits: number
-  android_credits?: number
-  ios_credits?: number
-}
-
 export interface MethodLimit extends MethodFeeRates {
-  /** Input amount contract; Alipay accepts CNY cash, not net site credits. */
-  amount_currency?: string
-  amount_step?: number
-  fee_rate_bps?: number
-  topup_options?: TopupOption[]
   currency?: string
   display_name?: string
   daily_limit: number
@@ -118,15 +81,12 @@ export interface MethodLimitsResponse {
 
 /** Response from /payment/checkout-info API — single call for the payment page */
 export interface CheckoutInfoResponse {
-  payment_enabled?: boolean
-  merchant_test_access?: boolean
   methods: Record<string, MethodLimit>
   global_min: number
   global_max: number
   plans: SubscriptionPlan[]
   balance_disabled: boolean
   balance_recharge_multiplier: number
-  balance_retail_pricing_enabled?: boolean
   /** Subscription CNY conversion rate (1 USD = X CNY); 0 = disabled, plan price is charged as-is */
   subscription_usd_to_cny_rate: number
   recharge_fee_rate: number
@@ -147,57 +107,9 @@ export interface CheckoutInfoResponse {
   alipay_mobile_precreate_deep_link?: boolean
 }
 
-export interface RetailQuote {
-  /** New hosted Alipay quotes take CNY cash as request amount; absent on historical quotes. */
-  cash_amount_input?: boolean
-  pricing_mode?: 'gelv_channel_cny'
-  credit_by_channel?: { wechat_virtual?: number; apple_iap?: number; alipay_web?: number }
-  /** Absent for historical USD-based orders; new quotes price site credit in CNY. */
-  pricing_basis_currency?: 'CNY'
-  base_amount_cny?: number
-  /** Site credit displayed with a $ symbol, retained field name for old order snapshots. */
-  credited_amount_usd: number
-  base_amount_gbp: number
-  included_cost_gbp: number
-  cost_rate?: number
-  fixed_cost_gbp?: number
-  total_amount_gbp: number
-  pay_amount: number
-  currency: string
-  fx: { GBP: number; USD: number; CNY: number }
-  fx_source: string
-  fx_asof: string
-  issued_at: string
-  expires_at: string
-  checkout_reference: string
-  payment_claim_mode?: PaymentClaimMode
-  product_id?: string
-  order_scope_mode?: 'fixed_product' | 'dedicated_site_service'
-  expected_service_name?: string
-  purpose?: string
-}
-
-export interface PaymentQuoteRequest {
-  amount: number
-  payment_type: string
-  order_type: 'balance'
-}
-
-export interface SquarespaceClaimChallenge {
-  challenge_token: string
-  expires_at: string
-  resend_after_seconds: number
-}
-
-export interface PaymentQuoteResponse {
-  quote_token: string
-  retail_quote: RetailQuote
-}
-
 // ==================== Orders ====================
 
 export interface PaymentOrder {
-  refund_reconciliation_pending?: boolean
   okx_pay?: { receiver_id: string; exact_amount: string; reference: string }
   binance_pay?: { receiver_id: string; exact_amount: string; reference: string; receive_link?: string }
   coupon?: { id: number; name: string; discount_amount: number; bonus_amount: number; review_required: boolean }
@@ -226,11 +138,6 @@ export interface PaymentOrder {
   plan_id?: number
   renewal_mode?: SubscriptionRenewalMode
   provider_instance_id?: string
-  retail_quote?: RetailQuote
-  /** Verified server-side payment channel; omitted when evidence is unavailable. */
-  settlement?: { channel: 'wechat_virtual' | 'apple_iap'; fee_rate_bps: number; verified: true }
-  payment_claim_mode?: PaymentClaimMode
-  pay_url?: string
 }
 
 // ==================== Plans & Channels ====================
@@ -240,7 +147,6 @@ export interface SubscriptionPlan {
   group_id: number
   group_platform?: string
   group_name?: string
-  group_status?: string
   rate_multiplier?: number
   peak_rate_enabled?: boolean
   peak_start?: string
@@ -304,7 +210,6 @@ export interface CreateOrderRequest {
   payment_type: string
   payment_subtype?: string
   order_type: string
-  quote_token?: string
   plan_id?: number
   renewal_mode?: SubscriptionRenewalMode
   return_url?: string
@@ -335,12 +240,9 @@ export interface WechatJSAPIPayload {
 }
 
 export interface CreateOrderResult {
-  status?: OrderStatus
-  payment_claim_mode?: PaymentClaimMode
   order_id: number
   payment_subtype?: string
   amount: number
-  retail_quote?: RetailQuote
   pay_url?: string
   qr_code?: string
   client_secret?: string

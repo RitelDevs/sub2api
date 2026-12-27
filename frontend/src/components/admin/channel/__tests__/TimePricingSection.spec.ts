@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TimePricingSection from '../TimePricingSection.vue'
 import { createDefaultTimePricingForm } from '../types'
 
@@ -15,20 +15,17 @@ const SelectStub = {
   template: '<button type="button" v-bind="$attrs" />',
 }
 
-const sample = (multiplier = '2.00') => ({
-  timezone: 'Asia/Shanghai',
-  periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier }],
-})
-const stubs = { Select: SelectStub, Icon: true }
-const mountSection = (modelValue: object) => mount(TimePricingSection, {
-  props: { modelValue: modelValue as ReturnType<typeof createDefaultTimePricingForm> },
-  global: { stubs },
-})
-
 describe('TimePricingSection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
   it('offers every-day and weekdays-only scopes', async () => {
     const value = createDefaultTimePricingForm()
-    const wrapper = mountSection(value)
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     const selects = wrapper.findAllComponents(SelectStub)
     expect(selects).toHaveLength(2)
@@ -47,7 +44,10 @@ describe('TimePricingSection', () => {
 
   it('adds a neutral period immutably', async () => {
     const value = createDefaultTimePricingForm()
-    const wrapper = mountSection(value)
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     await wrapper.get('[data-testid="add-time-period"]').trigger('click')
 
@@ -60,8 +60,14 @@ describe('TimePricingSection', () => {
   })
 
   it('removes without mutating props', async () => {
-    const value = sample()
-    const wrapper = mountSection(value)
+    const value = {
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: '2.00' }],
+    }
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     const removeButton = wrapper.get('[data-testid="remove-time-period-0"]')
     expect(removeButton.attributes('title')).toBe('admin.channels.form.removeTimePeriod')
@@ -76,8 +82,14 @@ describe('TimePricingSection', () => {
   })
 
   it('uses locale-independent 24-hour second inputs', () => {
-    const value = sample()
-    const wrapper = mountSection(value)
+    const value = {
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: '2.00' }],
+    }
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     const timeInputs = wrapper.findAll('input[inputmode="numeric"]')
     expect(timeInputs).toHaveLength(2)
@@ -87,8 +99,14 @@ describe('TimePricingSection', () => {
   })
 
   it('updates the timezone and normalizes full-width colons immutably', async () => {
-    const value = sample()
-    const wrapper = mountSection(value)
+    const value = {
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: '2.00' }],
+    }
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     wrapper.getComponent(SelectStub).vm.$emit('update:modelValue', 'Europe/London')
     await wrapper.get('input').setValue('10：30：15')
@@ -101,12 +119,21 @@ describe('TimePricingSection', () => {
       ...value,
       periods: [{ ...value.periods[0], start_time: '10:30:15' }],
     })
-    expect(value).toEqual(sample())
+    expect(value).toEqual({
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: '2.00' }],
+    })
   })
 
   it('normalizes 24:00:00 to 00:00:00', async () => {
-    const value = sample()
-    const wrapper = mountSection(value)
+    const value = {
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: '2.00' }],
+    }
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     await wrapper.get('input').setValue('24:00:00')
 
@@ -117,8 +144,14 @@ describe('TimePricingSection', () => {
   })
 
   it('formats only a valid positive multiplier on blur', async () => {
-    const value = sample('2')
-    const wrapper = mountSection(value)
+    const value = {
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: '2' }],
+    }
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     const multiplier = wrapper.get('input[type="number"]')
     expect(multiplier.attributes('min')).toBe('0.01')
@@ -129,11 +162,18 @@ describe('TimePricingSection', () => {
       ...value,
       periods: [{ ...value.periods[0], multiplier: '2.00' }],
     })
+
   })
 
   it.each(['1.234', '1e2', '.5'])('keeps invalid multiplier %s unchanged on blur', async invalid => {
-    const value = sample(invalid)
-    const wrapper = mountSection(value)
+    const value = {
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: invalid }],
+    }
+    const wrapper = mount(TimePricingSection, {
+      props: { modelValue: value },
+      global: { stubs: { Select: SelectStub, Icon: true } },
+    })
 
     await wrapper.get('input[type="number"]').trigger('blur')
 
@@ -142,7 +182,10 @@ describe('TimePricingSection', () => {
   })
 
   it('uses unique input ids across component instances', () => {
-    const value = sample()
+    const value = {
+      timezone: 'Asia/Shanghai',
+      periods: [{ start_time: '09:00:00', end_time: '12:00:00', multiplier: '2.00' }],
+    }
     const wrapper = mount({
       components: { TimePricingSection },
       data: () => ({ first: value, second: value }),
@@ -153,7 +196,7 @@ describe('TimePricingSection', () => {
         </div>
       `,
     }, {
-      global: { stubs },
+      global: { stubs: { Select: SelectStub, Icon: true } },
     })
 
     const ids = wrapper.findAll('input').map(input => input.attributes('id'))

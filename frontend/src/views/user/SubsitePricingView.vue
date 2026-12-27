@@ -1,58 +1,74 @@
 <template>
   <SubsitePage v-bind="page" section="groups" :description="t('companySites.pricingDescription')" @refresh="refresh">
-    <section class="card card-body grid min-w-0 gap-4">
+    <section class="card space-y-4 p-6">
       <div class="flex flex-wrap items-start justify-between gap-5">
-        <div class="min-w-0 max-w-xl">
-          <AppHeading as="h2" variant="section">{{ t('companySites.globalMarkup') }}</AppHeading>
-          <p class="ritel-number-display mt-1 break-all text-2xl">{{ savedMarkup }}%</p>
-          <p class="mt-2 text-sm text-ink-muted">{{ t('companySites.markupHint') }}</p>
-          <p class="mt-1 text-sm text-ink-muted">{{ t('companySites.pricingHint') }}</p>
+        <div class="max-w-xl">
+          <h2 class="font-semibold text-highlighted">{{ t('companySites.globalMarkup') }}</h2>
+          <p class="stat-value mt-1 tabular-nums">{{ savedMarkup }}%</p>
+          <p class="mt-2 text-sm text-muted">{{ t('companySites.markupHint') }}</p>
+          <p class="mt-1 text-sm text-muted">{{ t('companySites.pricingHint') }}</p>
         </div>
-        <form class="flex min-w-0 flex-wrap items-start gap-3" @submit.prevent="saveMarkup">
-          <MarkupInput v-model="markup" class="max-w-full" :label="t('companySites.globalMarkup')" :disabled="locked" />
+        <form class="flex flex-wrap items-start gap-3" @submit.prevent="saveMarkup">
+          <MarkupInput v-model="markup" :label="t('companySites.globalMarkup')" :disabled="locked" />
           <button class="btn btn-primary" :disabled="locked || !validPercent(markup)">{{ t('common.save') }}</button>
         </form>
       </div>
-      <p v-if="page.site?.status !== 'active'" class="text-sm text-ink-muted">{{ t('companySites.inactiveHint') }}</p>
+      <p v-if="page.site?.status !== 'active'" class="rounded-lg bg-elevated p-3 text-sm text-muted">{{ t('companySites.inactiveHint') }}</p>
     </section>
-    <section class="grid min-w-0 gap-4">
-      <div class="flex flex-wrap items-center gap-2">
-        <AppHeading as="h2" variant="section">{{ t('companySites.authorizedGroups') }}</AppHeading>
-        <StatusBadge v-if="!groupsError" status="count" tone="primary" class="tabular-nums" :label="String(groups.length)" />
+    <section class="card overflow-hidden">
+      <div class="card-header flex flex-wrap items-center gap-3">
+        <h2 class="font-semibold text-highlighted">{{ t('companySites.authorizedGroups') }}</h2>
+        <span v-if="!groupsError" class="badge badge-primary tabular-nums">{{ groups.length }}</span>
       </div>
-      <div v-if="groupsError" role="alert" class="flex flex-wrap items-center justify-between gap-3">
-        <p class="input-error-text">{{ t('companySites.groupsError') }} · {{ groupsError }}</p>
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="page.busy" @click="action(loadGroups, false)">{{ t('common.retry') }}</button>
+      <div v-if="groupsError" role="alert" class="card-body flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm text-error">{{ t('companySites.groupsError') }} · {{ groupsError }}</p>
+        <button class="btn btn-secondary" :disabled="page.busy" @click="action(loadGroups, false)">{{ t('common.retry') }}</button>
       </div>
-      <DataTable v-else :columns="columns" :data="groups" row-key="group_id" column-order-key="user-subsite-pricing"
-        :loading="page.busy" :expandable-actions="false">
-        <template #cell-group="{ row }">
-          <span class="font-medium">{{ row.display_name || row.group_name }}</span>
-          <span v-if="row.display_name && row.display_name !== row.group_name" class="cell-note">{{ row.group_name }}</span>
-        </template>
-        <template #cell-status><StatusBadge status="enabled" tone="success" :label="t('companySites.enabled')" /></template>
-        <template #cell-floor="{ value }"><span class="font-mono tabular-nums">{{ value }}×</span></template>
-        <template #cell-effective_sell_multiplier="{ value }"><strong class="font-mono tabular-nums">{{ value }}×</strong></template>
-        <template #cell-markup="{ row }">
-          <StatusBadge v-if="row.markup_override != null" status="override" tone="primary" class="max-w-full whitespace-normal tabular-nums"
-            :label="`${t('companySites.override')} · ${toPercent(row.markup_override)}%`" />
-          <StatusBadge v-else-if="row.sell_multiplier != null" status="fixed" tone="primary" class="max-w-full whitespace-normal" :label="t('companySites.fixedPrice')" />
-          <StatusBadge v-else status="inherited" tone="neutral" :label="t('companySites.inherited')" />
-        </template>
-        <template #cell-actions="{ row }">
-          <form v-if="editing === row.group_id" class="flex flex-wrap items-start justify-end gap-2" @submit.prevent="saveOverride(row.group_id)">
-            <MarkupInput v-model="override" class="max-w-full" :label="`${row.group_name} · ${t('companySites.groupMarkup')}`" :disabled="locked" />
-            <button class="btn btn-primary btn-sm" :disabled="locked || !validPercent(override)">{{ t('common.save') }}</button>
-            <button type="button" class="btn btn-secondary btn-sm" :disabled="locked" @click="editing = null">{{ t('common.cancel') }}</button>
-          </form>
-          <div v-else class="flex flex-wrap justify-end gap-2">
-            <button type="button" class="btn btn-ghost btn-sm" :disabled="locked" @click="edit(row)">{{ t('companySites.editMarkup') }}</button>
-            <button v-if="row.markup_override != null || row.sell_multiplier != null" type="button" class="btn btn-ghost btn-sm"
-              :disabled="locked" @click="reset(row.group_id)">{{ t('companySites.restoreGlobal') }}</button>
-          </div>
-        </template>
-        <template #empty><EmptyState :title="t('companySites.noGroups')" :description="t('companySites.noGroupsHint')" /></template>
-      </DataTable>
+      <EmptyState v-else-if="!groups.length" :title="t('companySites.noGroups')" :description="t('companySites.noGroupsHint')" />
+      <div v-else class="overflow-x-auto">
+        <table class="table whitespace-nowrap">
+          <thead>
+            <tr>
+              <th>{{ t('companySites.group') }}</th>
+              <th>{{ t('common.status') }}</th>
+              <th class="!text-right">{{ t('companySites.floor') }}</th>
+              <th class="!text-right">{{ t('companySites.effectiveSale') }}</th>
+              <th>{{ t('companySites.groupMarkup') }}</th>
+              <th class="!text-right">{{ t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="group in groups" :key="group.group_id">
+              <td>
+                <p class="font-medium text-highlighted">{{ group.display_name || group.group_name }}</p>
+                <p v-if="group.display_name && group.display_name !== group.group_name" class="text-xs text-muted">{{ group.group_name }}</p>
+              </td>
+              <td><span class="badge badge-success">{{ t('companySites.enabled') }}</span></td>
+              <td class="text-right font-mono tabular-nums">{{ group.floor }}×</td>
+              <td class="text-right font-mono font-semibold tabular-nums">{{ group.effective_sell_multiplier }}×</td>
+              <td>
+                <span v-if="group.markup_override != null" class="badge badge-primary tabular-nums">
+                  {{ t('companySites.override') }} · {{ toPercent(group.markup_override) }}%
+                </span>
+                <span v-else-if="group.sell_multiplier != null" class="badge badge-primary">{{ t('companySites.fixedPrice') }}</span>
+                <span v-else class="badge badge-gray">{{ t('companySites.inherited') }}</span>
+              </td>
+              <td>
+                <form v-if="editing === group.group_id" class="flex items-start justify-end gap-2" @submit.prevent="saveOverride(group.group_id)">
+                  <MarkupInput v-model="override" :label="`${group.group_name} · ${t('companySites.groupMarkup')}`" :disabled="locked" />
+                  <button class="btn btn-primary" :disabled="locked || !validPercent(override)">{{ t('common.save') }}</button>
+                  <button type="button" class="btn btn-secondary" :disabled="locked" @click="editing = null">{{ t('common.cancel') }}</button>
+                </form>
+                <div v-else class="flex justify-end gap-2">
+                  <button class="btn btn-secondary" :disabled="locked" @click="edit(group)">{{ t('companySites.editMarkup') }}</button>
+                  <button v-if="group.markup_override != null || group.sell_multiplier != null" class="btn btn-secondary"
+                    :disabled="locked" @click="reset(group.group_id)">{{ t('companySites.restoreGlobal') }}</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </SubsitePage>
 </template>
@@ -61,10 +77,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { subsitesAPI, type SubsiteOwnerGroup } from '@/api/subsites'
-import AppHeading from '@/components/common/AppHeading.vue'
-import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
 import MarkupInput from '@/components/user/subsite/MarkupInput.vue'
 import SubsitePage from '@/components/user/subsite/SubsitePage.vue'
 import { useSubsitePage } from '@/components/user/subsite/useSubsitePage'
@@ -72,14 +85,6 @@ import { validPercent } from '@/components/user/subsite/validation'
 import { extractTeamErrorMessage } from '@/utils/teamFormat'
 
 const { t } = useI18n()
-const columns = computed(() => [
-  { key: 'group', label: t('companySites.group') },
-  { key: 'status', label: t('common.status') },
-  { key: 'floor', label: t('companySites.floor'), class: 'text-right whitespace-normal' },
-  { key: 'effective_sell_multiplier', label: t('companySites.effectiveSale'), class: 'text-right whitespace-normal' },
-  { key: 'markup', label: t('companySites.groupMarkup'), width: 200 },
-  { key: 'actions', label: t('common.actions'), width: 264, class: 'text-right' },
-])
 const groups = ref<SubsiteOwnerGroup[]>([])
 const groupsError = ref('')
 const markup = ref<number | ''>('')

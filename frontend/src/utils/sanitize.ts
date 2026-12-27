@@ -1,4 +1,6 @@
 import DOMPurify from 'dompurify'
-import { createSvgSanitizer } from './svgSanitizer'
 
-export const sanitizeSvg = createSvgSanitizer(DOMPurify)
+export function sanitizeSvg(svg: string): string {
+  if (!svg) return ''
+  return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } })
+}

@@ -60,13 +60,13 @@ function render() {
   return mount(LotteryView, {
     global: {
       stubs: {
-        AppLayout: { props: ['title'], template: '<main><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></main>' },
+        AppLayout: { template: '<div><slot /></div>' },
         BaseDialog: {
           props: ['show'],
           template: '<div v-if="show"><slot /><slot name="footer" /></div>',
         },
         Icon: true,
-        DataTable: { props: ['data', 'loading'], template: '<div :aria-busy="loading"><div v-for="row in data" :key="row.id"><slot name="cell-user" :row="row" /></div></div>' },
+        SmartOpsNav: true,
       },
     },
   })
@@ -86,22 +86,12 @@ describe('Lottery admin', () => {
     records.mockResolvedValue({ items: [], total: 0 })
     ledger.mockResolvedValue({ items: [], total: 0 })
   })
-  it('discards a late records response after switching to the ledger', async () => {
-    let finish!: (result: unknown) => void
-    records.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-    ledger.mockResolvedValueOnce({ items: [{ id: 2, user_id: 42 }], total: 1 })
+  it('places the lottery title and description before smart operations and pool controls', async () => {
     const w = render()
     await flushPromises()
-    const tabs = w.findAll('[role="radio"]')
-    await tabs[1].trigger('click')
-    expect(w.get('[aria-busy]').attributes('aria-busy')).toBe('true')
-    await tabs[2].trigger('click')
-    await flushPromises()
-    finish({ items: [{ id: 1, user_id: 99 }], total: 30 })
-    await flushPromises()
-    expect(w.text()).toContain('#42')
-    expect(w.text()).not.toContain('#99')
-    expect(w.text()).not.toContain('lottery.next')
+    expect(w.get('h1').text()).toBe('lottery.adminTitle')
+    expect(w.get('header p').text()).toBe('lottery.adminDescription')
+    expect(w.get('header').element.nextElementSibling).toBe(w.get('smart-ops-nav-stub').element)
     w.unmount()
   })
   it('creates pools with both switches disabled', async () => {

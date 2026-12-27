@@ -10,13 +10,18 @@ import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { apiClient } from '@/api/client'
 
-const { getAvailableModels, getModelReasoning, probeOpenAICodexState } = vi.hoisted(() => ({
-  getAvailableModels: vi.fn(), getModelReasoning: vi.fn(), probeOpenAICodexState: vi.fn()
+const { probeOpenAICodexState, getAvailableModels, getModelReasoning } = vi.hoisted(() => ({
+  probeOpenAICodexState: vi.fn(), getAvailableModels: vi.fn(), getModelReasoning: vi.fn()
 }))
 
 vi.mock('@/api/admin/accounts', async () => {
   const actual = await vi.importActual<typeof import('@/api/admin/accounts')>('@/api/admin/accounts')
-  return { ...actual, getAvailableModels, getModelReasoning, probeOpenAICodexState }
+  return { ...actual, probeOpenAICodexState, getAvailableModels, getModelReasoning }
+})
+
+beforeEach(() => {
+  getAvailableModels.mockReset().mockResolvedValue([])
+  getModelReasoning.mockReset().mockResolvedValue({ supported_reasoning_levels: ['low', 'medium', 'high'], default_reasoning_level: 'medium' })
 })
 
 vi.mock('vue-i18n', async () => {
@@ -61,7 +66,6 @@ function mountModal(account: Record<string, unknown> = {}) {
     global: {
       stubs: {
         BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
-        ModelTracePanel: { template: '<div data-testid="modeltrace-child" />' },
         Input: true,
         TextArea: true,
         Select: true,
@@ -70,16 +74,6 @@ function mountModal(account: Record<string, unknown> = {}) {
     }
   })
 }
-
-// Capability lookups are part of opening the dialog. Never make real Admin API requests.
-beforeEach(() => {
-  getAvailableModels.mockReset().mockResolvedValue([
-    { id: 'gpt-6-astra', display_name: 'Astra' },
-    { id: 'gpt-6.1-sol', display_name: 'Sol' },
-    { id: 'claude-opus-5-5', display_name: 'Claude' }
-  ])
-  getModelReasoning.mockReset().mockResolvedValue({ supported_reasoning_levels: ['low', 'medium', 'high'], default_reasoning_level: 'medium' })
-})
 
 describe('IQTestModal', () => {
   beforeEach(() => {
@@ -105,16 +99,6 @@ describe('IQTestModal', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="ciallo-panel"]').exists()).toBe(true)
     expect(vi.mocked(global.fetch).mock.calls.filter(([url]) => String(url).includes('/pelican-test'))).toHaveLength(0)
-    wrapper.unmount()
-  })
-
-  it('opens the ModelTrace panel without starting the ordinary question flow', async () => {
-    const wrapper = mountModal({ type: 'apikey' })
-    await flushPromises()
-    await wrapper.get('[data-testid="mode-modeltrace"]').trigger('click')
-    expect(wrapper.find('[data-testid="modeltrace-child"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="question-select"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('admin.accounts.pelicanTest.start')
     wrapper.unmount()
   })
 
@@ -408,15 +392,23 @@ describe('IQTestModal state probe mode', () => {
     global.fetch = vi.fn() as any
   })
 
-  it('runs Persistent only on demand against the selected account, and its notice never switches tabs', async () => {
+  it('defaults to the question test and hides the probe panel', () => {
+    const wrapper = mountModal()
+    expect((wrapper.vm as any).testMode).toBe('question')
+    expect(wrapper.find('[data-testid="probe-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="probe-start"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('runs Persistent only on demand against the selected account, and keeps the notice dismissal independent', async () => {
     const uid = 41
     useAuthStore().user = { id: uid } as any
+    useNewFeatureNoticeStore().dismiss(uid, NEW_FEATURE_NOTICES.ciallo)
     const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { verdict: 'rejected', http_status: 400, model: 'gpt-6.2-sol' } })
     const wrapper = mountModal()
     const tab = wrapper.get('[data-testid="mode-persistent"]')
     const badge = wrapper.get('[data-testid="mode-persistent"] + [data-testid="new-feature-badge"]')
     await badge.trigger('click')
-    expect(useNewFeatureNoticeStore().isDismissed(uid, NEW_FEATURE_NOTICES.persistentProbe)).toBe(true)
     expect(wrapper.find('[data-testid="persistent-panel"]').exists()).toBe(false)
     await tab.trigger('click')
     await wrapper.get('[data-testid="model-input-toggle"]').trigger('click')
@@ -430,6 +422,10 @@ describe('IQTestModal state probe mode', () => {
     await wrapper.get('[data-testid="manual-model-input"]').setValue('different-model')
     expect(wrapper.find('[data-testid="persistent-verdict"]').exists()).toBe(false)
     wrapper.unmount()
+    setActivePinia(createPinia())
+    expect(useNewFeatureNoticeStore().isDismissed(uid, NEW_FEATURE_NOTICES.ciallo)).toBe(true)
+    expect(useNewFeatureNoticeStore().isDismissed(uid, NEW_FEATURE_NOTICES.persistentProbe)).toBe(true)
+    expect(useNewFeatureNoticeStore().isDismissed(uid, 'future-iq-channel')).toBe(false)
   })
 
   it('never submits a Persistent probe for API-key accounts', async () => {
@@ -572,116 +568,5 @@ describe('IQTestModal state probe mode', () => {
     expect((wrapper.vm as any).probeResults).toHaveLength(0)
     expect((wrapper.vm as any).running).toBe(false)
     wrapper.unmount()
-  })
-})
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (error: Error) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => { resolve = resolvePromise; reject = rejectPromise })
-  return { promise, resolve, reject }
-}
-
-describe('IQTestModal account model capabilities', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    global.fetch = vi.fn().mockResolvedValue(streamResponse([{ type: 'content', text: '21' }, { type: 'test_complete', success: true }]))
-  })
-
-  it('keeps every effort selectable while using the model capabilities for the initial value', async () => {
-    getAvailableModels.mockImplementation(async (id: number) => id === 42
-      ? [{ id: 'gpt-6-astra', display_name: 'Astra' }, { id: 'gpt-6.1-sol', display_name: 'Sol' }, { id: 'unknown-model', display_name: 'Unknown' }]
-      : [{ id: 'claude-opus-5-5', display_name: 'Claude' }])
-    getModelReasoning.mockImplementation(async (_id: number, model: string) => model === 'gpt-6.1-sol'
-      ? { supported_reasoning_levels: ['none', 'low', 'xhigh'], default_reasoning_level: 'xhigh' }
-      : model === 'unknown-model'
-        ? { supported_reasoning_levels: [], default_reasoning_level: '' }
-        : model === 'claude-opus-5-5'
-          ? { supported_reasoning_levels: ['low', 'max'], default_reasoning_level: 'max' }
-          : { supported_reasoning_levels: ['low', 'medium', 'high'], default_reasoning_level: 'none' })
-    const wrapper = mountModal()
-    try {
-      await flushPromises()
-      const vm = wrapper.vm as any
-      const picker = () => wrapper.get<HTMLSelectElement>('[data-testid="pelican-reasoning"]')
-      const options = () => picker().findAll('option').map(item => item.attributes('value'))
-      const levels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
-      expect(getAvailableModels).toHaveBeenCalledWith(42)
-      expect(vm.reasoningOptions.map((option: { value: string }) => option.value)).toEqual(['low', 'medium', 'high'])
-      expect(vm.reasoningEffort).toBe('low')
-      expect(options()).toEqual(levels)
-      vm.modelId = 'gpt-6.1-sol'; await flushPromises()
-      expect(getModelReasoning).toHaveBeenLastCalledWith(42, 'gpt-6.1-sol')
-      expect(vm.reasoningOptions.map((option: { value: string }) => option.value)).toEqual(['none', 'low', 'xhigh'])
-      expect(vm.reasoningEffort).toBe('xhigh')
-      expect(options()).toEqual(levels)
-      vm.modelId = 'unknown-model'; await flushPromises()
-      expect(vm.reasoningOptions).toEqual([])
-      expect(vm.reasoningEffort).toBe('')
-      expect(options()).toEqual(['', ...levels])
-      await vm.startTest(); await flushPromises()
-      expect(JSON.parse(vi.mocked(global.fetch).mock.calls[0][1]!.body as string)).not.toHaveProperty('reasoning_effort')
-      await picker().setValue('ultra')
-      await vm.startTest(); await flushPromises()
-      expect(JSON.parse(vi.mocked(global.fetch).mock.lastCall![1]!.body as string)).toMatchObject({ reasoning_effort: 'ultra' })
-      await wrapper.setProps({ account: { id: 43, name: 'Claude', platform: 'anthropic', type: 'oauth', status: 'active' } as any })
-      await flushPromises()
-      expect(getAvailableModels).toHaveBeenLastCalledWith(43)
-      expect(vm.modelId).toBe('claude-opus-5-5')
-      expect(vm.reasoningOptions.map((option: { value: string }) => option.value)).toEqual(['low', 'max'])
-      expect(vm.reasoningEffort).toBe('max')
-      expect(options()).toEqual(levels)
-    } finally { wrapper.unmount() }
-  })
-
-  it('ignores older account capability successes and failures after switching accounts', async () => {
-    for (const outcome of ['resolve', 'reject'] as const) {
-      const oldModels = deferred<Array<{ id: string; display_name: string }>>()
-      const oldReasoning = deferred<{ supported_reasoning_levels: string[]; default_reasoning_level: string }>()
-      getAvailableModels.mockImplementation((id: number) => id === 42 ? oldModels.promise : Promise.resolve([{ id: 'gpt-6.1-sol', display_name: 'Sol' }]))
-      getModelReasoning.mockImplementation((id: number) => id === 42 ? oldReasoning.promise : Promise.resolve({ supported_reasoning_levels: ['low', 'xhigh'], default_reasoning_level: 'xhigh' }))
-      const wrapper = mountModal()
-      try {
-        await wrapper.setProps({ account: { id: 43, name: 'Sol account', platform: 'openai', type: 'oauth', status: 'active' } as any })
-        await flushPromises()
-        if (outcome === 'resolve') {
-          oldModels.resolve([{ id: 'stale-model', display_name: 'Stale' }])
-          oldReasoning.resolve({ supported_reasoning_levels: ['none'], default_reasoning_level: 'none' })
-        } else {
-          oldModels.reject(new Error('older account lookup failed'))
-          oldReasoning.reject(new Error('older account lookup failed'))
-        }
-        await flushPromises()
-        const vm = wrapper.vm as any
-        expect(vm.modelOptions.map((option: { value: string }) => option.value)).toEqual(['gpt-6.1-sol'])
-        expect(vm.modelId).toBe('gpt-6.1-sol')
-        expect(vm.reasoningOptions.map((option: { value: string }) => option.value)).toEqual(['low', 'xhigh'])
-        expect(vm.reasoningEffort).toBe('xhigh')
-      } finally { wrapper.unmount() }
-    }
-  })
-
-  it('does not update model or effort choices when lookups finish after closing the dialog', async () => {
-    for (const outcome of ['resolve', 'reject'] as const) {
-      const pendingModels = deferred<Array<{ id: string; display_name: string }>>()
-      const pendingReasoning = deferred<{ supported_reasoning_levels: string[]; default_reasoning_level: string }>()
-      getAvailableModels.mockReturnValue(pendingModels.promise)
-      getModelReasoning.mockReturnValue(pendingReasoning.promise)
-      const wrapper = mountModal()
-      try {
-        await wrapper.setProps({ show: false })
-        const vm = wrapper.vm as any
-        const before = { model: vm.modelId, models: [...vm.modelOptions], efforts: [...vm.reasoningOptions], effort: vm.reasoningEffort }
-        if (outcome === 'resolve') {
-          pendingModels.resolve([{ id: 'closed-model', display_name: 'Closed' }])
-          pendingReasoning.resolve({ supported_reasoning_levels: ['none'], default_reasoning_level: 'none' })
-        } else {
-          pendingModels.reject(new Error('closed dialog lookup failed'))
-          pendingReasoning.reject(new Error('closed dialog lookup failed'))
-        }
-        await flushPromises()
-        expect({ model: vm.modelId, models: [...vm.modelOptions], efforts: [...vm.reasoningOptions], effort: vm.reasoningEffort }).toEqual(before)
-      } finally { wrapper.unmount() }
-    }
   })
 })

@@ -56,6 +56,16 @@ const choose = async (wrapper: Wrapper, locale: string) => {
 }
 
 describe('GroupI18nField', () => {
+  it('renders the label and the switcher on one row above a single input', () => {
+    const { wrapper } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
+
+    const labelRow = wrapper.get('label').element.parentElement!
+    expect(wrapper.get('label').text()).toBe('Name')
+    expect(labelRow.contains(trigger(wrapper).element)).toBe(true)
+    expect(labelRow.contains(wrapper.get('input').element)).toBe(false)
+    expect(wrapper.findAll('input')).toHaveLength(1)
+  })
+
   it('starts on the default content', async () => {
     const { wrapper, state } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
     const input = wrapper.get('input')
@@ -80,8 +90,7 @@ describe('GroupI18nField', () => {
     expect(menuItems(wrapper).map((item) => [item.attributes('data-locale'), item.text()])).toEqual([
       ['default', 'admin.groups.i18nField.default'],
       ['en', 'admin.groups.i18nField.edit:English'],
-      ['zh-Hant-HK', 'admin.groups.i18nField.add:繁體中文（香港）'],
-      ['zh', 'admin.groups.i18nField.add:简体中文']
+      ['zh', 'admin.groups.i18nField.add:中文']
     ])
   })
 
@@ -119,16 +128,6 @@ describe('GroupI18nField', () => {
     expect(state.i18n).toEqual({ en: { name: 'Standard', description: 'Pro + Max pool' } })
   })
 
-  it('edits the Hong Kong translation without changing existing languages', async () => {
-    const { wrapper, state } = mountField({
-      text: '标准', i18n: { en: { name: 'Standard' }, zh: { name: '标准' }, 'zh-Hant-HK': { description: '帳戶池' } }
-    })
-    await choose(wrapper, 'zh-Hant-HK')
-    await wrapper.get('input').setValue('標準')
-    expect(state.text).toBe('标准')
-    expect(state.i18n).toEqual({ en: { name: 'Standard' }, zh: { name: '标准' }, 'zh-Hant-HK': { name: '標準', description: '帳戶池' } })
-  })
-
   it('returns to the default content from a language version', async () => {
     const { wrapper } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
 
@@ -157,12 +156,12 @@ describe('GroupI18nField', () => {
   it('requires only the default content and keeps the form placeholder for it', async () => {
     const { wrapper } = mountField(
       { text: '', i18n: {} },
-      { required: true, placeholder: 'Enter name', 'data-testid': 'group-form-name' }
+      { required: true, placeholder: 'Enter name', 'data-tour': 'group-form-name' }
     )
     const input = wrapper.get('input')
     expect(input.attributes('required')).toBeDefined()
     expect(input.attributes('placeholder')).toBe('Enter name')
-    expect(input.attributes('data-testid')).toBe('group-form-name')
+    expect(input.attributes('data-tour')).toBe('group-form-name')
 
     await choose(wrapper, 'en')
 
@@ -188,7 +187,7 @@ describe('GroupI18nField', () => {
   it('closes the menu when clicking elsewhere', async () => {
     const { wrapper } = mountField({ text: '标准', i18n: {} })
     await trigger(wrapper).trigger('click')
-    expect(menuItems(wrapper)).toHaveLength(4)
+    expect(menuItems(wrapper)).toHaveLength(3)
 
     document.body.click()
     await wrapper.vm.$nextTick()

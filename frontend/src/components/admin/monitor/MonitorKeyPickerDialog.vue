@@ -11,15 +11,12 @@
       </p>
 
       <div class="relative">
-        <label data-field-role="filter" class="block min-w-0">
-          <span class="sr-only">{{ t('keys.searchPlaceholder') }}</span>
-          <input
+        <input
           v-model="search"
           type="text"
           class="input pl-9"
           :placeholder="t('keys.searchPlaceholder')"
         />
-        </label>
         <svg class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
         </svg>
@@ -31,7 +28,7 @@
       <div v-else-if="filteredKeys.length === 0" class="py-6 text-center text-sm text-gray-500">
         {{ t('admin.channelMonitor.form.noActiveKey') }}
       </div>
-      <div v-else class="max-h-96 overflow-auto rounded-lg bg-surface-2">
+      <div v-else class="max-h-96 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
         <table class="w-full text-sm">
           <thead class="bg-gray-50 dark:bg-dark-800 sticky top-0 z-10">
             <tr class="text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -47,16 +44,7 @@
               class="cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700"
               @click="$emit('pick', k)"
             >
-              <td class="px-3 py-2 font-medium text-gray-900 dark:text-white">
-                <button
-                  type="button"
-                  class="text-left hover:underline"
-                  :aria-label="`${k.name} (#${k.id})`"
-                  @click.stop="$emit('pick', k)"
-                >
-                  {{ k.name }}
-                </button>
-              </td>
+              <td class="px-3 py-2 font-medium text-gray-900 dark:text-white">{{ k.name }}</td>
               <td class="px-3 py-2 font-mono text-xs text-gray-500 dark:text-gray-400">{{ maskApiKey(k.key) }}</td>
               <td class="px-3 py-2">
                 <GroupBadge
@@ -119,7 +107,7 @@ watch(() => props.show, (shown) => {
 const filteredKeys = computed<ApiKey[]>(() => {
   const q = search.value.trim().toLowerCase()
   return props.keys.filter((k) => {
-    if (!k.key || k.group?.platform !== props.provider) return false
+    if (k.group?.platform !== props.provider) return false
     if (!q) return true
     return (
       k.name.toLowerCase().includes(q) ||

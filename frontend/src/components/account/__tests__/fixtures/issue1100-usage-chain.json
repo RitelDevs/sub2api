@@ -5,10 +5,8 @@
     "cost": 2,
     "standard_cost": 5,
     "user_cost": 3,
-    "api_equivalent_unpriced_requests": 1,
     "lifetime_tokens": 1500,
     "lifetime_cost": 30,
-    "lifetime_api_equivalent_unpriced_requests": 4,
     "lifetime_status": "ready"
   },
   "summary": {

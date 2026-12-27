@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { post, put } = vi.hoisted(() => ({
@@ -17,28 +16,73 @@ import {
   batchUpdateLimits,
   bindUserAuthIdentity,
   update,
-  updateBalance,
   type AdminBindAuthIdentityRequest,
   type AdminBoundAuthIdentity,
   type BatchUpdateUserLimitsRequest,
   type BatchUpdateUserLimitsResponse,
 } from '@/api/admin/users'
 
-describe('admin balance requests', () => {
-  it.each([
-    ['subtract', true, { reverse_affiliate_rebate: true }],
-    ['subtract', false, { reverse_affiliate_rebate: false }],
-    ['subtract', undefined, {}],
-    ['add', false, {}],
-    ['set', true, {}],
-  ] as const)('sends only an explicit refund choice for %s (%s)', async (operation, reverse, expected) => {
-    post.mockResolvedValueOnce({ data: { id: 9 } })
-    await updateBalance(9, 2, operation, 'reviewed', reverse)
-    expect(post.mock.lastCall).toStrictEqual(['/admin/users/9/balance', {
-      balance: 2, operation, notes: 'reviewed', ...expected,
-    }])
-  })
-})
+type Assert<T extends true> = T
+type IsExact<T, U> = (
+  (<G>() => G extends T ? 1 : 2) extends (<G>() => G extends U ? 1 : 2)
+    ? ((<G>() => G extends U ? 1 : 2) extends (<G>() => G extends T ? 1 : 2) ? true : false)
+    : false
+)
+
+type ExpectedAdminBindAuthIdentityRequest = {
+  provider_type: string
+  provider_key: string
+  provider_subject: string
+  issuer?: string
+  metadata?: Record<string, unknown>
+  channel?: {
+    channel: string
+    channel_app_id: string
+    channel_subject: string
+    metadata?: Record<string, unknown>
+  }
+}
+
+type ExpectedAdminBoundAuthIdentity = {
+  user_id: number
+  provider_type: string
+  provider_key: string
+  provider_subject: string
+  verified_at?: string | null
+  issuer?: string | null
+  metadata: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+  channel?: {
+    channel: string
+    channel_app_id: string
+    channel_subject: string
+    metadata: Record<string, unknown> | null
+    created_at: string
+    updated_at: string
+  } | null
+}
+
+const requestContractExact: Assert<
+  IsExact<AdminBindAuthIdentityRequest, ExpectedAdminBindAuthIdentityRequest>
+> = true
+const responseContractExact: Assert<
+  IsExact<AdminBoundAuthIdentity, ExpectedAdminBoundAuthIdentity>
+> = true
+const batchRequestContractExact: Assert<
+  IsExact<
+    BatchUpdateUserLimitsRequest,
+    {
+      user_ids: number[]
+      all?: boolean
+      concurrency?: number
+      rpm_limit?: number
+    }
+  >
+> = true
+const batchResponseContractExact: Assert<
+  IsExact<BatchUpdateUserLimitsResponse, { affected: number }>
+> = true
 
 describe('admin users api auth identity binding', () => {
   beforeEach(() => {
@@ -87,6 +131,11 @@ describe('admin users api auth identity binding', () => {
     expect(result).toEqual(response)
   })
 
+  it('keeps bind auth identity request and response types aligned with the backend contract', () => {
+    expect(requestContractExact).toBe(true)
+    expect(responseContractExact).toBe(true)
+  })
+
   it('posts batch limit updates once with only the supplied limit fields', async () => {
     const request: BatchUpdateUserLimitsRequest = {
       user_ids: [4, 7],
@@ -99,6 +148,8 @@ describe('admin users api auth identity binding', () => {
 
     expect(post).toHaveBeenCalledWith('/admin/users/batch-limits', request)
     expect(result).toEqual({ affected: 2 })
+    expect(batchRequestContractExact).toBe(true)
+    expect(batchResponseContractExact).toBe(true)
   })
 
   it('uses the existing user management update endpoint with only status and audit reason', async () => {

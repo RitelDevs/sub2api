@@ -1,25 +1,60 @@
 <template>
   <div>
-    <div data-testid="payment-method-grid" class="methods" role="radiogroup" :aria-label="t('payment.paymentMethod')">
-      <div v-for="method in sortedMethods" :key="method.type" class="method" :data-selected="selected === method.type || undefined">
-        <label class="method-choice" :title="methodLabel(method)">
-          <span class="method-icon"><img :src="methodIcon(method.type)" alt="" /></span>
-          <span class="min-w-0 flex-1">
-            <span
-              data-testid="payment-method-label"
-              class="block break-words font-semibold leading-tight"
-            >{{ methodLabel(method) }}</span>
-            <small v-if="method.type !== 'gelv_alipay' && (method.fee_rate_max ?? method.fee_rate) > 0">{{ t('payment.fee') }} {{ methodFeeLabel(method) }}%</small>
+    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+      {{ t('payment.paymentMethod') }}
+    </label>
+    <div
+      data-testid="payment-method-grid"
+      class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+    >
+      <div
+        v-for="method in sortedMethods"
+        :key="method.type"
+        class="relative min-w-0"
+      >
+        <button
+          type="button"
+          :title="methodLabel(method)"
+          :disabled="!method.available"
+          :class="[
+            'relative flex h-[60px] w-full min-w-0 flex-col items-center justify-center rounded-lg border px-3 transition-all',
+            isUidMethod(method.type) ? 'pr-10' : '',
+            !method.available
+              ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
+              : selected === method.type
+                ? methodSelectedClass(method.type)
+                : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:border-dark-500',
+          ]"
+          @click="method.available && emit('select', method.type)"
+        >
+          <span class="flex w-full min-w-0 items-center justify-center gap-2">
+            <img
+              :src="methodIcon(method.type)"
+              :alt="methodLabel(method)"
+              class="shrink-0 object-contain"
+              :class="isUidMethod(method.type) ? 'h-5 w-5 sm:h-7 sm:w-7' : 'h-7 w-7'"
+            />
+            <span class="flex min-w-0 flex-col items-start leading-none">
+              <span
+                data-testid="payment-method-label"
+                class="block w-full font-semibold"
+                :class="isUidMethod(method.type) ? 'break-words text-sm leading-4 sm:text-base sm:leading-5' : 'truncate text-base'"
+              >
+                {{ methodLabel(method) }}
+              </span>
+              <span
+                v-if="(method.fee_rate_max ?? method.fee_rate) > 0"
+                class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
+              >
+                {{ t('payment.fee') }} {{ methodFeeLabel(method) }}%
+              </span>
+            </span>
           </span>
-          <input
-            type="radio" name="checkout-method" :value="method.type" :checked="selected === method.type"
-            :disabled="!method.available" @change="method.available && emit('select', method.type)"
-          />
-        </label>
+        </button>
         <button
           v-if="isUidMethod(method.type)"
           type="button"
-          class="method-help"
+          class="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-primary-100 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-gray-400 dark:hover:bg-primary-900 dark:hover:text-primary-300"
           :aria-label="t('payment.uidTransferHelp.open', { method: methodLabel(method) })"
           :title="t('payment.uidTransferHelp.open', { method: methodLabel(method) })"
           aria-haspopup="dialog"
@@ -93,8 +128,6 @@ const sortedMethods = computed(() => {
 })
 
 function methodIcon(type: string): string {
-  if (type === 'gelv_alipay') return METHOD_ICONS.alipay
-  if (type === 'gelv') return METHOD_ICONS.wxpay
   if (type === 'binance_pay' || type === 'okx_pay' || type.startsWith('usdt.')) return usdtIcon
   if (isBuiltInAlipayMethod(type)) return METHOD_ICONS.alipay
   if (isBuiltInWxpayMethod(type)) return METHOD_ICONS.wxpay
@@ -103,8 +136,6 @@ function methodIcon(type: string): string {
 }
 
 function methodLabel(method: PaymentMethodOption): string {
-  if (method.type === 'gelv_alipay') return t('gelv.alipayName')
-  if (method.type === 'gelv') return t('gelv.name')
   return method.display_name || t(`payment.methods.${method.type}`, method.type)
 }
 
@@ -113,19 +144,13 @@ function methodFeeLabel(method: PaymentMethodOption): string {
   const max = method.fee_rate_max ?? min
   return min === max ? String(min) : `${min}–${max}`
 }
-</script>
 
-<style scoped>
-.methods { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr)); gap: 6px; }
-.method { display: flex; min-width: 0; align-items: center; border-radius: 20px; background: var(--ritel-surface-2); transition: border-radius var(--ritel-move-def), background-color var(--ritel-duration-fx); }
-.method[data-selected] { border-radius: 34px; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
-.method-choice { display: flex; cursor: pointer; min-width: 0; min-height: 60px; flex: 1; align-items: center; gap: 10px; padding: 8px 12px; border-radius: inherit; text-align: left; }
-.method-choice:has(:disabled) { cursor: not-allowed; opacity: .45; }
-.method-icon { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border-radius: 50%; background: white; }
-.method-icon img { width: 22px; height: 22px; object-fit: contain; }
-.method small { display: block; font-size: .875rem; opacity: .75; }
-.method-choice input { flex: none; }
-.method-help { display: grid; width: 44px; height: 44px; flex: none; margin-right: 2px; place-items: center; border-radius: 50%; }
-.method:has(.method-help) .method-choice { padding-right: 0; gap: 6px; }
-@media (hover: hover) { .method:not([data-selected]):not(:has(:disabled)):hover, .method-help:hover { background: var(--ritel-surface-3); } }
-</style>
+function methodSelectedClass(type: string): string {
+  if (type.startsWith('usdt.') || type.startsWith('usdc.')) return 'border-[#26A17B] bg-green-50 text-gray-900 shadow-sm dark:bg-green-950 dark:text-gray-100'
+  if (isBuiltInAlipayMethod(type)) return 'border-[#02A9F1] bg-blue-50 text-gray-900 shadow-sm dark:bg-blue-950 dark:text-gray-100'
+  if (isBuiltInWxpayMethod(type)) return 'border-[#09BB07] bg-green-50 text-gray-900 shadow-sm dark:bg-green-950 dark:text-gray-100'
+  if (type === 'stripe') return 'border-[#676BE5] bg-indigo-50 text-gray-900 shadow-sm dark:bg-indigo-950 dark:text-gray-100'
+  if (type === 'airwallex') return 'border-[#FF6B3D] bg-orange-50 text-gray-900 shadow-sm dark:border-[#FF8E3C] dark:bg-orange-950 dark:text-gray-100'
+  return 'border-primary-500 bg-primary-50 text-gray-900 shadow-sm dark:bg-primary-950 dark:text-gray-100'
+}
+</script>

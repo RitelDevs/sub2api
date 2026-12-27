@@ -13,7 +13,7 @@ export default {
     tie: '同分按优先级 {priority} 排序',
     analysis: '只读分析 · 未采集并发',
     live: '最近选号 · 当时并发',
-    latencyHint: '按当前时间窗口查看本实例最近一次实际选号的分组和模型，展开账号查看五分钟明细。'
+    latencyHint: '按当前时间窗口查看本实例最近一次实际选号的分组和模型，展开账号查看五分钟明细。',
   },
   cache_weight: '缓存命中率权重',
   cacheWeightHint: '所有模式均可单独设置，默认 0（不参与评分）。缓存率按请求等权平均。样本不足时采用候选池中位数，整个候选池都缺少数据时取 0.5。',
@@ -77,7 +77,7 @@ export default {
 
 
   profit: '近期利润 / 利润率',
-  economics: { not_applicable: 'OAuth 不参与成本或利润调度', usage: '使用记录', rate: '倍率估算', unknown: '利润样本不足' },
+  economics: { usage: '使用记录', rate: '倍率估算', unknown: '利润样本不足' },
   priority: '优先级',
   balanceProtocols: '在兼容的 BPS 与原生账号间均衡分流',
   balanceProtocolsHint: '只选择通过分组、模型、配额与传输检查的账号，不改账号协议、不自动开启 BPS。关闭后恢复 BPS 优先。',

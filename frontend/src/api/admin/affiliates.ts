@@ -46,13 +46,14 @@ export interface AffiliateInviteRecord {
   created_at: string
 }
 
-export type AffiliateRebateAction = 'accrue' | 'reverse'
-
 /**
- * Refund reversals have a negative rebate_amount. Non-order sources carry no
+ * One rebate accrual. Non-order sources (redeem codes, admin recharges) carry no
  * order, so order fields are null; invitee_id is null when the invitee account
  * was deleted.
  */
+/** accrue = rebate credited; reverse = taken back after a refund (negative amount). */
+export type AffiliateRebateAction = 'accrue' | 'reverse'
+
 export interface AffiliateRebateRecord {
   order_id: number | null
   out_trade_no: string
@@ -160,12 +161,10 @@ export const reverseAgentUsage = async (userId:number,entryId:number,operationId
 
 export async function listUsers(
   params: ListAffiliateUsersParams = {},
-  options?: { signal?: AbortSignal },
 ): Promise<PaginatedResponse<AffiliateAdminEntry>> {
   const { data } = await apiClient.get<PaginatedResponse<AffiliateAdminEntry>>(
     '/admin/affiliates/users',
     {
-      signal: options?.signal,
       params: {
         page: params.page ?? 1,
         page_size: params.page_size ?? 20,

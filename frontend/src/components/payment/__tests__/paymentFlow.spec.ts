@@ -33,14 +33,6 @@ function createOrderResult(overrides: Partial<CreateOrderResult> = {}): CreateOr
 }
 
 describe('getVisibleMethods', () => {
-  it('keeps Squarespace as a distinct visible card channel', () => {
-    expect(getVisibleMethods({ squarespace: methodLimit({ currency: 'GBP', display_name: 'Card / Squarespace' }) }))
-      .toEqual({ squarespace: methodLimit({ currency: 'GBP', display_name: 'Card / Squarespace' }) })
-    expect(buildCreateOrderPayload({ amount: 10, paymentType: 'squarespace', orderType: 'balance', isMobile: true, isWechatBrowser: false, quoteToken: 'opaque-quote' }))
-      .toMatchObject({ amount: 10, payment_type: 'squarespace', quote_token: 'opaque-quote' })
-  })
-
-
   it('keeps Stripe subtype fees attached to the Stripe route', () => {
     const subMethods = { card: { fee_rate: 3, fee_rate_min: 3, fee_rate_max: 3 } }
     expect(getVisibleMethods({ stripe: methodLimit({ sub_methods: subMethods }) }).stripe.sub_methods).toEqual(subMethods)
@@ -91,76 +83,21 @@ describe('getVisibleMethods', () => {
 })
 
 describe('decidePaymentLaunch', () => {
-  it.each(['COMPLETED', 'EXPIRED', 'CANCELLED', 'FAILED', 'PAID', 'RECHARGING'] as const)('routes a replayed %s order to its actual result without opening payment again', status => {
-    const decision = decidePaymentLaunch(createOrderResult({ status, pay_url: 'https://ritelt.squarespace.com/pay-link/' }), { visibleMethod: 'squarespace', orderType: 'balance', isMobile: true })
-    expect(decision.kind).toBe('order_result')
-  })
+  it('uses Stripe popup waiting flow for desktop Alipay client secret', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      client_secret: 'cs_test',
+      resume_token: 'resume-1',
+    }), {
+      visibleMethod: 'alipay',
+      orderType: 'balance',
+      isMobile: false,
+    })
 
-  it('requires the locked GBP quote before showing Squarespace checkout instructions', () => {
-    const retailQuote = { credited_amount_usd: 10, base_amount_gbp: 8, included_cost_gbp: 0.42, total_amount_gbp: 8.42,
-      pay_amount: 8.42, currency: 'GBP', fx: { GBP: 1, USD: 1.25, CNY: 9 }, fx_source: 'manual', fx_asof: '2026-09-29T12:00:00Z',
-      issued_at: '2026-09-29T12:00:00Z', expires_at: '2099-01-01T00:00:00Z', checkout_reference: 'RYNEX-topup-42', product_id: '0123456789abcdef01234567', payment_claim_mode: 'reference' as const }
-    const result = createOrderResult({ amount: 10, pay_amount: 8.42, currency: 'GBP', pay_url: 'https://ritelt.squarespace.com/pay-link/', retail_quote: retailQuote })
-    const context = { visibleMethod: 'squarespace', orderType: 'balance' as const, isMobile: true }
-    const decision = decidePaymentLaunch(result, context)
-    expect(decision.kind).toBe('checkout_instructions')
-    expect(decision.recovery.retailQuote).toEqual(retailQuote)
-    expect(readPaymentRecoverySnapshot(JSON.stringify(decision.recovery))?.retailQuote).toEqual(retailQuote)
-    expect(decidePaymentLaunch({ ...result, retail_quote: undefined }, context).kind).toBe('unhandled')
-    expect(decidePaymentLaunch({ ...result, retail_quote: { ...retailQuote, product_id: undefined } }, context).kind).toBe('unhandled')
-    const dedicatedQuote = { ...retailQuote, product_id: undefined, order_scope_mode: 'dedicated_site_service' as const, expected_service_name: 'Pay', purpose: 'balance_topup_only' }
-    expect(decidePaymentLaunch({ ...result, retail_quote: dedicatedQuote }, context).kind).toBe('checkout_instructions')
-    expect(decidePaymentLaunch({ ...result, retail_quote: { ...dedicatedQuote, purpose: 'other-purpose' } }, context).kind).toBe('unhandled')
-    expect(decidePaymentLaunch({ ...result, retail_quote: { ...dedicatedQuote, expected_service_name: 'Unrelated item' } }, context).kind).toBe('unhandled')
-    expect(decidePaymentLaunch({ ...result, retail_quote: { ...retailQuote, currency: 'USD' } }, context).kind).toBe('unhandled')
-  })
-
-
-  const mobileAndQr = { pay_url: 'https://pay.example.com/mobile/session', qr_code: 'https://pay.example.com/qr/session' }
-
-  it.each([
-    ['uses Stripe popup waiting flow for desktop Alipay client secret',
-      { client_secret: 'cs_test', resume_token: 'resume-1' }, { visibleMethod: 'alipay' },
-      { kind: 'stripe_popup', paymentState: { paymentType: 'alipay' }, stripeMethod: 'alipay', recovery: { resumeToken: 'resume-1', outTradeNo: '' } }],
-    ['uses Stripe route flow for mobile WeChat client secret',
-      { client_secret: 'cs_test' }, { visibleMethod: 'wxpay', orderType: 'subscription', isMobile: true },
-      { kind: 'stripe_route', stripeMethod: 'wechat_pay', paymentState: { orderType: 'subscription' } }],
-    ['routes Airwallex client secrets through the hosted Airwallex page',
-      { client_secret: 'awx_cs', intent_id: 'int_awx', currency: 'CNY', country_code: 'CN', payment_env: 'demo', out_trade_no: 'sub2_awx' },
-      { visibleMethod: 'airwallex', airwallexRouteUrl: '/payment/airwallex?order_id=101' },
-      { kind: 'airwallex_route', paymentState: { payUrl: '/payment/airwallex?order_id=101', intentId: 'int_awx', currency: 'CNY', countryCode: 'CN', paymentEnv: 'demo' } }],
-    ['keeps hosted redirect metadata for recovery flows',
-      { pay_url: 'https://pay.example.com/session/abc', payment_mode: 'popup', resume_token: 'resume-2', out_trade_no: 'sub2_abc' }, { visibleMethod: 'wxpay' },
-      { kind: 'redirect_waiting', paymentState: { payUrl: 'https://pay.example.com/session/abc' }, recovery: { paymentMode: 'popup', outTradeNo: 'sub2_abc', resumeToken: 'resume-2' } }],
-    ['prefers redirect on mobile when both pay_url and qr_code are present',
-      mobileAndQr, { visibleMethod: 'alipay', isMobile: true },
-      { kind: 'redirect_waiting', paymentState: { payUrl: mobileAndQr.pay_url, qrCode: mobileAndQr.qr_code } }],
-    ['keeps QR flow on desktop when both pay_url and qr_code are present',
-      mobileAndQr, { visibleMethod: 'wxpay' },
-      { kind: 'qr_waiting', paymentState: { qrCode: mobileAndQr.qr_code } }],
-    ['returns wechat oauth launch when backend requires in-app authorization',
-      { result_type: 'oauth_required', payment_type: 'wxpay', oauth: { authorize_url: '/api/v1/auth/oauth/wechat/payment/start?payment_type=wxpay', appid: 'wx123', scope: 'snsapi_base', redirect_url: '/auth/wechat/payment/callback' } },
-      { visibleMethod: 'wxpay', isMobile: true },
-      { kind: 'wechat_oauth', oauth: { authorize_url: expect.stringContaining('/api/v1/auth/oauth/wechat/payment/start') }, paymentState: { paymentType: 'wxpay' } }],
-    ['returns wechat jsapi launch when backend has a jsapi payload ready',
-      { result_type: 'jsapi_ready', payment_type: 'wxpay', jsapi: { appId: 'wx123', timeStamp: '1712345678', nonceStr: 'nonce-123', package: 'prepay_id=wx123', signType: 'RSA', paySign: 'signed-payload' } },
-      { visibleMethod: 'wxpay', orderType: 'subscription', isMobile: true },
-      { kind: 'wechat_jsapi', jsapi: { appId: 'wx123' }, paymentState: { orderType: 'subscription' } }],
-    ['forces qr_waiting for mobile alipay when forceQRCode is enabled',
-      mobileAndQr, { visibleMethod: 'alipay', isMobile: true, forceQRCode: true },
-      { kind: 'qr_waiting', paymentState: { qrCode: mobileAndQr.qr_code } }],
-    ['launches the Alipay app for a mobile precreate order',
-      { qr_code: 'https://qr.alipay.com/dynamic-order-101', alipay_mobile_precreate_deep_link: true }, { visibleMethod: 'alipay', isMobile: true },
-      { kind: 'alipay_deep_link', paymentState: { qrCode: 'https://qr.alipay.com/dynamic-order-101', alipayMobilePrecreateDeepLink: true } }],
-    ['keeps the desktop Alipay QR flow when a precreate marker is present',
-      { qr_code: 'https://qr.alipay.com/dynamic-order-102', alipay_mobile_precreate_deep_link: true }, { visibleMethod: 'alipay' },
-      { kind: 'qr_waiting' }],
-    ['does not affect non-alipay methods when forceQRCode is enabled',
-      mobileAndQr, { visibleMethod: 'wxpay', isMobile: true, forceQRCode: true },
-      { kind: 'redirect_waiting' }],
-  ] as const)('%s', (_title, result, context, expected) => {
-    const decision = decidePaymentLaunch(createOrderResult(result), { orderType: 'balance', isMobile: false, ...context })
-    expect(decision).toMatchObject(expected)
+    expect(decision.kind).toBe('stripe_popup')
+    expect(decision.paymentState.paymentType).toBe('alipay')
+    expect(decision.stripeMethod).toBe('alipay')
+    expect(decision.recovery.resumeToken).toBe('resume-1')
+    expect(decision.recovery.outTradeNo).toBe('')
   })
 
   it('routes Stripe button click to the full Payment Element without a preselected sub-method', () => {
@@ -174,6 +111,193 @@ describe('decidePaymentLaunch', () => {
 
     expect(decision.kind).toBe('stripe_route')
     expect(decision.stripeMethod).toBeUndefined()
+  })
+
+  it('uses Stripe route flow for mobile WeChat client secret', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      client_secret: 'cs_test',
+    }), {
+      visibleMethod: 'wxpay',
+      orderType: 'subscription',
+      isMobile: true,
+    })
+
+    expect(decision.kind).toBe('stripe_route')
+    expect(decision.stripeMethod).toBe('wechat_pay')
+    expect(decision.paymentState.orderType).toBe('subscription')
+  })
+
+  it('routes Airwallex client secrets through the hosted Airwallex page', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      client_secret: 'awx_cs',
+      intent_id: 'int_awx',
+      currency: 'CNY',
+      country_code: 'CN',
+      payment_env: 'demo',
+      out_trade_no: 'sub2_awx',
+    }), {
+      visibleMethod: 'airwallex',
+      orderType: 'balance',
+      isMobile: false,
+      airwallexRouteUrl: '/payment/airwallex?order_id=101',
+    })
+
+    expect(decision.kind).toBe('airwallex_route')
+    expect(decision.paymentState.payUrl).toBe('/payment/airwallex?order_id=101')
+    expect(decision.paymentState.intentId).toBe('int_awx')
+    expect(decision.paymentState.currency).toBe('CNY')
+    expect(decision.paymentState.countryCode).toBe('CN')
+    expect(decision.paymentState.paymentEnv).toBe('demo')
+  })
+
+  it('keeps hosted redirect metadata for recovery flows', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      pay_url: 'https://pay.example.com/session/abc',
+      payment_mode: 'popup',
+      resume_token: 'resume-2',
+      out_trade_no: 'sub2_abc',
+    }), {
+      visibleMethod: 'wxpay',
+      orderType: 'balance',
+      isMobile: false,
+    })
+
+    expect(decision.kind).toBe('redirect_waiting')
+    expect(decision.paymentState.payUrl).toBe('https://pay.example.com/session/abc')
+    expect(decision.recovery.paymentMode).toBe('popup')
+    expect(decision.recovery.outTradeNo).toBe('sub2_abc')
+    expect(decision.recovery.resumeToken).toBe('resume-2')
+  })
+
+  it('prefers redirect on mobile when both pay_url and qr_code are present', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      pay_url: 'https://pay.example.com/mobile/session',
+      qr_code: 'https://pay.example.com/qr/session',
+    }), {
+      visibleMethod: 'alipay',
+      orderType: 'balance',
+      isMobile: true,
+    })
+
+    expect(decision.kind).toBe('redirect_waiting')
+    expect(decision.paymentState.payUrl).toBe('https://pay.example.com/mobile/session')
+    expect(decision.paymentState.qrCode).toBe('https://pay.example.com/qr/session')
+  })
+
+  it('keeps QR flow on desktop when both pay_url and qr_code are present', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      pay_url: 'https://pay.example.com/desktop/session',
+      qr_code: 'https://pay.example.com/qr/session',
+    }), {
+      visibleMethod: 'wxpay',
+      orderType: 'balance',
+      isMobile: false,
+    })
+
+    expect(decision.kind).toBe('qr_waiting')
+    expect(decision.paymentState.qrCode).toBe('https://pay.example.com/qr/session')
+  })
+
+  it('returns wechat oauth launch when backend requires in-app authorization', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      result_type: 'oauth_required',
+      payment_type: 'wxpay',
+      oauth: {
+        authorize_url: '/api/v1/auth/oauth/wechat/payment/start?payment_type=wxpay',
+        appid: 'wx123',
+        scope: 'snsapi_base',
+        redirect_url: '/auth/wechat/payment/callback',
+      },
+    }), {
+      visibleMethod: 'wxpay',
+      orderType: 'balance',
+      isMobile: true,
+    })
+
+    expect(decision.kind).toBe('wechat_oauth')
+    expect(decision.oauth?.authorize_url).toContain('/api/v1/auth/oauth/wechat/payment/start')
+    expect(decision.paymentState.paymentType).toBe('wxpay')
+  })
+
+  it('returns wechat jsapi launch when backend has a jsapi payload ready', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      result_type: 'jsapi_ready',
+      payment_type: 'wxpay',
+      jsapi: {
+        appId: 'wx123',
+        timeStamp: '1712345678',
+        nonceStr: 'nonce-123',
+        package: 'prepay_id=wx123',
+        signType: 'RSA',
+        paySign: 'signed-payload',
+      },
+    }), {
+      visibleMethod: 'wxpay',
+      orderType: 'subscription',
+      isMobile: true,
+    })
+
+    expect(decision.kind).toBe('wechat_jsapi')
+    expect(decision.jsapi?.appId).toBe('wx123')
+    expect(decision.paymentState.orderType).toBe('subscription')
+  })
+
+  it('forces qr_waiting for mobile alipay when forceQRCode is enabled', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      pay_url: 'https://pay.example.com/mobile/session',
+      qr_code: 'https://pay.example.com/qr/session',
+    }), {
+      visibleMethod: 'alipay',
+      orderType: 'balance',
+      isMobile: true,
+      forceQRCode: true,
+    })
+
+    expect(decision.kind).toBe('qr_waiting')
+    expect(decision.paymentState.qrCode).toBe('https://pay.example.com/qr/session')
+  })
+
+  it('launches the Alipay app for a mobile precreate order', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      qr_code: 'https://qr.alipay.com/dynamic-order-101',
+      alipay_mobile_precreate_deep_link: true,
+    }), {
+      visibleMethod: 'alipay',
+      orderType: 'balance',
+      isMobile: true,
+    })
+
+    expect(decision.kind).toBe('alipay_deep_link')
+    expect(decision.paymentState.qrCode).toBe('https://qr.alipay.com/dynamic-order-101')
+    expect(decision.paymentState.alipayMobilePrecreateDeepLink).toBe(true)
+  })
+
+  it('keeps the desktop Alipay QR flow when a precreate marker is present', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      qr_code: 'https://qr.alipay.com/dynamic-order-102',
+      alipay_mobile_precreate_deep_link: true,
+    }), {
+      visibleMethod: 'alipay',
+      orderType: 'balance',
+      isMobile: false,
+    })
+
+    expect(decision.kind).toBe('qr_waiting')
+  })
+
+  it('does not affect non-alipay methods when forceQRCode is enabled', () => {
+    const decision = decidePaymentLaunch(createOrderResult({
+      pay_url: 'https://pay.example.com/mobile/session',
+      qr_code: 'https://pay.example.com/qr/session',
+    }), {
+      visibleMethod: 'wxpay',
+      orderType: 'balance',
+      isMobile: true,
+      forceQRCode: true,
+    })
+
+    // wxpay mobile with pay_url still redirects
+    expect(decision.kind).toBe('redirect_waiting')
   })
 })
 
@@ -235,75 +359,160 @@ describe('buildCreateOrderPayload', () => {
     })
   })
 
-  it.each([
-    ['alipay', false, false],
-    ['alipay', true, true],
-    ['wxpay', false, true],
-  ])('with forceQRCode, %s (mobile precreate %s) sends is_mobile: %s', (paymentType, mobilePrecreateDeepLink, isMobile) => {
+  it('passes is_mobile: false when forceQRCode is enabled for alipay', () => {
     expect(buildCreateOrderPayload({
       amount: 50,
-      paymentType,
+      paymentType: 'alipay',
       orderType: 'balance',
       origin: 'https://app.example.com',
       isMobile: true,
       isWechatBrowser: false,
       forceQRCode: true,
-      mobilePrecreateDeepLink,
     })).toMatchObject({
-      is_mobile: isMobile,
+      is_mobile: false,
+    })
+  })
+
+  it('keeps is_mobile true when mobile precreate takes priority over forceQRCode', () => {
+    expect(buildCreateOrderPayload({
+      amount: 50,
+      paymentType: 'alipay',
+      orderType: 'balance',
+      origin: 'https://app.example.com',
+      isMobile: true,
+      isWechatBrowser: false,
+      forceQRCode: true,
+      mobilePrecreateDeepLink: true,
+    })).toMatchObject({
+      is_mobile: true,
+    })
+  })
+
+  it('still passes is_mobile: true when forceQRCode is enabled for non-alipay methods', () => {
+    expect(buildCreateOrderPayload({
+      amount: 50,
+      paymentType: 'wxpay',
+      orderType: 'balance',
+      origin: 'https://app.example.com',
+      isMobile: true,
+      isWechatBrowser: false,
+      forceQRCode: true,
+    })).toMatchObject({
+      is_mobile: true,
     })
   })
 })
 
 describe('readPaymentRecoverySnapshot', () => {
-  const now = Date.UTC(2099, 0, 1, 0, 1, 0)
-  // Shaped like a snapshot written before outTradeNo and the Airwallex fields existed.
-  const legacySnapshot = {
-    orderId: 33,
-    amount: 18,
-    qrCode: '',
-    expiresAt: '2099-01-01T00:10:00.000Z',
-    paymentType: 'alipay',
-    payUrl: 'https://pay.example.com/session/33',
-    clientSecret: '',
-    payAmount: 18,
-    orderType: 'balance' as const,
-    paymentMode: 'popup',
-    resumeToken: 'resume-33',
-    createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
-  }
-  const snapshot: PaymentRecoverySnapshot = {
-    ...legacySnapshot,
-    outTradeNo: 'sub2_33',
-    intentId: '',
-    currency: '',
-    countryCode: '',
-    paymentEnv: '',
-  }
-  const read = (value: object, resumeToken = 'resume-33', at = now) =>
-    readPaymentRecoverySnapshot(JSON.stringify(value), { now: at, resumeToken })
-
   it('restores an unexpired snapshot when the resume token matches', () => {
-    expect(read(snapshot)?.orderId).toBe(33)
+    const snapshot: PaymentRecoverySnapshot = {
+      orderId: 33,
+      amount: 18,
+      qrCode: '',
+      expiresAt: '2099-01-01T00:10:00.000Z',
+      paymentType: 'alipay',
+      payUrl: 'https://pay.example.com/session/33',
+      outTradeNo: 'sub2_33',
+      clientSecret: '',
+      intentId: '',
+      currency: '',
+      countryCode: '',
+      paymentEnv: '',
+      payAmount: 18,
+      orderType: 'balance',
+      paymentMode: 'popup',
+      resumeToken: 'resume-33',
+      createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
+    }
+
+    const restored = readPaymentRecoverySnapshot(JSON.stringify(snapshot), {
+      now: Date.UTC(2099, 0, 1, 0, 1, 0),
+      resumeToken: 'resume-33',
+    })
+
+    expect(restored?.orderId).toBe(33)
   })
 
   it('drops expired or mismatched recovery snapshots', () => {
-    const expired = { ...snapshot, expiresAt: '2024-01-01T00:10:00.000Z', createdAt: Date.UTC(2024, 0, 1, 0, 0, 0) }
-    expect(read(expired, 'resume-33', Date.UTC(2024, 0, 1, 0, 20, 0))).toBeNull()
-    expect(read(snapshot, 'other-token')).toBeNull()
+    const expiredSnapshot: PaymentRecoverySnapshot = {
+      orderId: 55,
+      amount: 18,
+      qrCode: '',
+      expiresAt: '2024-01-01T00:10:00.000Z',
+      paymentType: 'wxpay',
+      payUrl: 'https://pay.example.com/session/55',
+      outTradeNo: 'sub2_55',
+      clientSecret: '',
+      intentId: '',
+      currency: '',
+      countryCode: '',
+      paymentEnv: '',
+      payAmount: 18,
+      orderType: 'balance',
+      paymentMode: 'popup',
+      resumeToken: 'resume-55',
+      createdAt: Date.UTC(2024, 0, 1, 0, 0, 0),
+    }
+
+    expect(readPaymentRecoverySnapshot(JSON.stringify(expiredSnapshot), {
+      now: Date.UTC(2024, 0, 1, 0, 20, 0),
+      resumeToken: 'resume-55',
+    })).toBeNull()
+
+    expect(readPaymentRecoverySnapshot(JSON.stringify({
+      ...expiredSnapshot,
+      outTradeNo: 'sub2_55',
+      expiresAt: '2099-01-01T00:10:00.000Z',
+    }), {
+      now: Date.UTC(2099, 0, 1, 0, 1, 0),
+      resumeToken: 'other-token',
+    })).toBeNull()
   })
 
   it('keeps backward compatibility with snapshots written before outTradeNo existed', () => {
-    const restored = read(legacySnapshot)
+    const restored = readPaymentRecoverySnapshot(JSON.stringify({
+      orderId: 44,
+      amount: 18,
+      qrCode: '',
+      expiresAt: '2099-01-01T00:10:00.000Z',
+      paymentType: 'alipay',
+      payUrl: 'https://pay.example.com/session/44',
+      clientSecret: '',
+      payAmount: 18,
+      orderType: 'balance',
+      paymentMode: 'popup',
+      resumeToken: 'resume-44',
+      createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
+    }), {
+      now: Date.UTC(2099, 0, 1, 0, 1, 0),
+      resumeToken: 'resume-44',
+    })
 
-    expect(restored?.orderId).toBe(33)
+    expect(restored?.orderId).toBe(44)
     expect(restored?.outTradeNo).toBe('')
   })
 
   it('keeps backward compatibility with snapshots written before Airwallex fields existed', () => {
-    const restored = read({ ...legacySnapshot, paymentType: 'airwallex', clientSecret: 'awx_cs', outTradeNo: 'sub2_33', paymentMode: '' })
+    const restored = readPaymentRecoverySnapshot(JSON.stringify({
+      orderId: 45,
+      amount: 28,
+      qrCode: '',
+      expiresAt: '2099-01-01T00:10:00.000Z',
+      paymentType: 'airwallex',
+      payUrl: '/payment/airwallex?order_id=45',
+      outTradeNo: 'sub2_45',
+      clientSecret: 'awx_cs',
+      payAmount: 28,
+      orderType: 'balance',
+      paymentMode: '',
+      resumeToken: 'resume-45',
+      createdAt: Date.UTC(2099, 0, 1, 0, 0, 0),
+    }), {
+      now: Date.UTC(2099, 0, 1, 0, 1, 0),
+      resumeToken: 'resume-45',
+    })
 
-    expect(restored?.orderId).toBe(33)
+    expect(restored?.orderId).toBe(45)
     expect(restored?.intentId).toBe('')
     expect(restored?.currency).toBe('')
     expect(restored?.countryCode).toBe('')

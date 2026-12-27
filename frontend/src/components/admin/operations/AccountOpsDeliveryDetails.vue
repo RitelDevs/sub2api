@@ -9,7 +9,7 @@
           {{ t(`accountOps.states.${delivery.status}`) }}
         </span>
       </div>
-      <p class="whitespace-nowrap text-2xs text-gray-500">
+      <p class="whitespace-nowrap text-[11px] text-gray-500">
         <span v-if="delivery.name">{{ t(`accountOps.providers.${delivery.provider}`) }} · </span>
         {{ t('accountOps.deliveryAttempts', { count: delivery.attempts }) }}
         <template v-if="delivery.last_sent_at"> · {{ date(delivery.last_sent_at) }}</template>
@@ -20,8 +20,6 @@
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
-
 import { useI18n } from 'vue-i18n'
 import type { AccountOpsEvent } from '@/api/admin/accountOps'
 
@@ -29,6 +27,6 @@ defineProps<{ deliveries?: AccountOpsEvent['deliveries'] }>()
 const { t } = useI18n()
 const date = (value: string) => {
   const parsed = new Date(value)
-  return Number.isFinite(parsed.getTime()) ? formatDisplayTimestamp(parsed) : '-'
+  return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString() : '-'
 }
 </script>

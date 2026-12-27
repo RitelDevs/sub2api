@@ -44,13 +44,12 @@ export const setModelAllowlistCandidates = (
   state: ModelAllowlistState,
   candidates: string[],
 ) => {
-  state.candidates = normalizeModels(candidates)
-  // Keep the draft's order, spelling and explicit deselections across retries.
-  const existing = new Set(state.items.map(item => item.id.toLowerCase()))
+  const normalizedCandidates = normalizeModels(candidates)
+  state.candidates = normalizedCandidates
+  const existing = new Map(state.items.map(item => [item.id.toLowerCase(), item]))
   const chooseDefaults = !state.enabled && !existing.size && !state.savedModels.length
-  for (const id of state.candidates) {
-    if (!existing.has(id.toLowerCase())) state.items.push({ id, selected: chooseDefaults })
-  }
+  state.items = normalizeModels([...state.items.map(item => item.id), ...normalizedCandidates])
+    .map(id => existing.get(id.toLowerCase()) ?? { id, selected: chooseDefaults })
 }
 
 export const toggleModelAllowlistItem = (
@@ -177,9 +176,10 @@ const normalizeModels = (models: string[]): string[] => {
   const out: string[] = []
   for (const raw of models) {
     const model = raw.trim()
-    const key = model.toLowerCase()
-    if (!model || seen.has(key)) continue
-    seen.add(key)
+    if (!model || seen.has(model.toLowerCase())) {
+      continue
+    }
+    seen.add(model.toLowerCase())
     out.push(model)
   }
   return out

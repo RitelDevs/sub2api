@@ -1,84 +1,131 @@
 <template>
-  <div class="plaza">
-    <header v-if="!embedded" class="plaza-title">
-      <AppHeading variant="page">{{ t('modelPlaza.title') }}</AppHeading>
-      <p v-if="!isAuthenticated"><router-link :to="loginTarget ?? '/login'" class="theme-action-link">{{ t('modelPlaza.anonymousHint') }}</router-link></p>
-    </header>
-    <div v-if="!loading && !error && response" class="basis-row">
-      <details class="plaza-basis" data-testid="plaza-currency">
-        <summary>
-          <span v-if="isCatalog" class="overview">{{ t('modelPlaza.catalog.overview', { models: catalog.length, groups: populatedGroupCount }) }}</span>
-          <span>{{ priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits') }}<template v-if="hasTokens"> · {{ text(!isCatalog || unit === '1M' ? 'million' : 'thousand') }}</template></span>
-          <span class="font-semibold text-primary">{{ text('pricing') }}</span>
-        </summary>
-        <div class="basis-body">
-          <div v-if="descriptionHtml" class="plaza-description" v-html="descriptionHtml"></div>
-          <p v-if="hasTokens">{{ text('meaning') }}</p>
-          <p v-if="priceDisplay">{{ t('modelPlaza.currency.reference', { rate: exchangeRateLabel }) }}</p>
-          <p>{{ currencyExplanation }}</p>
-        </div>
-      </details>
-      <p v-if="accessFailed" role="alert" class="text-sm text-ink-muted">
-        {{ text('accessFailed') }} <button type="button" class="btn btn-ghost btn-sm" @click="$emit('retry')">{{ t('common.retry') }}</button>
+  <div class="space-y-5">
+    <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
+    <header v-if="isCatalog" class="catalog-header text-center" :class="{ 'pt-4 sm:pt-7': !embedded }">
+      <h1 v-if="!embedded" class="text-3xl font-bold tracking-tight text-gray-950 dark:text-white sm:text-5xl">
+        {{ t('modelPlaza.title') }}
+      </h1>
+      <p v-if="!loading && !error" class="text-sm text-gray-600 dark:text-dark-300" :class="{ 'mt-3': !embedded }">
+        {{ t('modelPlaza.catalog.overview', { models: catalog.length, groups: populatedGroupCount }) }}
       </p>
-      <button v-else-if="canLimit" type="button" class="chip" :aria-pressed="onlyAvailable" @click="onlyAvailable = !onlyAvailable">
-        {{ text('availableOnly') }}
-      </button>
+      <label v-if="!loading && !error" class="relative mx-auto mt-5 block max-w-2xl">
+        <Icon name="search" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input
+          v-model="searchQuery" type="search"
+          :placeholder="t('modelPlaza.catalog.search')" :aria-label="t('modelPlaza.catalog.search')"
+          class="w-full rounded-2xl border border-gray-200 bg-white py-3.5 pl-12 pr-4 shadow-sm transition focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-500/10 dark:border-dark-600 dark:bg-dark-800 dark:text-white"
+        />
+      </label>
+    </header>
+    <div v-else-if="!embedded">
+      <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
+      <p class="mt-1.5 text-sm text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
     </div>
 
-    <div v-if="loading" role="status" :aria-label="t('common.loading')" class="plaza-loading"><i v-for="n in 8" :key="n" class="skeleton" /></div>
-    <EmptyState v-else-if="error" icon="exclamationTriangle" :title="t('modelPlaza.loadFailed')">
-      <template #action><button type="button" class="btn btn-secondary" @click="$emit('retry')">{{ t('common.retry') }}</button></template>
-    </EmptyState>
+    <component
+      :is="isCatalog ? 'details' : 'div'" v-if="!loading && !error && response"
+      :class="isCatalog ? 'mx-auto max-w-3xl text-center text-xs text-gray-500 dark:text-dark-300' : 'rounded-2xl border border-gray-100 bg-white px-5 py-4 dark:border-dark-700 dark:bg-dark-800/50'"
+      data-testid="plaza-currency"
+    >
+      <summary v-if="isCatalog" class="mb-2 cursor-pointer hover:text-primary-600">
+        {{ t('modelPlaza.catalog.pricing', { currency: priceDisplay?.settings.customer_currency ?? t('modelPlaza.currency.credits') }) }}
+      </summary>
+      <div v-if="priceDisplay" class="flex flex-wrap items-center justify-between gap-3">
+        <span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ isCatalog ? t('modelPlaza.catalog.sitePrice') + ' · ' + priceDisplay.settings.customer_currency : t('modelPlaza.currency.customerLabel', { currency: priceDisplay.settings.customer_currency }) }}</span>
+        <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('modelPlaza.currency.reference', { rate: exchangeRateLabel }) }}</span>
+      </div>
+      <p class="text-xs leading-5 text-gray-500 dark:text-dark-400" :class="{ 'mt-2': priceDisplay }">
+        {{ currencyExplanation }}
+      </p>
+    </component>
+
+    <!-- 全局价格说明(管理员配置,Markdown) -->
+    <div
+      v-if="descriptionHtml"
+      class="plaza-description rounded-2xl border border-gray-100 bg-white px-5 py-4 text-sm shadow-card dark:border-dark-700/50 dark:bg-dark-800/50"
+      v-html="descriptionHtml"
+    ></div>
+
+    <!-- 未登录提示 -->
+    <p
+      v-if="!isAuthenticated"
+      :class="{ 'justify-center': isCatalog }"
+      class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
+    >
+      <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
+      {{ t('modelPlaza.anonymousHint') }}
+    </p>
+
+    <!-- 加载/错误/空 -->
+    <div v-if="loading" class="flex min-h-[240px] items-center justify-center">
+      <div class="h-8 w-8 animate-spin rounded-full border-2 border-primary-600/25 border-t-primary-600 dark:border-primary-400/25 dark:border-t-primary-400"></div>
+    </div>
+    <div
+      v-else-if="error"
+      class="rounded-2xl border border-red-200 bg-red-50 px-5 py-8 text-center text-sm text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+    >
+      {{ t('modelPlaza.loadFailed') }}
+    </div>
     <PlazaCatalog
-      v-else-if="isCatalog" v-model:search="searchQuery" v-model:unit="unit"
-      :target="target" :entries="catalog" :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
+      v-else-if="isCatalog" v-model:search="searchQuery"
+      :entries="catalog" :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
     />
     <template v-else>
-      <PlazaFilterBar v-model="filters" v-model:search="searchQuery" :sections="sections" :search-label="text('search')" @reset="reset" />
-      <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" :price-display="priceDisplay" />
-      <EmptyState v-if="!filteredGroups.length" icon="search" :title="searchQuery.trim() ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty')" />
+      <!-- 筛选区:平台 → 分组 → 倍率 -->
+      <PlazaFilterBar
+        :platforms="platforms"
+        :groups="groupOptions"
+        :rates="rates"
+        :platform="selectedPlatform"
+        :group-id="selectedGroupId"
+        :rate="selectedRate"
+        :search="searchQuery"
+        @update:platform="selectedPlatform = $event"
+        @update:group-id="selectedGroupId = $event"
+        @update:rate="selectedRate = $event"
+        @update:search="searchQuery = $event"
+      />
+
+      <!-- 分组分节的模型清单(默认按生效倍率升序) -->
+      <div v-if="filteredGroups.length > 0" class="space-y-5">
+        <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" :price-display="priceDisplay" />
+      </div>
+      <div
+        v-else
+        class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
+      >
+        {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
+      </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import type { RouteLocationRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import AppHeading from '@/components/common/AppHeading.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
+import Icon from '@/components/icons/Icon.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
-import { usePlazaGroupAccess } from './plazaAccess'
-import { useModelText } from './useModelText'
-import { platformLabel } from '@/utils/platformColors'
 import { hasPlazaCurrencyRates, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import { buildCatalog, effectiveRate, isVisibleModel, matchesModel, type PlazaFilterSection } from './plazaCatalog'
+import { buildCatalog } from './plazaCatalog'
 import type { ModelPlazaMode } from '@/types'
 
 const PlazaCatalog = defineAsyncComponent(() => import('./PlazaCatalog.vue'))
 
 const props = defineProps<{
-  loginTarget?: RouteLocationRaw
-  accessFailed?: boolean
-  target?: { name: string; platform: string }
   mode?: ModelPlazaMode
   response: ModelPlazaResponse | null
   loading: boolean
   error?: boolean
-  /** 后台内嵌形态(AppLayout 内):标题由外壳显示。 */
+  /** 后台内嵌形态(AppLayout 内):隐藏页头。 */
   embedded?: boolean
 }>()
-defineEmits<{ retry: [] }>()
 
 const { t } = useI18n()
-const text = useModelText()
-const unit = ref<'1K' | '1M'>('1M')
 const authStore = useAuthStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
@@ -97,108 +144,134 @@ const currencyExplanation = computed(() => {
 })
 const exchangeRateLabel = computed(() => priceDisplay.value?.usdToCny.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 }))
 
+const selectedPlatform = ref<string>('all')
+const selectedGroupId = ref<number | 'all'>('all')
+const selectedRate = ref<number | 'all'>('all')
 const searchQuery = ref('')
-const target = ref(props.target)
-watch(() => props.target, value => {
-  target.value = value
-  searchQuery.value = value?.name ?? ''
-}, { immediate: true })
-watch(searchQuery, value => {
-  if (value !== target.value?.name) target.value = undefined
-})
+
 const isCatalog = computed(() => props.mode === 'v2')
-// 原本就为空的分组在 V1 保留空状态。仅含隐藏模型的分组不参加筛选或统计。
-const visibleGroups = computed(() => (props.response?.groups ?? []).flatMap(group => {
-  const exact = target.value
-  if (!exact && group.models.every(isVisibleModel)) return [group]
-  const models = group.models.filter(model => isVisibleModel(model) && (!exact || (model.name === exact.name && model.platform === exact.platform)))
-  return models.length ? [{ ...group, models }] : []
-}))
-const available = usePlazaGroupAccess()
-const onlyAvailable = ref(false)
-const canLimit = computed(() => {
-  const allowed = available?.value
-  return allowed && visibleGroups.value.some(group => !allowed.has(group.id))
-})
-const groups = computed(() => {
-  const allowed = available?.value
-  return onlyAvailable.value && allowed ? visibleGroups.value.filter(group => allowed.has(group.id)) : visibleGroups.value
-})
-if (available) watch(available, () => { onlyAvailable.value = false })
-const hasTokens = computed(() => groups.value.some(g => g.models.some(m => m.tariff_mode !== 'expression' && m.pricing?.billing_mode === 'token')))
-const populatedGroupCount = computed(() => groups.value.filter(g => g.models.length).length)
-const catalog = computed(() => buildCatalog(groups.value))
+const populatedGroupCount = computed(() => props.response?.groups.filter(g => g.models.length).length ?? 0)
+const catalog = computed(() => buildCatalog(props.response?.groups ?? []))
+const searchActive = computed(() => searchQuery.value.trim() !== '')
 
 const descriptionHtml = computed(() => {
   const md = props.response?.description?.trim()
   if (!md) return ''
-  return DOMPurify.sanitize(marked.parse(md, { async: false, gfm: true, breaks: true }))
+  return DOMPurify.sanitize(marked.parse(md) as string)
 })
 
-const noFilters = { platform: '', group: '', rate: '' }
-const filters = ref<Record<string, string>>({ ...noFilters })
-function reset() {
-  filters.value = { ...noFilters }
-  searchQuery.value = ''
+/** 生效倍率 = 用户专属倍率 ?? 分组默认倍率。 */
+function effectiveRate(g: ModelPlazaGroup): number {
+  return g.user_rate_multiplier ?? g.rate_multiplier
 }
-const fits = (g: ModelPlazaGroup, { platform, group, rate }: Record<string, string>) =>
-  (!platform || g.platform === platform) && (!group || String(g.id) === group) && (!rate || String(effectiveRate(g)) === rate)
-/** 三个维度互相约束：和另外两维凑不出分组的选项置灰。 */
-const facet = (id: string, value: string) => !groups.value.some(g => fits(g, { ...filters.value, [id]: value }))
-const sections = computed<PlazaFilterSection[]>(() => [
-  { id: 'platform', label: t('modelPlaza.filters.platformLabel'), options: [...new Set(groups.value.map(g => g.platform).filter(Boolean))].sort().map(id => ({ id, label: platformLabel(id), disabled: facet('platform', id) })) },
-  { id: 'group', label: t('modelPlaza.filters.groupLabel'), options: groups.value.map(g => ({ id: String(g.id), label: g.name, disabled: facet('group', String(g.id)) })) },
-  { id: 'rate', label: t('modelPlaza.filters.rateLabel'), options: [...new Set(groups.value.map(effectiveRate))].sort((a, b) => a - b).map(rate => ({ id: String(rate), label: `${rate}×`, disabled: facet('rate', String(rate)) })) }
-])
+
+const platforms = computed(() =>
+  [...new Set((props.response?.groups ?? []).map((g) => g.platform).filter(Boolean))].sort()
+)
+
+const groupOptions = computed(() =>
+  (props.response?.groups ?? []).map((g) => ({
+    id: g.id,
+    name: g.name,
+    platform: g.platform,
+    rate: effectiveRate(g)
+  }))
+)
+
+/** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
+const rates = computed(() =>
+  [...new Set((props.response?.groups ?? []).map(effectiveRate))].sort((a, b) => a - b)
+)
 
 /** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
-watch(groups, list => {
-  if (filters.value.platform && !list.some(g => g.platform === filters.value.platform)) filters.value.platform = ''
-  if (filters.value.group && !list.some(g => String(g.id) === filters.value.group)) filters.value.group = ''
-  if (filters.value.rate && !list.some(g => String(effectiveRate(g)) === filters.value.rate)) filters.value.rate = ''
+watch(rates, (list) => {
+  if (selectedRate.value !== 'all' && !list.includes(selectedRate.value)) {
+    selectedRate.value = 'all'
+  }
 })
 
 const filteredGroups = computed(() => {
+  let groups = (props.response?.groups ?? []).flatMap(group => {
+    if (!group.models.some(model => model.profile?.status === 'hidden')) return [group]
+    const models = group.models.filter(model => model.profile?.status !== 'hidden')
+    return models.length ? [{ ...group, models }] : []
+  })
+  if (selectedPlatform.value !== 'all') {
+    groups = groups.filter((g) => g.platform === selectedPlatform.value)
+  }
+  if (selectedGroupId.value !== 'all') {
+    groups = groups.filter((g) => g.id === selectedGroupId.value)
+  }
+  if (selectedRate.value !== 'all') {
+    groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
+  }
+  // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
   const q = searchQuery.value.trim().toLowerCase()
-  const matches = groups.value.filter(g => fits(g, filters.value))
-    .map(g => q && ![g.name, g.platform, platformLabel(g.platform)].some(value => value.toLowerCase().includes(q)) ? { ...g, models: g.models.filter(m => matchesModel(m, q)) } : g)
-    .filter(g => !q || g.models.length > 0)
+  if (q) {
+    groups = groups
+      .map((g) => ({ ...g, models: g.models.filter((m) => [m.name, m.profile?.display_name || '', m.provider || '', ...(m.profile?.tags || []), ...(m.profile?.endpoints || [])].some(value => value.toLowerCase().includes(q))) }))
+      .filter((g) => g.models.length > 0)
+  }
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
-  return matches.sort((a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name))
+  return [...groups].sort(
+    (a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name)
+  )
 })
 </script>
 
 <style scoped>
-.plaza { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ritel-gap); }
-.plaza-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; padding: 18px 4px 6px; }
-.plaza-description { padding: 12px 16px; border-radius: 18px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); overflow-wrap: anywhere; }
-.plaza-description :deep(:is(h1, h2, h3)) { margin: 12px 0 6px; font-size: 1.125rem; }
-.plaza-description :deep(:first-child) { margin-top: 0; }
-.plaza-description :deep(:last-child) { margin-bottom: 0; }
-.plaza-description :deep(p) { margin-bottom: 8px; }
-.plaza-description :deep(a) { text-decoration: underline; text-underline-offset: 4px; }
-.plaza-description :deep(:is(ul, ol)) { margin-bottom: 8px; padding-left: 20px; }
-.plaza-description :deep(ul) { list-style: disc; }
-.plaza-description :deep(ol) { list-style: decimal; }
-.plaza-description :deep(blockquote) { margin: 8px 0; padding-left: 16px; opacity: .85; }
-.plaza-loading { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: var(--ritel-gap); }
-.plaza-loading i { height: 260px; border-radius: var(--ritel-radius-card); }
-.basis-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; }
-.basis-row > .chip { margin-left: auto; }
-.basis-row:has(details[open]) .plaza-basis { flex: 1 1 35rem; }
-.plaza-basis { color: var(--ritel-muted); font-size: .9375rem; overflow-wrap: anywhere; }
-.plaza-basis summary { width: fit-content; flex-wrap: wrap; gap: 4px 16px; padding-left: 4px; }
-.plaza-basis[open] { background: var(--ritel-surface-1); padding: 4px 16px 16px; border-radius: 26px; }
-.basis-body { display: grid; min-width: 0; gap: 6px; padding: 4px; }
-.basis-body p { max-width: 82ch; }
-.plaza-description :deep(pre) { white-space: pre-wrap; }
-.plaza-description :deep(table) { width: 100%; table-layout: fixed; }
-@media (max-width: 680px) {
-  .plaza-basis { font-size: .875rem; }
-  .basis-row > .chip { padding-inline: 10px; font-size: .875rem; }
-  .plaza-basis summary { gap: 4px 8px; }
-  .plaza-basis:not([open]) .overview { display: none; }
-  .plaza-title { padding: 6px 4px 0; }
-  .plaza { gap: 8px; }
+.catalog-header {
+  position: relative;
+  isolation: isolate;
+}
+
+.catalog-header::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -1.5rem 0 -6rem;
+  mask-image: radial-gradient(ellipse closest-side, black 60%, transparent);
+  pointer-events: none;
+  background: radial-gradient(ellipse at 34% 32%, rgb(96 165 250 / 15%), transparent 48%),
+              radial-gradient(ellipse at 67% 30%, rgb(45 212 191 / 15%), transparent 44%);
+}
+
+.plaza-description {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.plaza-description :deep(h1),
+.plaza-description :deep(h2),
+.plaza-description :deep(h3) {
+  @apply mb-2 mt-3 font-semibold text-gray-900 first:mt-0 dark:text-white;
+}
+
+.plaza-description :deep(p) {
+  @apply mb-2 text-gray-700 last:mb-0 dark:text-dark-200;
+}
+
+.plaza-description :deep(a) {
+  @apply text-primary-600 underline underline-offset-4 hover:text-primary-700 dark:text-primary-300;
+}
+
+.plaza-description :deep(ul) {
+  @apply mb-2 list-disc pl-5;
+}
+
+.plaza-description :deep(ol) {
+  @apply mb-2 list-decimal pl-5;
+}
+
+.plaza-description :deep(li) {
+  @apply mb-0.5 text-gray-700 dark:text-dark-200;
+}
+
+.plaza-description :deep(code) {
+  @apply rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs dark:bg-dark-800;
+}
+
+.plaza-description :deep(blockquote) {
+  @apply my-2 border-l-4 border-gray-300 pl-3 text-gray-600 dark:border-dark-600 dark:text-dark-300;
 }
 </style>

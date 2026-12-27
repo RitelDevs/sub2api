@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import FeatureSearch from '../FeatureSearch.vue'
+import { focusSettingsLocation } from '@/composables/useSettingsNavigation'
 import zhAll from '@/i18n/locales/zh'
 import { buildFeatureSearchEntries, searchFeatures, type SearchNavItem } from '@/utils/featureSearch'
 
@@ -88,7 +89,7 @@ describe('feature search dialog', () => {
     expect(wrapper.emitted('navigate')).toEqual([['/admin/channels/pricing']])
     expect(document.querySelector('[role=dialog]')).toBeNull()
   })
-  it('lists the matching cyber switch before the original risk settings card', async () => {
+  it('shows the matching switch and still navigates to the original risk card', async () => {
     const { wrapper, router } = await setup()
     await wrapper.get('button').trigger('click')
     await flushPromises()
@@ -98,7 +99,6 @@ describe('feature search dialog', () => {
     await flushPromises()
     await vi.waitFor(() => expect(document.querySelectorAll('[role=option]')).toHaveLength(2))
     expect(document.querySelector('[role=option]')?.textContent).toContain('cyber 会话自动屏蔽')
-    expect(document.querySelectorAll('[role=option]')[1]?.textContent).toContain('风控中心')
     await key(input, 'ArrowDown')
     await key(input, 'Enter')
     expect(router.currentRoute.value.fullPath).toBe('/admin/settings?tab=features#settings-section-features-risk-control')
@@ -116,40 +116,40 @@ describe('feature search dialog', () => {
     expect(document.activeElement).toBe(heading)
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
   })
-  it('opens a field by hint and refocuses the same URL by label through the grouped console navigation', async () => {
+  it('links a description to its setting, even when selecting the same result again', async () => {
     const { wrapper, router } = await setup()
-    await wrapper.setProps({ items: [{ path: '#system', label: '系统', expandOnly: true, children: items }], adminId: 41 })
-    const panel = document.createElement('div')
-    panel.id = 'settings-panel-general'
-    panel.innerHTML = '<details><details><label data-settings-field="site.siteName">站点名称</label></details></details>'
-    document.body.appendChild(panel)
-    for (const term of ['显示在邮件和页面标题中', '站点名称']) {
+    await wrapper.setProps({ adminId: 41 })
+    const form = document.createElement('form')
+    form.innerHTML = '<button id="settings-tab-general"></button><label data-settings-field="site.siteName">站点名称</label>'
+    document.body.appendChild(form)
+    for (const text of ['显示在邮件和页面标题中', '站点名称']) {
       await key(document, 'k', { ctrlKey: true })
       const input = document.querySelector<HTMLInputElement>('[role=combobox]')!
-      expect(input.placeholder).toContain('设置项')
-      expect(document.querySelector('[data-testid="new-feature-badge"]')).not.toBeNull()
-      input.value = term
+      input.value = text
       input.dispatchEvent(new Event('input', { bubbles: true }))
       await vi.waitFor(() => expect(document.querySelector('[role=option]')?.textContent).toContain('站点名称'))
       expect(document.querySelector('[role=option]')?.textContent).toContain('显示在邮件和页面标题中')
       await key(input, 'Enter')
       expect(router.currentRoute.value.fullPath).toBe('/admin/settings?tab=general&field=site.siteName#settings-section-site')
     }
-    expect(document.activeElement).toBe(panel.querySelector('label'))
-    expect(panel.querySelectorAll('details[open]')).toHaveLength(2)
+    expect(document.activeElement).toBe(form.querySelector('label'))
   })
-  it('drops field results immediately when the settings destination is revoked', async () => {
-    const { wrapper } = await setup()
-    await key(document, 'k', { ctrlKey: true })
-    const input = document.querySelector<HTMLInputElement>('[role=combobox]')!
-    input.value = 'SMTP 端口'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    await vi.waitFor(() => expect(document.querySelector('[role=option]')?.textContent).toContain('SMTP 端口'))
-    await wrapper.setProps({ items: [{ path: '/admin/settings', label: '系统设置', expandOnly: true }] })
-    expect(input.placeholder).toBe(zhAll.common.featureSearch.placeholder)
-    expect(document.querySelectorAll('[role=option]')).toHaveLength(0)
-    await key(input, 'Enter')
-    expect(wrapper.emitted('navigate')).toBeUndefined()
+  it('focuses a late-loading field unless the admin has moved focus elsewhere', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    document.body.innerHTML = '<form><button id="settings-tab-appearance"></button><input></form>'
+    const form = document.querySelector('form')!
+    const hidden = vi.fn()
+    focusSettingsLocation('appearance', '', 'theme_primary', hidden)
+    form.insertAdjacentHTML('beforeend', '<button data-settings-field="theme_primary"></button>')
+    await flushPromises()
+    expect(document.activeElement).toBe(form.lastElementChild)
+    focusSettingsLocation('appearance', '', 'theme_font', hidden)
+    const input = form.querySelector('input')!
+    input.focus()
+    form.insertAdjacentHTML('beforeend', '<button data-settings-field="theme_font"></button>')
+    await flushPromises()
+    expect(document.activeElement).toBe(input)
+    expect(hidden).not.toHaveBeenCalled()
   })
   it('updates results when visible navigation changes and safely handles empty results and IME', async () => {
     const { wrapper, router } = await setup()
@@ -175,7 +175,7 @@ describe('feature search dialog', () => {
     trigger.focus()
     await key(document, 'k', { metaKey: true })
     const input = document.querySelector<HTMLInputElement>('[role=combobox]')!
-    const close = document.querySelector<HTMLButtonElement>('button.modal-close')!
+    const close = document.querySelector<HTMLButtonElement>('[aria-label="Close modal"]')!
     await key(input, 'Tab')
     expect(document.activeElement).toBe(close)
     await key(close, 'Tab', { shiftKey: true })

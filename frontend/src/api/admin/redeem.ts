@@ -12,32 +12,6 @@ import type {
   PaginatedResponse
 } from '@/types'
 
-// The admin list and CSV also include legacy codes and internal adjustments.
-export type AdminRedeemCode = Omit<RedeemCode, 'type'> & {
-  type: RedeemCodeType | 'trial' | 'admin_balance' | 'admin_concurrency'
-}
-
-export interface RedeemCodeFilters {
-  type?: AdminRedeemCode['type']
-  status?: Exclude<RedeemCode['status'], 'active'>
-  search?: string
-  sort_by?: string
-  sort_order?: 'asc' | 'desc'
-}
-
-export interface RedeemCodeStats {
-  has_data: boolean
-  total_codes: number
-  unused_codes: number
-  active_codes: number // Redeemable subset of unused_codes.
-  used_codes: number
-  expired_codes: number
-  disabled_codes: number
-  total_value: number
-  total_value_distributed: number
-  by_type: Record<RedeemCodeType | 'trial', number>
-}
-
 /**
  * List all redeem codes with pagination
  * @param page - Page number (default: 1)
@@ -48,12 +22,18 @@ export interface RedeemCodeStats {
 export async function list(
   page: number = 1,
   pageSize: number = 20,
-  filters?: RedeemCodeFilters,
+  filters?: {
+    type?: RedeemCodeType
+    status?: 'active' | 'used' | 'expired' | 'unused' | 'disabled'
+    search?: string
+    sort_by?: string
+    sort_order?: 'asc' | 'desc'
+  },
   options?: {
     signal?: AbortSignal
   }
-): Promise<PaginatedResponse<AdminRedeemCode>> {
-  const { data } = await apiClient.get<PaginatedResponse<AdminRedeemCode>>('/admin/redeem-codes', {
+): Promise<PaginatedResponse<RedeemCode>> {
+  const { data } = await apiClient.get<PaginatedResponse<RedeemCode>>('/admin/redeem-codes', {
     params: {
       page,
       page_size: pageSize,
@@ -69,8 +49,8 @@ export async function list(
  * @param id - Redeem code ID
  * @returns Redeem code details
  */
-export async function getById(id: number): Promise<AdminRedeemCode> {
-  const { data } = await apiClient.get<AdminRedeemCode>(`/admin/redeem-codes/${id}`)
+export async function getById(id: number): Promise<RedeemCode> {
+  const { data } = await apiClient.get<RedeemCode>(`/admin/redeem-codes/${id}`)
   return data
 }
 
@@ -173,14 +153,22 @@ export async function expire(id: number): Promise<RedeemCode> {
  * Get redeem code statistics
  * @returns Statistics about redeem codes
  */
-export async function getStats(signal?: AbortSignal): Promise<RedeemCodeStats> {
-  const { data } = await apiClient.get<RedeemCodeStats>('/admin/redeem-codes/stats', { signal })
-  // Older servers returned placeholder zeros without a sample indicator.
-  if (typeof data?.has_data !== 'boolean' || (data.has_data && ![
-    data.total_codes, data.unused_codes, data.active_codes, data.used_codes, data.total_value_distributed
-  ].every(Number.isFinite))) {
-    throw new Error('Invalid redeem code statistics')
-  }
+export async function getStats(): Promise<{
+  total_codes: number
+  active_codes: number
+  used_codes: number
+  expired_codes: number
+  total_value_distributed: number
+  by_type: Record<RedeemCodeType, number>
+}> {
+  const { data } = await apiClient.get<{
+    total_codes: number
+    active_codes: number
+    used_codes: number
+    expired_codes: number
+    total_value_distributed: number
+    by_type: Record<RedeemCodeType, number>
+  }>('/admin/redeem-codes/stats')
   return data
 }
 
@@ -189,18 +177,18 @@ export async function getStats(signal?: AbortSignal): Promise<RedeemCodeStats> {
  * @param filters - Optional filters
  * @returns CSV data as blob
  */
-export async function exportCodes(filters?: RedeemCodeFilters, signal?: AbortSignal): Promise<Blob> {
-  const { data, status } = await apiClient.get<Blob>('/admin/redeem-codes/export', {
+export async function exportCodes(filters?: {
+  type?: RedeemCodeType
+  status?: 'used' | 'expired' | 'unused' | 'disabled'
+  search?: string
+  sort_by?: string
+  sort_order?: 'asc' | 'desc'
+}): Promise<Blob> {
+  const response = await apiClient.get('/admin/redeem-codes/export', {
     params: filters,
-    responseType: 'blob',
-    signal,
-    timeout: 120_000
+    responseType: 'blob'
   })
-  // Blob mode waits for the entire transfer, but bypasses JSON envelope handling.
-  if (status !== 200 || !(data instanceof Blob) || !data.size || data.type.split(';')[0].trim() !== 'text/csv') {
-    throw new Error('Invalid redeem code CSV')
-  }
-  return data
+  return response.data
 }
 
 export const redeemAPI = {

@@ -1,48 +1,55 @@
 <template>
-  <div class="console-shell">
-    <a href="#console-main" class="console-skip" @click.prevent="focusMain">{{ copy.skip }}</a>
-    <ConsoleRail class="console-rail" />
-    <main id="console-main" ref="mainRef" class="ritel-main" tabindex="-1">
-      <ConsoleHeader :title="title ?? pageTitle" :show-title="showPageTitle"><template v-if="$slots.actions" #actions><slot name="actions" /></template></ConsoleHeader>
-      <ConsoleSectionTabs />
-      <slot />
-    </main>
-    <ConsoleMobileNav class="console-mobile-nav" />
+  <div class="min-h-screen bg-gray-50 dark:bg-dark-950"
+    :class="{ 'customer-layout': !isAdmin }">
+    <!-- Background Decoration -->
+    <div v-if="isAdmin" class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
+
+    <!-- Sidebar -->
+    <AppSidebar />
+
+    <!-- Main Content Area -->
+    <div
+      class="app-content relative min-h-screen transition-all duration-300"
+      :class="[sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']"
+    >
+      <!-- Header -->
+      <AppHeader />
+
+      <!-- Main Content -->
+      <main class="p-4 md:p-6 lg:p-8">
+        <slot />
+      </main>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { useI18n } from 'vue-i18n'
-import { provideConsoleNav } from '@/navigation/useConsoleNavSource'
-import { consoleShellCopy } from '@/utils/consoleShellUi'
-import ConsoleRail from './ConsoleRail.vue'
-import ConsoleHeader from './ConsoleHeader.vue'
-import ConsoleSectionTabs from './ConsoleSectionTabs.vue'
-import ConsoleMobileNav from './ConsoleMobileNav.vue'
+import '@/styles/onboarding.css'
+import '@/styles/customer-mobile.css'
+import '@/styles/customer-workspace.css'
+import { computed, onMounted } from 'vue'
+import { useAppStore } from '@/stores'
+import { useAuthStore } from '@/stores/auth'
+import { useOnboardingTour } from '@/composables/useOnboardingTour'
+import { useOnboardingStore } from '@/stores/onboarding'
+import AppSidebar from './AppSidebar.vue'
+import AppHeader from './AppHeader.vue'
 
-/** `actions` 里放本页的主要操作，它们和标题在同一行。 */
-withDefaults(defineProps<{ title?: string; showPageTitle?: boolean }>(), { showPageTitle: true })
-const { pageTitle } = provideConsoleNav()
-const route = useRoute()
-const { locale } = useI18n()
-const copy = computed(() => consoleShellCopy(locale.value))
-const mainRef = ref<HTMLElement | null>(null)
+const appStore = useAppStore()
+const authStore = useAuthStore()
+const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
+const isAdmin = computed(() => authStore.user?.role === 'admin')
 
-function focusMain() { mainRef.value?.focus({ preventScroll: true }) }
-watch(() => route.path, async () => { await nextTick(); focusMain() })
+const { replayTour } = useOnboardingTour({
+  storageKey: isAdmin.value ? 'admin_guide' : 'user_guide',
+  autoStart: true
+})
+
+const onboardingStore = useOnboardingStore()
+
+onMounted(() => {
+  onboardingStore.setReplayCallback(replayTour)
+})
+
+defineExpose({ replayTour })
 </script>
-
-<style scoped>
-.console-shell { display: grid; min-height: 100dvh; max-width: 1560px; grid-template-columns: 236px minmax(0, 1fr); gap: 22px; margin: 0 auto; padding: 18px 22px 28px 18px; }
-.console-rail { position: sticky; z-index: 40; top: 18px; align-self: start; max-height: calc(100dvh - 36px); }
-.console-mobile-nav { display: none; }
-.console-skip { position: fixed; z-index: 1000; top: -100px; left: 16px; padding: 12px 24px; border-radius: 24px; background: var(--ritel-primary); color: var(--ritel-on-primary); font-weight: 600; }
-.console-skip:focus { top: 16px; }
-@media (max-width: 960px) {
-  .console-shell { grid-template-columns: minmax(0, 1fr); padding: 14px 14px calc(104px + env(safe-area-inset-bottom)); }
-  .console-rail { display: none; }
-  .console-mobile-nav { display: block; }
-}
-</style>

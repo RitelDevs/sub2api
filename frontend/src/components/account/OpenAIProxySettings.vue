@@ -1,24 +1,24 @@
 <template>
-  <div class="space-y-3" data-testid="openai-proxy-settings" :aria-labelledby="ariaLabelledby">
+  <div class="space-y-3" data-testid="openai-proxy-settings">
     <div class="flex flex-wrap gap-4">
       <label class="flex items-center gap-1.5 text-sm">
         <input :checked="mode === 'single'" :name="modeName" type="radio" value="single"
-          data-testid="openai-proxy-mode-single" class=""
+          data-testid="openai-proxy-mode-single" class="h-4 w-4 border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-500"
           @change="emit('update:mode', 'single')" />
         {{ t('admin.accounts.openai.proxyModeSingle') }}
       </label>
       <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.openaiAccountMultiProxy" :user-id="userId" />
       <label class="flex items-center gap-1.5 text-sm">
         <input :checked="mode === 'request'" :name="modeName" type="radio" value="request"
-          data-testid="openai-proxy-mode-request" class=""
+          data-testid="openai-proxy-mode-request" class="h-4 w-4 border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-500"
           @change="emit('update:mode', 'request')" />
         {{ t('admin.accounts.openai.proxyModeRequest') }}
       </label>
     </div>
-    <ProxySelector v-if="mode === 'single'" :model-value="singleProxyId" :proxies="proxies" :disabled="loading || loadError"
-      :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6" :aria-labelledby="ariaLabelledby"
+    <ProxySelector v-if="mode === 'single'" :model-value="singleProxyId" :proxies="proxies" :disabled="loading"
+      :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6"
       @update:model-value="emit('update:singleProxyId', $event)" />
-    <p v-if="mode === 'request'" class="text-sm text-[var(--ritel-gold-deep)]" role="note" data-testid="openai-proxy-risk">
+    <p v-if="mode === 'request'" class="text-sm text-amber-700 dark:text-amber-400" role="note" data-testid="openai-proxy-risk">
       {{ t('admin.accounts.openai.proxyRequestRisk') }}
     </p>
     <BPSProxyRoutingSettings v-if="mode === 'request'" mode="request" embedded :proxy-ids="proxyIds" :proxies="proxies"
@@ -42,7 +42,6 @@ defineProps<{
   singleProxyId: number | null
   proxyIds: number[]
   proxies: Proxy[]
-  ariaLabelledby?: string
   nativeIpv6?: AccountNativeIpv6
   autoAssignIpv6?: boolean
   currentAccountId?: number | null

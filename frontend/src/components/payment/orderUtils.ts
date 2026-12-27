@@ -1,7 +1,6 @@
-import { formatTimestamp } from '@/utils/consoleDisplay'
 /**
  * Shared utility functions for payment order display.
- * Used by the order tables, the refund dialog and the admin order views.
+ * Used by AdminOrderDetail, AdminOrderTable, AdminRefundDialog, AdminOrdersView, etc.
  */
 
 const STATUS_BADGE_MAP: Record<string, string> = {
@@ -32,5 +31,5 @@ export function canRefund(status: string): boolean {
 
 export function formatOrderDateTime(dateStr: string): string {
   if (!dateStr) return '-'
-  return formatTimestamp(dateStr)
+  return new Date(dateStr).toLocaleString()
 }

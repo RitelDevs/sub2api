@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 

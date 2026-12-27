@@ -1,21 +1,22 @@
 <template>
   <AppLayout>
-    <template #actions>
-      <RefreshButton :spinning="plansLoading" @click="refreshPlans" :disabled="plansLoading || updatingIds.size > 0" />
-      <button type="button" @click="openPlanEdit(null)" class="btn btn-primary"><Icon name="plus" size="sm" />{{ t('payment.admin.createPlan') }}</button>
-    </template>
-    <div class="people-list">
-      <div v-if="plansError || groupsError" role="alert" class="flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-surface p-4">
-        <span>{{ plansError || groupsError }}</span>
-        <button type="button" class="btn btn-secondary" @click="refreshPlans">{{ t('common.retry') }}</button>
+    <div class="space-y-4">
+      <!-- Actions -->
+      <div class="flex items-center justify-end gap-2">
+        <button @click="loadPlans" :disabled="plansLoading" class="btn btn-secondary" :title="t('common.refresh')">
+          <Icon name="refresh" size="md" :class="plansLoading ? 'animate-spin' : ''" />
+        </button>
+        <button @click="openPlanEdit(null)" class="btn btn-primary">{{ t('payment.admin.createPlan') }}</button>
       </div>
-      <DataTable v-if="!plansError" :primary-columns="['id', 'name', 'group_id', 'price', 'validity_days', 'for_sale', 'actions']" column-order-key="table-columns:payment-plans:v1" :columns="planColumns" :data="plans" :loading="plansLoading">
-        <template #cell-name="{ value }">
-          <span class="list-title font-semibold [overflow-wrap:anywhere]">{{ value }}</span>
+
+      <!-- Plans Table -->
+      <DataTable :columns="planColumns" :data="plans" :loading="plansLoading">
+        <template #cell-name="{ value, row }">
+          <span class="text-sm font-medium" :class="getPlanNameClass(row.group_id)">{{ value }}</span>
         </template>
         <template #cell-group_id="{ value }">
           <span v-if="isGroupMissing(value)" class="text-sm">
-            <span class="text-ink-muted">#{{ value }}</span>
+            <span class="text-gray-400">#{{ value }}</span>
             <span class="ml-1 badge badge-danger">{{ t('payment.admin.groupMissing') }}</span>
           </span>
           <GroupBadge
@@ -24,30 +25,42 @@
             :platform="getGroup(value)!.platform"
             :rate-multiplier="getGroup(value)!.rate_multiplier"
           />
-          <span v-else class="text-sm text-ink-muted">-</span>
+          <span v-else class="text-sm text-gray-400">-</span>
         </template>
         <template #cell-price="{ value, row }">
-          <div class="whitespace-nowrap text-sm">
-            <span class="font-medium text-ink">{{ planCurrencySymbol(row.currency) }}{{ (value ?? 0).toFixed(2) }}</span>
-            <span v-if="row.currency" class="ml-1 text-xs text-ink-muted">{{ row.currency }}</span>
-            <span v-if="row.original_price" class="ml-1 text-xs text-ink-muted line-through">{{ planCurrencySymbol(row.currency) }}{{ formatDisplayAmount(row.original_price, 2) }}</span>
+          <div class="text-sm">
+            <span class="font-medium text-gray-900 dark:text-white">{{ planCurrencySymbol(row.currency) }}{{ (value ?? 0).toFixed(2) }}</span>
+            <span v-if="row.currency" class="ml-1 text-xs text-gray-400">{{ row.currency }}</span>
+            <span v-if="row.original_price" class="ml-1 text-xs text-gray-400 line-through">{{ planCurrencySymbol(row.currency) }}{{ row.original_price.toFixed(2) }}</span>
           </div>
         </template>
         <template #cell-validity_days="{ value, row }">
           <span class="text-sm">{{ value }} {{ t('payment.admin.' + (row.validity_unit || 'days')) }}</span>
         </template>
         <template #cell-for_sale="{ value, row }">
-          <Toggle :model-value="!!value" :aria-label="`${t('payment.admin.forSale')} · ${row.name}`" :disabled="updatingIds.has(row.id) || plansLoading" @update:model-value="toggleForSale(row, $event)" />
+          <button
+            type="button"
+            :class="[
+              'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+              value ? 'bg-primary-500' : 'bg-gray-300 dark:bg-dark-600'
+            ]"
+            @click="toggleForSale(row)"
+          >
+            <span :class="[
+              'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+              value ? 'translate-x-4' : 'translate-x-0'
+            ]" />
+          </button>
         </template>
         <template #cell-actions="{ row }">
-          <div class="workspace-row-actions">
-            <button :title="t('common.edit')" :aria-label="t('common.edit')" @click="openPlanEdit(row)" class="btn btn-ghost btn-icon" :disabled="updatingIds.has(row.id)">
+          <div class="flex items-center gap-2">
+            <button @click="openPlanEdit(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400">
               <Icon name="edit" size="sm" />
-              <span class="sr-only">{{ t('common.edit') }}</span>
+              <span class="text-xs">{{ t('common.edit') }}</span>
             </button>
-            <button :title="t('common.delete')" :aria-label="t('common.delete')" @click="confirmDeletePlan(row)" class="btn btn-ghost btn-icon text-[var(--ritel-danger)]" :disabled="updatingIds.has(row.id)">
+            <button @click="confirmDeletePlan(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400">
               <Icon name="trash" size="sm" />
-              <span class="sr-only">{{ t('common.delete') }}</span>
+              <span class="text-xs">{{ t('common.delete') }}</span>
             </button>
           </div>
         </template>
@@ -57,16 +70,12 @@
     <!-- Plan Edit Dialog -->
     <PlanEditDialog :show="showPlanDialog" :plan="editingPlan" :groups="groups" :payment-config="paymentConfig" @close="showPlanDialog = false" @saved="loadPlans" />
 
-    <ConfirmDialog :busy="handleDeletePlanAction.busy.value" :show="showDeletePlanDialog" :title="t('payment.admin.deletePlan')" :message="t('payment.admin.deletePlanConfirm')" :confirm-text="t('common.delete')" danger @confirm="handleDeletePlan" @cancel="showDeletePlanDialog = false" />
+    <ConfirmDialog :show="showDeletePlanDialog" :title="t('payment.admin.deletePlan')" :message="t('payment.admin.deletePlanConfirm')" :confirm-text="t('common.delete')" danger @confirm="handleDeletePlan" @cancel="showDeletePlanDialog = false" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import RefreshButton from '@/components/common/RefreshButton.vue'
-import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
-
-import Toggle from '@/components/common/Toggle.vue'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminPaymentAPI } from '@/api/admin/payment'
@@ -78,13 +87,12 @@ import type { AdminGroup } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
-import { useConfirmedAction } from '@/composables/useConfirmation'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import PlanEditDialog from './PlanEditDialog.vue'
 import { currencySymbol } from '@/components/payment/currency'
-import '@/components/admin/user/peopleList.css'
+import { platformTextClass } from '@/utils/platformColors'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -98,17 +106,10 @@ function planCurrencySymbol(currency?: string): string {
 const groups = ref<AdminGroup[]>([])
 const paymentConfig = ref<AdminPaymentConfig | null>(null)
 
-const groupsError = ref('')
-const groupsReady = ref(false)
 async function loadGroups() {
-  groupsReady.value = false
-  groupsError.value = ''
   try {
     groups.value = await adminAPI.groups.getAll()
-    groupsReady.value = true
-  } catch (error) {
-    groupsError.value = extractI18nErrorMessage(error, t, 'payment.errors', t('payment.admin.group'))
-  }
+  } catch { /* ignore */ }
 }
 
 async function loadPaymentConfig() {
@@ -123,11 +124,17 @@ function getGroup(id: number): AdminGroup | undefined {
 }
 
 function isGroupMissing(id: number): boolean {
-  return groupsReady.value && id > 0 && !groups.value.find(g => g.id === id)
+  return id > 0 && !groups.value.find(g => g.id === id)
 }
 
-const updatingIds = ref(new Set<number>())
-const plansError = ref('')
+function getPlanNameClass(groupId: number): string {
+  const group = getGroup(groupId)
+  return group ? platformTextClass(group.platform) : 'text-gray-900 dark:text-white'
+}
+
+
+// ==================== Plans ====================
+
 const plansLoading = ref(false)
 const plans = ref<SubscriptionPlan[]>([])
 const showPlanDialog = ref(false)
@@ -136,10 +143,10 @@ const editingPlan = ref<SubscriptionPlan | null>(null)
 const deletingPlanId = ref<number | null>(null)
 
 const planColumns = computed((): Column[] => [
-  { key: 'id', label: 'ID', width: 72 },
+  { key: 'id', label: 'ID' },
   { key: 'name', label: t('payment.admin.planName') },
-  { key: 'group_id', label: t('payment.admin.group'), width: 210 },
-  { key: 'price', label: t('payment.admin.price'), width: 200 },
+  { key: 'group_id', label: t('payment.admin.group') },
+  { key: 'price', label: t('payment.admin.price') },
   { key: 'validity_days', label: t('payment.admin.validity') },
   { key: 'for_sale', label: t('payment.admin.forSale') },
   { key: 'sort_order', label: t('payment.admin.sortOrder') },
@@ -147,7 +154,6 @@ const planColumns = computed((): Column[] => [
 ])
 
 async function loadPlans() {
-  plansError.value = ''
   plansLoading.value = true
   try {
     const res = await adminPaymentAPI.getPlans()
@@ -159,7 +165,7 @@ async function loadPlans() {
         : (p.features || []),
     }))
   }
-  catch (err: unknown) { plansError.value = extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')) }
+  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
   finally { plansLoading.value = false }
 }
 
@@ -170,42 +176,27 @@ function openPlanEdit(plan: SubscriptionPlan | null) {
 
 
 /** Quick toggle for_sale from the list */
-async function toggleForSale(plan: SubscriptionPlan, forSale: boolean) {
-  if (updatingIds.value.has(plan.id)) return
-  updatingIds.value.add(plan.id)
+async function toggleForSale(plan: SubscriptionPlan) {
   try {
-    await adminPaymentAPI.updatePlan(plan.id, { for_sale: forSale })
-    const current = plans.value.find(item => item.id === plan.id)
-    if (current) current.for_sale = forSale
+    await adminPaymentAPI.updatePlan(plan.id, { for_sale: !plan.for_sale })
+    plan.for_sale = !plan.for_sale
   } catch (err: unknown) {
     appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  } finally {
-    updatingIds.value.delete(plan.id)
   }
 }
 
 function confirmDeletePlan(plan: SubscriptionPlan) { deletingPlanId.value = plan.id; showDeletePlanDialog.value = true }
-function handleDeletePlan() {
-  return handleDeletePlanAction.run(async (isCurrent) => {
-    const targetId = deletingPlanId.value
-    if (targetId == null) return
-
-    if (!targetId) return
-    try { await adminPaymentAPI.deletePlan(targetId); if (!isCurrent()) return; appStore.showSuccess(t('common.deleted')); showDeletePlanDialog.value = false; loadPlans() }
-    catch (err: unknown) { if (!isCurrent()) return; appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
-  })
+async function handleDeletePlan() {
+  if (!deletingPlanId.value) return
+  try { await adminPaymentAPI.deletePlan(deletingPlanId.value); appStore.showSuccess(t('common.deleted')); showDeletePlanDialog.value = false; loadPlans() }
+  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
 }
 
 // ==================== Lifecycle ====================
 
-function refreshPlans() {
+onMounted(() => {
   loadGroups()
   loadPaymentConfig()
   loadPlans()
-}
-onMounted(refreshPlans)
-
-// Direct confirmations share one execution and stale-context contract.
-const handleDeletePlanAction = useConfirmedAction(() => ({ active: showDeletePlanDialog.value, identity: deletingPlanId.value }))
-watch(() => ({ active: showDeletePlanDialog.value, identity: JSON.stringify(deletingPlanId.value) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showDeletePlanDialog.value = false } }, { flush: 'sync' })
+})
 </script>

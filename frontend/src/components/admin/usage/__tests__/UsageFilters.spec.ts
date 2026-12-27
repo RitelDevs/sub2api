@@ -93,9 +93,7 @@ const defaultFilters = () => ({
   end_date: '',
 })
 
-type Mode = 'usage' | 'errors' | 'ranking' | 'connections' | 'latency'
-
-function mountFilters({ filters = defaultFilters(), mode = 'usage' as Mode, props = {}, stubs = {}, observer = false } = {}) {
+function mountFilters(filters = defaultFilters(), mode: 'usage' | 'errors' | 'ranking' | 'connections' | 'latency' = 'usage') {
   return mount(UsageFilters, {
     props: {
       modelValue: filters,
@@ -105,31 +103,31 @@ function mountFilters({ filters = defaultFilters(), mode = 'usage' as Mode, prop
       endDate: '2026-05-28',
       showActions: false,
       modelOptions: [],
-      ...props,
     },
     global: {
-      provide: observer ? { [observerUsageContext as symbol]: true } : {},
       stubs: {
         Select: true,
         Teleport: true,
-        MoreActions: { template: '<div><slot /></div>' },
-        ...stubs,
       },
     },
   })
 }
 
-describe('UsageFilters mode dimensions', () => {
-  it.each([
-    ['latency', ['User', 'API Key', 'Model', 'Account', 'Group'], ['Type', 'Request Kind', 'Billing Type', 'Billing Mode']],
-    ['ranking', ['Billing Mode', 'Upstream model audit', 'Billing Type', 'Request Kind'], []],
-  ] as const)('shows the filters supported by the %s report', async (mode, shown, hidden) => {
-    const wrapper = mountFilters()
-    await wrapper.setProps({ mode })
+describe('UsageFilters latency mode', () => {
+  it('shows only filters supported by the latency report', async () => {
+    const wrapper = mountFilters(defaultFilters(), 'latency')
     await flushPromises()
+
     const labels = wrapper.findAll('label').map(label => label.text())
-    for (const label of shown) expect(labels).toContain(label)
-    for (const label of hidden) expect(labels).not.toContain(label)
+    expect(labels).toContain('User')
+    expect(labels).toContain('API Key')
+    expect(labels).toContain('Model')
+    expect(labels).toContain('Account')
+    expect(labels).toContain('Group')
+    expect(labels).not.toContain('Type')
+    expect(labels).not.toContain('Request Kind')
+    expect(labels).not.toContain('Billing Type')
+    expect(labels).not.toContain('Billing Mode')
     wrapper.unmount()
   })
 })
@@ -270,7 +268,17 @@ describe('UsageFilters — model options come from prop (no dup request)', () =>
   afterEach(() => { vi.useRealTimers() })
 
   it('does not call dashboard.getModelStats on mount and renders model options from prop', async () => {
-    const wrapper = mountFilters({ props: { modelOptions: ['claude-3', 'gpt-4o'] } })
+    const wrapper = mount(UsageFilters, {
+      props: {
+        modelValue: defaultFilters(),
+        exporting: false,
+        startDate: '2026-05-01',
+        endDate: '2026-05-28',
+        showActions: false,
+        modelOptions: ['claude-3', 'gpt-4o'],
+      },
+      global: { stubs: { Select: true, Teleport: true } },
+    })
     await flushPromises()
 
     expect(mockGetModelStats).not.toHaveBeenCalled()
@@ -289,7 +297,17 @@ describe('UsageFilters — native compaction filter', () => {
       template: '<div />',
     }
     const filters = defaultFilters()
-    const wrapper = mountFilters({ filters, stubs: { Select: SelectStub } })
+    const wrapper = mount(UsageFilters, {
+      props: {
+        modelValue: filters,
+        exporting: false,
+        startDate: '2026-05-01',
+        endDate: '2026-05-28',
+        showActions: false,
+        modelOptions: [],
+      },
+      global: { stubs: { Select: SelectStub, Teleport: true } },
+    })
 
     const compactionSelect = wrapper.findAllComponents(SelectStub).find((select: any) =>
       (select.props('options') as Array<{ value: unknown }>).some((option) => option.value === true)
@@ -317,7 +335,10 @@ describe('observer usage filters', () => {
   it('keeps export, hides user search and cleanup, and only searches own choices', async () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
-    const wrapper = mountFilters({ observer: true, props: { startDate: '', endDate: '', showActions: true } })
+    const wrapper = mount(UsageFilters, {
+      props: { modelValue: defaultFilters(), exporting: false, startDate: '', endDate: '' },
+      global: { provide: { [observerUsageContext as symbol]: true }, stubs: { Select: true } },
+    })
     await flushPromises()
     expect(ownOptions).toHaveBeenCalledWith('group')
     expect(wrapper.find('input[placeholder="Search user..."]').exists()).toBe(false)
@@ -372,7 +393,7 @@ describe('UsageFilters — user and API key filters', () => {
     await wrapper.get('input[placeholder="Search API key..."]').trigger('focus')
     expect(wrapper.text()).toContain('Second key')
     expect(wrapper.text()).not.toContain('First key')
-    await wrapper.get('[data-testid="clear-user"]').trigger('click')
+    await wrapper.get('[aria-label="Clear user filter"]').trigger('click')
     expect(wrapper.props('modelValue').user_id).toBeUndefined()
     expect(wrapper.get('input[placeholder="Search API key..."]').element).toHaveProperty('value', '')
   })
@@ -404,7 +425,7 @@ describe('UsageFilters — user and API key filters', () => {
     const clearing = deferred<Array<{ id: number; name: string }>>()
     mockSearchApiKeys.mockImplementationOnce(() => clearing.promise)
     await input.setValue('pending'); await vi.advanceTimersByTimeAsync(300)
-    await wrapper.get('[data-testid="clear-api-key"]').trigger('click')
+    await wrapper.get('[aria-label="Clear API key filter"]').trigger('click')
     clearing.resolve([{ id: 30, name: 'Cleared key' }]); await flushPromises()
     await input.trigger('focus')
     expect(wrapper.text()).not.toContain('Cleared key')
@@ -412,40 +433,29 @@ describe('UsageFilters — user and API key filters', () => {
   })
 })
 
-
-
-describe('UsageFilters record-only actions', () => {
-  it('hides cleanup and export for analytics while retaining shared refresh and reset', async () => {
-    const wrapper = mountFilters()
-    await wrapper.setProps({ showActions: true })
+describe('admin usage platform filter', () => {
+  it.each(['ranking', 'connections', 'latency'] as const)('keeps the platform selector out of %s', async mode => {
+    const wrapper = mountFilters(defaultFilters(), mode)
     await flushPromises()
-    const buttonLabels = () => wrapper.findAll('button').map(button => button.text())
-    expect(buttonLabels()).toContain('Cleanup')
-    expect(buttonLabels()).toContain('Export')
-    await wrapper.setProps({ showRecordActions: false })
-    expect(buttonLabels()).not.toContain('Cleanup')
-    expect(buttonLabels()).not.toContain('Export')
-    expect(wrapper.find('.refresh-button').exists()).toBe(true)
-    expect(buttonLabels()).toContain('Reset')
-    await wrapper.setProps({ showRecordActions: true })
-    expect(buttonLabels()).toContain('Cleanup')
-    expect(buttonLabels()).toContain('Export')
+    expect(wrapper.find('[data-testid="usage-platform-filter"]').exists()).toBe(false)
     wrapper.unmount()
   })
-})
 
-describe('admin usage platform filter', () => {
-  it.each([
-    ['usage', false, true],
-    ['errors', false, true],
-    ['ranking', false, false],
-    ['connections', false, false],
-    ['latency', false, false],
-    ['usage', true, false],
-  ] as const)('in %s mode (observer=%s) offers the platform selector: %s', async (mode, observer, offered) => {
-    const wrapper = mountFilters({ mode, observer })
+  it('does not expose the admin platform filter in observer mode', async () => {
+    const wrapper = mount(UsageFilters, {
+      props: { modelValue: defaultFilters(), exporting: false, startDate: '', endDate: '' },
+      global: { provide: { [observerUsageContext as symbol]: true }, stubs: { Select: true } },
+    })
     await flushPromises()
-    expect(wrapper.find('[data-testid="usage-platform-filter"]').exists()).toBe(offered)
+    expect(wrapper.find('[data-testid="usage-platform-filter"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['usage', 'errors'] as const)('offers the platform selector alongside the group filter in %s', async mode => {
+    const wrapper = mountFilters(defaultFilters(), mode)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="usage-platform-filter"]').exists(),
+      'admin usage details must offer a platform selector').toBe(true)
     wrapper.unmount()
   })
 })

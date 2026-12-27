@@ -1,57 +1,66 @@
 <template>
-  <div class="flex flex-wrap items-center gap-3">
+  <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
     <!-- Left: Search + Filters -->
-    <div class="contents">
+    <div class="flex flex-1 flex-wrap items-center gap-3">
       <div class="relative w-full sm:w-64">
         <Icon
           name="search"
           size="md"
           class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
         />
-        <label data-field-role="filter" class="block min-w-0">
-          <span class="sr-only">{{ t('admin.channelMonitor.searchPlaceholder') }}</span>
-          <input
+        <input
           v-model="search"
           type="text"
           :placeholder="t('admin.channelMonitor.searchPlaceholder')"
           class="input pl-10"
           @input="$emit('search-input')"
         />
-        </label>
       </div>
 
-      <label data-field-role="filter" class="block min-w-0 flex-1 sm:flex-none sm:w-44">
-        <span class="sr-only">{{ t('admin.channelMonitor.allProviders') }}</span>
-        <Select :aria-label="t('admin.channelMonitor.allProviders')"
+      <Select
         v-model="provider"
         :options="providerFilterOptions"
         :placeholder="t('admin.channelMonitor.allProviders')"
-        class="w-full"
+        class="w-44"
         @change="$emit('reload')"
       />
-      </label>
 
-      <label data-field-role="filter" class="block min-w-0 flex-1 sm:flex-none sm:w-40">
-        <span class="sr-only">{{ t('admin.channelMonitor.enabledFilter') }}</span>
-        <Select :aria-label="t('admin.channelMonitor.enabledFilter')"
+      <Select
         v-model="enabled"
         :options="enabledFilterOptions"
         :placeholder="t('admin.channelMonitor.enabledFilter')"
-        class="w-full"
+        class="w-40"
         @change="$emit('reload')"
       />
-      </label>
     </div>
 
     <!-- Right: Actions -->
-    <div class="contents">
-      <RefreshButton :spinning="loading" @click="$emit('reload')" :disabled="loading" />
+    <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
+      <button
+        @click="$emit('reload')"
+        :disabled="loading"
+        class="btn btn-secondary"
+        :title="t('common.refresh')"
+      >
+        <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+      </button>
+      <button
+        @click="$emit('manage-templates')"
+        class="btn btn-secondary"
+        :title="t('admin.channelMonitor.template.manageButton')"
+      >
+        <Icon name="cog" size="md" class="mr-2" />
+        {{ t('admin.channelMonitor.template.manageButton') }}
+      </button>
+      <button @click="$emit('create')" class="btn btn-primary">
+        <Icon name="plus" size="md" class="mr-2" />
+        {{ t('admin.channelMonitor.createButton') }}
+      </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Provider } from '@/api/admin/channelMonitor'
@@ -77,6 +86,8 @@ defineProps<{
 
 defineEmits<{
   (e: 'reload'): void
+  (e: 'create'): void
+  (e: 'manage-templates'): void
   (e: 'search-input'): void
 }>()
 

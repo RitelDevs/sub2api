@@ -30,7 +30,6 @@ vi.mock('vue-i18n', async () => {
 })
 
 import EditAccountModal from '../EditAccountModal.vue'
-import { independentEditorStubs } from './accountFormStubs'
 
 const BaseDialogStub = defineComponent({
   props: { show: { type: Boolean, default: false } },
@@ -59,7 +58,6 @@ function mountModal(overrides: Record<string, unknown> = {}) {
   return mount(EditAccountModal, {
     props: { show: true, account: { ...account(), ...overrides }, proxies: [], groups },
     global: { plugins: [pinia], stubs: {
-      ...independentEditorStubs,
       BaseDialog: BaseDialogStub, Select: true, Icon: true, ProxySelector: true,
       GroupSelector: true, ModelWhitelistSelector: true
     } }

@@ -1,18 +1,32 @@
 <template>
-  <div class="grid min-w-0 grid-cols-1 gap-4" data-plaza-panel>
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="button-group">
-        <button v-for="scope in ['group', 'model'] as const" :key="scope" type="button" :aria-pressed="scope === selected" :data-scope="scope" @click="selected = scope">{{ t('modelPlaza.performance.' + scope) }}</button>
+  <div class="border-b border-gray-100 px-4 py-3 text-xs text-gray-600 dark:border-dark-700 dark:text-dark-300 sm:px-5" data-plaza-panel>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-dark-900">
+        <button
+          v-for="scope in ['group', 'model'] as const" :key="scope" type="button"
+          :aria-pressed="scope === selected" :data-scope="scope"
+          class="rounded-md px-2.5 py-1 font-medium aria-pressed:bg-white aria-pressed:text-gray-900 aria-pressed:shadow-sm dark:aria-pressed:bg-dark-700 dark:aria-pressed:text-white"
+          @click="selected = scope"
+        >{{ t('modelPlaza.performance.' + scope) }}</button>
       </div>
-      <span class="ml-auto text-ink-muted">{{ t('modelPlaza.performance.window') }}</span>
-      <RefreshButton :label="t('modelPlaza.performance.refresh')" :spinning="loading" :disabled="loading" @click="refresh++" />
+      <div class="ml-auto flex items-center gap-1">
+        {{ t('modelPlaza.performance.window') }}
+        <button
+          type="button" :aria-label="t('modelPlaza.performance.refresh')" :disabled="loading"
+          class="rounded p-1 hover:text-primary-600 dark:hover:text-primary-300" @click="refresh++"
+        ><Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" /></button>
+      </div>
     </div>
-    <div v-if="loading" role="status" class="skeleton h-56"><span class="sr-only">{{ t('modelPlaza.performance.loading') }}</span></div>
-    <div v-else-if="!data" role="status" class="flex flex-wrap items-center justify-center gap-3 py-8">
+    <div v-if="loading" role="status" class="py-6 text-center">{{ t('modelPlaza.performance.loading') }}</div>
+    <div v-else-if="!data" role="status" class="py-6 text-center">
       {{ t('modelPlaza.performance.failed') }}
-      <button type="button" class="btn btn-secondary btn-sm" @click="refresh++">{{ t('modelPlaza.performance.retry') }}</button>
+      <button type="button" class="ml-2 text-primary-600 underline dark:text-primary-300" @click="refresh++">
+        {{ t('modelPlaza.performance.retry') }}
+      </button>
     </div>
-    <p v-else-if="data.summary.success_rate == null" role="status" class="py-8 text-center text-ink-muted">{{ t('modelPlaza.performance.empty') }}</p>
+    <p v-else-if="data.summary.success_rate == null" role="status" class="py-6 text-center">
+      {{ t('modelPlaza.performance.empty') }}
+    </p>
     <PlazaPerformanceChart v-else :data="data" />
   </div>
 </template>
@@ -20,7 +34,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import RefreshButton from '@/components/common/RefreshButton.vue'
+import Icon from '@/components/icons/Icon.vue'
 import { getPlazaPerformance, type PlazaModel, type PlazaPerformance } from '@/api/modelPlaza'
 import PlazaPerformanceChart from './PlazaPerformanceChart.vue'
 
@@ -49,10 +63,3 @@ watch([() => props.groupId, () => props.model.platform, () => props.model.name, 
     }
   }, { immediate: true })
 </script>
-
-<style scoped>
-@media (max-width: 480px) {
-  .button-group { width: 100%; }
-  .button-group > button { flex: 1 1 0; min-width: 0; padding-inline: 6px; white-space: normal; }
-}
-</style>

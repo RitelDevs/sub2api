@@ -4,7 +4,7 @@
     <div class="flex flex-wrap items-center gap-1.5">
       <span
         data-test="cn-provider-balance-value"
-        :class="['text-xs font-medium leading-4', platformTextClass(account.platform)]"
+        :class="['text-[10px] font-medium leading-4', platformTextClass(account.platform)]"
         :title="t(probeAllowed ? 'admin.accounts.cnProviders.balanceProbeTooltip' : 'admin.accounts.cnProviders.balanceSnapshotTooltip')"
       >
         {{ balanceLabel }}
@@ -13,7 +13,7 @@
       <!-- Low balance badge (reactive 402/429 marker or probe-detected) -->
       <span
         v-if="balanceLow"
-        class="badge-danger inline-flex items-center rounded-full px-1 py-0.5 text-xs font-medium"
+        class="inline-flex items-center rounded bg-red-100 px-1 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
       >
         {{ t('admin.accounts.cnProviders.balanceLow') }}
       </span>
@@ -27,7 +27,7 @@
       <button
         type="button"
         data-test="cn-provider-balance-probe"
-        class="theme-action-button inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-medium leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium leading-4 text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
         :disabled="loading"
         :title="t('admin.accounts.cnProviders.balanceProbeTooltip')"
         @click="handleProbe"
@@ -51,19 +51,17 @@
     </div>
     <div
       v-else
-      class="text-xs text-ink-muted"
+      class="text-[10px] text-gray-500 dark:text-gray-400"
       :title="t('admin.accounts.cnProviders.balanceSnapshotTooltip')"
     >{{ t('admin.accounts.cnProviders.balanceSnapshot') }}</div>
 
-    <div v-if="error" class="truncate text-xs text-[var(--ritel-danger)]" :title="error">
+    <div v-if="error" class="truncate text-[10px] text-red-600 dark:text-red-400" :title="error">
       {{ truncatedError }}
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
-
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
@@ -159,7 +157,7 @@ const currentEntries = computed<CNProviderBalanceEntry[]>(() => {
 })
 
 const formatEntry = (entry: CNProviderBalanceEntry): string => {
-  const fixed = entry.balance >= 100 ? entry.balance.toFixed(0) : formatDisplayAmount(entry.balance, 2)
+  const fixed = entry.balance >= 100 ? entry.balance.toFixed(0) : entry.balance.toFixed(2)
   return `${entry.currency || '¥'} ${fixed}`
 }
 

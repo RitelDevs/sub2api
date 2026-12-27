@@ -5,7 +5,7 @@ import { reactive, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import OAuthInitialModelSelection from '../OAuthInitialModelSelection.vue'
 import SmartOpsNav from '../SmartOpsNav.vue'
-import { provideConsoleNav } from '@/navigation/useConsoleNavSource'
+import AppSidebar from '@/components/layout/AppSidebar.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
@@ -20,7 +20,7 @@ vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ reque
 vi.mock('@/stores', async () => ({
  useAuthStore: (await import('@/stores/auth')).useAuthStore,
  useAdminSettingsStore: () => ({ fetch: vi.fn(), smartOpsHiddenMenuItems: [], customMenuItems: [], requestCaptureEnabled: false }),
- useAppStore: () => ({ sidebarCollapsed: false, mobileOpen: false, publicSettingsLoaded: true, cachedPublicSettings: {}, siteName: 'Fixture', siteLogo: '', siteVersion: '', docUrl: '', sidebarScrollTop: 0 }),
+ useAppStore: () => ({ sidebarCollapsed: false, mobileOpen: false, publicSettingsLoaded: true, cachedPublicSettings: {}, siteName: 'Fixture', siteLogo: '', siteVersion: '', sidebarScrollTop: 0 }),
  useOnboardingStore: () => ({ isCurrentStep: () => false }),
  useSupportTicketStore: () => ({ userUnread: 0, adminPending: 0 }),
 }))
@@ -33,24 +33,14 @@ function notice(wrapper: VueWrapper) {
  return component!
 }
 async function entries(pinia: Pinia) {
- const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/:pathMatch(.*)*', component: { template: '<div />' } }] })
+ const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/auto-config', component: { template: '<div />' } }] })
  await router.push('/admin/auto-config'); await router.isReady()
  const global = { plugins: [pinia, router], stubs: { VersionBadge: true, FeatureSearch: true, Icon: true } }
- // The console now groups links in the rail. The AutoConfig entry owns the notice ID.
- const consoleEntry = mount({
-  components: { NewFeatureBadge },
-  setup() {
-   const { adminNavItems } = provideConsoleNav()
-   const entry = adminNavItems.value.flatMap(item => item.children ?? [item]).find(item => item.path === '/admin/auto-config')
-   expect(entry?.noticeId).toBe(id)
-   return { entry, auth: useAuthStore() }
-  },
-  template: '<NewFeatureBadge :notice-id="entry.noticeId" :user-id="auth.user?.id" />',
- }, { global })
+ const sidebar = mount(AppSidebar, { global })
  const nav = mount(SmartOpsNav, { global })
  const selection = mount(OAuthInitialModelSelection, { props: { modelValue: null, platform: 'openai', userId: admin.id, mappings: [] }, global })
  await flushPromises()
- return { consoleEntry, nav, selection }
+ return { sidebar, nav, selection }
 }
 enableAutoUnmount(afterEach)
 beforeEach(() => {
@@ -62,13 +52,13 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.clearAllMocks() })
 
 describe('OAuth initial selection notice on real entries', () => {
- it('shares one dismissal across all three entries and keeps it after reload and reauthentication', async () => {
+ it.each(['sidebar', 'nav', 'selection'] as const)('preserves A, dismisses all B from %s, reloads and reauthenticates without reviving A/B, then shows C', async entry => {
   const pinia = createPinia(); setActivePinia(pinia)
   await useAuthStore(pinia).login({ email: admin.email, password: 'fixture-password' })
   useNewFeatureNoticeStore(pinia).dismiss(admin.id, old)
   const mounted = await entries(pinia)
   for (const wrapper of Object.values(mounted)) expect(notice(wrapper).find(badge).exists()).toBe(true)
-  await notice(mounted.selection).get(badge).trigger('click')
+  await notice(mounted[entry]).get(badge).trigger('click')
   for (const wrapper of Object.values(mounted)) expect(notice(wrapper).find(badge).exists()).toBe(false)
   for (const wrapper of Object.values(mounted)) wrapper.unmount()
   vi.clearAllTimers()
@@ -79,6 +69,11 @@ describe('OAuth initial selection notice on real entries', () => {
   for (const wrapper of Object.values(remounted)) expect(notice(wrapper).find(badge).exists()).toBe(false)
   await auth.logout(); await auth.login({ email: admin.email, password: 'fixture-password' }); await flushPromises()
   for (const wrapper of Object.values(remounted)) expect(notice(wrapper).find(badge).exists()).toBe(false)
+  const future = mount(NewFeatureBadge, { props: { noticeId: 'oauth-selection-future-C', userId: admin.id }, global: { plugins: [refreshed] } })
+  expect(future.find(badge).exists()).toBe(true)
+  expect(useNewFeatureNoticeStore(refreshed).isDismissed(admin.id, old)).toBe(true)
+  expect(useNewFeatureNoticeStore(refreshed).isDismissed(admin.id, id)).toBe(true)
+  expect(new Set(Object.values(NEW_FEATURE_NOTICES)).size).toBe(Object.values(NEW_FEATURE_NOTICES).length)
   await auth.logout()
  })
  it('shows current platform candidates and prevents malformed custom names', async () => {

@@ -1,0 +1,142 @@
+<template>
+  <div v-if="groups && groups.length > 0" class="relative max-w-56">
+    <!-- 限制列宽但不裁切行高，完整显示分组名称和 +N 按钮 -->
+    <div class="flex flex-wrap gap-1">
+      <GroupBadge
+        v-for="group in displayGroups"
+        :key="group.id"
+        :name="group.name"
+        :platform="group.platform"
+        :subscription-type="group.subscription_type"
+        :rate-multiplier="group.rate_multiplier"
+        :show-rate="false"
+        :truncate="false"
+        class="min-w-0 max-w-full"
+      />
+      <!-- 更多数量徽章 -->
+      <button
+        v-if="hiddenCount > 0"
+        ref="moreButtonRef"
+        @click.stop="showPopover = !showPopover"
+        class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium bg-surface-3 text-ink-muted hover:bg-surface-4 transition-colors cursor-pointer whitespace-nowrap"
+      >
+        <span>+{{ hiddenCount }}</span>
+      </button>
+    </div>
+
+    <!-- Popover 显示完整列表 -->
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition duration-150 ease-out"
+        enter-from-class="opacity-0 scale-95"
+        enter-to-class="opacity-100 scale-100"
+        leave-active-class="transition duration-100 ease-in"
+        leave-from-class="opacity-100 scale-100"
+        leave-to-class="opacity-0 scale-95"
+      >
+        <div
+          v-if="showPopover"
+          ref="popoverRef"
+          class="fixed z-50 flex flex-col overflow-hidden rounded-[18px] p-3 bg-surface-2 [box-shadow:var(--ritel-lift)]"
+          :style="popoverStyle"
+        >
+          <div class="mb-2 flex shrink-0 items-center justify-between gap-2">
+            <span class="min-w-0 break-words text-xs font-medium text-ink-muted">
+              {{ t('admin.accounts.groupCountTotal', { count: groups.length }) }}
+            </span>
+            <button :aria-label="t('consoleFields.group')"
+              @click="showPopover = false"
+              class="min-h-11 min-w-11 shrink-0 rounded p-0.5 text-ink-muted hover:bg-surface-3 hover:text-ink-muted"
+            >
+              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <div class="flex min-h-0 max-h-64 flex-wrap gap-1.5 overflow-y-auto">
+            <GroupBadge
+              v-for="group in groups"
+              :key="group.id"
+              :name="group.name"
+              :platform="group.platform"
+              :subscription-type="group.subscription_type"
+              :rate-multiplier="group.rate_multiplier"
+              :show-rate="false"
+              :truncate="false"
+              class="min-w-0 max-w-full"
+            />
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- 点击外部关闭 popover -->
+    <div
+      v-if="showPopover"
+      class="fixed inset-0 z-40"
+      @click="showPopover = false"
+    />
+  </div>
+  <span v-else class="text-sm text-ink-muted">-</span>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { popoverLayout } from '@/utils/floatingPanel'
+import { useOwnedPopover } from '@/composables/overlayLifecycle'
+import { useI18n } from 'vue-i18n'
+import GroupBadge from '@/components/common/GroupBadge.vue'
+import type { Group } from '@/types'
+
+interface Props {
+  groups: Group[] | null | undefined
+  maxDisplay?: number
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  maxDisplay: 4
+})
+
+const { t } = useI18n()
+
+const moreButtonRef = ref<HTMLElement | null>(null)
+const popoverRef = ref<HTMLElement | null>(null)
+const showPopover = ref(false)
+useOwnedPopover(showPopover, { root: () => popoverRef.value, trigger: () => moreButtonRef.value, close: () => { showPopover.value = false } })
+
+// 显示的分组（最多显示 maxDisplay 个）
+const displayGroups = computed(() => {
+  if (!props.groups) return []
+  if (props.groups.length <= props.maxDisplay) {
+    return props.groups
+  }
+  // 留一个位置给 +N 按钮
+  return props.groups.slice(0, props.maxDisplay - 1)
+})
+
+// 隐藏的数量
+const hiddenCount = computed(() => {
+  if (!props.groups) return 0
+  if (props.groups.length <= props.maxDisplay) return 0
+  return props.groups.length - (props.maxDisplay - 1)
+})
+
+const popoverStyle = ref<ReturnType<typeof popoverLayout>>()
+const updatePopoverPosition = () => {
+  if (!showPopover.value || !moreButtonRef.value) return
+  popoverStyle.value = popoverLayout(moreButtonRef.value.getBoundingClientRect(), {
+    width: document.documentElement.clientWidth || window.innerWidth,
+    height: window.innerHeight
+  }, 384, 336)
+}
+watch(showPopover, updatePopoverPosition)
+onMounted(() => {
+  window.addEventListener('resize', updatePopoverPosition)
+  window.addEventListener('scroll', updatePopoverPosition, true)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updatePopoverPosition)
+  window.removeEventListener('scroll', updatePopoverPosition, true)
+})
+
+</script>

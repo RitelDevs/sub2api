@@ -54,7 +54,7 @@ export interface PriorityCandidate {
   bound_groups?: number
   profit: number | null
   margin: number | null
-  economics_source: 'usage' | 'rate' | 'unknown' | 'not_applicable'
+  economics_source: 'usage' | 'rate' | 'unknown'
   revenue: number
   theoretical_cost: number
   profit_samples: number
@@ -212,14 +212,11 @@ export async function getPrioritySnapshot(signal?: AbortSignal): Promise<Priorit
 }
 export interface PriorityAnalysisScope { model: string; group_id?: number; minutes: number }
 export interface PriorityAnalysis { snapshot: PrioritySnapshot; latency: PriorityLatencySeries }
-export async function getPriorityLatency(minutes: number, signal: AbortSignal): Promise<PriorityLatencySeries> {
-  const { data } = await apiClient.get<PriorityLatencySeries>('/admin/priority-scheduling/latency', {
-    params: { minutes, bucket_minutes: 5 }, signal,
-  })
-  return data
-}
 export async function getPriorityAnalysis(scope: PriorityAnalysisScope, signal?: AbortSignal): Promise<PriorityAnalysis> {
   return (await apiClient.get('/admin/priority-scheduling/analysis', { params: scope, signal })).data
+}
+export async function getPriorityLatency(minutes = 60, bucketMinutes = 5): Promise<PriorityLatencySeries> {
+  return (await apiClient.get('/admin/priority-scheduling/latency', { params: { minutes, bucket_minutes: bucketMinutes } })).data
 }
 export async function recomputePriorityScheduling(): Promise<PrioritySchedulingRecomputeResult> {
   return (await apiClient.post('/admin/priority-scheduling/recompute')).data

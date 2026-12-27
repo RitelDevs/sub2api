@@ -1,12 +1,8 @@
-import { isValidGelvAlipayPayURL } from './gelvAlipay'
-import { isGelvAlipayQuote, isRetailQuote } from './retailQuote'
 import type {
   CreateOrderRequest,
   CreateOrderResult,
   MethodLimit,
   OrderType,
-  RetailQuote,
-  PaymentClaimMode,
   SubscriptionRenewalMode,
   WechatJSAPIPayload,
   WechatOAuthInfo,
@@ -21,16 +17,11 @@ const VISIBLE_METHOD_ALIASES = {
   wxpay_direct: 'wxpay',
   stripe: 'stripe',
   airwallex: 'airwallex',
-  squarespace: 'squarespace',
-  gelv: 'gelv',
-  gelv_alipay: 'gelv_alipay',
 } as const
 
-export type VisiblePaymentMethod = 'alipay' | 'wxpay' | 'stripe' | 'airwallex' | 'squarespace' | 'gelv' | 'gelv_alipay'
+export type VisiblePaymentMethod = 'alipay' | 'wxpay' | 'stripe' | 'airwallex'
 export type StripeVisibleMethod = 'alipay' | 'wechat_pay'
 export type PaymentLaunchKind =
-  | 'order_result'
-  | 'checkout_instructions'
   | 'qr_waiting'
   | 'alipay_deep_link'
   | 'redirect_waiting'
@@ -58,11 +49,8 @@ export interface PaymentRecoverySnapshot {
   orderType: OrderType | ''
   paymentMode: string
   resumeToken: string
-  refundReconciliationPending?: boolean
   alipayMobilePrecreateDeepLink?: boolean
   createdAt: number
-  retailQuote?: RetailQuote
-  paymentClaimMode?: PaymentClaimMode
 }
 
 export interface PaymentLaunchContext {
@@ -94,7 +82,6 @@ export interface BuildCreateOrderPayloadInput {
   paymentType: string
   paymentSubtype?: string
   orderType: OrderType
-  quoteToken?: string
   planId?: number
   renewalMode?: SubscriptionRenewalMode
   origin?: string
@@ -117,9 +104,8 @@ export function normalizeVisibleMethod(method: string): VisiblePaymentMethod | '
   return normalized ?? ''
 }
 
-export function getVisibleMethods(methods: Record<string, MethodLimit> | null | undefined): Record<string, MethodLimit> {
+export function getVisibleMethods(methods: Record<string, MethodLimit>): Record<string, MethodLimit> {
   const visible: Record<string, MethodLimit> = {}
-  if (!methods || typeof methods !== 'object') return visible
 
   Object.entries(methods).forEach(([type, limit]) => {
     const normalized = normalizeVisibleMethod(type) || type.trim()
@@ -137,7 +123,6 @@ export function getVisibleMethods(methods: Record<string, MethodLimit> | null | 
 
 export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): CreateOrderRequest {
   const visibleMethod = normalizeVisibleMethod(input.paymentType) || input.paymentType.trim()
-  if (visibleMethod === 'gelv_alipay' && input.orderType !== 'balance') throw new Error('Alipay hosted checkout requires balance top-up')
   const normalizedOrigin = (input.origin || '').trim().replace(/\/+$/, '')
   // When forceQRCode is enabled for alipay, always tell the backend this is not a mobile
   // request so it generates a QR code instead of a mobile-redirect URL.
@@ -153,8 +138,6 @@ export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): Cr
       ? 'wechat_in_app_resume'
       : 'hosted_redirect',
   }
-
-  if (input.quoteToken) payload.quote_token = input.quoteToken
 
   if (input.planId) {
     payload.plan_id = input.planId
@@ -195,36 +178,7 @@ export function decidePaymentLaunch(
     paymentMode: (result.payment_mode || '').trim(),
     resumeToken: result.resume_token || '',
     alipayMobilePrecreateDeepLink: result.alipay_mobile_precreate_deep_link === true,
-    retailQuote: result.retail_quote,
-    paymentClaimMode: result.retail_quote?.payment_claim_mode || result.payment_claim_mode,
   }, context.now)
-
-  if (result.status && result.status.trim().toUpperCase() !== 'PENDING') {
-    return { kind: 'order_result', paymentState: baseState, recovery: baseState }
-  }
-
-  if (visibleMethod === 'gelv_alipay') {
-    const ready = context.orderType === 'balance' && isValidGelvAlipayPayURL(baseState.payUrl)
-      && isGelvAlipayQuote(baseState.retailQuote)
-      && baseState.amount === baseState.retailQuote.credited_amount_usd
-      && baseState.payAmount === baseState.retailQuote.pay_amount
-      && baseState.currency === 'CNY'
-    // Hosted checkout always waits for an explicit click and polls on this site.
-    const paymentState = { ...baseState, payUrl: ready ? baseState.payUrl : '', qrCode: '', clientSecret: '' }
-    return { kind: ready ? 'redirect_waiting' : 'unhandled', paymentState, recovery: paymentState }
-  }
-
-  if (visibleMethod === 'squarespace') {
-    const quote = baseState.retailQuote
-    const scopeMode = quote?.order_scope_mode || 'fixed_product'
-    const scopeReady = scopeMode === 'dedicated_site_service'
-      ? quote?.purpose === 'balance_topup_only' && quote?.expected_service_name === 'Pay'
-      : scopeMode === 'fixed_product' && /^[a-f0-9]{24}$/i.test(quote?.product_id || '')
-    const ready = !!baseState.payUrl && isRetailQuote(quote) && quote.currency === 'GBP'
-      && !!quote.checkout_reference && scopeReady
-      && ['receipt_otp', 'reference'].includes(baseState.paymentClaimMode || '')
-    return { kind: ready ? 'checkout_instructions' : 'unhandled', paymentState: baseState, recovery: baseState }
-  }
 
   if (visibleMethod === 'airwallex' && baseState.clientSecret && baseState.intentId) {
     if (!context.airwallexRouteUrl) {
@@ -356,17 +310,9 @@ export function readPaymentRecoverySnapshot(
       return null
     }
 
-    if (parsed.paymentType === 'gelv_alipay' && (
-      parsed.orderType !== 'balance'
-      || (parsed.refundReconciliationPending === true ? parsed.payUrl !== '' : !isValidGelvAlipayPayURL(parsed.payUrl))
-      || !isGelvAlipayQuote(parsed.retailQuote) || parsed.currency !== 'CNY'
-      || parsed.amount !== parsed.retailQuote.credited_amount_usd || parsed.payAmount !== parsed.retailQuote.pay_amount
-    )) return null
-
     const now = options.now ?? Date.now()
     const expiresAt = Date.parse(parsed.expiresAt)
-    if (Number.isFinite(expiresAt) && expiresAt <= now
-      && !(parsed.paymentType === 'gelv_alipay' && parsed.refundReconciliationPending === true)) {
+    if (Number.isFinite(expiresAt) && expiresAt <= now) {
       return null
     }
     if (options.resumeToken && parsed.resumeToken !== options.resumeToken) {
@@ -376,7 +322,7 @@ export function readPaymentRecoverySnapshot(
     return {
       orderId: parsed.orderId,
       amount: parsed.amount,
-      qrCode: parsed.paymentType === 'gelv_alipay' ? '' : parsed.qrCode,
+      qrCode: parsed.qrCode,
       expiresAt: parsed.expiresAt,
       paymentType: parsed.paymentType,
       payUrl: parsed.payUrl,
@@ -390,10 +336,7 @@ export function readPaymentRecoverySnapshot(
       orderType: parsed.orderType === 'subscription' ? 'subscription' : 'balance',
       paymentMode: parsed.paymentMode,
       resumeToken: parsed.resumeToken,
-      refundReconciliationPending: parsed.refundReconciliationPending === true,
       alipayMobilePrecreateDeepLink: parsed.alipayMobilePrecreateDeepLink === true,
-      retailQuote: isRetailQuote(parsed.retailQuote) ? parsed.retailQuote : undefined,
-      paymentClaimMode: parsed.paymentClaimMode === 'receipt_otp' || parsed.paymentClaimMode === 'reference' ? parsed.paymentClaimMode : undefined,
       createdAt: parsed.createdAt,
     }
   } catch {

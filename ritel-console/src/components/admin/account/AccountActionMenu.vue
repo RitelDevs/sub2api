@@ -1,0 +1,199 @@
+<template>
+  <Teleport to="body" :disabled="inline">
+    <div v-if="inline || (show && anchorRect)">
+      <!-- Backdrop: click anywhere outside to close -->
+      <div v-if="!inline" class="fixed inset-0 z-40" @click="emit('close')"></div>
+      <div
+        ref="menuRef"
+        :class="inline ? 'account-inline-actions' : 'action-menu-content fixed z-50 w-52 overflow-y-auto overscroll-contain rounded-[26px] bg-surface-2'"
+        :style="inline ? undefined : menuStyle"
+        @click.stop
+      >
+        <div :class="inline ? 'account-action-groups' : 'py-1'">
+          <template v-if="account">
+            <div :class="inline ? 'account-action-group' : undefined">
+            <AppHeading as="h4" variant="subtle" v-if="inline">{{ t('admin.accounts.details.diagnostics') }}</AppHeading>
+            <div :class="inline ? 'account-action-items' : undefined">
+            <button @click="$emit('test', account); $emit('close')" :class="itemClass">
+              <Icon name="play" size="sm" :stroke-width="2" />
+              {{ t('admin.accounts.testConnection') }}
+            </button>
+            <button v-if="account.platform === 'openai' && account.type === 'apikey' && !isShadow" @click="$emit('acceptance', account); $emit('close')" :class="itemClass">
+              <Icon name="check" size="sm" />
+              {{ locale.startsWith('en') ? 'Capability check' : '标准验收' }}
+            </button>
+            <button @click="$emit('stats', account); $emit('close')" :class="itemClass">
+              <Icon name="chart" size="sm" />
+              {{ t('admin.accounts.viewStats') }}
+            </button>
+            <button @click="$emit('schedule', account); $emit('close')" :class="itemClass">
+              <Icon name="clock" size="sm" />
+              {{ t('admin.scheduledTests.schedule') }}
+            </button>
+            <button @click="$emit('iq-test', account); $emit('close')" :class="itemClass">
+              <Icon name="brain" size="sm" />
+              {{ t('admin.accounts.pelicanTest.menu') }}
+            </button>
+            </div>
+            </div>
+            <div :class="inline ? 'account-action-group' : undefined">
+            <AppHeading as="h4" variant="subtle" v-if="inline">{{ t('admin.accounts.details.management') }}</AppHeading>
+            <div :class="inline ? 'account-action-items' : undefined">
+            <button v-if="canDuplicate" @click="$emit('duplicate', account); $emit('close')" :class="itemClass">
+              <Icon name="copy" size="sm" />
+              {{ t('admin.accounts.duplicateAccount') }}
+            </button>
+            <!-- 影子账号不持凭据:重授权/刷新 token 对其无效(后端拒绝),故隐藏(外审 G4)。 -->
+            <template v-if="(account.type === 'oauth' || account.type === 'setup-token') && !isShadow">
+              <button @click="$emit('reauth', account); $emit('close')" :class="itemClass">
+                <Icon name="link" size="sm" />
+                {{ t('admin.accounts.reAuthorize') }}
+              </button>
+              <button @click="$emit('refresh-token', account); $emit('close')" :class="itemClass">
+                <Icon name="refresh" size="sm" />
+                {{ t('admin.accounts.refreshToken') }}
+              </button>
+            </template>
+            <button v-if="isOpenAIOAuthParent" @click="$emit('create-spark-shadow', account); $emit('close')" :class="itemClass">
+              <Icon name="sparkles" size="sm" />
+              {{ t('admin.accounts.createSparkShadow') }}
+            </button>
+            <button v-if="supportsPrivacy" @click="$emit('set-privacy', account); $emit('close')" :class="itemClass">
+              <Icon name="shield" size="sm" />
+              {{ t('admin.accounts.setPrivacy') }}
+            </button>
+            <div v-if="!inline && hasRecoverableState" class="my-1 border-t"></div>
+            <button v-if="hasRecoverableState" @click="$emit('recover-state', account); $emit('close')" :class="itemClass">
+              <Icon name="sync" size="sm" />
+              {{ t('admin.accounts.recoverState') }}
+            </button>
+            <button v-if="hasQuotaLimit" @click="$emit('reset-quota', account); $emit('close')" :class="itemClass">
+              <Icon name="refresh" size="sm" />
+              {{ t('admin.accounts.resetQuota') }}
+            </button>
+            <button @click="$emit('delete', account); $emit('close')" :class="[itemClass, 'account-delete-action']">
+              <Icon name="trash" size="sm" />{{ t('common.delete') }}
+            </button>
+            </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
+import { useResizeObserver, useWindowSize } from '@vueuse/core'
+import { useI18n } from 'vue-i18n'
+import { Icon } from '@/components/icons'
+import type { Account } from '@/types'
+import { supportsAccountQuota } from '@/utils/accountQuota'
+
+const props = withDefaults(defineProps<{ inline?: boolean; show?: boolean; account: Account | null; anchorRect?: DOMRect | null }>(), { inline: false, show: false, anchorRect: null })
+const emit = defineEmits(['close', 'test', 'acceptance', 'stats', 'schedule', 'iq-test', 'duplicate', 'reauth', 'refresh-token', 'recover-state', 'reset-quota', 'set-privacy', 'create-spark-shadow', 'delete'])
+const { t, locale } = useI18n()
+const itemClass = computed(() => props.inline ? 'theme-action-button account-inline-action' : 'theme-action-button flex w-full items-center gap-2 px-4 py-2 text-sm')
+const menuRef = ref<HTMLElement | null>(null)
+const { width: viewportWidth, height: viewportHeight } = useWindowSize()
+const viewportPadding = 8
+const menuPosition = ref({ top: viewportPadding, left: viewportPadding })
+const menuStyle = computed(() => ({
+  top: `${menuPosition.value.top}px`,
+  left: `${menuPosition.value.left}px`,
+  maxWidth: `${Math.max(0, viewportWidth.value - viewportPadding * 2)}px`,
+  maxHeight: `${Math.max(0, viewportHeight.value - viewportPadding * 2)}px`
+}))
+
+const updatePosition = () => {
+  if (!menuRef.value || !props.anchorRect) return
+
+  const { width, height } = menuRef.value.getBoundingClientRect()
+  const anchor = props.anchorRect
+  const gap = 4
+  const maxTop = viewportHeight.value - height - viewportPadding
+  const top = anchor.bottom + gap <= maxTop
+    ? anchor.bottom + gap
+    : anchor.top - height - gap
+  const left = viewportWidth.value < 768
+    ? anchor.left + anchor.width / 2 - width / 2
+    : anchor.right - width
+
+  menuPosition.value.top = Math.max(viewportPadding, Math.min(top, maxTop))
+  menuPosition.value.left = Math.max(viewportPadding, Math.min(left, viewportWidth.value - width - viewportPadding))
+}
+
+// Measure after rendering; menu items and translated labels can change its size.
+watch([menuRef, () => props.anchorRect, viewportWidth, viewportHeight], updatePosition, { flush: 'post' })
+useResizeObserver(menuRef, updatePosition)
+
+const canDuplicate = computed(() => {
+  if (!props.account || props.account.parent_account_id != null) return false
+  return ['apikey', 'upstream', 'bedrock', 'service_account'].includes(props.account.type)
+})
+const isRateLimited = computed(() => {
+  if (props.account?.rate_limit_reset_at && new Date(props.account.rate_limit_reset_at) > new Date()) {
+    return true
+  }
+  const modelLimits = (props.account?.extra as Record<string, unknown> | undefined)?.model_rate_limits as
+    | Record<string, { rate_limit_reset_at: string }>
+    | undefined
+  if (modelLimits) {
+    const now = new Date()
+    return Object.values(modelLimits).some(info => new Date(info.rate_limit_reset_at) > now)
+  }
+  return false
+})
+const isOverloaded = computed(() => props.account?.overload_until && new Date(props.account.overload_until) > new Date())
+const isTempUnschedulable = computed(() => props.account?.temp_unschedulable_until && new Date(props.account.temp_unschedulable_until) > new Date())
+const hasRecoverableState = computed(() => {
+  return props.account?.status === 'error' || Boolean(isRateLimited.value) || Boolean(isOverloaded.value) || Boolean(isTempUnschedulable.value)
+})
+const isAntigravityOAuth = computed(() => props.account?.platform === 'antigravity' && props.account?.type === 'oauth')
+const isOpenAIOAuth = computed(() => props.account?.platform === 'openai' && props.account?.type === 'oauth')
+// 影子账号(链接型,持 parent_account_id)不持凭据、type 不可变,凭据/隐私类操作对其无效。
+const isShadow = computed(() => props.account?.parent_account_id != null)
+// A "parent" OpenAI OAuth account is one that is NOT itself a shadow (parent_account_id == null)
+const isOpenAIOAuthParent = computed(() => isOpenAIOAuth.value && !isShadow.value)
+const supportsPrivacy = computed(() => (isAntigravityOAuth.value || isOpenAIOAuth.value) && !isShadow.value)
+const hasQuotaLimit = computed(() => {
+  return supportsAccountQuota(props.account?.type) && (
+    (props.account?.quota_limit ?? 0) > 0 ||
+    (props.account?.quota_daily_limit ?? 0) > 0 ||
+    (props.account?.quota_weekly_limit ?? 0) > 0
+  )
+})
+
+const handleKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape') emit('close')
+}
+
+watch(
+  () => props.show,
+  (visible) => {
+    if (visible && !props.inline) {
+      window.addEventListener('keydown', handleKeydown)
+    } else {
+      window.removeEventListener('keydown', handleKeydown)
+    }
+  },
+  { immediate: true }
+)
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
+</script>
+
+<style scoped>
+.account-action-groups { display: grid; gap: 1rem; }
+.account-action-group { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .75rem; align-items: start; }
+.account-action-group h4 { margin: 0; padding-top: .45rem; color: var(--ritel-muted); }
+.account-action-items { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.account-inline-action { display: inline-flex; align-items: center; gap: .4rem; min-height: 32px; padding: .3rem 0; font-size: 13px; white-space: nowrap; }
+.account-delete-action { color: var(--ritel-danger); }
+.action-menu-content { box-shadow: var(--ritel-lift); }
+@media (max-width: 639px) { .account-inline-action, .action-menu-content button { min-height: 44px; } .account-action-group { grid-template-columns: 1fr; gap: .25rem; } }
+</style>

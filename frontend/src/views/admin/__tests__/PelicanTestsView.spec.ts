@@ -4,7 +4,7 @@ setupPiniaBeforeEach(() => setActivePinia(createPinia()))
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PelicanTestsView from '../PelicanTestsView.vue'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import Pagination from '@/components/common/Pagination.vue'
 import type { PelicanGroupTestPlan, PelicanGroupTestResult } from '@/api/admin/pelicanTests'
 
 const api = vi.hoisted(() => ({
@@ -20,13 +20,12 @@ const api = vi.hoisted(() => ({
   getShowcaseSettings: vi.fn(),
   updateShowcaseSettings: vi.fn(),
 }))
-const self = vi.hoisted(() => ({ settings: vi.fn(), save: vi.fn(), list: vi.fn() }))
-vi.mock('@/api/pelicanSelf', () => ({ pelicanSelf: self, SELF_PAGE_SIZE: 5 }))
 const { getGroups, fetchPublicSettings } = vi.hoisted(() => ({ getGroups: vi.fn(), fetchPublicSettings: vi.fn() }))
 vi.mock('@/api/admin/pelicanTests', () => ({ pelicanTestsAPI: api }))
+vi.mock('@/api/pelicanSelf', () => ({ pelicanSelf: { settings: async () => ({ enabled: false, group_ids: [] }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41, role: 'admin' } }) }))
 vi.mock('@/api', () => ({ adminAPI: { groups: { getAll: getGroups } } }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ fetchPublicSettings, showSuccess: vi.fn() }) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ fetchPublicSettings }) }))
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
   useI18n: () => ({ t: (key: string, named?: Record<string, unknown>) => (named ? `${key} ${JSON.stringify(named)}` : key) }),
@@ -65,7 +64,7 @@ const ToggleStub = {
 const mountView = () => mount(PelicanTestsView, {
   global: {
     stubs: {
-      AppLayout: { props: ['title'], template: '<div><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></div>' },
+      AppLayout: { template: '<div><slot /></div>' },
       SmartOpsNav: true,
       RouterLink: RouterLinkStub,
       Icon: true,
@@ -88,9 +87,6 @@ const mountView = () => mount(PelicanTestsView, {
 let wrapper: ReturnType<typeof mountView>
 beforeEach(() => {
   localStorage.clear()
-  self.settings.mockReset().mockResolvedValue({ enabled: false, group_ids: [] })
-  self.save.mockReset()
-  self.list.mockReset().mockResolvedValue({ items: [], has_more: false })
   for (const fn of Object.values(api)) fn.mockReset()
   api.listPlans.mockResolvedValue([plan(), plan({ id: 8, group_id: 5, group_name: '迁移来的分组', model_id: '', enabled: false, last_run_at: null, next_run_at: null, last_result: undefined })])
   api.getShowcaseSettings.mockResolvedValue({ ...settings })
@@ -152,10 +148,10 @@ describe('PelicanTestsView', () => {
     api.getQuestionBank.mockResolvedValue({ revision: 2, questions: [{ id: 'one', prompt: 'Old', criteria: [] }] })
     api.updateQuestionBank.mockRejectedValue({ reason: 'PELICAN_BANK_CONFLICT' })
     wrapper = mountView()
+    await wrapper.get('[data-testid=new-feature-badge]').trigger('click')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-random-question-bank', 'pelican-question-bank-editor'])
     await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
     await flushPromises()
-    await wrapper.get('.dialog [data-testid=new-feature-badge]').trigger('click')
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['pelican-random-question-bank', 'pelican-question-bank-editor'])
     await wrapper.get('[data-testid=pelican-bank-edit]').trigger('click')
     await wrapper.get('[data-testid=pelican-bank-prompt]').setValue('Unsaved')
     await wrapper.get('#pelican-bank-editor').trigger('submit')
@@ -166,17 +162,8 @@ describe('PelicanTestsView', () => {
     wrapper.unmount()
     setActivePinia(createPinia())
     wrapper = mountView()
-    await wrapper.get('[data-testid=pelican-bank-open]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('.dialog [data-testid=new-feature-badge]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid=self-settings] + [data-testid=new-feature-badge]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid=pelican-bank-open] + [data-testid=new-feature-badge]').exists()).toBe(false)
   })
-
-  async function openSelfAdmin() {
-    await wrapper.get('[data-testid=self-settings]').trigger('click')
-    await vi.dynamicImportSettled()
-    await flushPromises()
-  }
 
   it('shares the self-test notice across the entry and dialog without reviving the bank notice', async () => {
     const key = 'sub2api:new-feature-notices:v1:41'
@@ -184,11 +171,10 @@ describe('PelicanTestsView', () => {
     localStorage.setItem(key, JSON.stringify(['pelican-question-bank-editor']))
     wrapper = mountView()
     await flushPromises()
-    expect(wrapper.find('header ' + badge).exists()).toBe(false)
     expect(wrapper.find('[data-testid=pelican-bank-open] + ' + badge).exists()).toBe(false)
     expect(wrapper.find('[data-testid=self-settings] + ' + badge).exists()).toBe(true)
-    expect(self.settings).not.toHaveBeenCalled()
-    await openSelfAdmin()
+    await wrapper.get('[data-testid=self-settings]').trigger('click')
+    await flushPromises()
     expect(wrapper.findAll(badge)).toHaveLength(2)
     await wrapper.get('.dialog ' + badge).trigger('click')
     expect(wrapper.find(badge).exists()).toBe(false)
@@ -196,53 +182,8 @@ describe('PelicanTestsView', () => {
     wrapper.unmount()
     setActivePinia(createPinia())
     wrapper = mountView()
-    await openSelfAdmin()
+    await flushPromises()
     expect(wrapper.find(badge).exists()).toBe(false)
-  })
-
-  it('does not overwrite saved group IDs when the group request fails', async () => {
-    self.settings.mockResolvedValue({ enabled: false, group_ids: [4] })
-    getGroups.mockRejectedValueOnce(new Error('unavailable'))
-    wrapper = mountView()
-    await openSelfAdmin()
-    expect(wrapper.get('button[form=pelican-self-admin]').attributes('disabled')).toBeDefined()
-    await wrapper.get('#pelican-self-admin').trigger('submit')
-    expect(self.save).not.toHaveBeenCalled()
-    await wrapper.get('#pelican-self-admin [role=alert] button').trigger('click')
-    await flushPromises()
-    expect(wrapper.get<HTMLInputElement>('.choice-list input').element.checked).toBe(true)
-    expect(wrapper.get('button[form=pelican-self-admin]').attributes('disabled')).toBeUndefined()
-  })
-
-  it('retains self-test settings across tabs and failed saves, and only submits eligible active groups', async () => {
-    self.settings.mockResolvedValue({ enabled: true, group_ids: [9, 11, 12] })
-    getGroups.mockResolvedValue([
-      { id: 4, name: 'GPT', platform: 'openai', status: 'active' },
-      { id: 9, name: 'Paused', platform: 'openai', status: 'disabled' },
-      { id: 11, name: 'CLI', platform: 'openai', codex_cli_only: true, status: 'active' },
-      { id: 12, name: 'Gemini', platform: 'gemini', status: 'active' },
-    ])
-    self.save.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
-    wrapper = mountView()
-    await openSelfAdmin()
-    expect(wrapper.get('.dialog').text()).toContain('pelicanTests.self.requiresGallery')
-    expect(wrapper.get('button[form=pelican-self-admin]').attributes('disabled')).toBeDefined()
-    expect(wrapper.findAll('.choice-list input')).toHaveLength(1)
-    await wrapper.get('.choice-list input').setValue(true)
-    expect(self.list).not.toHaveBeenCalled()
-    await wrapper.get('[data-testid=self-admin-records]').trigger('click')
-    await flushPromises()
-    expect(self.list).toHaveBeenCalledWith('admin', { page: 1, group: '', model: '', question: '' })
-    await wrapper.get('[data-testid=self-admin-settings]').trigger('click')
-    await wrapper.get('#pelican-self-admin').trigger('submit')
-    await flushPromises()
-    expect(wrapper.get('.dialog [role=alert]').text()).toContain('saveFailed')
-    expect(wrapper.get<HTMLInputElement>('.choice-list input').element.checked).toBe(true)
-    await wrapper.get('#pelican-self-admin').trigger('submit')
-    await flushPromises()
-    expect(self.save).toHaveBeenLastCalledWith({ enabled: true, group_ids: [4] })
-    expect(wrapper.find('#pelican-self-admin').exists()).toBe(false)
-    expect(api.updateShowcaseSettings).not.toHaveBeenCalled()
   })
 
   it('shows USD totals beside group names and preserves unknown, zero and partial costs', async () => {
@@ -253,6 +194,7 @@ describe('PelicanTestsView', () => {
     const summary = wrapper.get('[data-testid="pelican-plan-cost-7"]')
     expect(summary.text()).toContain('$0.123456')
     expect(summary.text()).toContain('$12.345678')
+    expect(summary.element.parentElement?.classList.contains('plan-title')).toBe(true)
     expect(wrapper.get('[data-testid="pelican-plan-cost-8"]').text()).toContain('pelicanTests.cost.partial')
     expect(wrapper.get('[data-testid="pelican-result-cost-90"]').text()).toBe('$0.012345')
     expect(wrapper.get('[data-testid="pelican-result-cost-89"]').text()).toBe('pelicanTests.cost.unknown')
@@ -276,13 +218,11 @@ describe('PelicanTestsView', () => {
     expect(wrapper.get('[data-testid="pelican-plan-8"]').text()).toContain('pelicanTests.plans.modelMissing')
     expect(wrapper.get('[data-testid="pelican-plan-run-8"]').attributes('disabled')).toBeDefined()
 
-    await wrapper.get('[data-testid="pelican-result-90"] [data-test="toggle-details"]').trigger('click')
-    const history = wrapper.get('.table-detail-row [data-field="account"]').text()
+    const history = wrapper.get('[data-testid="pelican-result-90"]').text()
     expect(history).toContain('pool-b')
     expect(history).toContain('pelicanTests.history.tried {"accounts":"pool-a"}')
     const failed = wrapper.get('[data-testid="pelican-result-89"]')
-    await failed.get('[data-test="toggle-details"]').trigger('click')
-    expect(wrapper.findAll('.table-detail-row [data-field="account"]')[1].text()).toContain('pelicanTests.plans.noAccount')
+    expect(failed.text()).toContain('pelicanTests.plans.noAccount')
     expect(failed.text()).toContain('no_available_account')
     expect(failed.find('[data-testid="pelican-result-view-89"]').exists()).toBe(false)
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toBe('/pelican-showcase')
@@ -444,9 +384,9 @@ describe('PelicanTestsView', () => {
     expect(wrapper.find('[data-testid="pelican-result-90"]').exists()).toBe(false)
   })
 
-  it('previews an answer and appends history without replacing previous rows', async () => {
-    api.listResults.mockResolvedValueOnce({ items: [result()], total: 2 })
-    api.listResults.mockResolvedValueOnce({ items: [result({ id: 80 })], total: 2 })
+  it('previews an answer in the sandbox and pages the history', async () => {
+    api.listResults.mockResolvedValueOnce({ items: [result()], total: 21 })
+    api.listResults.mockResolvedValueOnce({ items: [result({ id: 80 })], total: 21 })
     api.getResult.mockResolvedValue(result({ response_text: '<svg data-answer="90"></svg>' }))
     wrapper = mountView()
     await flushPromises()
@@ -455,89 +395,98 @@ describe('PelicanTestsView', () => {
     const frame = wrapper.get('[data-testid="pelican-result-preview"] iframe')
     expect(frame.attributes('sandbox')).toBe('allow-scripts allow-pointer-lock')
     expect(frame.attributes('srcdoc')).toContain('data-answer="90"')
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     await flushPromises()
-    expect(api.listResults).toHaveBeenLastCalledWith(2, 50, 0, expect.any(AbortSignal))
+    expect(api.listResults).toHaveBeenLastCalledWith(2, 20, 0, expect.any(AbortSignal))
     expect(wrapper.find('[data-testid="pelican-result-80"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="pelican-result-90"]').exists()).toBe(true)
-    expect(wrapper.getComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
+    expect(wrapper.find('[data-testid="pelican-result-90"]').exists()).toBe(false)
+    expect(wrapper.getComponent(Pagination).props()).toMatchObject({ total: 21, page: 2, pageSize: 20, showJump: true })
   })
 
-  it('uses fixed bounded batches rather than a persisted page-size control', async () => {
-    localStorage.setItem('table-page-size', '20')
+  it('uses the shared page size and returns to page one when it changes', async () => {
+    localStorage.setItem('table-page-size', '50')
+    api.listResults.mockResolvedValue({ items: [result()], total: 120 })
     wrapper = mountView()
     await flushPromises()
     expect(api.listResults).toHaveBeenLastCalledWith(1, 50, 0, expect.any(AbortSignal))
-    expect(wrapper.find('[data-testid="pelican-history-pagination"]').exists()).toBe(false)
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    await wrapper.get('[data-testid="pelican-history-pagination"] select').setValue('20')
+    await flushPromises()
+    expect(api.listResults).toHaveBeenLastCalledWith(1, 20, 0, expect.any(AbortSignal))
     expect(localStorage.getItem('table-page-size')).toBe('20')
+    expect(wrapper.getComponent(Pagination).props('page')).toBe(1)
   })
 
-  it('atomically refreshes the loaded range while polling', async () => {
+  it('replaces the current page while polling instead of accumulating rows', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    api.listResults.mockResolvedValueOnce({ items: [result()], total: 3 })
-    api.listResults.mockResolvedValueOnce({ items: [result({ id: 80 })], total: 3 })
+    api.listResults.mockResolvedValue({ items: [result()], total: 80 })
     wrapper = mountView()
     await flushPromises()
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     await flushPromises()
-    api.listResults.mockImplementation(async (page: number) => ({ items: [result({ id: page === 1 ? 91 : 80, cost_usd: 0.6 })], total: 3 }))
+    api.listResults.mockResolvedValue({ items: [result({ id: 91, cost_usd: 0.6 })], total: 81 })
     api.listPlans.mockResolvedValue([plan({ today_cost_usd: 0.7, total_cost_usd: 1.2 })])
     await vi.advanceTimersByTimeAsync(15000)
     await flushPromises()
-    expect(api.listResults).toHaveBeenLastCalledWith(2, 50, 0, expect.any(AbortSignal))
+    expect(api.listResults).toHaveBeenLastCalledWith(2, 20, 0, expect.any(AbortSignal))
+    expect(wrapper.getComponent(Pagination).props('page')).toBe(2)
+    expect(wrapper.findAll('[data-testid="pelican-test-history"] tbody tr')).toHaveLength(1)
     expect(wrapper.find('[data-testid="pelican-result-90"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="pelican-result-91"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="pelican-result-80"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="pelican-result-cost-91"]').text()).toBe('$0.600000')
     expect(wrapper.get('[data-testid="pelican-plan-cost-7"]').text()).toContain('$0.700000')
+    expect(wrapper.get('[data-testid="pelican-plan-cost-7"]').text()).toContain('$1.200000')
   })
 
-  it('aborts a pending append when history resets after deleting a plan', async () => {
-    api.listResults.mockResolvedValue({ items: [result()], total: 3 })
+  it('ignores a late response from an earlier page and aborts it', async () => {
+    api.listResults.mockResolvedValue({ items: [result()], total: 80 })
     wrapper = mountView()
     await flushPromises()
     let resolveOld!: (value: unknown) => void
     api.listResults.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     const oldSignal = api.listResults.mock.calls.at(-1)?.[3] as AbortSignal
+    api.listResults.mockResolvedValueOnce({ items: [result({ id: 70 })], total: 80 })
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 3)
+    await flushPromises()
+    expect(oldSignal.aborted).toBe(true)
+    resolveOld({ items: [result({ id: 80 })], total: 80 })
+    await flushPromises()
+    expect(wrapper.getComponent(Pagination).props('page')).toBe(3)
+    expect(wrapper.find('[data-testid="pelican-result-70"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="pelican-result-80"]').exists()).toBe(false)
+  })
+
+  it('moves to the last available page after history is deleted', async () => {
+    api.listResults.mockResolvedValue({ items: [result()], total: 21 })
+    wrapper = mountView()
+    await flushPromises()
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
+    await flushPromises()
+    api.listResults.mockResolvedValueOnce({ items: [], total: 1 })
     api.listResults.mockResolvedValueOnce({ items: [result({ id: 70, plan_id: 8 })], total: 1 })
     await wrapper.get('[data-testid="pelican-plan-delete-7"]').trigger('click')
     await wrapper.get('.confirm-yes').trigger('click')
     await flushPromises()
-    expect(oldSignal.aborted).toBe(true)
-    resolveOld({ items: [result({ id: 80 })], total: 3 })
-    await flushPromises()
+    expect(api.listResults).toHaveBeenLastCalledWith(1, 20, 0, expect.any(AbortSignal))
+    expect(wrapper.getComponent(Pagination).props()).toMatchObject({ page: 1, total: 1 })
     expect(wrapper.find('[data-testid="pelican-result-70"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="pelican-result-80"]').exists()).toBe(false)
-    expect(wrapper.getComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
   })
 
-  it('keeps rows on append failure and cancels a pending retry on unmount', async () => {
-    api.listResults.mockResolvedValue({ items: [result()], total: 3 })
+  it('reports a failed page request and cancels requests on unmount', async () => {
+    api.listResults.mockResolvedValue({ items: [result()], total: 80 })
     wrapper = mountView()
     await flushPromises()
     api.listResults.mockRejectedValueOnce(new Error('history unavailable'))
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 2)
     await flushPromises()
-    expect(wrapper.getComponent(InfiniteListSentinel).props('error')).toEqual(new Error('history unavailable'))
-    expect(wrapper.find('[data-testid="pelican-result-90"]').exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toContain('history unavailable')
     api.listResults.mockReturnValueOnce(new Promise(() => {}))
-    wrapper.getComponent(InfiniteListSentinel).vm.$emit('retry')
+    wrapper.getComponent(Pagination).vm.$emit('update:page', 3)
     const signal = api.listResults.mock.calls.at(-1)?.[3] as AbortSignal
     wrapper.unmount()
     expect(signal.aborted).toBe(true)
   })
-})
-
-
-it('names each independent initial settings and plan loading region once', () => {
-  api.getShowcaseSettings.mockReturnValue(new Promise(() => {}))
-  api.listPlans.mockReturnValue(new Promise(() => {}))
-  wrapper = mountView()
-  for (const selector of ['[data-testid="pelican-showcase-settings"]', '[data-testid="pelican-group-tests"]']) {
-    const statuses = wrapper.get(selector).findAll('[role="status"]')
-    expect(statuses).toHaveLength(1)
-    expect(statuses[0].attributes('aria-label')).toBe('common.loading')
-    expect(statuses[0].attributes('aria-busy')).toBe('true')
-  }
 })

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
-import { useThemeChartColors } from '@/composables/useThemeChartColors'
-import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Legend, Tooltip } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
@@ -23,15 +20,14 @@ const emit = defineEmits<{
   (e: 'openDetails'): void
 }>()
 const { t } = useI18n()
-const chartTheme = useChartTheme()
-const palette = useThemeChartColors()
 
+const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
 const colors = computed(() => ({
-  ...chartTheme.value,
-  blue: palette.value.series[2]!,
-  red: palette.value.series[6]!,
-  orange: palette.value.series[1]!,
-  gray: palette.value.text
+  blue: '#3b82f6',
+  red: '#ef4444',
+  orange: '#f59e0b',
+  gray: '#9ca3af',
+  text: isDarkMode.value ? '#9ca3af' : '#6b7280'
 }))
 
 const totalSlaErrors = computed(() =>
@@ -100,21 +96,22 @@ const chartData = computed(() => {
 
 const options = computed(() => ({
   responsive: true,
-  animation: false as const,
   maintainAspectRatio: false,
   plugins: {
     legend: { display: false },
     tooltip: {
-      ...chartTheme.value.tooltip
+      backgroundColor: isDarkMode.value ? '#1f2937' : '#ffffff',
+      titleColor: isDarkMode.value ? '#f3f4f6' : '#111827',
+      bodyColor: isDarkMode.value ? '#d1d5db' : '#4b5563'
     }
   }
 }))
 </script>
 
 <template>
-  <div class="open-section flex h-full flex-col">
+  <div class="flex h-full flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
     <div class="mb-4 flex items-center justify-between">
-      <AppHeading variant="subsection" as="h3" class="flex items-center gap-2 text-gray-900 dark:text-white">
+      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
         <svg class="h-4 w-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             stroke-linecap="round"
@@ -125,10 +122,10 @@ const options = computed(() => ({
         </svg>
         {{ t('admin.ops.errorDistribution') }}
         <HelpTooltip :content="t('admin.ops.tooltips.errorDistribution')" />
-      </AppHeading>
+      </h3>
       <button
         type="button"
-        class="inline-flex items-center rounded-lg px-2 py-1 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-800 bg-surface-2"
+        class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
         :disabled="state !== 'ready'"
         :title="t('admin.ops.errorTrend')"
         @click="emit('openDetails')"
@@ -156,7 +153,7 @@ const options = computed(() => ({
       </div>
 
       <div v-else class="flex h-full items-center justify-center">
-        <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400" role="status" aria-busy="true">{{ t('common.loading') }}</div>
+        <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400">{{ t('common.loading') }}</div>
         <EmptyState v-else :title="t('common.noData')" :description="t('admin.ops.charts.emptyError')" />
       </div>
     </div>

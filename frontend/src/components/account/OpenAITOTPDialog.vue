@@ -1,12 +1,12 @@
 <template>
-  <button type="button" class="btn btn-ghost btn-sm" data-testid="totp-manage" :disabled="!configured" @click="open">{{ t('tokenGuardV2.totpManage.title') }}</button>
+  <button type="button" class="link-btn" data-testid="totp-manage" :disabled="!configured" @click="open">{{ t('tokenGuardV2.totpManage.title') }}</button>
   <BaseDialog :show="opened" :title="t('tokenGuardV2.totpManage.title') + ' · ' + accountName" width="normal" @close="close">
     <div class="space-y-4">
-      <p class="text-sm text-ink-muted">{{ t('tokenGuardV2.totpManage.hint') }}</p>
-      <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+      <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('tokenGuardV2.totpManage.hint') }}</p>
+      <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
       <p v-if="task" data-testid="totp-status" class="text-sm font-medium">{{ t('tokenGuardV2.totpManage.status') }}: {{ t('tokenGuardV2.totpManage.states.' + task.state) }}</p>
-      <p v-if="task?.state === 'uncertain'" class="text-sm text-[var(--ritel-gold-deep)]">{{ t('tokenGuardV2.totpManage.uncertainHint') }}</p>
-      <p v-if="task?.state === 'succeeded'" class="text-sm text-[var(--ritel-leaf-deep)]">{{ t(task.action === 'verify_old' ? 'tokenGuardV2.totpManage.keptOld' : 'tokenGuardV2.totpManage.completed') }}</p>
+      <p v-if="task?.state === 'uncertain'" class="text-sm text-amber-700 dark:text-amber-300">{{ t('tokenGuardV2.totpManage.uncertainHint') }}</p>
+      <p v-if="task?.state === 'succeeded'" class="text-sm text-green-700 dark:text-green-300">{{ t(task.action === 'verify_old' ? 'tokenGuardV2.totpManage.keptOld' : 'tokenGuardV2.totpManage.completed') }}</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary" data-testid="totp-rotate" :disabled="busy || !loaded || active" @click="start">{{ t('tokenGuardV2.totpManage.rotate') }}</button>
         <template v-if="task?.state === 'uncertain'">
@@ -14,7 +14,7 @@
           <button type="button" class="btn btn-secondary" :disabled="busy" @click="verify('verify_old')">{{ t('tokenGuardV2.totpManage.verifyOld') }}</button>
         </template>
       </div>
-      <hr class="" />
+      <hr class="dark:border-gray-700" />
       <label class="block text-sm">{{ t('tokenGuardV2.totpManage.exportSource') }}
         <select v-model="source" class="input mt-1 w-full" :disabled="busy" @change="clearExport">
           <option value="current" :disabled="active">{{ t('tokenGuardV2.totpManage.current') }}</option>
@@ -26,8 +26,8 @@
       <button type="button" class="btn btn-secondary" data-testid="totp-export" :disabled="busy || !loaded || (active && task?.state !== 'uncertain')" @click="reveal">{{ t('tokenGuardV2.totpManage.export') }}</button>
       <button type="button" class="btn btn-secondary" data-testid="session-export" :disabled="busy || !configured" @click="sessionExportOpen = true">{{ t('tokenGuardV2.totpManage.sessionExport.button') }}</button>
       <div v-if="exported" class="space-y-3" data-testid="totp-export-result">
-        <p v-if="exported.state === 'uncertain'" class="text-sm text-[var(--ritel-gold-deep)]">{{ t('tokenGuardV2.totpManage.recoveryLabel') }}</p>
-        <img v-if="qr" :src="qr" :alt="t('tokenGuardV2.totpManage.qr')" class="h-48 w-48 rounded bg-surface-2" />
+        <p v-if="exported.state === 'uncertain'" class="text-sm text-amber-700">{{ t('tokenGuardV2.totpManage.recoveryLabel') }}</p>
+        <img v-if="qr" :src="qr" :alt="t('tokenGuardV2.totpManage.qr')" class="h-48 w-48 rounded bg-white" />
         <label class="block text-sm">{{ t('tokenGuardV2.totpManage.secret') }}<input :value="exported.secret" readonly class="input mt-1 w-full font-mono" autocomplete="off" /></label>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn btn-secondary" @click="download('json')">{{ t('tokenGuardV2.totpManage.downloadJSON') }}</button>
@@ -38,15 +38,10 @@
     <template #footer><button type="button" class="btn btn-secondary" @click="close">{{ t('tokenGuardV2.totpManage.close') }}</button></template>
   </BaseDialog>
   <OpenAISessionExportDialog v-if="sessionExportOpen" :account="sessionExportAccount" @close="sessionExportOpen = false" />
-
-  <ConfirmationPrompt :confirmation="confirmation" />
 </template>
 
 <script setup lang="ts">
-import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
-import { useConfirmation, useConfirmationContext } from '@/composables/useConfirmation'
-
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import { BaseDialog } from '@/components/common'
@@ -55,8 +50,6 @@ import OpenAISessionExportDialog from '@/components/account/OpenAISessionExportD
 
 const props = defineProps<{ accountId: number; accountName: string; configured: boolean }>()
 const { t } = useI18n()
-const ownerContext = useConfirmationContext(() => ({ active: true, identity: props.accountId }))
-watch(ownerContext, close, { deep: true, flush: 'sync' })
 const opened = ref(false), busy = ref(false), loaded = ref(false)
 const task = ref<TOTPRotation | null>(null)
 const error = ref(''), qr = ref('')
@@ -70,7 +63,7 @@ let generation = 0
 function clearExport() { exported.value = null; qr.value = '' }
 function close() {
   generation++; opened.value = false; busy.value = false; loaded.value = false; includePassword.value = false; sessionExportOpen.value = false
-  clearExport(); task.value = null; error.value = ''; if (timer) clearInterval(timer); timer = undefined
+  clearExport(); error.value = ''; if (timer) clearInterval(timer); timer = undefined
 }
 async function refresh() {
   const current = generation
@@ -88,21 +81,18 @@ async function open() {
   if (opened.value) timer = setInterval(() => { if (!busy.value) void refresh() }, 3000)
 }
 async function start() {
-  const accountId = props.accountId
-  await confirmation.run({ message: t('tokenGuardV2.totpManage.confirm', { account: props.accountName }), title: t('common.confirm'), confirmText: t('common.confirm'), danger: true }, async (isCurrent) => {
-    const current = generation
-    await perform(async () => { const result = await rotateTOTP(accountId); if (isCurrent() && opened.value && current === generation) task.value = result }, isCurrent)
-    if (!isCurrent()) return
-  })
+  if (!window.confirm(t('tokenGuardV2.totpManage.confirm', { account: props.accountName }))) return
+  const current = generation
+  await perform(async () => { const result = await rotateTOTP(props.accountId); if (opened.value && current === generation) task.value = result })
 }
 async function verify(action: 'verify_new' | 'verify_old') {
   if (!task.value) return
   const id = task.value.task_id
   await perform(async () => { await verifyTOTP(props.accountId, id, action); await refresh() })
 }
-async function perform(work: () => Promise<void>, isCurrent: () => boolean = () => true) {
+async function perform(work: () => Promise<void>) {
   const current = generation; busy.value = true; error.value = ''; clearExport()
-  try { await work() } catch { if (isCurrent() && ownerContext().active && opened.value && current === generation) error.value = t('tokenGuardV2.error') }
+  try { await work() } catch { if (opened.value && current === generation) error.value = t('tokenGuardV2.error') }
   finally { if (current === generation) busy.value = false }
 }
 async function reveal() {
@@ -127,7 +117,4 @@ function download(format: 'json' | 'txt') {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 onBeforeUnmount(close)
-
-// Register after the parent state exists; hidden/replaced callers cancel pending decisions.
-const confirmation = useConfirmation(() => ({ active: opened.value, identity: props.accountId }))
 </script>

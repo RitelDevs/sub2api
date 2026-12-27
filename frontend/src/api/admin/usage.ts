@@ -10,8 +10,6 @@ import type { EndpointStat } from '@/types'
 // ==================== Types ====================
 
 export interface AdminUsageStatsResponse {
-  start_time?: string
-  end_time?: string
   total_requests: number
   total_input_tokens: number
   total_output_tokens: number
@@ -41,7 +39,6 @@ export interface SimpleApiKey {
 }
 
 export interface UsageCleanupFilters {
-  end_exclusive?: boolean
   start_time: string
   end_time: string
   user_id?: number
@@ -124,9 +121,6 @@ export async function list(
 export async function getStats(params: {
   platform?: string
   user_id?: number
-  billing_mode?: string
-  request_id?: string
-  billing_type?: number | null
   api_key_id?: number
   account_id?: number
   group_id?: number
@@ -140,9 +134,9 @@ export async function getStats(params: {
   end_date?: string
   timezone?: string
   nocache?: number
-}, options?: { signal?: AbortSignal }): Promise<AdminUsageStatsResponse> {
+}): Promise<AdminUsageStatsResponse> {
   const { data } = await apiClient.get<AdminUsageStatsResponse>('/admin/usage/stats', {
-    params, signal: options?.signal
+    params
   })
   return data
 }

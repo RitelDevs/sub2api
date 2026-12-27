@@ -78,15 +78,12 @@ export interface TrendParams {
   billing_type?: number | null
   billing_mode?: string | null
   timezone?: string
-  nocache?: number
 }
 
 export interface TrendResponse {
   trend: TrendDataPoint[]
   start_date: string
   end_date: string
-  start_time?: string
-  end_time?: string
   granularity: string
 }
 
@@ -94,8 +91,6 @@ export interface ModelStatsResponse {
   models: ModelStat[]
   start_date: string
   end_date: string
-  start_time?: string
-  end_time?: string
 }
 
 export interface ApiKeyDailyUsagePoint {
@@ -115,8 +110,6 @@ export interface ApiKeyDailyUsageResponse {
   days: number
   start_date: string
   end_date: string
-  start_time?: string
-  end_time?: string
 }
 
 export interface UsageDashboardSnapshotV2Params extends TrendParams {
@@ -129,13 +122,10 @@ export interface UsageDashboardSnapshotV2Response {
   generated_at: string
   start_date: string
   end_date: string
-  start_time?: string
-  end_time?: string
   granularity: string
   trend?: TrendDataPoint[]
   models?: ModelStat[]
   groups?: GroupStat[]
-  partial_errors?: Partial<Record<'trend' | 'models' | 'groups', string>>
 }
 
 /**
@@ -188,9 +178,8 @@ export async function query(
  * @returns Usage statistics
  */
 export async function getStats(
-  paramsOrPeriod: (UsageQueryParams & { period?: string; nocache?: number }) | string = 'today',
-  apiKeyId?: number,
-  config: { signal?: AbortSignal } = {}
+  paramsOrPeriod: (UsageQueryParams & { period?: string; timezone?: string }) | string = 'today',
+  apiKeyId?: number
 ): Promise<UsageStatsResponse> {
   const params: Record<string, unknown> = typeof paramsOrPeriod === 'string'
     ? { period: paramsOrPeriod }
@@ -201,7 +190,6 @@ export async function getStats(
   }
 
   const { data } = await apiClient.get<UsageStatsResponse>('/usage/stats', {
-    ...config,
     params
   })
   return data
@@ -268,8 +256,8 @@ export async function getByDateRange(
  * @param id - Usage log ID
  * @returns Usage log details
  */
-export async function getById(id: number, config: { signal?: AbortSignal } = {}): Promise<UsageLog> {
-  const { data } = await apiClient.get<UsageLog>(`/usage/${id}`, config)
+export async function getById(id: number): Promise<UsageLog> {
+  const { data } = await apiClient.get<UsageLog>(`/usage/${id}`)
   return data
 }
 
@@ -281,16 +269,6 @@ export async function getById(id: number, config: { signal?: AbortSignal } = {})
  */
 export async function getDashboardStats(config: { signal?: AbortSignal } = {}): Promise<UserDashboardStats> {
   const { data } = await apiClient.get<UserDashboardStats>('/usage/dashboard/stats', config)
-  return data
-}
-
-export type TodayStats = Pick<UserDashboardStats, 'today_requests' | 'today_tokens' | 'today_actual_cost' | 'usage_discount_ranks' | 'yesterday_site_rank'>
-
-export async function getDashboardTodayStats(params: { timezone: string; nocache?: number }, config: { signal?: AbortSignal } = {}): Promise<TodayStats> {
-  const { data } = await apiClient.get<TodayStats>('/usage/dashboard/stats', {
-    ...config,
-    params: { ...params, scope: 'today' }
-  })
   return data
 }
 
@@ -322,7 +300,6 @@ export async function getDashboardModels(params?: {
   billing_type?: number | null
   billing_mode?: string | null
   timezone?: string
-  nocache?: number
 }, config: { signal?: AbortSignal } = {}): Promise<ModelStatsResponse> {
   const { data } = await apiClient.get<ModelStatsResponse>('/usage/dashboard/models', { ...config, params })
   return data
@@ -346,12 +323,11 @@ export async function getMyApiKeyDailyUsage(
 }
 
 export async function getDashboardSnapshotV2(
-  params?: UsageDashboardSnapshotV2Params,
-  config: { signal?: AbortSignal } = {}
+  params?: UsageDashboardSnapshotV2Params
 ): Promise<UsageDashboardSnapshotV2Response> {
   const { data } = await apiClient.get<UsageDashboardSnapshotV2Response>(
     '/usage/dashboard/snapshot-v2',
-    { ...config, params }
+    { params }
   )
   return data
 }
@@ -408,8 +384,8 @@ export async function listMyErrorRequests(
   return data
 }
 
-export async function getMyErrorDetail(id: number, config: { signal?: AbortSignal } = {}): Promise<UserErrorRequestDetail> {
-  const { data } = await apiClient.get<UserErrorRequestDetail>(`/usage/errors/${id}`, config)
+export async function getMyErrorDetail(id: number): Promise<UserErrorRequestDetail> {
+  const { data } = await apiClient.get<UserErrorRequestDetail>(`/usage/errors/${id}`)
   return data
 }
 
@@ -422,7 +398,6 @@ export const usageAPI = {
   getById,
   // Dashboard
   getDashboardStats,
-  getDashboardTodayStats,
   getDashboardTrend,
   getDashboardModels,
   getMyApiKeyDailyUsage,

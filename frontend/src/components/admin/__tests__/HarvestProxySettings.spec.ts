@@ -3,15 +3,11 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { apiClient } from '@/api/client'
 import Panel from '../HarvestProxySettings.vue'
 const { getSettings, updateSettings, getGroups, showSuccess } = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn(), getGroups: vi.fn(), showSuccess: vi.fn() }))
-vi.mock('@/api/admin/settings', () => ({ getSettings, updateSettings, default: { getSettings, updateSettings } }))
+vi.mock('@/api/admin/settings', () => ({ getSettings, updateSettings }))
 vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn() } }))
-vi.mock('@/api/admin/groups', () => ({ getAll: getGroups, default: { getAll: getGroups } }))
+vi.mock('@/api/admin/groups', () => ({ getAll: getGroups }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showSuccess }) }))
-vi.mock('vue-i18n', async (original) => {
-  const actual = await original<typeof import('vue-i18n')>()
-  const { consoleTestT } = await import('@/__tests__/consoleLocale')
-  return { ...actual, useI18n: () => ({ locale: { value: 'zh-CN' }, t: consoleTestT(actual.createI18n, 'zh-CN') }) }
-})
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } }) }))
 enableAutoUnmount(afterEach)
 const baseSettingsResponse = {
   openai_codex_ticket_enabled: false,
@@ -57,6 +53,7 @@ describe('HarvestProxySettings', () => {
     expect(updateSettings.mock.calls[0]?.[0].openai_codex_ticket_harvest_proxy_url)
       .toBe("socks5h://user:new-secret@new.example.com:1080");
     expect(updateSettings.mock.calls[0]?.[0]).not.toHaveProperty("openai_codex_ticket_harvest_proxy_configured");
+    wrapper.unmount();
   });
 
   it("confirms Mihomo proxy selection and applies it only when settings are saved", async () => {
@@ -66,20 +63,24 @@ describe('HarvestProxySettings', () => {
       nodes: 1, subscriptions: 1, phase: "running", endpoint,
     } });
     const wrapper = mountView();
-    await flushPromises();
-    await wrapper.get('input[name="codex-ticket-proxy-mode"][value="mihomo"]').setValue(true);
-    await flushPromises();
-    const button = wrapper.findAll("button").find(node => node.text() === "设为打票代理");
-    expect(button).toBeDefined();
-    await button!.trigger("click");
-    expect(showSuccess).toHaveBeenCalledWith("admin.settings.gatewayForwarding.codexTicketProxyMihomoSelected");
-    expect(updateSettings).not.toHaveBeenCalled();
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      openai_codex_ticket_harvest_proxy_url: endpoint,
-    }));
-    getStatus.mockRestore();
+    try {
+      await flushPromises();
+      await wrapper.get('input[name="codex-ticket-proxy-mode"][value="mihomo"]').setValue(true);
+      await flushPromises();
+      const button = wrapper.findAll("button").find(node => node.text() === "设为打票代理");
+      expect(button).toBeDefined();
+      await button!.trigger("click");
+      expect(showSuccess).toHaveBeenCalledWith("admin.settings.gatewayForwarding.codexTicketProxyMihomoSelected");
+      expect(updateSettings).not.toHaveBeenCalled();
+      await wrapper.find("form").trigger("submit.prevent");
+      await flushPromises();
+      expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+        openai_codex_ticket_harvest_proxy_url: endpoint,
+      }));
+    } finally {
+      wrapper.unmount();
+      getStatus.mockRestore();
+    }
   });
 
   it("does not activate an unverified Mihomo endpoint just by selecting the mode", async () => {
@@ -99,6 +100,7 @@ describe('HarvestProxySettings', () => {
 
     expect(updateSettings).not.toHaveBeenCalled();
     expect(wrapper.get('[data-testid="save-harvest-proxy"]').attributes('disabled')).toBeDefined();
+    wrapper.unmount();
   });
 
   it("saves the IP management pool as the harvest proxy and restores the static address when leaving it", async () => {
@@ -127,6 +129,7 @@ describe('HarvestProxySettings', () => {
       .setValue(true);
     expect(wrapper.get<HTMLInputElement>("#codex-ticket-harvest-proxy").element.value)
       .toBe("http://user:***@old.example.com:8080");
+    wrapper.unmount();
   });
 
   it("restores the IP management pool mode from saved settings", async () => {
@@ -145,6 +148,7 @@ describe('HarvestProxySettings', () => {
       .setValue(true);
     expect(wrapper.get<HTMLInputElement>("#codex-ticket-harvest-proxy").element.value)
       .toBe("http://user:***@saved.example.com:8080");
+    wrapper.unmount();
   });
 
   it('does not save default values after loading fails', async () => {

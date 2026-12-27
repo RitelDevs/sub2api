@@ -1,5 +1,3 @@
-import shared from './shared'
-
 export default {
     scheduledTests: {
       title: '定时测试',
@@ -159,8 +157,6 @@ export default {
         hostPlaceholder: '请输入主机地址',
         portPlaceholder: '请输入端口'
       },
-      noMatch: '没有符合条件的代理',
-      emptyPool: 'OAuth 代理池为空',
       noProxiesYet: '暂无代理',
       createFirstProxy: '添加您的第一个代理以开始使用。',
       testConnection: '测试连接',
@@ -269,8 +265,8 @@ export default {
 
     // Redeem Codes Management
     redeem: {
-      description: '生成和管理兑换码',
       title: '兑换码管理',
+      description: '生成和管理兑换码',
       generateCodes: '生成兑换码',
       columns: {
         code: '兑换码',
@@ -297,6 +293,7 @@ export default {
       concurrency: '并发数',
       subscription: '订阅',
       invitation: '邀请码',
+      invitationHint: '邀请码用于限制用户注册，使用后自动标记为已使用。',
       allTypes: '全部类型',
       allStatus: '全部状态',
       unused: '未使用',
@@ -324,6 +321,7 @@ export default {
       deleteAllUnusedConfirm: '确定要删除全部未使用的兑换码吗？此操作无法撤销。',
       deleteAll: '全部删除',
       generateCodesTitle: '生成兑换码',
+      generatedSuccessfully: '生成成功',
       codesCreated: '已创建 {count} 个兑换码',
       codeType: '类型',
       amount: '金额 ($)',
@@ -359,6 +357,27 @@ export default {
         expired: '已过期',
         disabled: '已禁用'
       },
+      form: {
+        typeLabel: '类型',
+        selectType: '选择类型',
+        valueLabel: '面值',
+        valuePlaceholder: '请输入面值',
+        balanceHint: '余额金额（美元）',
+        concurrencyHint: '并发数增量',
+        countLabel: '数量',
+        countPlaceholder: '请输入数量',
+        countHint: '要生成的兑换码数量',
+        prefixLabel: '前缀（可选）',
+        prefixPlaceholder: '例如：GIFT',
+        expiresLabel: '过期时间（可选）'
+      },
+      filters: {
+        type: '类型',
+        allTypes: '全部类型',
+        status: '状态',
+        allStatuses: '全部状态',
+        search: '搜索兑换码'
+      },
       generating: '生成中...',
       copyCode: '复制',
       copied: '已复制！',
@@ -380,8 +399,9 @@ export default {
 
     // Announcements
     announcements: {
-      description: '创建公告并按条件投放',
       title: '公告管理',
+      description: '创建公告并按条件投放',
+      createFirstAnnouncement: '还没有公告，创建您的第一条公告。',
       createAnnouncement: '创建公告',
       editAnnouncement: '编辑公告',
       deleteAnnouncement: '删除公告',
@@ -412,8 +432,6 @@ export default {
         popup: '弹窗'
       },
       form: {
-        removeOrGroup: '移除条件组',
-        or: '或',
         title: '标题',
         content: '内容（支持 Markdown）',
         status: '状态',
@@ -421,16 +439,17 @@ export default {
         includeSubsites: '同步到所有分站',
         includeSubsitesHint: '默认仅主站可见。开启后，符合下方展示条件的分站用户也能看到这条公告。',
         showInHeader: '顶部滚动展示',
-        showInHeaderHint: '仅符合展示条件的用户可见',
+        showInHeaderHint: '在页面顶部展示标题和首行摘要，仅对符合展示条件的用户可见。',
+        notifyModeHint: '弹窗模式会自动弹出通知给用户',
         startsAt: '开始时间',
         endsAt: '结束时间',
         startsAtHint: '留空表示立即生效',
-        endsAtHint: '留空表示长期有效',
+        endsAtHint: '留空表示永久生效',
         targetingMode: '展示条件',
         targetingAll: '所有用户',
         targetingCustom: '按条件',
-        addOrGroup: '添加条件组',
-        addAndCondition: '添加条件',
+        addOrGroup: '添加 OR 条件组',
+        addAndCondition: '添加 AND 条件',
         conditionType: '条件类型',
         conditionSubscription: '订阅套餐',
         conditionBalance: '余额',
@@ -439,6 +458,7 @@ export default {
         balanceValue: '余额阈值',
         selectPackages: '选择套餐',
         targetingUsers: '指定用户',
+        targetingUsersHint: '只有选中的用户能看到这条公告，适合单独提醒或警告某个用户。通知方式选「弹窗」时，对方登录或刷新页面后会弹出提醒，直到点「标记已读」为止。',
         selectUsers: '选择用户',
         selectUsersRequired: '请至少选择一个用户',
         searchUsersPlaceholder: '输入邮箱或用户名搜索',
@@ -474,8 +494,8 @@ export default {
 
     // Promo Codes
     promo: {
-      description: '创建和管理注册优惠码',
       title: '优惠码管理',
+      description: '创建和管理注册优惠码',
       createCode: '创建优惠码',
       editCode: '编辑优惠码',
       deleteCode: '删除优惠码',
@@ -484,6 +504,8 @@ export default {
       columns: {
         code: '优惠码',
         bonusAmount: '赠送金额',
+        maxUses: '最大使用次数',
+        usedCount: '已使用',
         usage: '使用量',
         status: '状态',
         expiresAt: '过期时间',
@@ -493,11 +515,13 @@ export default {
       // 表单标签（扁平结构便于模板使用）
       code: '优惠码',
       autoGenerate: '留空自动生成',
+      codePlaceholder: '输入优惠码或留空',
       bonusAmount: '赠送金额 ($)',
       maxUses: '最大使用次数',
-      zeroUnlimited: '0 表示不限',
+      zeroUnlimited: '0 = 无限制',
       expiresAt: '过期时间',
       notes: '备注',
+      notesPlaceholder: '可选备注信息',
       status: '状态',
       neverExpires: '永不过期',
       // 状态标签
@@ -512,6 +536,8 @@ export default {
       userPrefix: '用户 #{id}',
       copied: '已复制！',
       // 消息
+      noCodesYet: '暂无优惠码',
+      createFirstCode: '创建您的第一个优惠码，为新用户提供注册奖励。',
       codeCreated: '优惠码创建成功',
       codeUpdated: '优惠码更新成功',
       codeDeleted: '优惠码删除成功',
@@ -526,7 +552,111 @@ export default {
     },
 
     // Usage Records
-    usage: shared.usage,
+    usage: {
+      platform: '平台',
+      allPlatforms: '全部平台',
+      unknownPlatform: '未知（历史记录）',
+      platformHistoryHint: '按请求发生时记录的平台筛选。未记录平台的历史数据保留在“未知（历史记录）”中。',
+      platformCleanupUnavailable: '清理记录前请重置平台筛选。',
+
+      title: '使用记录',
+      description: '查看和管理所有用户的使用记录',
+      userFilter: '用户',
+      searchUserPlaceholder: '按邮箱搜索用户...',
+      searchApiKeyPlaceholder: '按名称搜索 API 密钥...',
+      searchAccountPlaceholder: '按名称搜索账号...',
+      selectedUser: '已选择',
+      user: '用户',
+      username: '用户名',
+      account: '账户',
+      group: '分组',
+      requestId: '请求ID',
+      upstreamRequestId: '上游ID',
+      requestIdCopied: '请求ID已复制',
+      upstreamRequestIdCopied: '上游ID已复制',
+      allModels: '全部模型',
+      allAccounts: '全部账户',
+      allGroups: '全部分组',
+      allTypes: '全部类型',
+      inputCost: '输入费用',
+      outputCost: '输出费用',
+      longContext: '长上下文',
+      longContextPricingTooltip: '已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。',
+      cacheCreationCost: '缓存创建费用',
+      cacheReadCost: '缓存读取费用',
+      inputTokens: '输入 Token',
+      outputTokens: '输出 Token',
+      cacheCreationTokens: '缓存创建 Token',
+      cacheCreation5mTokens: '缓存创建',
+      cacheCreation1hTokens: '缓存创建',
+      cacheReadTokens: '缓存读取 Token',
+      failedToLoad: '加载使用记录失败',
+      billingType: '计费类型',
+      allBillingTypes: '全部计费类型',
+      billingTypeBalance: '钱包余额',
+      billingTypeSubscription: '订阅套餐',
+      billingMode: '计费模式',
+      billingModeToken: '按量',
+      billingModePerRequest: '按次',
+      billingModeImage: '按次(图片)',
+      billingModeVideo: '按次(视频)',
+      allBillingModes: '全部计费模式',
+	  upstreamModelAudit: '上游模型审计',
+	  allUpstreamModelAudit: '全部响应模型状态',
+	  upstreamModelMismatchOnly: '仅不一致',
+	  upstreamModelMatchedOnly: '仅一致',
+      ipAddress: 'IP',
+      clickToViewBalance: '点击查看充值记录',
+      failedToLoadUser: '加载用户信息失败',
+      userDeletedBadge: '已删除',
+      tokenRanking: {
+        subtitle: '按当前筛选与时间范围统计每个用户的 Token 用量',
+        rowHint: '点击查看该用户的用量明细',
+        userCount: '共 {count} 位用户',
+        columns: {
+          user: '用户',
+          requests: '请求数',
+          inputTokens: '输入 Token',
+          outputTokens: '输出 Token',
+          cacheTokens: '缓存 Token',
+          totalTokens: '总 Token',
+          cost: '费用'
+        }
+      },
+      cleanup: {
+        button: '清理',
+        title: '清理使用记录',
+        warning: '清理不可恢复，且会影响历史统计回看。',
+        calendarRangeRequired: '滚动或精确时间范围不可直接清理。请先选择自然日；清理将删除所选日期的整日记录。',
+        submit: '提交清理',
+        submitting: '提交中...',
+        confirmTitle: '确认清理',
+        confirmMessage: '确定要提交清理任务吗？清理不可恢复。',
+        confirmSubmit: '确认清理',
+        cancel: '取消任务',
+        cancelConfirmTitle: '确认取消',
+        cancelConfirmMessage: '确定要取消该清理任务吗？',
+        cancelConfirm: '确认取消',
+        cancelSuccess: '清理任务已取消',
+        cancelFailed: '取消清理任务失败',
+        recentTasks: '最近清理任务',
+        loadingTasks: '正在加载任务...',
+        noTasks: '暂无清理任务',
+        range: '时间范围',
+        deletedRows: '删除数量',
+        missingRange: '请选择时间范围',
+        submitSuccess: '清理任务已创建',
+        submitFailed: '创建清理任务失败',
+        loadFailed: '加载清理任务失败',
+        status: {
+          pending: '待执行',
+          running: '执行中',
+          succeeded: '已完成',
+          failed: '失败',
+          canceled: '已取消'
+        }
+      }
+    },
 
     // Ops Monitoring
 }

@@ -1,42 +1,4 @@
 export default {
-  accountDefaults: {
-    "title": "OpenAI plan templates",
-    "hint": "Apply a plan-specific template when a new OpenAI OAuth account is created. Enable initial OAuth configuration above and select its shared groups.",
-    "scopeHint": "These values replace the common capacity and model settings. Saved changes apply to new accounts; existing account capacities and groups stay unchanged.",
-    "empty": "Add a plan template and its allowed models before enabling this configuration.",
-    "summary": "Concurrency {concurrency} · Load {load} · Priority {priority}",
-    "preserve": "Same as concurrency",
-    "loadHint": "Leave the load factor empty to use the concurrency value. A lower priority number is selected first.",
-    "namePrefix": "Account name prefix",
-    "namePrefixHint": "Applied to new accounts without duplicating an existing prefix. Names beginning with #Self keep their original name. Spaces at the end are preserved.",
-    "selfPriority": "Priority for #Self accounts",
-    "selfPriorityHint": "Overrides priority when creating accounts or editing their name or priority, on every platform. Leave empty for no override.",
-    "invalidSelfPriority": "Enter an integer #Self priority from 0 to 10000, or leave it empty.",
-    "invalidNamePrefix": "Use a name prefix of at most 100 UTF-8 bytes without control characters.",
-    "models": "Allowed models and mappings",
-    "modelsHint": "Only these requested models are allowed. Use the same model on both sides for direct routing; other imported model rules are replaced.",
-    "removeTier": "Remove this plan template",
-    "plan": "Plan to add",
-    "addTier": "Add plan template",
-    "countries": "Countries for dedicated proxies",
-    "countriesHint": "Enter two-letter country codes separated by commas. A configured pool selects a tested, unused exit with a unique IP. Leave empty to keep the imported proxy.",
-    "exclusionsHint": "Existing model exclusions for {count} accounts are retained. Quality controls continue to apply.",
-    "templatesRequired": "Add at least one plan template before enabling plan defaults.",
-    "modelsRequired": "Each plan template needs at least one allowed model.",
-    "invalid": "Enter integer concurrency and load factors from 1 to 10000, and priority from 0 to 10000. An empty load factor is allowed.",
-    "invalidCountries": "Use two-letter country codes, such as US, GB or DE.",
-    "plans": {
-      "free": "Free",
-      "go": "Go",
-      "plus": "Plus",
-      "prolite": "Pro5x (Pro100)",
-      "pro": "Pro20x (Pro200)",
-      "promax": "Pro500",
-      "business_premium": "Business Premium",
-      "business": "Business / Team"
-    }
-  },
-
   pool: {
  coverage: 'Valid weekly quota samples {count} / {total}; unknowns excluded from remaining averages', nextReset: 'Next estimated reset:',
  settings: 'Trigger and recovery settings', dispositionSettings: 'New-account disposition settings',
@@ -376,8 +338,6 @@ export default {
   "history": "Auto-upgrade record",
   "cooling": "Cooling down until {time}",
   "logs": {
-    "savedPlanDetail": "Initial setup: {initial}; upgrades: {upgrade}. Applied by plan ({count} tiers).",
-    "importedProxy": "Keep imported proxy",
  oauth429Detail: 'Tested model {model}: {verdicts}',
  oauth429Reasons: { five_consecutive_429: 'Five consecutive HTTP 429 test responses', two_wrong_answers: 'Two complete wrong answers' },
  oauth429ModelBlocked: 'Model restricted',

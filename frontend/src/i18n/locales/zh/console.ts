@@ -1,39 +1,39 @@
-import personal from './personal'
-import overview from './admin/overview'
-import resources from './admin/resources'
-import batchImage from './batchImage'
+import fundsLedger from './fundsLedger'
+import userRecharges from './userRecharges'
 import publicTransit from './publicTransit'
+import subsiteAdmin from './subsiteAdmin'
 import companySites from './companySites'
-import connections from './connections'
-import consoleInline from './consoleInline'
-import dashboard from './dashboard'
-import errorInsights from './errorInsights'
-import ipAudit from './ipAudit'
-import lottery from './lottery'
-import mcp from './mcp'
-import securityRecords from './securityRecords'
-import supportTickets from './supportTickets'
 import teams from './teams'
-import videoTasks from './videoTasks'
 import loadBalancer from './loadBalancer'
+import videoTasks from './videoTasks'
 import connectHub from './connectHub'
 import billing from './billing'
+import imageUsage from './imageUsage'
 import coupon from './coupon'
 import qqbot from './qqbot'
 import upstreamPools from './upstreamPools'
 import matureProviders from './matureProviders'
 import autoCredit from './autoCredit'
 import accountPerformance from './accountPerformance'
+import apiKeyModelPolicy from './apiKeyModelPolicy'
+import lottery from './lottery'
 import accountTestTiming from './accountTestTiming'
 import openaiAuth from './openaiAuth'
 import upstreamEntities from './upstreamEntities'
 import channelConfig from './channelConfig'
 import priceCatalog from './priceCatalog'
 import mediaGeneration from './mediaGeneration'
+import profitOps from './profitOps'
 import upstreamOps from './upstreamOps'
 import channelOps from './channelOps'
+import ipAudit from './ipAudit'
+import usageApi from './usageApi'
+import connections from './connections'
+import securityRecords from './securityRecords'
 import siwc from './siwc'
+import priorityScheduling from './priorityScheduling'
 import qualityOps from './qualityOps'
+import controlledExperiments from './controlledExperiments'
 import accountOps from './accountOps'
 import aiOps from './aiOps'
 import aiOpsFoundation from './aiOpsFoundation'
@@ -43,55 +43,64 @@ import pelicanTests from './pelicanTests'
 import modelTrace from './modelTrace'
 import tokenGuardV2 from './tokenGuardV2'
 import adminAccessKeys from './adminAccessKeys'
-import gelv from './gelv'
-import paymentRetail from './paymentRetail'
-import squarespaceProvider from './squarespaceProvider'
+import mcp from './mcp'
 import landing from './landing'
 import common from './common'
+import dashboard from './dashboard'
 import channelMonitorV2 from './channelMonitorV2'
 import channelMonitorV3 from './channelMonitorV3'
+import supportTickets from './supportTickets'
+import batchImage from './batchImage'
+import overview from './admin/overview'
+import resources from './admin/resources'
 import channels from './admin/channels'
+const admin = { ...overview, ...resources, ...channels }
 import misc from './misc'
+
+import requestTiming from './requestTiming'
+import latencyObservability from './latencyObservability'
+
 import autoConfig from './autoConfig'
 
+import errorInsights from './errorInsights'
+
 export default {
-  ...personal,
-  ...dashboard,
-  ...supportTickets,
-  ...batchImage,
-  companySites,
-  connections,
-  consoleInline,
-  errorInsights,
-  ipAudit,
-  lottery,
-  mcp,
-  securityRecords,
-  teams,
-  videoTasks,
+ subsiteAdmin,companySites,
+ teams,
   loadBalancer,
+  videoTasks,
   connectHub,
   billing,
-  gelv,
-  paymentRetail,
-  squarespaceProvider,
+  errorInsights,
+  imageUsage,
   coupon,
   ...qqbot,
   upstreamPools,
   matureProviders,
+  apiKeyModelPolicy,
   autoCredit,
-  accountPerformance,
+ accountPerformance,
+	lottery,
   accountTestTiming,
   openaiAuth,
   upstreamEntities,
+  usageApi,
+  ipAudit,
+  connections,
+  securityRecords,
   siwc,
   autoConfig,
+  priorityScheduling,
   qualityOps,
   channelOps,
   upstreamOps,
   channelConfig,
   priceCatalog,
   mediaGeneration,
+  profitOps,
+  userRecharges,
+  fundsLedger,
+  controlledExperiments,
   usageDiscount: {
     enable: "启动用量优惠",
     stop: "停用优惠",
@@ -116,7 +125,16 @@ export default {
     draftSaved: "全局草稿已保存。",
     draftFailed: "保存失败，输入已保留。请稍后重试。",
     reloadDraft: "重新读取草稿",
-    ...personal.usageDiscount,
+    distribution: "昨日消费分布",
+    topBand: "约在前 {percent}%",
+    lowSpend: "较低消费",
+    highSpend: "较高消费",
+    chartLegend: "柱：人数分布 · 高亮：我的位置 · 点线：优惠档位走势（示意）",
+    chartAlt: "从低到高共 {total} 档，我在第 {bin} 档。",
+    viewYesterday: "查看昨日排名",
+    rankSummary: '分组 #{group} · 我的昨日排名：第 {rank} 名',
+    siteRankSummary: '我的昨日全站排名：第 {rank} 名',
+    rateHint: '分组专属倍率可在 API 密钥页查看。',
     privateNote: "模拟视角只显示本人的全站名次和匿名分布。",
     privateTitle: '用户视角（模拟）', view: '查看此人视角',
     title: "用量优惠",
@@ -203,10 +221,12 @@ export default {
   pelicanTests,
   modelTrace,
   tokenGuardV2,
+  requestTiming,
+  latencyObservability,
   adminAccessKeys,
+  mcp,
   apps: {
-    ...personal.apps,
-    grantCount: '授权用户', emptyGrants: '还没有已授权的应用',
+    adminDescription: '管理 OAuth 应用和用户授权，查看各应用的调用量与费用。',
     accountChanged: '登录账号已变更，请重新打开应用。',
     group_unavailable: '分组不可用，请确认分组权限或订阅状态。',
     model_unavailable: '默认模型不可用，请联系管理员。',
@@ -223,8 +243,8 @@ export default {
     requestError: '应用请求失败，请检查网络连接后重试。',
     app_disabled: '应用已停用。',
     invalid_scope: '申请的权限与应用配置不符。',
-    title: 'OAuth 应用', authorize: '授权访问', open: '在新窗口打开',
-    error: '操作失败，请检查应用配置或重新发起授权。', cost: '授权后，应用会使用专属密钥调用模型，费用从你的账户扣除。',
+    title: 'OAuth 应用', grants: '已授权应用', authorize: '授权访问', managed: '应用托管', open: '在新窗口打开',
+    error: '操作失败，请检查应用配置或重新发起授权。', cost: '授权后会创建或复用专属 Key，模型调用将从以下来源扣费。',
     wallet: '钱包', subscription: '订阅', quota: '累计消费上限 (USD)', unlimited: '不限', revoke: '撤销授权',
     create: '创建应用', rotate: '轮换密钥', once: '客户端密钥仅显示一次，请保存在应用后端。', empty: '暂无记录',
     confirm: '确认执行此操作？', change: '仅修改名称、描述、图标或默认模型可保留授权。其他配置变更需重新授权。', calls: '调用次数', spend: '消费 (USD)', last: '最近使用', user: '用户',
@@ -264,8 +284,11 @@ export default {
   },
   ...landing, ...publicTransit,
   ...common,
+  ...dashboard,
   ...channelMonitorV2,
   ...channelMonitorV3,
-  admin: { ...overview, ...resources, ...channels },
+  ...supportTickets,
+  ...batchImage,
+  admin,
   ...misc,
 }

@@ -12,6 +12,7 @@
         label="5h"
         :utilization="snapshot.data.five_hour.used_percent"
         :resets-at="snapshot.data.five_hour.reset_at"
+        color="indigo"
         data-testid="ollama-cloud-five-hour"
       />
       <UsageProgressBar
@@ -19,6 +20,7 @@
         label="7d"
         :utilization="snapshot.data.seven_day.used_percent"
         :resets-at="snapshot.data.seven_day.reset_at"
+        color="emerald"
         data-testid="ollama-cloud-seven-day"
       />
     </template>
@@ -28,11 +30,12 @@
       v-if="creditsPoolUtilization !== null"
       :label="t('admin.accounts.ollamaCloud.monthlyPoolShort')"
       :utilization="creditsPoolUtilization"
+      color="amber"
       data-testid="ollama-cloud-monthly-pool"
     />
     <div
       v-if="balanceText"
-      class="truncate text-xs text-ink-muted"
+      class="truncate text-[10px] text-gray-500 dark:text-gray-400"
       data-testid="ollama-cloud-balance"
     >
       {{ balanceLabel }}
@@ -40,7 +43,7 @@
     <!-- credits 模式标注快照新鲜度（余额是采样值，不是实时值）。 -->
     <div
       v-if="isCredits && snapshotTimeLabel"
-      class="truncate text-xs text-ink-muted"
+      class="truncate text-[10px] text-gray-400 dark:text-dark-500"
       data-testid="ollama-cloud-snapshot-time"
     >
       {{ snapshotTimeLabel }}
@@ -48,7 +51,7 @@
     <div v-if="state.configured" class="flex items-center pt-0.5">
       <button
         type="button"
-        class="theme-action-button inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
         :disabled="refreshing"
         data-testid="ollama-cloud-usage-query"
         @click="refreshUsage"
@@ -74,11 +77,11 @@
   <!-- 不合格：展示后端原因码的可解释提示，而不是空白占位。 -->
   <span
     v-else-if="eligibleReasonLabel"
-    class="inline-block max-w-full truncate text-xs text-[var(--ritel-gold-deep)]"
+    class="inline-block max-w-full truncate text-[10px] text-amber-600 dark:text-amber-400"
     :title="eligibleReasonLabel"
     data-testid="ollama-cloud-usage-ineligible"
   >{{ eligibleReasonLabel }}</span>
-  <span v-else class="text-sm text-ink-muted">-</span>
+  <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
 </template>
 
 <script setup lang="ts">

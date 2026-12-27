@@ -7,8 +7,6 @@ export default {
     loadFailed: 'Failed to load audit logs',
     filters: {
       all: 'All',
-      allTime: 'All time',
-      allResults: 'All results',
       q: 'Keyword',
       qPlaceholder: 'Path / action / actor email',
       actorEmail: 'Actor Email',

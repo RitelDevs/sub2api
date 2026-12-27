@@ -1,12 +1,9 @@
-// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { daysUntil, proxyExpiryBadgeClass, proxyExpiryLabelKey } from '../proxyExpiry'
 
 // 固定「现在」,按天数构造确定输入:isoInDays(n) 距今正好 n 天
 const NOW = new Date('2026-06-02T00:00:00Z')
-const DAY = 86400000
-const atOffset = (ms: number): string => new Date(NOW.getTime() + ms).toISOString()
-const isoInDays = (n: number): string => atOffset(n * DAY)
+const isoInDays = (n: number): string => new Date(NOW.getTime() + n * 86400000).toISOString()
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -24,12 +21,18 @@ describe('daysUntil', () => {
 })
 
 describe('proxyExpiryBadgeClass', () => {
-  it('过期或 ≤3 天为 danger，4–7 天为 warning，>7 天为 gray（含边界）', () => {
+  it('status=expired → danger', () => {
     expect(proxyExpiryBadgeClass(isoInDays(30), 'expired')).toBe('badge badge-danger')
+  })
+  it('≤3 天 → danger（含边界 3）', () => {
     expect(proxyExpiryBadgeClass(isoInDays(2), 'active')).toBe('badge badge-danger')
     expect(proxyExpiryBadgeClass(isoInDays(3), 'active')).toBe('badge badge-danger')
+  })
+  it('4–7 天 → warning（含边界 7）', () => {
     expect(proxyExpiryBadgeClass(isoInDays(5), 'active')).toBe('badge badge-warning')
     expect(proxyExpiryBadgeClass(isoInDays(7), 'active')).toBe('badge badge-warning')
+  })
+  it('>7 天 → gray', () => {
     expect(proxyExpiryBadgeClass(isoInDays(30), 'active')).toBe('text-gray-500')
   })
 })
@@ -38,20 +41,22 @@ describe('proxyExpiryLabelKey', () => {
   it('status=expired → expired key', () => {
     expect(proxyExpiryLabelKey(isoInDays(30), 'expired')).toEqual({ key: 'admin.proxies.expired' })
   })
-
-  it.each([0, -1, -60 * 60 * 1000, -DAY + 1])(
-    'shows expired at offset %i before the backend status changes', offset => {
-      expect(proxyExpiryLabelKey(atOffset(offset), 'active')).toEqual({ key: 'admin.proxies.expired' })
-    }
-  )
-
-  it.each([
-    [1, 'expiringInDays', 1],
-    [5 * DAY, 'expiringInDays', 5],
-    [30 * DAY, 'remainingDays', 30],
-    [-DAY, 'overdueDays', 1],
-    [-3 * DAY, 'overdueDays', 3]
-  ])('at offset %i → %s with %i days', (offset, key, days) => {
-    expect(proxyExpiryLabelKey(atOffset(offset), 'active')).toEqual({ key: `admin.proxies.${key}`, params: { days } })
+  it('已逾期(d<0) → overdueDays', () => {
+    expect(proxyExpiryLabelKey(isoInDays(-3), 'active')).toEqual({
+      key: 'admin.proxies.overdueDays',
+      params: { days: 3 },
+    })
+  })
+  it('≤7 天 → expiringInDays', () => {
+    expect(proxyExpiryLabelKey(isoInDays(5), 'active')).toEqual({
+      key: 'admin.proxies.expiringInDays',
+      params: { days: 5 },
+    })
+  })
+  it('>7 天 → remainingDays', () => {
+    expect(proxyExpiryLabelKey(isoInDays(30), 'active')).toEqual({
+      key: 'admin.proxies.remainingDays',
+      params: { days: 30 },
+    })
   })
 })

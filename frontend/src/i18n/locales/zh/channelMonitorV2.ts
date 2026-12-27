@@ -1,24 +1,16 @@
 /** Channel Monitor V2 (user + admin passive monitor UI) */
 export default {
-  userChannelStatus: {
-    search: '搜索模型或渠道', noMatch: '没有匹配的模型或渠道', empty: '暂无状态数据',
-    state: {
-      operational: '可用', slow: '可用 · 较慢', degraded: '不稳定', down: '暂不可用',
-      disruption: '频繁失败', failed: '响应异常', error: '检测失败', unknown: '暂无数据',
-    },
-  },
   channelMonitorV2: {
-    recent: '近 90 分钟', history: '更多时段', channels: '按渠道',
     "cards": {
         "bucketDetails": "时段内采样详情",
         "sampleDetails": "{time} · 可用率 {availability} · 缓存率 {cache} · 首 Token P50 {ttft}",
-        "showCards": "模型状态",
-        "showAnalytics": "详细分析",
+        "showCards": "卡片视图",
+        "showAnalytics": "详细数据",
         "passive": "V2 被动用量 · 缓存率与可用率",
         "groupRate": "分组倍率 {value}x",
         "cache": "缓存率",
         "availability": "可用率",
-        "ttft": "首 Token",
+        "ttft": "首 TOKEN",
         "windows": "近 {count} 个时间段",
         "sampledWindows": "近 {count} 次有采样，不限时间段",
         "noSamples": "还没有采样数据",
@@ -27,6 +19,7 @@ export default {
             "windows": "时间段采样",
             "samples": "近18次有采样"
         },
+        "refreshIn": "{seconds}s 后刷新",
         "trafficHistory": "真实请求健康状态时间线",
         "health": {
             "healthy": "正常",
@@ -39,7 +32,7 @@ export default {
         "historyCount": "已记录 {count}/{limit} 次检测, 灰色表示未检测",
         "notChecked": "未检测",
         "disabled": "未开启检测",
-        "disabledHint": "此服务暂未提供智能检测。",
+        "disabledHint": "该分组尚未开启降智检测, 可由管理员在渠道监控中配置.",
         "invalid": '请填写检测模型, 间隔必须是 1-1440 的整数分钟.',
         "historyLimit": "最近检测次数",
         "historyLimitHint": "每个模型在卡片上显示最近多少次检测，15-100，默认 100。还没有那么多次检测时，空位显示为未检测。",

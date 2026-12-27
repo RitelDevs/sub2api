@@ -92,7 +92,6 @@ export default {
   "partialBills": "Bills matched: {bills}/{supplier}",
   "awaitingBills": "No bills matched ({bills}/{supplier})",
   "estimateCoverage": "Multiplier estimates: {estimates}/{unbound}",
-  "estimateMixedUsdRate": "Per-request estimate (USD conversion settings differ)",
   "incomplete": "Partially matched",
   "pending": "No matches",
   "upstream_cost": "Upstream cost",

@@ -1,135 +1,163 @@
 <template>
-  <section class="min-w-0" :aria-label="t('admin.promptAudit.events.title')">
-    <TablePageLayout>
-    <template #filters>
-    <FilterBar :active="moreActive" @submit="applyFilters" @reset="resetFilters">
-      <input v-model="localFilters.keyword" type="search" class="input filter-bar-search" :aria-label="t('admin.promptAudit.events.keyword')" :placeholder="t('admin.promptAudit.events.keyword')" @change="filtersChanged" />
-      <select v-model="localFilters.decision" class="input" :aria-label="t('admin.promptAudit.events.decision')" @change="applyFilters">
-        <option value="">{{ t('admin.promptAudit.events.allDecisions') }}</option>
-        <option v-for="value in ['pass', 'flag', 'critical']" :key="value" :value="value">{{ t(`admin.promptAudit.decisions.${value}`) }}</option>
-      </select>
-      <select v-model="localFilters.risk_level" class="input" :aria-label="t('admin.promptAudit.events.risk')" @change="applyFilters">
-        <option value="">{{ t('admin.promptAudit.events.allRisks') }}</option>
-        <option v-for="value in ['low', 'medium', 'high', 'critical']" :key="value" :value="value">{{ t(`admin.promptAudit.riskLevels.${value}`) }}</option>
-      </select>
-      <template #more>
-        <label v-for="field in moreFields" :key="field.key">{{ t(`admin.promptAudit.events.${field.label}`) }}<input v-model="localFilters[field.key]" :type="field.type" class="input" @change="filtersChanged" /></label>
-      </template>
-      <template #tools>
-        <button v-if="selectedIds.length" type="button" class="btn btn-secondary" @click="$emit('batch-delete')">
+  <section aria-labelledby="prompt-events-title" class="py-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 id="prompt-events-title" class="text-base font-semibold text-gray-950 dark:text-white">{{ t('admin.promptAudit.events.title') }}</h2>
+        <p class="mt-1 text-sm text-gray-500 dark:text-dark-300">{{ t('admin.promptAudit.events.description') }}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="selectedIds.length === 0" @click="$emit('batch-delete')">
           {{ t('admin.promptAudit.events.deleteSelected', { count: selectedIds.length }) }}
         </button>
-        <MoreActions><button type="button" class="btn btn-danger" data-test="filter-delete" @click="$emit('preview-delete')">
-          <Icon name="trash" size="sm" />{{ t('admin.promptAudit.events.deleteByFilter') }}
-        </button></MoreActions>
-      </template>
-    </FilterBar>
-    </template>
-    <template #table>
-    <div v-if="error" role="alert" class="mb-3 rounded-[18px] bg-[var(--ritel-rose-container)] px-4 py-3 text-sm text-[var(--ritel-rose-deep)]">{{ error }}</div>
-      <DataTable
-        column-order-key="table-columns:prompt-audit-events:v1"
-        :columns="columns"
-        :primary-columns="['id', 'created_at', 'identity', 'group', 'route', 'result', 'actions']"
-        :data="events"
-        :loading="loading"
-        :selected-keys="selectedIds"
-        :selection-label="(event: PromptAuditEvent) => t('admin.promptAudit.events.selectEvent', { id: event.id })"
-        row-key="id"
-        selectable
-        @update:selected-keys="$emit('selection', $event.map(Number))"
-      >
-        <template #cell-identity="{ row }">
-          <p class="truncate font-semibold" :title="row.snapshot.username">{{ row.snapshot.username || '—' }}</p>
-          <p class="cell-note truncate" :title="row.snapshot.user_email">{{ row.snapshot.user_email }}</p>
-        </template>
-        <template #cell-api_key="{ row }"><CopyableText :value="row.snapshot.api_key_name" /></template>
-        <template #cell-group="{ row }">{{ row.snapshot.group_name || '—' }}</template>
-        <template #cell-route="{ row }">
-          <p class="truncate font-mono text-sm" :title="row.snapshot.endpoint">{{ row.snapshot.endpoint }}</p>
-          <p class="cell-note">{{ row.snapshot.model }}</p>
-        </template>
-        <template #cell-result="{ row }">
-          <StatusBadge :status="row.decision" :tone="row.decision === 'critical' ? 'danger' : row.decision === 'flag' ? 'warning' : 'success'" :label="formatDecisionRisk(row.decision, row.risk_level)" />
-          <p v-if="row.categories.length" class="cell-note">{{ formatCategories(row.categories) }}</p>
-        </template>
-        <template #cell-created_at="{ row }">{{ formatDate(row.created_at) }}</template>
-        <template #cell-preview="{ row }"><p class="whitespace-pre-wrap break-words">{{ row.snapshot.redacted_preview || '—' }}</p></template>
-        <template #cell-actions="{ row }">
-          <div class="workspace-row-actions">
-            <button type="button" class="workspace-icon-action" :title="t('common.view')" :aria-label="t('common.view')" @click="$emit('view', row.id)"><Icon name="eye" size="sm" /></button>
-            <button type="button" class="workspace-icon-action text-[var(--ritel-danger)]" :title="t('common.delete')" :aria-label="t('common.delete')" @click="$emit('delete', row.id)"><Icon name="trash" size="sm" /></button>
-          </div>
-        </template>
-        <template #empty>{{ t('admin.promptAudit.events.empty') }}</template>
-      </DataTable>
-    </template>
-    <template #pagination>
-    <InfiniteListSentinel
-      :loading="loading || loadingMore"
-      :error="error"
-      :has-more="hasMore"
-      @load-more="$emit('load-more')"
-      @retry="$emit('retry')"
-    />
-    </template>
-    </TablePageLayout>
+        <button type="button" class="btn btn-danger btn-sm" data-test="filter-delete" @click="$emit('preview-delete')">
+          {{ t('admin.promptAudit.events.deleteByFilter') }}
+        </button>
+      </div>
+    </div>
+
+    <form class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5" @submit.prevent="applyFilters">
+      <label class="text-xs text-gray-600 dark:text-dark-200">
+        <span>{{ t('admin.promptAudit.events.decision') }}</span>
+        <select v-model="localFilters.decision" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.decision')" @change="filtersChanged">
+          <option value="">{{ t('common.all') }}</option>
+          <option value="pass">{{ t('admin.promptAudit.decisions.pass') }}</option>
+          <option value="flag">{{ t('admin.promptAudit.decisions.flag') }}</option>
+          <option value="critical">{{ t('admin.promptAudit.decisions.critical') }}</option>
+        </select>
+      </label>
+      <label class="text-xs text-gray-600 dark:text-dark-200">
+        <span>{{ t('admin.promptAudit.events.risk') }}</span>
+        <select v-model="localFilters.risk_level" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.risk')" @change="filtersChanged">
+          <option value="">{{ t('common.all') }}</option>
+          <option value="low">{{ t('admin.promptAudit.riskLevels.low') }}</option>
+          <option value="medium">{{ t('admin.promptAudit.riskLevels.medium') }}</option>
+          <option value="high">{{ t('admin.promptAudit.riskLevels.high') }}</option>
+          <option value="critical">{{ t('admin.promptAudit.riskLevels.critical') }}</option>
+        </select>
+      </label>
+      <FilterInput v-model="localFilters.endpoint" :label="t('admin.promptAudit.events.endpoint')" @change="filtersChanged" />
+      <FilterInput v-model="localFilters.group_id" :label="t('admin.promptAudit.events.groupId')" type="number" @change="filtersChanged" />
+      <FilterInput v-model="localFilters.user_id" :label="t('admin.promptAudit.events.userId')" type="number" @change="filtersChanged" />
+      <FilterInput v-model="localFilters.api_key_id" :label="t('admin.promptAudit.events.apiKeyId')" type="number" @change="filtersChanged" />
+      <FilterInput v-model="localFilters.request_id" :label="t('admin.promptAudit.events.requestId')" @change="filtersChanged" />
+      <FilterInput v-model="localFilters.prompt_hash" :label="t('admin.promptAudit.events.promptHash')" @change="filtersChanged" />
+      <FilterInput v-model="localFilters.keyword" :label="t('admin.promptAudit.events.keyword')" @change="filtersChanged" />
+      <label class="text-xs text-gray-600 dark:text-dark-200">
+        <span>{{ t('admin.promptAudit.events.startAt') }}</span>
+        <input v-model="localFilters.start_at" type="datetime-local" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.startAt')" @change="filtersChanged" />
+      </label>
+      <label class="text-xs text-gray-600 dark:text-dark-200">
+        <span>{{ t('admin.promptAudit.events.endAt') }}</span>
+        <input v-model="localFilters.end_at" type="datetime-local" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.endAt')" @change="filtersChanged" />
+      </label>
+      <div class="flex items-end gap-2 sm:col-span-2">
+        <button type="submit" class="btn btn-primary btn-sm">{{ t('common.search') }}</button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="resetFilters">{{ t('common.reset') }}</button>
+      </div>
+    </form>
+    <div v-if="error" role="alert" class="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">{{ error }}</div>
+    <div class="mt-5 overflow-x-auto rounded-xl border border-gray-200 dark:border-dark-700/60">
+      <table class="min-w-[1120px] w-full text-left text-sm">
+        <thead class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-dark-900/70 dark:text-dark-400">
+          <tr>
+            <th class="w-10 px-3 py-3"><input type="checkbox" :checked="allSelected" :aria-label="t('admin.promptAudit.events.selectAll')" @change="toggleAll" /></th>
+            <th class="px-3 py-3 font-medium">{{ t('admin.promptAudit.events.time') }}</th>
+            <th class="px-3 py-3 font-medium">{{ t('admin.promptAudit.events.identity') }}</th>
+            <th class="px-3 py-3 font-medium">{{ t('admin.promptAudit.events.group') }}</th>
+            <th class="px-3 py-3 font-medium">{{ t('admin.promptAudit.events.route') }}</th>
+            <th class="px-3 py-3 font-medium">{{ t('admin.promptAudit.events.result') }}</th>
+            <th class="px-3 py-3 font-medium">{{ t('admin.promptAudit.events.preview') }}</th>
+            <th class="px-3 py-3 text-right font-medium">{{ t('admin.promptAudit.common.actions') }}</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100 bg-white dark:divide-dark-700 dark:bg-transparent">
+          <tr v-if="loading"><td colspan="8" class="px-4 py-12 text-center text-gray-500" aria-busy="true">{{ t('common.loading') }}</td></tr>
+          <tr v-else-if="events.length === 0"><td colspan="8" class="px-4 py-12 text-center text-gray-500">{{ t('admin.promptAudit.events.empty') }}</td></tr>
+          <tr v-for="event in events" v-else :key="event.id" :data-test="`event-${event.id}`" class="align-top hover:bg-gray-50/70 dark:hover:bg-dark-800/70">
+            <td class="px-3 py-3"><input type="checkbox" :checked="selectedIds.includes(event.id)" :aria-label="t('admin.promptAudit.events.selectEvent', { id: event.id })" @change="toggleOne(event.id)" /></td>
+            <td class="whitespace-nowrap px-3 py-3 text-xs text-gray-600 dark:text-dark-300">{{ formatDate(event.created_at) }}</td>
+            <td class="px-3 py-3">
+              <CopyLine :label="t('admin.promptAudit.events.user')" :value="event.snapshot.username" />
+              <CopyLine :label="t('admin.promptAudit.events.email')" :value="event.snapshot.user_email" />
+              <CopyLine :label="t('admin.promptAudit.events.apiKey')" :value="event.snapshot.api_key_name" />
+            </td>
+            <td class="px-3 py-3 text-gray-700 dark:text-dark-200">{{ event.snapshot.group_name || '—' }}</td>
+            <td class="px-3 py-3">
+              <p class="font-medium text-gray-900 dark:text-white">{{ event.snapshot.endpoint }}</p>
+              <p class="mt-1 text-xs text-gray-500">{{ event.snapshot.model }} · {{ event.snapshot.protocol }} · {{ event.snapshot.stage || 'http' }}</p>
+            </td>
+            <td class="px-3 py-3">
+              <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="decisionClass(event.decision)">{{ formatDecisionRisk(event.decision, event.risk_level) }}</span>
+              <p class="mt-2 max-w-48 truncate text-xs text-gray-500" :title="formatCategories(event.categories)">{{ formatCategories(event.categories) }}</p>
+            </td>
+            <td class="max-w-xs px-3 py-3"><p class="line-clamp-2 break-words text-gray-600 dark:text-dark-300">{{ event.snapshot.redacted_preview || '—' }}</p></td>
+            <td class="whitespace-nowrap px-3 py-3 text-right">
+              <button type="button" class="btn btn-ghost btn-sm" @click="$emit('view', event.id)">{{ t('common.view') }}</button>
+              <button type="button" class="btn btn-ghost btn-sm text-red-600" @click="$emit('delete', event.id)">{{ t('common.delete') }}</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <Pagination :total="total" :page="page" :page-size="pageSize" @update:page="$emit('page', $event)" @update:page-size="$emit('page-size', $event)" />
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
-
-import { computed, reactive, watch } from 'vue'
+import { computed, defineComponent, h, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import Icon from '@/components/icons/Icon.vue'
-import CopyableText from '@/components/common/CopyableText.vue'
-import FilterBar from '@/components/common/FilterBar.vue'
-import MoreActions from '@/components/common/MoreActions.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
-import DataTable from '@/components/common/DataTable.vue'
+import Pagination from '@/components/common/Pagination.vue'
 import type { PromptAuditEvent, PromptEventFilters } from '../types'
 import { cloneData, emptyEventFilters, SCANNER_CATALOG } from '../viewModel'
 
 const props = defineProps<{
-  events: PromptAuditEvent[]; loadingMore?: boolean; hasMore: boolean
+  events: PromptAuditEvent[]; total: number; page: number; pageSize: number
   filters: PromptEventFilters; selectedIds: number[]; loading: boolean; error: string
 }>()
 const emit = defineEmits<{
   (event: 'filters-change', value: PromptEventFilters): void
   (event: 'search', value: PromptEventFilters): void
   (event: 'selection', value: number[]): void
-  (event: 'load-more'): void
-  (event: 'retry'): void
+  (event: 'page', value: number): void
+  (event: 'page-size', value: number): void
   (event: 'view', id: number): void
   (event: 'delete', id: number): void
   (event: 'batch-delete'): void
   (event: 'preview-delete'): void
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const localFilters = reactive<PromptEventFilters>(cloneData(props.filters))
 watch(() => props.filters, (value) => Object.assign(localFilters, cloneData(value)), { deep: true })
-const columns = computed(() => [
-  { key: 'id', label: 'ID', width: 96 },
-  { key: 'created_at', label: t('admin.promptAudit.events.time'), width: 160 },
-  { key: 'identity', label: t('admin.promptAudit.events.user'), weight: 1.4 },
-  { key: 'api_key', label: t('admin.promptAudit.events.apiKey') },
-  { key: 'group', label: t('admin.promptAudit.events.group') },
-  { key: 'route', label: t('admin.promptAudit.events.route') },
-  { key: 'result', label: t('admin.promptAudit.events.result') },
-  { key: 'preview', label: t('admin.promptAudit.events.preview') },
-  { key: 'actions', label: t('admin.promptAudit.common.actions'), width: 116 },
-])
+const allSelected = computed(() => props.events.length > 0 && props.events.every((event) => props.selectedIds.includes(event.id)))
 
-const moreFields = [
-  { key: 'endpoint', label: 'endpoint', type: 'text' }, { key: 'group_id', label: 'groupId', type: 'number' },
-  { key: 'user_id', label: 'userId', type: 'number' }, { key: 'api_key_id', label: 'apiKeyId', type: 'number' },
-  { key: 'request_id', label: 'requestId', type: 'text' }, { key: 'prompt_hash', label: 'promptHash', type: 'text' },
-  { key: 'start_at', label: 'startAt', type: 'datetime-local' }, { key: 'end_at', label: 'endAt', type: 'datetime-local' },
-] as const
-const moreActive = computed(() => moreFields.filter(field => localFilters[field.key]).length)
+const FilterInput = defineComponent({
+  props: { modelValue: { type: String, required: true }, label: { type: String, required: true }, type: { type: String, default: 'text' } },
+  emits: ['update:modelValue', 'change'],
+  setup(componentProps, { emit: componentEmit }) {
+    return () => h('label', { class: 'text-xs text-gray-600 dark:text-dark-200' }, [
+      h('span', componentProps.label),
+      h('input', {
+        value: componentProps.modelValue, type: componentProps.type, class: 'input mt-1 w-full', 'aria-label': componentProps.label,
+        onInput: (event: Event) => componentEmit('update:modelValue', (event.target as HTMLInputElement).value),
+        onChange: () => componentEmit('change'),
+      }),
+    ])
+  },
+})
+
+const CopyLine = defineComponent({
+  props: { label: { type: String, required: true }, value: { type: String, default: '' } },
+  setup(componentProps) {
+    return () => h('div', { class: 'flex max-w-56 items-center gap-1 text-xs' }, [
+      h('span', { class: 'w-16 flex-none text-gray-500 dark:text-dark-400' }, componentProps.label),
+      h('span', { class: 'min-w-0 flex-1 truncate text-gray-800 dark:text-dark-100' }, componentProps.value || '—'),
+      componentProps.value ? h('button', {
+        type: 'button', class: 'text-primary-600 hover:underline', 'aria-label': `${t('common.copy')} ${componentProps.label}`,
+        onClick: () => navigator.clipboard?.writeText(componentProps.value),
+      }, t('common.copy')) : null,
+    ])
+  },
+})
 
 function filtersChanged() {
   emit('filters-change', cloneData(localFilters))
@@ -143,7 +171,23 @@ function resetFilters() {
   Object.assign(localFilters, emptyEventFilters())
   applyFilters()
 }
-function formatDate(value: string): string { return displayTimestamp(value) }
+function toggleOne(id: number) {
+  const selected = new Set(props.selectedIds)
+  if (selected.has(id)) selected.delete(id)
+  else selected.add(id)
+  emit('selection', [...selected])
+}
+function toggleAll() {
+  emit('selection', allSelected.value ? [] : props.events.map((event) => event.id))
+}
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'short', timeStyle: 'medium' }).format(new Date(value))
+}
+function decisionClass(decision: string): string {
+  if (decision === 'critical') return 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300'
+  if (decision === 'flag') return 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+  return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+}
 const DECISIONS = new Set(['pass', 'flag', 'critical'])
 const RISK_LEVELS = new Set(['low', 'medium', 'high', 'critical'])
 

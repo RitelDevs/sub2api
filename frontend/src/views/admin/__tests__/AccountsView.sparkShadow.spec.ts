@@ -5,6 +5,7 @@ import AccountsView from '../AccountsView.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 
 // 外审 F2:AccountActionMenu emit 'create-spark-shadow',但 AccountsView 此前未监听,
 // 导致按钮点击无效。本测试通过真实组件引用 emit 该事件,断言父页面接线调用 API。
@@ -33,12 +34,12 @@ const {
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
-      getManagementCapabilities: async () => ({ web_search_enabled: false, account_quota_notify_enabled: false }),
+      getManagementCapabilities: vi.fn().mockResolvedValue({ web_search_enabled: false, account_quota_notify_enabled: false }),
       list: listAccounts,
       listWithEtag,
       getBatchTodayStats,
       duplicate: duplicateAccount,
-      getUpstreamBillingProbeSettings: async () => ({ enabled: true, interval_minutes: 30 }),
+      getUpstreamBillingProbeSettings: vi.fn().mockResolvedValue({ enabled: true, interval_minutes: 30 }),
       createSparkShadow,
       delete: vi.fn(),
       batchClearError: vi.fn(),
@@ -70,22 +71,15 @@ const mountView = () =>
   mount(AccountsView, {
     global: {
       stubs: {
-        OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+        AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: {
-          template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
+          template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
-        DataTable: {
-          props: ['data'], data: () => ({ expandedIds: new Set<number>() }),
-          template: `<div><div v-for="row in data" :key="row.id">
-            <button data-test="expand-row" @click="expandedIds.add(row.id)">Expand</button>
-            <slot v-if="expandedIds.has(row.id)" name="row-details" :row="row" :columns="[]" :render-cell="() => []" />
-          </div></div>`,
-        },
+        DataTable: true,
         Pagination: true,
         ConfirmDialog: true,
         AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
-        AccountTableFilters: { template: '<div><slot /></div>' },
+        AccountTableFilters: { template: '<div></div>' },
         AccountBulkActionsBar: true,
         AccountActionMenu: true,
         ImportDataModal: true,
@@ -106,19 +100,10 @@ const mountView = () =>
         AccountTodayStatsCell: true,
         AccountGroupsCell: true,
         AccountUsageCell: true,
-        OpenAIQuotaResetCell: true,
         Icon: true
       }
     }
   })
-
-async function mountExpanded() {
-  const wrapper = mountView()
-  await flushPromises()
-  expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
-  await wrapper.get('[data-test="expand-row"]').trigger('click')
-  return wrapper
-}
 
 describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   beforeEach(() => {
@@ -126,7 +111,7 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
     for (const fn of [listAccounts, listWithEtag, getBatchTodayStats, getAllProxies, getAllGroups, duplicateAccount, createSparkShadow, showSuccess, showError]) {
       fn.mockReset()
     }
-    listAccounts.mockResolvedValue({ items: [{ id: 42, name: 'parent-acc', platform: 'openai', type: 'oauth', status: 'active', credentials: {}, extra: {} }], total: 1, page: 1, page_size: 20, pages: 1 })
+    listAccounts.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     listWithEtag.mockResolvedValue({ notModified: true, etag: null, data: null })
     getBatchTodayStats.mockResolvedValue({ stats: {} })
     getAllProxies.mockResolvedValue([])
@@ -140,7 +125,8 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   })
 
   it('AccountActionMenu 的 duplicate 事件一键复制账号并刷新列表', async () => {
-    const wrapper = await mountExpanded()
+    const wrapper = mountView()
+    await flushPromises()
 
     wrapper.findComponent(AccountActionMenu).vm.$emit('duplicate', { id: 42, name: 'parent-acc' })
     await flushPromises()
@@ -155,7 +141,8 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   it('同一账号复制请求未完成时忽略重复点击', async () => {
     let resolveDuplicate!: (account: { id: number; name: string }) => void
     duplicateAccount.mockImplementationOnce(() => new Promise(resolve => { resolveDuplicate = resolve }))
-    const wrapper = await mountExpanded()
+    const wrapper = mountView()
+    await flushPromises()
 
     const menu = wrapper.findComponent(AccountActionMenu)
     menu.vm.$emit('duplicate', { id: 42, name: 'parent-acc' })
@@ -171,7 +158,8 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   it('复制失败时显示后端错误', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     duplicateAccount.mockRejectedValueOnce(new Error('duplicate failed'))
-    const wrapper = await mountExpanded()
+    const wrapper = mountView()
+    await flushPromises()
 
     wrapper.findComponent(AccountActionMenu).vm.$emit('duplicate', { id: 42, name: 'parent-acc' })
     await flushPromises()
@@ -182,7 +170,8 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
   })
 
   it('AccountActionMenu 的 create-spark-shadow 事件触发 createSparkShadow API + 成功提示', async () => {
-    const wrapper = await mountExpanded()
+    const wrapper = mountView()
+    await flushPromises()
 
     const menu = wrapper.findComponent(AccountActionMenu)
     expect(menu.exists()).toBe(true)
@@ -202,36 +191,9 @@ describe('admin AccountsView — 外审 F2:spark 影子创建接线', () => {
     wrapper.unmount()
   })
 
-  it('keeps the Spark target fixed and rejects two confirms while the request is pending', async () => {
-    let resolve!: (value: any) => void
-    createSparkShadow.mockImplementationOnce(() => new Promise(done => { resolve = done }))
-    const wrapper = await mountExpanded()
-    wrapper.findComponent(AccountActionMenu).vm.$emit('create-spark-shadow', {id:42,name:'parent-acc'})
-    await flushPromises()
-    const dialog = wrapper.findAllComponents(ConfirmDialog).find(d => d.props('show'))!
-    dialog.vm.$emit('confirm')
-    dialog.vm.$emit('confirm'); await flushPromises()
-    expect(createSparkShadow).toHaveBeenCalledTimes(1)
-    expect(createSparkShadow).toHaveBeenCalledWith(42,{name:'parent-acc (Spark)'})
-    resolve({id:999}); await flushPromises(); wrapper.unmount()
-  })
-
-  it('discards Spark completion after the owning page unmounts', async () => {
-    let resolve!: (value: any) => void
-    createSparkShadow.mockImplementationOnce(() => new Promise(done => { resolve = done }))
-    const wrapper = await mountExpanded()
-    wrapper.findComponent(AccountActionMenu).vm.$emit('create-spark-shadow', {id:42,name:'parent-acc'})
-    await flushPromises()
-    wrapper.findAllComponents(ConfirmDialog).find(d => d.props('show'))!.vm.$emit('confirm')
-    await flushPromises(); wrapper.unmount()
-    const calls=listAccounts.mock.calls.length
-    resolve({id:999}); await flushPromises()
-    expect(showSuccess).not.toHaveBeenCalled()
-    expect(listAccounts).toHaveBeenCalledTimes(calls)
-  })
-
   it('用户取消确认时不调用 API', async () => {
-    const wrapper = await mountExpanded()
+    const wrapper = mountView()
+    await flushPromises()
 
     wrapper.findComponent(AccountActionMenu).vm.$emit('create-spark-shadow', { id: 42, name: 'parent-acc' })
     await flushPromises()
@@ -252,11 +214,9 @@ const mountViewWithRow = () =>
   mount(AccountsView, {
     global: {
       stubs: {
-        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
-        OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+        AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: {
-          template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
+          template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
         // 使用能透传 row 数据的自定义 DataTable stub，以便渲染 cell 插槽
         DataTable: {
@@ -271,7 +231,7 @@ const mountViewWithRow = () =>
         Pagination: true,
         ConfirmDialog: true,
         AccountTableActions: { template: '<div><slot name="beforeCreate" /><slot name="after" /></div>' },
-        AccountTableFilters: { template: '<div><slot /></div>' },
+        AccountTableFilters: { template: '<div></div>' },
         AccountBulkActionsBar: true,
         AccountActionMenu: true,
         ImportDataModal: true,
@@ -348,19 +308,6 @@ describe('admin AccountsView — 账号行展示', () => {
     wrapper.unmount()
   })
 
-  it.each([
-    { value: { invalid: true }, expected: 'training_off' },
-    { value: '', expected: 'training_off' },
-    { value: 'privacy_set', expected: 'privacy_set' }
-  ])('passes only valid privacy strings to the platform badge: $value', async ({ value, expected }) => {
-    const row = { id: 105, name: 'shadow', platform: 'openai', type: 'oauth', extra: { privacy_mode: value }, parent_privacy_mode: 'training_off' }
-    listAccounts.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
-    const wrapper = mountViewWithRow()
-    await flushPromises()
-    expect(wrapper.getComponent(PlatformTypeBadge).props('privacyMode')).toBe(expected)
-    wrapper.unmount()
-  })
-
   it('仅将具有安全 base_url 的 API Key 账号名称链接到站点主页', async () => {
     listAccounts.mockResolvedValue({
       items: [
@@ -377,8 +324,6 @@ describe('admin AccountsView — 账号行展示', () => {
     const wrapper = mountViewWithRow()
     await flushPromises()
 
-    await wrapper.get('button[title="admin.accounts.moreActions"][aria-expanded]').trigger('click')
-    expect(document.querySelector('[data-testid="manage-upstream-channels"]')?.getAttribute('href')).toBe('/admin/upstream-channels')
     const links = wrapper.findAll('a[target="_blank"]')
     expect(links).toHaveLength(1)
     const [link] = links
@@ -388,7 +333,16 @@ describe('admin AccountsView — 账号行展示', () => {
       target: '_blank',
       rel: 'noopener noreferrer',
     })
-    expect(link.attributes('title')).toBe('https://relay.example.com')
+    expect(link.classes()).toEqual(expect.arrayContaining([
+      'border-dotted',
+      'text-gray-900',
+      'dark:text-white',
+    ]))
+    expect(link.classes()).not.toContain('text-primary-600')
+    const tooltip = wrapper.findComponent(HelpTooltip)
+    expect(tooltip.props('content')).toBe('https://relay.example.com')
+    expect(tooltip.props('widthClass')).toBe('w-max max-w-sm break-all')
+    expect(tooltip.classes()).toEqual(expect.arrayContaining(['inline-flex', 'items-center', 'align-middle', '-ml-1']))
     expect(wrapper.text()).toContain('oauth-account')
     expect(wrapper.text()).toContain('invalid-url')
 

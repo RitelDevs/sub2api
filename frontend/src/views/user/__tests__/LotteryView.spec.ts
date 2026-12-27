@@ -141,8 +141,7 @@ describe('LotteryView', () => {
     expect(localStorage.getItem('sub2api.lottery.7.1')).toBeNull()
     wrapper.unmount()
   })
-  it.each([true, false])('refreshes a subscription award independently of profile failure=%s', async failed => {
-    if (failed) refreshUser.mockRejectedValueOnce(new Error('offline'))
+  it('refreshes subscriptions after a subscription award', async () => {
     draw.mockResolvedValueOnce({
       id: 20,
       pool_id: 1,
@@ -157,8 +156,7 @@ describe('LotteryView', () => {
     await flushPromises()
     await drawButton(wrapper).trigger('click')
     await flushPromises()
-    expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true, { afterWrite: true })
-    if (failed) expect(wrapper.text()).toContain('lottery.refreshWarning')
+    expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true)
     expect(refreshLottery).toHaveBeenCalledWith(true)
     wrapper.unmount()
   })
@@ -280,6 +278,15 @@ describe('LotteryView', () => {
     await flushPromises()
     expect(draw).not.toHaveBeenCalled()
     save.mockRestore()
+    wrapper.unmount()
+  })
+  it('uses a single pool heading without a redundant selector and collapses rules', async () => {
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(wrapper.get('#current-pool-title').text()).toBe('Pool')
+    expect(wrapper.get('#lottery-pool-panel').attributes('aria-labelledby')).toBe('current-pool-title')
+    expect(wrapper.get('.lottery-rules').attributes('open')).toBeUndefined()
     wrapper.unmount()
   })
   it('totals only confirmed balance rewards and preserves complete text awards', async () => {

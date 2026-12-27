@@ -18,36 +18,63 @@
       </div>
 
       <!-- Rules Table -->
-      <div v-if="loading && !rules.length" class="flex items-center justify-center py-8">
-        <Icon role="status" :aria-label="t('common.loading')" name="refresh" size="lg" class="animate-spin text-gray-400" />
+      <div v-if="loading" class="flex items-center justify-center py-8">
+        <Icon name="refresh" size="lg" class="animate-spin text-gray-400" />
       </div>
 
       <div v-else-if="rules.length === 0" class="py-8 text-center">
         <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-dark-700">
           <Icon name="shield" size="lg" class="text-gray-400" />
         </div>
-        <AppHeading as="h4" variant="minor" class="mb-1 text-gray-900 dark:text-white">
+        <h4 class="mb-1 text-sm font-medium text-gray-900 dark:text-white">
           {{ t('admin.errorPassthrough.noRules') }}
-        </AppHeading>
+        </h4>
         <p class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('admin.errorPassthrough.createFirstRule') }}
         </p>
       </div>
 
-      <div v-else class="max-h-96 overflow-y-auto" :aria-busy="loading" data-testid="admin-error-passthrough-rules">
-        <DataTable :columns="tableColumns" :data="rules" row-key="id" column-order-key="admin-error-passthrough-rules">
-          <template #cell-priority="{ row: rule }">
+      <div v-else class="max-h-96 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-dark-700">
+          <thead class="sticky top-0 bg-gray-50 dark:bg-dark-700">
+            <tr>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.errorPassthrough.columns.priority') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.errorPassthrough.columns.name') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.errorPassthrough.columns.conditions') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.errorPassthrough.columns.platforms') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.errorPassthrough.columns.behavior') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.errorPassthrough.columns.status') }}
+              </th>
+              <th class="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                {{ t('admin.errorPassthrough.columns.actions') }}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-800">
+            <tr v-for="rule in rules" :key="rule.id" class="hover:bg-gray-50 dark:hover:bg-dark-700">
+              <td class="whitespace-nowrap px-3 py-2">
                 <span class="inline-flex h-5 w-5 items-center justify-center rounded bg-gray-100 text-xs font-medium text-gray-700 dark:bg-dark-600 dark:text-gray-300">
                   {{ rule.priority }}
                 </span>
-                        </template>
-          <template #cell-name="{ row: rule }">
+              </td>
+              <td class="px-3 py-2">
                 <div class="font-medium text-gray-900 dark:text-white text-sm">{{ rule.name }}</div>
                 <div v-if="rule.description" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400 max-w-xs truncate">
                   {{ rule.description }}
                 </div>
-                        </template>
-          <template #cell-conditions="{ row: rule }">
+              </td>
+              <td class="px-3 py-2">
                 <div class="flex flex-wrap gap-1 max-w-48">
                   <span
                     v-for="code in rule.error_codes.slice(0, 3)"
@@ -79,8 +106,8 @@
                 <div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                   {{ t('admin.errorPassthrough.matchMode.' + rule.match_mode) }}
                 </div>
-                        </template>
-          <template #cell-platforms="{ row: rule }">
+              </td>
+              <td class="px-3 py-2">
                 <div v-if="rule.platforms.length === 0" class="text-xs text-gray-500 dark:text-gray-400">
                   {{ t('admin.errorPassthrough.allPlatforms') }}
                 </div>
@@ -96,8 +123,8 @@
                     +{{ rule.platforms.length - 2 }}
                   </span>
                 </div>
-                        </template>
-          <template #cell-behavior="{ row: rule }">
+              </td>
+              <td class="px-3 py-2">
                 <div class="text-xs space-y-0.5">
                   <div class="flex items-center gap-1">
                     <Icon
@@ -132,29 +159,44 @@
                     </span>
                   </div>
                 </div>
-                        </template>
-          <template #cell-enabled="{ row: rule }">
-                <Toggle :model-value="!!rule.enabled" :aria-label="t('common.enabled')" @click="toggleEnabled(rule)" size="small" />
-                        </template>
-          <template #cell-actions="{ row: rule }">
+              </td>
+              <td class="px-3 py-2">
+                <button
+                  @click="toggleEnabled(rule)"
+                  :class="[
+                    'relative inline-flex h-4 w-7 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+                    rule.enabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
+                  ]"
+                >
+                  <span
+                    :class="[
+                      'pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                      rule.enabled ? 'translate-x-3' : 'translate-x-0'
+                    ]"
+                  />
+                </button>
+              </td>
+              <td class="px-3 py-2">
                 <div class="flex items-center gap-1">
                   <button
                     @click="handleEdit(rule)"
                     class="p-1 text-gray-500 hover:text-primary-600 dark:hover:text-primary-400"
-                    :title="t('common.edit')" :aria-label="t('common.edit')" type="button"
+                    :title="t('common.edit')"
                   >
                     <Icon name="edit" size="sm" />
                   </button>
                   <button
                     @click="handleDelete(rule)"
                     class="p-1 text-gray-500 hover:text-red-600 dark:hover:text-red-400"
-                    :title="t('common.delete')" :aria-label="t('common.delete')" type="button"
+                    :title="t('common.delete')"
                   >
                     <Icon name="trash" size="sm" />
                   </button>
                 </div>
-                        </template>
-        </DataTable>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 
@@ -177,8 +219,8 @@
         <!-- Basic Info -->
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.errorPassthrough.form.name') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-1'"
+            <label class="input-label">{{ t('admin.errorPassthrough.form.name') }}</label>
+            <input
               v-model="form.name"
               type="text"
               required
@@ -187,8 +229,8 @@
             />
           </div>
           <div>
-            <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.errorPassthrough.form.priority') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-2'"
+            <label class="input-label">{{ t('admin.errorPassthrough.form.priority') }}</label>
+            <input
               v-model.number="form.priority"
               type="number"
               min="0"
@@ -199,8 +241,8 @@
         </div>
 
         <div>
-          <label :id="'field-' + fieldLabelScope + '-caption-1'" class="input-label">{{ t('admin.errorPassthrough.form.description') }}</label>
-          <input :aria-labelledby="'field-' + fieldLabelScope + '-caption-1'"
+          <label class="input-label">{{ t('admin.errorPassthrough.form.description') }}</label>
+          <input
             v-model="form.description"
             type="text"
             class="input"
@@ -209,15 +251,15 @@
         </div>
 
         <!-- Match Conditions -->
-        <div class="rounded-lg p-3 bg-surface-2">
-          <AppHeading as="h4" variant="minor" class="mb-2 text-gray-900 dark:text-white">
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+          <h4 class="mb-2 text-sm font-medium text-gray-900 dark:text-white">
             {{ t('admin.errorPassthrough.form.matchConditions') }}
-          </AppHeading>
+          </h4>
 
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label :id="'field-' + fieldLabelScope + '-3'" class="input-label text-xs">{{ t('admin.errorPassthrough.form.errorCodes') }}</label>
-              <input :aria-labelledby="'field-' + fieldLabelScope + '-3'"
+              <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.errorCodes') }}</label>
+              <input
                 v-model="errorCodesInput"
                 type="text"
                 class="input text-sm"
@@ -226,8 +268,8 @@
               <p class="input-hint text-xs">{{ t('admin.errorPassthrough.form.errorCodesHint') }}</p>
             </div>
             <div>
-              <label :id="'field-' + fieldLabelScope + '-4'" class="input-label text-xs">{{ t('admin.errorPassthrough.form.keywords') }}</label>
-              <textarea :aria-labelledby="'field-' + fieldLabelScope + '-4'"
+              <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.keywords') }}</label>
+              <textarea
                 v-model="keywordsInput"
                 rows="2"
                 class="input font-mono text-xs"
@@ -271,6 +313,7 @@
                   type="checkbox"
                   :value="platform.value"
                   v-model="form.platforms"
+                  class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
                 />
                 <span class="text-xs text-gray-700 dark:text-gray-300">{{ platform.label }}</span>
               </label>
@@ -280,10 +323,10 @@
         </div>
 
         <!-- Response Behavior -->
-        <div class="rounded-lg p-3 bg-surface-2">
-          <AppHeading as="h4" variant="minor" class="mb-2 text-gray-900 dark:text-white">
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+          <h4 class="mb-2 text-sm font-medium text-gray-900 dark:text-white">
             {{ t('admin.errorPassthrough.form.responseBehavior') }}
-          </AppHeading>
+          </h4>
 
           <div class="grid grid-cols-2 gap-3">
             <div>
@@ -291,14 +334,15 @@
                 <input
                   type="checkbox"
                   v-model="form.passthrough_code"
+                  class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
                 />
                 <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
                   {{ t('admin.errorPassthrough.form.passthroughCode') }}
                 </span>
               </label>
               <div v-if="!form.passthrough_code" class="mt-2">
-                <label :id="'field-' + fieldLabelScope + '-5'" class="input-label text-xs">{{ t('admin.errorPassthrough.form.responseCode') }}</label>
-                <input :aria-labelledby="'field-' + fieldLabelScope + '-5'"
+                <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.responseCode') }}</label>
+                <input
                   v-model.number="form.response_code"
                   type="number"
                   min="100"
@@ -313,14 +357,15 @@
                 <input
                   type="checkbox"
                   v-model="form.passthrough_body"
+                  class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
                 />
                 <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
                   {{ t('admin.errorPassthrough.form.passthroughBody') }}
                 </span>
               </label>
               <div v-if="!form.passthrough_body" class="mt-2">
-                <label :id="'field-' + fieldLabelScope + '-6'" class="input-label text-xs">{{ t('admin.errorPassthrough.form.customMessage') }}</label>
-                <input :aria-labelledby="'field-' + fieldLabelScope + '-6'"
+                <label class="input-label text-xs">{{ t('admin.errorPassthrough.form.customMessage') }}</label>
+                <input
                   v-model="form.custom_message"
                   type="text"
                   class="input text-sm"
@@ -333,10 +378,11 @@
 
         <!-- Skip Monitoring -->
         <div class="flex items-center gap-1.5">
-          <label class="inline-flex items-center gap-2"><input
+          <input
             type="checkbox"
             v-model="form.skip_monitoring"
-          /><span class="text-2xs">{{ t('consoleFields.selectRow') }}</span></label>
+            class="h-3.5 w-3.5 rounded border-gray-300 text-yellow-600 focus:ring-yellow-500"
+          />
           <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
             {{ t('admin.errorPassthrough.form.skipMonitoring') }}
           </span>
@@ -345,10 +391,11 @@
 
         <!-- Enabled -->
         <div class="flex items-center gap-1.5">
-          <label class="inline-flex items-center gap-2"><input
+          <input
             type="checkbox"
             v-model="form.enabled"
-          /><span class="text-2xs">{{ t('consoleFields.selectRow') }}</span></label>
+            class="h-3.5 w-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+          />
           <span class="text-xs font-medium text-gray-700 dark:text-gray-300">
             {{ t('admin.errorPassthrough.form.enabled') }}
           </span>
@@ -371,7 +418,6 @@
     <!-- Delete Confirmation -->
     <ConfirmDialog
       :show="showDeleteDialog"
-      :busy="deleteAction.busy.value"
       :title="t('admin.errorPassthrough.deleteRule')"
       :message="t('admin.errorPassthrough.deleteConfirm', { name: deletingRule?.name })"
       :confirm-text="t('common.delete')"
@@ -384,13 +430,7 @@
 </template>
 
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import Toggle from '@/components/common/Toggle.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import { ref, reactive, computed, watch, onScopeDispose } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
@@ -398,7 +438,6 @@ import { adminAPI } from '@/api/admin'
 import type { ErrorPassthroughRule } from '@/api/admin/errorPassthrough'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import { useConfirmedAction } from '@/composables/useConfirmation'
 import Icon from '@/components/icons/Icon.vue'
 
 const props = defineProps<{
@@ -415,25 +454,12 @@ void emit // suppress unused warning - emit is used via $emit in template
 const { t } = useI18n()
 const appStore = useAppStore()
 
-const tableColumns = computed(() => [
-  { key: 'priority', label: t('admin.errorPassthrough.columns.priority'), primary: true },
-  { key: 'name', label: t('admin.errorPassthrough.columns.name'), primary: true },
-  { key: 'conditions', label: t('admin.errorPassthrough.columns.conditions'), primary: true },
-  { key: 'platforms', label: t('admin.errorPassthrough.columns.platforms'), primary: true },
-  { key: 'behavior', label: t('admin.errorPassthrough.columns.behavior'), primary: true },
-  { key: 'enabled', label: t('admin.errorPassthrough.columns.status'), primary: true },
-  { key: 'actions', label: t('admin.errorPassthrough.columns.actions'), primary: true },
-])
 const rules = ref<ErrorPassthroughRule[]>([])
 const loading = ref(false)
-let listRevision = 0
-onScopeDispose(() => { listRevision++ })
 const submitting = ref(false)
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
 const showDeleteDialog = ref(false)
-const deleteAction = useConfirmedAction(() => ({ active: props.show }))
-watch(() => props.show, () => { showDeleteDialog.value = false; deletingRule.value = null }, { flush: 'sync' })
 const editingRule = ref<ErrorPassthroughRule | null>(null)
 const deletingRule = ref<ErrorPassthroughRule | null>(null)
 
@@ -464,27 +490,20 @@ const platformOptions = CONCRETE_PLATFORM_OPTIONS
 
 // Load rules when dialog opens
 watch(() => props.show, (newVal) => {
-  listRevision++
-  loading.value = false
   if (newVal) {
     loadRules()
   }
 })
 
 const loadRules = async () => {
-  if (!props.show) return
-  const current = ++listRevision
   loading.value = true
   try {
-    const result = await adminAPI.errorPassthrough.list()
-    if (current !== listRevision || !props.show) return
-    rules.value = result
+    rules.value = await adminAPI.errorPassthrough.list()
   } catch (error) {
-    if (current !== listRevision || !props.show) return
     appStore.showError(t('admin.errorPassthrough.failedToLoad'))
     console.error('Error loading rules:', error)
   } finally {
-    if (current === listRevision) loading.value = false
+    loading.value = false
   }
 }
 
@@ -530,8 +549,7 @@ const handleEdit = (rule: ErrorPassthroughRule) => {
 }
 
 const handleDelete = (rule: ErrorPassthroughRule) => {
-  if (!props.show || deleteAction.busy.value || showDeleteDialog.value) return
-  deletingRule.value = { ...rule }
+  deletingRule.value = rule
   showDeleteDialog.value = true
 }
 
@@ -613,22 +631,17 @@ const toggleEnabled = async (rule: ErrorPassthroughRule) => {
 }
 
 const confirmDelete = async () => {
-  const target = deletingRule.value
-  if (!props.show || !showDeleteDialog.value || !target) return
-  await deleteAction.run(async (isCurrent) => {
-    try {
-      await adminAPI.errorPassthrough.delete(target.id)
-      if (!isCurrent()) return
-      appStore.showSuccess(t('admin.errorPassthrough.ruleDeleted'))
-      showDeleteDialog.value = false
-      deletingRule.value = null
-      loadRules()
-    } catch (error: any) {
-      if (!isCurrent()) return
-      appStore.showError(error.response?.data?.detail || t('admin.errorPassthrough.failedToDelete'))
-      console.error('Error deleting rule:', error)
-    }
-  })
-}
+  if (!deletingRule.value) return
 
+  try {
+    await adminAPI.errorPassthrough.delete(deletingRule.value.id)
+    appStore.showSuccess(t('admin.errorPassthrough.ruleDeleted'))
+    showDeleteDialog.value = false
+    deletingRule.value = null
+    loadRules()
+  } catch (error: any) {
+    appStore.showError(error.response?.data?.detail || t('admin.errorPassthrough.failedToDelete'))
+    console.error('Error deleting rule:', error)
+  }
+}
 </script>

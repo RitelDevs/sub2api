@@ -2,18 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 
 import AccountsView from '../AccountsView.vue'
+import CreateAccountModal from '@/components/account/CreateAccountModal.vue'
+import EditAccountModal from '@/components/account/EditAccountModal.vue'
 
-function editorStub(name: string) {
-  return {
-    name, props: ['show', 'account', 'proxies', 'groups', 'proxiesLoading', 'proxiesLoadError'],
-    emits: ['retry-proxies', 'close', 'created', 'updated'], template: '<div />'
-  }
-}
-const CreateAccountModal = editorStub('CreateAccountModal')
-const EditAccountModal = editorStub('EditAccountModal')
-
-const { getAllProxies, getAllGroups, listAccounts, getById } = vi.hoisted(() => ({
-  getById: vi.fn(),
+const { getAllProxies, getAllGroups, listAccounts } = vi.hoisted(() => ({
   getAllProxies: vi.fn(),
   getAllGroups: vi.fn(),
   listAccounts: vi.fn()
@@ -23,10 +15,9 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
       list: listAccounts,
-      getById,
-      getManagementCapabilities: async () => ({ concurrency_upgrade_enabled: false }),
-      getUpstreamBillingProbeSettings: async () => ({ enabled: false }),
-      getBatchTodayStats: async () => ({ stats: {} })
+      getManagementCapabilities: vi.fn().mockResolvedValue({ concurrency_upgrade_enabled: false }),
+      getUpstreamBillingProbeSettings: vi.fn().mockResolvedValue({ enabled: false }),
+      getBatchTodayStats: vi.fn().mockResolvedValue({ stats: {} })
     },
     proxies: { getAllWithCount: getAllProxies },
     groups: { getAll: getAllGroups }
@@ -66,10 +57,7 @@ function mountView() {
   const wrapper = shallowMount(AccountsView, {
     global: {
       stubs: {
-        AccountEditorHost: false, CreateAccountModal, EditAccountModal,
-        AccountManagementToolbar: { template: '<button data-test="create" @click="$emit(\'create\')" />' },
-        DataTable: { inheritAttrs: false, template: '<slot name="cell-actions" :row="{ id: 42, name: \'Fixture\' }" />' },
-        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+        AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /></div>' }
       }
     }
@@ -78,27 +66,15 @@ function mountView() {
   return wrapper
 }
 
-const editors = [
-  { kind: 'create', selector: '[data-test="create"]', component: CreateAccountModal },
-  { kind: 'edit', selector: 'button[aria-label="common.edit"]', component: EditAccountModal }
-]
+function modals(wrapper: VueWrapper) {
+  return [wrapper.getComponent(CreateAccountModal), wrapper.getComponent(EditAccountModal)]
+}
 
-// Exercise the page and the lazy host together with the public form props and events.
-describe.each(editors)('admin AccountsView $kind proxy catalog', ({ selector, component }) => {
-  async function openEditor() {
-    const wrapper = mountView()
-    await flushPromises()
-    for (const editor of editors) expect(wrapper.findComponent(editor.component).exists()).toBe(false)
-    await wrapper.get(selector).trigger('click')
-    await flushPromises()
-    const modal = () => wrapper.getComponent(component)
-    expect(modal().props('show')).toBe(true)
-    return modal
-  }
-
+// This suite verifies the real parent-to-modal props/events boundary. Selection
+// persistence inside the real modals is covered by their integration suites.
+describe('admin AccountsView proxy catalog', () => {
   beforeEach(() => {
     localStorage.clear()
-    getById.mockReset().mockResolvedValue({ id: 42, name: 'Fixture' })
     getAllProxies.mockReset().mockResolvedValue(proxyCatalog)
     getAllGroups.mockReset().mockResolvedValue(groups)
     listAccounts.mockReset().mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
@@ -110,82 +86,82 @@ describe.each(editors)('admin AccountsView $kind proxy catalog', ({ selector, co
     vi.restoreAllMocks()
   })
 
-  it('keeps the active draft mounted while the proxy catalog resolves', async () => {
+  it('passes pending state to both modals and keeps them mounted when the catalog resolves', async () => {
     const pending = deferred<typeof proxyCatalog>()
-    getAllProxies.mockResolvedValueOnce([]).mockReturnValueOnce(pending.promise)
-    const modal = await openEditor()
-    const initial = modal()
-    expect(initial.props()).toMatchObject({ proxies: [], proxiesLoading: true, proxiesLoadError: false, groups })
+    getAllProxies.mockReturnValueOnce(pending.promise)
+    const wrapper = mountView()
+    await flushPromises()
+    const initialModals = modals(wrapper)
+    for (const modal of initialModals) {
+      expect(modal.props()).toMatchObject({ proxies: [], proxiesLoading: true, proxiesLoadError: false })
+    }
 
     pending.resolve(proxyCatalog)
     await flushPromises()
-    expect(modal().vm).toBe(initial.vm)
-    expect(modal().props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: false, proxiesLoadError: false, groups })
+
+    modals(wrapper).forEach((modal, index) => {
+      expect(modal.vm).toBe(initialModals[index]!.vm)
+      expect(modal.props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: false, proxiesLoadError: false, groups })
+    })
   })
 
   it('reports catalog failure without losing the independently loaded group catalog', async () => {
-    getAllProxies.mockRejectedValue(new Error('proxy catalog unavailable'))
-    const modal = await openEditor()
+    getAllProxies.mockRejectedValueOnce(new Error('proxy catalog unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+
     expect(getAllGroups).toHaveBeenCalledTimes(1)
-    expect(modal().props()).toMatchObject({ proxies: [], proxiesLoading: false, proxiesLoadError: true, groups })
+    for (const modal of modals(wrapper)) {
+      expect(modal.props()).toMatchObject({ proxies: [], proxiesLoading: false, proxiesLoadError: true, groups })
+    }
   })
 
-  it('coalesces repeated retries and clears the error after recovery', async () => {
+  it('coalesces retries from both modals and clears the error after recovery', async () => {
     const retry = deferred<typeof proxyCatalog>()
-    getAllProxies.mockRejectedValue(new Error('proxy catalog unavailable'))
-    const modal = await openEditor()
-    const initial = modal()
-    expect(initial.props('proxiesLoadError')).toBe(true)
-    getAllProxies.mockReturnValueOnce(retry.promise)
-    initial.vm.$emit('retry-proxies')
-    initial.vm.$emit('retry-proxies')
-    initial.vm.$emit('retry-proxies')
+    getAllProxies.mockRejectedValueOnce(new Error('proxy catalog unavailable')).mockReturnValueOnce(retry.promise)
+    const wrapper = mountView()
     await flushPromises()
-    expect(getAllProxies).toHaveBeenCalledTimes(3)
+    const initialModals = modals(wrapper)
+
+    initialModals[0]!.vm.$emit('retry-proxies')
+    initialModals[1]!.vm.$emit('retry-proxies')
+    initialModals[0]!.vm.$emit('retry-proxies')
+    await flushPromises()
+
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
     expect(getAllGroups).toHaveBeenCalledTimes(1)
-    expect(modal().props()).toMatchObject({ proxies: [], proxiesLoading: true, proxiesLoadError: false, groups })
+    for (const modal of modals(wrapper)) {
+      expect(modal.props()).toMatchObject({ proxies: [], proxiesLoading: true, proxiesLoadError: false, groups })
+    }
 
     retry.resolve(proxyCatalog)
     await flushPromises()
-    expect(modal().vm).toBe(initial.vm)
-    expect(modal().props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: false, proxiesLoadError: false, groups })
+
+    modals(wrapper).forEach((modal, index) => {
+      expect(modal.vm).toBe(initialModals[index]!.vm)
+      expect(modal.props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: false, proxiesLoadError: false, groups })
+    })
   })
 
-  it('does not let a retry in the previous editor block a new one', async () => {
-    const slow = deferred<typeof proxyCatalog>()
-    getAllProxies.mockRejectedValue(new Error('offline'))
+  it('retains the previous catalog and modal instances during a failed refresh', async () => {
+    const refresh = deferred<typeof proxyCatalog>()
     const wrapper = mountView()
     await flushPromises()
-    const other = editors.find(editor => editor.component !== component)!
-    await wrapper.get(other.selector).trigger('click')
-    await flushPromises()
-    getAllProxies.mockReturnValueOnce(slow.promise)
-    wrapper.getComponent(other.component).vm.$emit('retry-proxies')
-    await wrapper.get(selector).trigger('click')
-    await flushPromises()
-    const active = wrapper.getComponent(component)
-    expect(active.props('proxiesLoadError')).toBe(true)
-    getAllProxies.mockResolvedValueOnce(proxyCatalog)
-    active.vm.$emit('retry-proxies')
-    await flushPromises()
-    expect(active.props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: false, proxiesLoadError: false })
-    slow.resolve([])
-    await flushPromises()
-    expect(active.props('proxies')).toEqual(proxyCatalog)
-  })
-
-  it('retains the previous catalog and draft during a failed refresh', async () => {
-    const refresh = deferred<typeof proxyCatalog>()
-    const modal = await openEditor()
-    const initial = modal()
+    const initialModals = modals(wrapper)
     getAllProxies.mockReturnValueOnce(refresh.promise)
-    initial.vm.$emit('retry-proxies')
+
+    initialModals[1]!.vm.$emit('retry-proxies')
     await flushPromises()
-    expect(modal().props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: true, proxiesLoadError: false, groups })
+    for (const modal of modals(wrapper)) {
+      expect(modal.props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: true, proxiesLoadError: false, groups })
+    }
 
     refresh.reject(new Error('refresh unavailable'))
     await flushPromises()
-    expect(modal().vm).toBe(initial.vm)
-    expect(modal().props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: false, proxiesLoadError: true, groups })
+
+    modals(wrapper).forEach((modal, index) => {
+      expect(modal.vm).toBe(initialModals[index]!.vm)
+      expect(modal.props()).toMatchObject({ proxies: proxyCatalog, proxiesLoading: false, proxiesLoadError: true, groups })
+    })
   })
 })

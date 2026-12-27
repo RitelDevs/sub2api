@@ -1,43 +1,46 @@
 <template>
-  <section aria-labelledby="prompt-runtime-title" class="open-section card-tone-blue">
+  <section aria-labelledby="prompt-runtime-title" class="border-b border-gray-200 py-6 dark:border-dark-700/60">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <AppHeading as="h2" variant="section" id="prompt-runtime-title" class="text-ink">
+        <h2 id="prompt-runtime-title" class="text-base font-semibold text-gray-950 dark:text-white">
           {{ t('admin.promptAudit.runtime.title') }}
-        </AppHeading>
+        </h2>
+        <p class="mt-1 text-sm text-gray-500 dark:text-dark-300">
+          {{ t('admin.promptAudit.runtime.description') }}
+        </p>
       </div>
-      <button type="button" class="btn btn-secondary btn-md" :disabled="loading" @click="$emit('refresh')">
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="$emit('refresh')">
         {{ t('admin.promptAudit.actions.refresh') }}
       </button>
     </div>
 
-    <div v-if="error" role="alert" class="mt-5 rounded-[18px] bg-[var(--ritel-rose-container)] px-4 py-3 text-sm text-[var(--ritel-rose-deep)]">
+    <div v-if="error" role="alert" class="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">
       {{ error }}
     </div>
-    <LoadingRegion v-else-if="loading && !runtime" class="mt-6 grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-3 xl:grid-cols-[1.2fr_1fr_.7fr_.8fr_1fr_1.5fr]">
-      <div v-for="index in 6" :key="index" class="h-16 animate-pulse rounded-[22px] bg-surface-2" />
-    </LoadingRegion>
+    <div v-else-if="loading && !runtime" class="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-busy="true">
+      <div v-for="index in 6" :key="index" class="h-16 animate-pulse rounded-xl bg-gray-100 dark:bg-dark-800" />
+    </div>
     <template v-else-if="runtime">
-      <dl class="mt-6 grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-3 xl:grid-cols-[1.2fr_1fr_.7fr_.8fr_1fr_1.5fr]">
-        <div v-for="item in statusItems" :key="item.label" class="min-w-0 py-3">
-          <dt class="text-xs text-ink-muted">{{ item.label }}</dt>
-          <dd class="mt-1.5 flex items-center gap-2 text-sm font-semibold text-ink">
+      <dl class="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <div v-for="item in statusItems" :key="item.label" class="rounded-xl border border-gray-100 bg-gray-50/80 px-3 py-3 dark:border-dark-700/60 dark:bg-dark-900/40">
+          <dt class="text-xs text-gray-500 dark:text-dark-400">{{ item.label }}</dt>
+          <dd class="mt-1.5 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
             <span v-if="item.dot" class="h-2 w-2 shrink-0 rounded-full" :class="item.dot" />
-            <span class="min-w-0 [overflow-wrap:anywhere]">{{ item.value }}</span>
+            <span class="min-w-0 truncate">{{ item.value }}</span>
           </dd>
         </div>
       </dl>
 
-      <div class="mt-4 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(220px,1fr)]">
-        <div class="min-w-0">
-          <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('admin.promptAudit.runtime.guardMetrics') }}</AppHeading>
+      <div class="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(220px,0.6fr)]">
+        <div class="rounded-xl border border-gray-100 px-4 py-3 dark:border-dark-700/60 dark:bg-dark-900/20">
+          <h3 class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.promptAudit.runtime.guardMetrics') }}</h3>
           <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div v-for="metric in guardMetricItems" :key="metric.label" class="min-w-0 py-2">
-              <p class="text-xs text-ink-muted">{{ metric.label }}</p>
-              <p class="ritel-number-display mt-1 text-xl font-semibold tabular-nums text-ink">{{ metric.value }}</p>
+            <div v-for="metric in guardMetricItems" :key="metric.label" class="rounded-lg bg-gray-50 px-2.5 py-2 dark:bg-dark-900/60">
+              <p class="text-[11px] text-gray-500 dark:text-dark-400">{{ metric.label }}</p>
+              <p class="mt-0.5 text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{{ metric.value }}</p>
             </div>
           </div>
-          <p class="mt-3 text-xs leading-5 text-ink-muted">
+          <p class="mt-3 text-xs leading-5 text-gray-500 dark:text-dark-400">
             {{ t('admin.promptAudit.runtime.queueBreakdown', {
               queued: runtime.queue.queued,
               processing: runtime.queue.processing,
@@ -45,20 +48,20 @@
               done: runtime.queue.done,
               failed: runtime.queue.failed,
             }) }}
-            <span class="mx-1.5 text-ink-muted">·</span>
+            <span class="mx-1.5 text-gray-300 dark:text-dark-600">·</span>
             {{ t('admin.promptAudit.runtime.deliveryTotals', { enqueued: runtime.enqueued_total, dropped: runtime.dropped_total, processed: runtime.processed_total, failed: runtime.failed_total }) }}
           </p>
         </div>
-        <div class="min-w-0">
-          <AppHeading as="h3" variant="subsection" class="text-ink">{{ t('admin.promptAudit.runtime.latest') }}</AppHeading>
-          <p class="mt-2 text-sm text-ink-muted">
+        <div class="rounded-xl border border-gray-100 px-4 py-3 dark:border-dark-700/60 dark:bg-dark-900/20">
+          <h3 class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.promptAudit.runtime.latest') }}</h3>
+          <p class="mt-2 text-sm text-gray-600 dark:text-dark-300">
             {{ runtime.last_processed_at ? formatDate(runtime.last_processed_at) : t('admin.promptAudit.common.never') }}
           </p>
-          <p v-if="runtime.last_error_code" class="mt-1 break-words text-sm text-[var(--ritel-rose-deep)]">
+          <p v-if="runtime.last_error_code" class="mt-1 break-words text-sm text-red-600 dark:text-red-300">
             {{ runtime.last_error_code }}<span v-if="runtime.last_error_message"> · {{ runtime.last_error_message }}</span>
           </p>
           <div v-if="Object.keys(runtime.endpoints).length" class="mt-3 flex flex-wrap gap-2">
-            <span v-for="(probe, id) in runtime.endpoints" :key="id" class="rounded-md px-2 py-1 text-xs" :class="probe.ok ? 'bg-[var(--ritel-leaf-container)] text-[var(--ritel-leaf-deep)]' : 'bg-[var(--ritel-rose-container)] text-[var(--ritel-rose-deep)]'">
+            <span v-for="(probe, id) in runtime.endpoints" :key="id" class="rounded-md px-2 py-1 text-xs" :class="probe.ok ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'">
               {{ id }} · {{ probe.status }} · {{ probe.latency_ms }} ms
             </span>
           </div>
@@ -69,17 +72,13 @@
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
-
-import LoadingRegion from '@/components/common/LoadingRegion.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PromptAuditRuntime } from '../types'
 
 const props = defineProps<{ runtime: PromptAuditRuntime | null; loading: boolean; error: string }>()
 defineEmits<{ (event: 'refresh'): void }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const statusItems = computed(() => {
   const runtime = props.runtime
@@ -109,11 +108,13 @@ const guardMetricItems = computed(() => {
   ]
 })
 
-function formatDate(value: string): string { return displayTimestamp(value) }
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(value))
+}
 
 function statusDot(status: string): string {
   if (status === 'running') return 'bg-emerald-500'
-  if (status === 'disabled') return 'bg-surface-4'
+  if (status === 'disabled') return 'bg-gray-400'
   if (status === 'degraded') return 'bg-amber-500'
   return 'bg-red-500'
 }

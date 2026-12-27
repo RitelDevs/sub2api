@@ -12,6 +12,7 @@
         :key="tier.window"
         data-test="cn-provider-quota-tier"
         :label="windowLabel(tier.window)"
+        :color="tier.window === 'weekly' ? 'emerald' : 'indigo'"
         :utilization="tier.used_percent"
         :resets-at="tier.reset_at"
       />
@@ -25,7 +26,7 @@
       <button
         type="button"
         data-test="cn-provider-quota-probe"
-        class="theme-action-button inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-medium leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium leading-4 text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
         :disabled="loading"
         :title="t('admin.accounts.cnProviders.probeTooltip')"
         @click="handleProbe()"
@@ -50,7 +51,7 @@
 
     <div
       v-if="error"
-      class="truncate text-xs leading-4 text-[var(--ritel-danger)]"
+      class="truncate text-[10px] leading-4 text-red-600 dark:text-red-400"
       :title="error"
     >
       {{ truncatedError }}

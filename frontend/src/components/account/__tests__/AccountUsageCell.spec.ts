@@ -1,8 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { formatTimestamp } from '@/utils/consoleDisplay'
+import { createPinia } from 'pinia'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import AccountUsageCell from '../AccountUsageCell.vue'
-import accountMessages from '@/i18n/locales/en/admin/accounts'
 import usageChain from './fixtures/issue1100-usage-chain.json'
 import type { Account, AccountUsageInfo } from '@/types'
 
@@ -23,7 +24,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key === 'admin.accounts.usageWindow.standardWindowShort' ? accountMessages.accounts.usageWindow.standardWindowShort : key
+      t: (key: string) => key
     })
   }
 })
@@ -97,15 +98,6 @@ function makeOpenCodeGoUsage(accountId: number, overrides: Partial<NonNullable<A
   }
 }
 
-// Renders the given UsageProgressBar props as text, separated by "|".
-const usageBar = (...shown: string[]) => ({
-  props: ['label', 'utilization', 'resetsAt', 'windowStats', 'color', 'title', 'estimatedTotalCost', 'remainingCapacity'],
-  template: `<div class="usage-bar">${shown.map(expression => `{{ ${expression} }}`).join('|')}</div>`
-})
-const barGlobal = (...shown: string[]) => ({ stubs: { UsageProgressBar: usageBar(...shown), AccountQuotaInfo: true } })
-const quotaInfoStub = { stubs: { AccountQuotaInfo: true } }
-const barStubbed = { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
-
 // CN 平台 Ollama Cloud / OpenCode Go 用例共用的子组件 stub：按 data-test 断言渲染与否
 const cnUsageCellStubs = {
   OllamaCloudUsageCell: {
@@ -125,23 +117,6 @@ const cnUsageCellStubs = {
 }
 
 describe('AccountUsageCell', () => {
-  beforeEach(() => {
-    getUsage.mockReset()
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation(() => ({
-        matches: true,
-        media: '(min-width: 768px)',
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      }))
-    })
-  })
-
   it('shows small nonzero Antigravity quota usage', async () => {
     getUsage.mockResolvedValue({
       antigravity_quota: {
@@ -150,7 +125,7 @@ describe('AccountUsageCell', () => {
     })
     const wrapper = mount(AccountUsageCell, {
       props: { account: makeAccount({ id: 6401 }) },
-      global: quotaInfoStub
+      global: { stubs: { AccountQuotaInfo: true } }
     })
     await flushPromises()
     expect(wrapper.text()).toContain('0.02%')
@@ -165,7 +140,7 @@ describe('AccountUsageCell', () => {
     getUsage.mockResolvedValue({ error_code: errorCode, error: 'quota unavailable', needs_reauth: needsReauth })
     const wrapper = mount(AccountUsageCell, {
       props: { account: makeAccount({ id: 6403 }) },
-      global: quotaInfoStub
+      global: { stubs: { AccountQuotaInfo: true } }
     })
     await flushPromises()
 
@@ -186,10 +161,10 @@ describe('AccountUsageCell', () => {
     expect(wrapper.find('.animate-pulse').exists()).toBe(true)
     await wrapper.setProps({
       todayStatsLoading: false,
-      todayStats: { requests: 1200, tokens: 75_100_000, cost: 67.83, standard_cost: 67.83, api_equivalent_cost: 71.35, user_cost: 15.63 }
+      todayStats: { requests: 1200, tokens: 75_100_000, cost: 67.83, standard_cost: 67.83, user_cost: 15.63 }
     })
     expect(wrapper.findAll('span').map(badge => badge.text())).toEqual([
-      '1.2K req', '75.1M', 'A $71.35', 'U $15.63'
+      '1.2K req', '75.1M', 'A $67.83', 'U $15.63'
     ])
     expect(wrapper.find('[data-test="cn-balance-cell"]').exists()).toBe(false)
     wrapper.unmount()
@@ -230,18 +205,13 @@ describe('AccountUsageCell', () => {
     wrapper.unmount()
   })
 
-  it.each([
-    { batch: false, baseUrl: 'https://generativelanguage.googleapis.com', requests: 1 },
-    { batch: true, baseUrl: 'https://generativelanguage.googleapis.com', requests: 1 },
-    { batch: false, baseUrl: 'https://relay2.example', requests: 0 },
-    { batch: true, baseUrl: 'https://relay2.example', requests: 0 }
-  ])('sends $requests usage requests when a relay Gemini base_url becomes $baseUrl (batch $batch)', async ({ batch, baseUrl, requests }) => {
+  it.each([false, true])('sends one usage request when a relay Gemini base_url becomes the official one (batch %s)', async (batch) => {
     const requestBatchedUsage = vi.fn()
-    const relayAccount = (url: string) => makeAccount({
+    const relayAccount = (baseUrl: string) => makeAccount({
       id: 98220,
       platform: 'gemini',
       type: 'apikey',
-      credentials: { base_url: url, tier_id: 'aistudio_free' }
+      credentials: { base_url: baseUrl, tier_id: 'aistudio_free' }
     })
     const wrapper = mount(AccountUsageCell, {
       props: { account: relayAccount('https://relay.example'), ...(batch ? { requestBatchedUsage } : {}) }
@@ -249,10 +219,30 @@ describe('AccountUsageCell', () => {
     const calls = () => (batch ? requestBatchedUsage.mock.calls.length : getUsage.mock.calls.length)
     await flushPromises()
     const before = calls()
-    await wrapper.setProps({ account: relayAccount(baseUrl) })
+    await wrapper.setProps({ account: relayAccount('https://generativelanguage.googleapis.com') })
     await flushPromises()
-    expect(calls() - before).toBe(requests)
-    if (!batch && requests) expect(getUsage).toHaveBeenLastCalledWith(98220)
+    expect(calls() - before).toBe(1)
+    if (!batch) expect(getUsage).toHaveBeenLastCalledWith(98220)
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('sends no usage request when one relay Gemini base_url becomes another (batch %s)', async (batch) => {
+    const requestBatchedUsage = vi.fn()
+    const relayAccount = (baseUrl: string) => makeAccount({
+      id: 98230,
+      platform: 'gemini',
+      type: 'apikey',
+      credentials: { base_url: baseUrl, tier_id: 'aistudio_free' }
+    })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: relayAccount('https://relay.example'), ...(batch ? { requestBatchedUsage } : {}) }
+    })
+    const calls = () => (batch ? requestBatchedUsage.mock.calls.length : getUsage.mock.calls.length)
+    await flushPromises()
+    const before = calls()
+    await wrapper.setProps({ account: relayAccount('https://relay2.example') })
+    await flushPromises()
+    expect(calls()).toBe(before)
     wrapper.unmount()
   })
 
@@ -297,18 +287,18 @@ describe('AccountUsageCell', () => {
     }
   })
 
-  it('shows Antigravity local usage and separate API-equivalent and user costs when the upstream query fails', async () => {
+  it('shows Antigravity local usage and separate account/user costs when the upstream query fails', async () => {
     getUsage.mockRejectedValue(new Error('upstream quota unavailable'))
     const wrapper = mount(AccountUsageCell, {
       props: {
         account: makeAccount({ id: 6401 }),
-        todayStats: { requests: 56, tokens: 5715898, cost: 2.6253228, api_equivalent_cost: 1.5, user_cost: 0.003426 }
+        todayStats: { requests: 56, tokens: 5715898, cost: 2.6253228, user_cost: 0.003426 }
       },
-      global: quotaInfoStub
+      global: { stubs: { AccountQuotaInfo: true } }
     })
     await flushPromises()
     expect(wrapper.text()).toContain('56 req')
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A $1.50')
+    expect(wrapper.find('[title="usage.accountBilled"]').text()).toBe('A $2.63')
     expect(wrapper.find('[title="usage.userBilled"]').text()).toBe('· U $0.00')
     wrapper.unmount()
   })
@@ -318,101 +308,47 @@ describe('AccountUsageCell', () => {
     const wrapper = mount(AccountUsageCell, {
       props: {
         account: makeAccount({ id: 6402 }),
-        todayStats: { requests: 0, tokens: 0, cost: 0, api_equivalent_cost: 0 }
+        todayStats: { requests: 0, tokens: 0, cost: 0 }
       },
-      global: quotaInfoStub
+      global: { stubs: { AccountQuotaInfo: true } }
     })
     await flushPromises()
     expect(wrapper.text()).toContain('0 req')
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A $0.00')
+    expect(wrapper.find('[title="usage.accountBilled"]').text()).toBe('A $0.00')
     expect(wrapper.find('[title="usage.userBilled"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it.each([[1440, '1d'], [10080, '7d'], [43200, '30d']] as const)(
-    'renders only the observed OpenAI long window of %i minutes when 5h is a placeholder', async (minutes, label) => {
-      const windowStats = { requests: 204, tokens: 518000, standard_cost: 1132.15, cost: 4.98, reference_cost: 898.398006 }
-      getUsage.mockResolvedValue({
-        long_window_only: true, updated_at: '2026-12-23T14:18:22Z',
-        five_hour: { utilization: 0, resets_at: null, remaining_seconds: 0 },
-        seven_day: { utilization: 40, window_minutes: minutes, resets_at: '2099-10-25T12:00:00Z',
-          window_starts_at: new Date(Date.now() - 3600000).toISOString(),
-          window_stats_until: new Date(Date.now() - 5000).toISOString(), window_stats: windowStats }
-      })
-      const wrapper = mount(AccountUsageCell, {
-        props: { account: makeAccount({ id: 9802 + minutes, platform: 'openai' }), compact: true },
-        global: { stubs: { AccountQuotaInfo: true } }
-      })
-      await flushPromises()
-      // The countdown text may itself contain '5h', so compare the row labels.
-      expect(wrapper.findAllComponents({ name: 'UsageProgressBar' }).map(bar => bar.props('label'))).toEqual([label])
-      expect(wrapper.text()).toContain(label)
-      expect(wrapper.text()).toContain('40%')
-      expect(wrapper.get('[data-test="reference-window-cost"]').text()).toContain('$898.40')
-      expect(wrapper.text()).toContain('admin.accounts.usageWindow.quotaObservedAt')
-      expect(wrapper.get('time').attributes('datetime')).toBe('2026-12-23T14:18:22Z')
-      expect(wrapper.get('time').text()).toBe(formatTimestamp('2026-12-23T14:18:22Z'))
-      expect(wrapper.findAll('button')).toHaveLength(3)
-      wrapper.unmount()
-    }
-  )
-
-  it('keeps legacy standard billing and the first three actions in compact OpenAI rows', async () => {
-    const windowStats = { requests: 204, tokens: 518000, standard_cost: 3.21, cost: 4.98, user_cost: 4.98, api_equivalent_cost: 8.3 }
-    const until = new Date(Date.now() - 5000).toISOString()
-    const start = new Date(Date.now() - 3600000).toISOString()
+  it('shows small nonzero Antigravity quota usage', async () => {
     getUsage.mockResolvedValue({
-      five_hour: { utilization: 70, resets_at: '2099-10-20T12:00:00Z', window_starts_at: start, window_stats_until: until, window_stats: windowStats },
-      seven_day: { utilization: 41, resets_at: '2099-10-25T12:00:00Z', window_starts_at: start, window_stats_until: until, window_stats: { ...windowStats, standard_cost: 45.67 } }
+      antigravity_quota: {
+        'claude-sonnet-4-5': { utilization: 0.021136, reset_time: '2026-10-21T01:00:00Z' }
+      }
     })
     const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ id: 9801, platform: 'openai', type: 'oauth' }), compact: true },
-      global: quotaInfoStub
+      props: { account: makeAccount({ id: 6401 }) },
+      global: { stubs: { AccountQuotaInfo: true } }
     })
     await flushPromises()
-    expect(wrapper.text()).toContain('5h')
-    expect(wrapper.text()).toContain('70%')
-    expect(wrapper.text()).toContain('7d')
-    expect(wrapper.text()).toContain('41%')
-    expect(wrapper.findAll('[data-test="standard-window-cost"]').map(node => node.text())).toEqual(['Std $3.21', 'Std $45.67'])
-    expect(wrapper.text()).toContain('admin.accounts.usageWindow.quotaObservationUnknown')
-    expect(wrapper.find('time').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('204 req')
-    expect(wrapper.text()).not.toContain('518.0K')
-    expect(wrapper.find('[data-test="api-equivalent-cost"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('U $')
-    expect(wrapper.findAll('button').map(button => button.text())).toEqual([
-      'admin.accounts.usageWindow.activeQuery',
-      'admin.accounts.openaiQuotaReset.count',
-      'admin.accounts.openaiQuotaReset.reset'
-    ])
-    expect(getUsage).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('0.02%')
     wrapper.unmount()
   })
 
-  it.each([
-    { platform: 'openai', type: 'apikey' },
-    { platform: 'gemini', type: 'service_account' }
-  ] as const)('shows API equivalent for $platform $type while preserving user cost', async ({ platform, type }) => {
-    getUsage.mockResolvedValue({})
-    const stats = { requests: 1700, tokens: 558800000, cost: 836, user_cost: 1394.83 }
-    const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ platform, type }), todayStats: { ...stats, api_equivalent_cost: 1421.375 } },
-      global: barStubbed
+  beforeEach(() => {
+    getUsage.mockReset()
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation(() => ({
+        matches: true,
+        media: '(min-width: 768px)',
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
     })
-    await flushPromises()
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A $1421.38')
-    expect(wrapper.text().replace(/,/g, '')).toContain('U $1394.83')
-    expect(wrapper.text()).not.toContain('A $836.00')
-
-    await wrapper.setProps({ todayStats: { ...stats, api_equivalent_cost: 1421.375, api_equivalent_unpriced_requests: 2 } })
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A ≥$1421.38')
-    expect(wrapper.text().replace(/,/g, '')).toContain('U $1394.83')
-
-    await wrapper.setProps({ todayStats: stats })
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A —')
-    expect(wrapper.text().replace(/,/g, '')).toContain('U $1394.83')
-    wrapper.unmount()
   })
 
   it.each(['oauth', 'setup-token'] as const)('renders Codex ticket status for OpenAI %s accounts', async (type) => {
@@ -862,6 +798,30 @@ describe('AccountUsageCell', () => {
     expect(relayWrapper.find('div[title="admin.accounts.cnProviders.noBalanceEndpoint"]').exists()).toBe(true)
   })
 
+  it('shares the Mistral announcement across the real usage cell and another entry', async () => {
+    localStorage.removeItem('sub2api:new-feature-notices:v1:41')
+    const pinia = createPinia()
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        noticeUserId: 41,
+        account: makeAccount({ id: 9108, platform: 'mistral', type: 'apikey', credentials: { base_url: 'https://api.mistral.ai/v1' } })
+      },
+      global: { plugins: [pinia], stubs: { ...cnUsageCellStubs, UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    const otherEntry = mount(NewFeatureBadge, {
+      props: { userId: 41, noticeId: NEW_FEATURE_NOTICES.mistralBudgetUsage },
+      global: { plugins: [pinia] }
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(true)
+    await otherEntry.get('[data-testid="new-feature-badge"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+    wrapper.unmount()
+    otherEntry.unmount()
+    localStorage.removeItem('sub2api:new-feature-notices:v1:41')
+  })
+
   it('Antigravity 图片用量会聚合新旧 image 模型', async () => {
     getUsage.mockResolvedValue({
       antigravity_quota: {
@@ -889,7 +849,15 @@ describe('AccountUsageCell', () => {
           extra: {}
         })
       },
-      global: barGlobal('label', 'utilization', 'resetsAt')
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ resetsAt }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
@@ -931,7 +899,15 @@ describe('AccountUsageCell', () => {
       props: {
         account: makeAccount({ id: 1003, platform: 'antigravity', type: 'oauth', extra: {} })
       },
-      global: barGlobal('label', 'utilization', 'resetsAt')
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ resetsAt }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
@@ -966,7 +942,15 @@ describe('AccountUsageCell', () => {
       props: {
         account: makeAccount({ id: 1006, platform: 'antigravity', type: 'oauth', extra: {} })
       },
-      global: barGlobal('label', 'utilization', 'resetsAt')
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ resetsAt }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
     })
     await flushPromises()
     expect(wrapper.find('.usage-bar').text()).toContain('|100|')
@@ -993,7 +977,7 @@ describe('AccountUsageCell', () => {
     })
     const open = () => mount(AccountUsageCell, {
       props: { account: makeAccount({ id }) },
-      global: quotaInfoStub
+      global: { stubs: { AccountQuotaInfo: true } }
     })
     let wrapper = open()
     try {
@@ -1034,7 +1018,12 @@ describe('AccountUsageCell', () => {
           extra: {}
         })
       },
-      global: barStubbed
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
@@ -1054,25 +1043,12 @@ describe('AccountUsageCell', () => {
       seven_day_sonnet: null
     })
     const stubs = {
-      UsageProgressBar: usageBar('label', 'utilization'),
+      UsageProgressBar: {
+        props: ['label', 'utilization'],
+        template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+      },
       OpenAIQuotaResetCell: { template: '<div><slot name="pre-actions" /></div>' }
     }
-
-    it('distinguishes a missing short window from a genuine 0% short window in batched data', async () => {
-      const wrapper = mount(AccountUsageCell, {
-        props: { account: makeAccount({ id: 8100, platform: 'openai' }), requestBatchedUsage: vi.fn(), batchedUsage: snapshot() },
-        global: { stubs }
-      })
-      await flushPromises()
-      expect(wrapper.findAll('.usage-bar').map(bar => bar.text())).toEqual(['7d|100'])
-      await wrapper.setProps({ batchedUsage: {
-        ...snapshot(), long_window_only: false,
-        five_hour: { utilization: 0, window_minutes: 300, remaining_seconds: 0, resets_at: null }
-      } })
-      await flushPromises()
-      expect(wrapper.findAll('.usage-bar').map(bar => bar.text())).toEqual(['5h|0', '7d|100'])
-      wrapper.unmount()
-    })
 
     it('marks a degraded HTTP 200 response as failed without hiding the last observation', async () => {
       getUsage.mockResolvedValue({
@@ -1129,11 +1105,6 @@ describe('AccountUsageCell', () => {
       await flushPromises()
       expect(wrapper.get('[role="alert"]').text()).toContain('quotaRefreshFailedCached')
       expect(wrapper.get('time').attributes('datetime')).toBe(observedAt)
-      await wrapper.setProps({ compact: true })
-      expect(wrapper.get('time').attributes('datetime')).toBe(observedAt)
-      await wrapper.setProps({ batchedUsage: { ...snapshot(), updated_at: null } })
-      expect(wrapper.find('time').exists()).toBe(false)
-      expect(wrapper.text()).toContain('admin.accounts.usageWindow.quotaObservationUnknown')
       wrapper.unmount()
     })
 
@@ -1160,52 +1131,131 @@ describe('AccountUsageCell', () => {
       expect(wrapper.text()).toContain('—')
       expect(wrapper.text()).not.toContain('0%')
       expect(wrapper.text()).not.toContain('usage.resetNow')
-      await wrapper.setProps({ compact: true })
-      expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.quotaObservedAt')
-      expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.quotaObservationUnknown')
       wrapper.unmount()
     })
   })
 
-  it.each<[string, Partial<Account>, number, number, number, string | null, string | null]>([
-    ['快照已过期时首屏会重新请求 usage', { id: 2000, extra: {
-      codex_usage_updated_at: '2026-03-07T00:00:00Z',
-      codex_5h_used_percent: 12,
-      codex_5h_reset_at: '2026-03-08T12:00:00Z',
-      codex_7d_used_percent: 34,
-      codex_7d_reset_at: '2026-03-13T12:00:00Z'
-    } }, 15, 77, 300, '2026-03-08T12:00:00Z', '2026-03-13T12:00:00Z'],
-    // 单一数据源：始终使用 /usage API 返回值，忽略 codex 快照
-    ['有 codex 快照时仍然使用 /usage API 数据渲染', { id: 2001, extra: {
-      codex_usage_updated_at: '2099-03-07T10:00:00Z',
-      codex_5h_used_percent: 12,
-      codex_5h_reset_at: '2099-03-07T12:00:00Z',
-      codex_7d_used_percent: 34,
-      codex_7d_reset_at: '2099-03-13T12:00:00Z'
-    } }, 18, 36, 900, '2099-03-07T12:00:00Z', '2099-03-13T12:00:00Z'],
-    ['无 codex 快照时会回退显示 usage 接口窗口', { id: 2002, extra: {} }, 0, 0, 27700, null, null],
-    ['已限额时显示 /usage API 返回的限额数据', {
-      id: 2004,
-      rate_limit_reset_at: '2099-03-07T12:00:00Z',
-      extra: { codex_5h_used_percent: 0, codex_7d_used_percent: 0 }
-    }, 100, 100, 106540000, '2026-03-07T12:00:00Z', '2026-03-13T12:00:00Z']
-  ])('OpenAI OAuth %s', async (_title, overrides, fiveHour, sevenDay, tokens, fiveHourReset, sevenDayReset) => {
-    const quotaWindow = (utilization: number, resets_at: string | null) => ({
-      utilization, resets_at, remaining_seconds: 3600,
-      window_stats: { requests: 3, tokens, cost: 0.03, standard_cost: 0.03, user_cost: 0.03 }
+  it('OpenAI OAuth 快照已过期时首屏会重新请求 usage', async () => {
+    getUsage.mockResolvedValue({
+      five_hour: {
+        utilization: 15,
+        resets_at: '2026-03-08T12:00:00Z',
+        remaining_seconds: 3600,
+        window_stats: {
+          requests: 3,
+          tokens: 300,
+          cost: 0.03,
+          standard_cost: 0.03,
+          user_cost: 0.03
+        }
+      },
+      seven_day: {
+        utilization: 77,
+        resets_at: '2026-03-13T12:00:00Z',
+        remaining_seconds: 3600,
+        window_stats: {
+          requests: 3,
+          tokens: 300,
+          cost: 0.03,
+          standard_cost: 0.03,
+          user_cost: 0.03
+        }
+      }
     })
-    getUsage.mockResolvedValue({ five_hour: quotaWindow(fiveHour, fiveHourReset), seven_day: quotaWindow(sevenDay, sevenDayReset) })
 
     const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ platform: 'openai', type: 'oauth', ...overrides }) },
-      global: barGlobal('label', 'utilization', 'windowStats?.tokens')
+      props: {
+        account: makeAccount({
+          id: 2000,
+          platform: 'openai',
+          type: 'oauth',
+          extra: {
+            codex_usage_updated_at: '2026-03-07T00:00:00Z',
+            codex_5h_used_percent: 12,
+            codex_5h_reset_at: '2026-03-08T12:00:00Z',
+            codex_7d_used_percent: 34,
+            codex_7d_reset_at: '2026-03-13T12:00:00Z'
+          }
+        })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'windowStats', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
 
-    expect(getUsage).toHaveBeenCalledWith(overrides.id)
-    expect(wrapper.text()).toContain(`5h|${fiveHour}|${tokens}`)
-    expect(wrapper.text()).toContain(`7d|${sevenDay}|${tokens}`)
+    expect(getUsage).toHaveBeenCalledWith(2000)
+    expect(wrapper.text()).toContain('5h|15|300')
+    expect(wrapper.text()).toContain('7d|77|300')
+  })
+
+  it('OpenAI OAuth 有 codex 快照时仍然使用 /usage API 数据渲染', async () => {
+    getUsage.mockResolvedValue({
+      five_hour: {
+        utilization: 18,
+        resets_at: '2099-03-07T12:00:00Z',
+        remaining_seconds: 3600,
+        window_stats: {
+          requests: 9,
+          tokens: 900,
+          cost: 0.09,
+          standard_cost: 0.09,
+          user_cost: 0.09
+        }
+      },
+      seven_day: {
+        utilization: 36,
+        resets_at: '2099-03-13T12:00:00Z',
+        remaining_seconds: 3600,
+        window_stats: {
+          requests: 9,
+          tokens: 900,
+          cost: 0.09,
+          standard_cost: 0.09,
+          user_cost: 0.09
+        }
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({
+          id: 2001,
+          platform: 'openai',
+          type: 'oauth',
+          extra: {
+            codex_usage_updated_at: '2099-03-07T10:00:00Z',
+            codex_5h_used_percent: 12,
+            codex_5h_reset_at: '2099-03-07T12:00:00Z',
+            codex_7d_used_percent: 34,
+            codex_7d_reset_at: '2099-03-13T12:00:00Z'
+          }
+        })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'windowStats', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+
+    expect(getUsage).toHaveBeenCalledWith(2001)
+    // 单一数据源：始终使用 /usage API 返回值，忽略 codex 快照
+    expect(wrapper.text()).toContain('5h|18|900')
+    expect(wrapper.text()).toContain('7d|36|900')
   })
 
   it.each(['oauth', 'setup-token'] as const)('Claude %s 分别估算 5h 和 7d，不混用模型专属窗口费用', async (type) => {
@@ -1225,7 +1275,10 @@ describe('AccountUsageCell', () => {
       props: { account: makeAccount({ id: type === 'oauth' ? 6761 : 6762, platform: 'anthropic', type }) },
       global: {
         stubs: {
-          UsageProgressBar: usageBar('label', 'windowStats?.cost ?? "none"', 'estimatedTotalCost ?? "none"'),
+          UsageProgressBar: {
+            props: ['label', 'windowStats', 'estimatedTotalCost'],
+            template: '<div>{{ label }}|{{ windowStats?.cost ?? "none" }}|{{ estimatedTotalCost ?? "none" }}</div>'
+          },
           ClaudeResetCreditsCell: true
         }
       }
@@ -1258,7 +1311,10 @@ describe('AccountUsageCell', () => {
       props: { account: makeAccount({ id: 6763, platform: 'anthropic', type: 'setup-token' }) },
       global: {
         stubs: {
-          UsageProgressBar: usageBar('label', 'estimatedTotalCost ?? "none"'),
+          UsageProgressBar: {
+            props: ['label', 'estimatedTotalCost'],
+            template: '<div>{{ label }}|{{ estimatedTotalCost ?? "none" }}</div>'
+          },
           ClaudeResetCreditsCell: true
         }
       }
@@ -1281,7 +1337,7 @@ describe('AccountUsageCell', () => {
         utilization: 40,
         resets_at: null,
         remaining_seconds: 0,
-        window_stats: { requests: 2, tokens: 200, cost: 8, api_equivalent_cost: 12 }
+        window_stats: { requests: 2, tokens: 200, cost: 12 }
       }
     })
 
@@ -1289,39 +1345,62 @@ describe('AccountUsageCell', () => {
       props: {
         account: makeAccount({ id: 6752, platform: 'openai', type: 'oauth' })
       },
-      global: barGlobal('label', 'estimatedTotalCost ?? "none"')
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'estimatedTotalCost'],
+            template: '<div class="usage-bar">{{ label }}|{{ estimatedTotalCost ?? "none" }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
 
     expect(wrapper.text()).toContain('5h|none')
-    expect(wrapper.text()).toContain('7d|none')
+    expect(wrapper.text()).toContain('7d|30')
   })
 
   it.each([
-    { id: 6790, utilization: 40, api_equivalent_cost: undefined, api_equivalent_unpriced_requests: 0 },
-    { id: 6791, utilization: 40, api_equivalent_cost: null, api_equivalent_unpriced_requests: 2 },
-    { id: 6792, utilization: 40, api_equivalent_cost: 12, api_equivalent_unpriced_requests: 2 },
-    { id: 6801, utilization: 0, api_equivalent_cost: 12 },
-    { id: 6802, utilization: -1, api_equivalent_cost: 12 },
-    { id: 6803, utilization: Number.NaN, api_equivalent_cost: 12 },
-    { id: 6804, utilization: 40, api_equivalent_cost: 0 },
-    { id: 6805, utilization: 40, api_equivalent_cost: Number.POSITIVE_INFINITY }
-  ])('hides the OpenAI weekly forecast when its inputs are invalid or incomplete (%o)', async ({ id, utilization, ...costStats }) => {
+    { id: 6801, utilization: 0, cost: 12 },
+    { id: 6802, utilization: -1, cost: 12 },
+    { id: 6803, utilization: Number.NaN, cost: 12 },
+    { id: 6804, utilization: 40, cost: 0 },
+    { id: 6805, utilization: 40, cost: Number.POSITIVE_INFINITY }
+  ])('OpenAI OAuth 7d 输入无效时不显示预计总费用 (%o)', async ({ id, utilization, cost }) => {
     getUsage.mockResolvedValue({
       seven_day: {
-        utilization, resets_at: null, remaining_seconds: 0,
-        window_stats: { requests: 2, tokens: 200, cost: 8, ...costStats }
+        utilization,
+        resets_at: null,
+        remaining_seconds: 0,
+        window_stats: { requests: 1, tokens: 100, cost }
       }
     })
+
     const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ id, platform: 'openai', type: 'oauth' }) },
-      global: barGlobal('label', 'estimatedTotalCost ?? "none"')
+      props: {
+        account: makeAccount({
+          id,
+          platform: 'openai',
+          type: 'oauth'
+        })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'estimatedTotalCost'],
+            template: '<div class="usage-bar">{{ label }}|{{ estimatedTotalCost ?? "none" }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
     })
+
     await flushPromises()
+
     expect(wrapper.text()).toContain('7d|none')
     expect(wrapper.text()).not.toMatch(/Infinity|NaN/)
-    wrapper.unmount()
   })
 
   it('OpenAI OAuth 有现成快照时，手动刷新信号会触发 usage 重拉', async () => {
@@ -1369,7 +1448,15 @@ describe('AccountUsageCell', () => {
         }),
         manualRefreshToken: 0
       },
-      global: barGlobal('label', 'utilization', 'windowStats?.tokens')
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'windowStats', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
@@ -1386,23 +1473,132 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).toContain('5h|18|900')
   })
 
+  it('OpenAI OAuth 在无 codex 快照时会回退显示 usage 接口窗口', async () => {
+	getUsage.mockResolvedValue({
+	  five_hour: {
+	    utilization: 0,
+	    resets_at: null,
+	    remaining_seconds: 0,
+	    window_stats: {
+	      requests: 2,
+	      tokens: 27700,
+	      cost: 0.06,
+	      standard_cost: 0.06,
+	      user_cost: 0.06
+	    }
+	  },
+	  seven_day: {
+	    utilization: 0,
+	    resets_at: null,
+	    remaining_seconds: 0,
+	    window_stats: {
+	      requests: 2,
+	      tokens: 27700,
+	      cost: 0.06,
+	      standard_cost: 0.06,
+	      user_cost: 0.06
+	    }
+	  }
+	})
+
+		const wrapper = mount(AccountUsageCell, {
+		  props: {
+		    account: makeAccount({
+		      id: 2002,
+		      platform: 'openai',
+		      type: 'oauth',
+		      extra: {}
+		    })
+		  },
+	  global: {
+	    stubs: {
+	      UsageProgressBar: {
+	        props: ['label', 'utilization', 'resetsAt', 'windowStats', 'color'],
+	        template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+	      },
+	      AccountQuotaInfo: true
+	    }
+	  }
+	})
+
+	await flushPromises()
+
+	expect(getUsage).toHaveBeenCalledWith(2002)
+	expect(wrapper.text()).toContain('5h|0|27700')
+	expect(wrapper.text()).toContain('7d|0|27700')
+  })
+
   it('OpenAI OAuth 在行数据刷新但仍无 codex 快照时会重新拉取 usage', async () => {
-    const usage = (tokens: number) => ({
-      five_hour: { utilization: 0, resets_at: null, remaining_seconds: 0, window_stats: { requests: 1, tokens, cost: 0.01 } },
-      seven_day: null
-    })
-    getUsage.mockResolvedValueOnce(usage(100)).mockResolvedValueOnce(usage(200))
-    const account = makeAccount({ id: 2003, platform: 'openai', type: 'oauth', updated_at: '2026-03-07T10:00:00Z', extra: {} })
-    const wrapper = mount(AccountUsageCell, { props: { account }, global: barGlobal('label', 'utilization', 'windowStats?.tokens') })
+	getUsage
+	  .mockResolvedValueOnce({
+	    five_hour: {
+	      utilization: 0,
+	      resets_at: null,
+	      remaining_seconds: 0,
+	      window_stats: {
+	        requests: 1,
+	        tokens: 100,
+	        cost: 0.01,
+	        standard_cost: 0.01,
+	        user_cost: 0.01
+	      }
+	    },
+	    seven_day: null
+	  })
+	  .mockResolvedValueOnce({
+	    five_hour: {
+	      utilization: 0,
+	      resets_at: null,
+	      remaining_seconds: 0,
+	      window_stats: {
+	        requests: 2,
+	        tokens: 200,
+	        cost: 0.02,
+	        standard_cost: 0.02,
+	        user_cost: 0.02
+	      }
+	    },
+	    seven_day: null
+	  })
 
-    await flushPromises()
-    expect(wrapper.text()).toContain('5h|0|100')
-    expect(getUsage).toHaveBeenCalledTimes(1)
+		const wrapper = mount(AccountUsageCell, {
+		  props: {
+		    account: makeAccount({
+		      id: 2003,
+		      platform: 'openai',
+		      type: 'oauth',
+		      updated_at: '2026-03-07T10:00:00Z',
+		      extra: {}
+		    })
+		  },
+	  global: {
+	    stubs: {
+	      UsageProgressBar: {
+	        props: ['label', 'utilization', 'resetsAt', 'windowStats', 'color'],
+	        template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+	      },
+	      AccountQuotaInfo: true
+	    }
+	  }
+	})
 
-    await wrapper.setProps({ account: { ...account, updated_at: '2026-03-07T10:01:00Z' } })
-    await flushPromises()
-    expect(getUsage).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('5h|0|200')
+	await flushPromises()
+	expect(wrapper.text()).toContain('5h|0|100')
+	expect(getUsage).toHaveBeenCalledTimes(1)
+
+	await wrapper.setProps({
+	  account: {
+	    id: 2003,
+	    platform: 'openai',
+	    type: 'oauth',
+	    updated_at: '2026-03-07T10:01:00Z',
+	    extra: {}
+	  }
+	})
+
+	await flushPromises()
+	expect(getUsage).toHaveBeenCalledTimes(2)
+	expect(wrapper.text()).toContain('5h|0|200')
   })
 
   it('OpenAI 重置响应更新账号行后重新拉取 usage', async () => {
@@ -1449,14 +1645,73 @@ describe('AccountUsageCell', () => {
     expect(getUsage).toHaveBeenCalledTimes(2)
   })
 
-  it('issue1100: persisted OpenAI Key contract completes loading and distinguishes unpriced API-equivalent usage', async () => {
+  it('OpenAI OAuth 已限额时显示 /usage API 返回的限额数据', async () => {
+	getUsage.mockResolvedValue({
+	  five_hour: {
+	    utilization: 100,
+	    resets_at: '2026-03-07T12:00:00Z',
+	    remaining_seconds: 3600,
+	    window_stats: {
+	      requests: 211,
+	      tokens: 106540000,
+	      cost: 38.13,
+	      standard_cost: 38.13,
+	      user_cost: 38.13
+	    }
+	  },
+	  seven_day: {
+	    utilization: 100,
+	    resets_at: '2026-03-13T12:00:00Z',
+	    remaining_seconds: 3600,
+	    window_stats: {
+	      requests: 211,
+	      tokens: 106540000,
+	      cost: 38.13,
+	      standard_cost: 38.13,
+	      user_cost: 38.13
+	    }
+	  }
+	})
+
+		const wrapper = mount(AccountUsageCell, {
+		  props: {
+		    account: makeAccount({
+		      id: 2004,
+		      platform: 'openai',
+		      type: 'oauth',
+		      rate_limit_reset_at: '2099-03-07T12:00:00Z',
+		      extra: {
+		        codex_5h_used_percent: 0,
+		        codex_7d_used_percent: 0
+		      }
+		    })
+		  },
+	  global: {
+	    stubs: {
+	      UsageProgressBar: {
+	        props: ['label', 'utilization', 'resetsAt', 'windowStats', 'color'],
+	        template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+	      },
+	      AccountQuotaInfo: true
+	    }
+	  }
+	})
+
+	await flushPromises()
+
+  expect(getUsage).toHaveBeenCalledWith(2004)
+  expect(wrapper.text()).toContain('5h|100|106540000')
+  expect(wrapper.text()).toContain('7d|100|106540000')
+  })
+
+  it('issue1100: persisted OpenAI Key contract completes loading and displays account charges', async () => {
     const wrapper = mount(AccountUsageCell, {
       props: {
         account: makeAccount({ id: 1100, platform: 'openai', type: 'apikey' }),
         todayStats: null,
         todayStatsLoading: true
       },
-      global: barStubbed
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
     })
     expect(wrapper.find('.animate-pulse').exists()).toBe(true)
     // Go validates this same contract against migrated PostgreSQL and handlers.
@@ -1464,388 +1719,160 @@ describe('AccountUsageCell', () => {
     await flushPromises()
     expect(wrapper.find('.animate-pulse').exists()).toBe(false)
     expect(wrapper.text()).toContain('100')
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A —')
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').attributes('title')).toContain('usage.apiEquivalentUnpriced')
+    expect(wrapper.text()).toContain('A $2.00')
     expect(wrapper.text()).toContain('U $3.00')
     expect(getUsage).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
   it('Key 账号会展示 today stats 徽章并带 A/U 提示', async () => {
-    const wrapper = mount(AccountUsageCell, {
-      props: {
-        account: makeAccount({
-          id: 3001,
-          platform: 'anthropic',
-          type: 'apikey'
-        }),
-        todayStats: {
-          requests: 1_000_000,
-          tokens: 1_000_000_000,
-          cost: 9,
-          api_equivalent_cost: 12.345,
-          standard_cost: 12.345,
-          user_cost: 6.789
-        }
-      },
-      global: barStubbed
-    })
+		const wrapper = mount(AccountUsageCell, {
+		  props: {
+		    account: makeAccount({
+		      id: 3001,
+		      platform: 'anthropic',
+		      type: 'apikey'
+		    }),
+		    todayStats: {
+		      requests: 1_000_000,
+		      tokens: 1_000_000_000,
+		      cost: 12.345,
+		      standard_cost: 12.345,
+		      user_cost: 6.789
+		    }
+		  },
+		  global: {
+		    stubs: {
+		      UsageProgressBar: true,
+		      AccountQuotaInfo: true
+		    }
+		  }
+		})
 
-    await flushPromises()
+		await flushPromises()
 
-    expect(wrapper.text()).toContain('1.0M req')
-    expect(wrapper.text()).toContain('1.0B')
-    expect(wrapper.text()).toContain('A $12.35')
-    expect(wrapper.text()).toContain('U $6.79')
+		expect(wrapper.text()).toContain('1.0M req')
+		expect(wrapper.text()).toContain('1.0B')
+		expect(wrapper.text()).toContain('A $12.35')
+		expect(wrapper.text()).toContain('U $6.79')
 
-    const badges = wrapper.findAll('span[title]')
-    expect(badges.some(node => node.attributes('title') === 'usage.apiEquivalentCostTooltip')).toBe(true)
-    expect(badges.some(node => node.attributes('title') === 'usage.userBilled')).toBe(true)
+		const badges = wrapper.findAll('span[title]')
+		expect(badges.some(node => node.attributes('title') === 'usage.accountBilled')).toBe(true)
+		expect(badges.some(node => node.attributes('title') === 'usage.userBilled')).toBe(true)
   })
 
-  async function mountGrok(id: number, usage: object, shown: string[] | null, todayStats?: object) {
-    getUsage.mockResolvedValue(usage)
-    const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ id, platform: 'grok', type: 'oauth', extra: {} }), todayStats: todayStats as never },
-      global: shown ? barGlobal(...shown) : barStubbed
+  it('Grok OAuth compact UI drops local chips and header quota bars', async () => {
+    getUsage.mockResolvedValue({
+      grok_local_usage: {
+        requests: 4,
+        tokens: 1200,
+        cost: 0.12,
+        standard_cost: 0.12,
+        user_cost: 0.34
+      },
+      grok_request_quota: {
+        limit: 10,
+        remaining: -2,
+        reset_at: '2026-07-09T16:00:00Z'
+      },
+      grok_quota_snapshot_state: 'observed'
     })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 3861, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ resetsAt }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
     await flushPromises()
-    return wrapper
-  }
+    expect(getUsage).toHaveBeenCalledWith(3861)
+    expect(wrapper.text()).not.toContain('4 req')
+    expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.grokRequests|')
+  })
 
-  it.each<{ title: string; id: number; usage: object; shown: string[] | null; todayStats?: object; bars?: number; contains: string[]; excludes: string[] }>([
-    {
-      title: 'OAuth compact UI drops local chips and header quota bars',
-      id: 3861,
-      usage: {
-        grok_local_usage: {
-          requests: 4,
-          tokens: 1200,
-          cost: 0.12,
-          standard_cost: 0.12,
-          user_cost: 0.34
-        },
-        grok_request_quota: {
-          limit: 10,
-          remaining: -2,
-          reset_at: '2026-07-09T16:00:00Z'
-        },
-        grok_quota_snapshot_state: 'observed'
+  it('Grok paid monthly limits show 30d bar without free 24h', async () => {
+    getUsage.mockResolvedValue({
+      grok_billing: {
+        period_type: 'weekly',
+        usage_percent: null,
+        used_percent: 12,
+        monthly_limit_cents: 25_000,
+        used_cents: 3_000,
+        plan: ''
       },
-      shown: ['label', 'utilization', 'resetsAt'],
-      contains: [],
-      excludes: ['4 req', 'admin.accounts.usageWindow.grokRequests|']
-    },
-    {
-      title: 'paid monthly limits show 30d bar without free 24h',
-      id: 4402,
-      usage: {
-        grok_billing: {
-          period_type: 'weekly',
-          usage_percent: null,
-          used_percent: 12,
-          monthly_limit_cents: 25_000,
-          used_cents: 3_000,
-          plan: ''
-        },
-        grok_entitlement_status: 'free',
-        grok_token_quota: { limit: 1_000, remaining: 250 }
-      },
-      shown: ['label', 'utilization'],
-      contains: ['30d|'],
-      excludes: ['24h|']
-    },
-    {
-      title: 'OAuth uses the official weekly billing percentage',
-      id: 4201,
-      usage: {
-        grok_billing: {
-          period_type: 'weekly',
-          usage_percent: 37,
-          period_end: '2026-07-16T03:25:00Z',
-          plan: 'SuperGrok'
-        },
-        grok_local_usage: {
-          requests: 5,
-          tokens: 2_200_000,
-          cost: 4.42,
-          standard_cost: 4.42,
-          user_cost: 0.44
-        },
-        grok_request_quota: { limit: 100, remaining: 100 },
-        grok_token_quota: { limit: 2_000_000, remaining: 2_000_000 }
-      },
-      shown: ['label', 'utilization', 'resetsAt', 'remainingCapacity'],
-      contains: ['7d|37|2026-07-16T03:25:00Z'],
-      excludes: ['admin.accounts.usageWindow.grokRequests|', 'admin.accounts.usageWindow.grokTokens|', '2M|']
-    },
-    {
-      title: 'Free uses rolling 24h usage instead of today-only usage',
-      id: 4398,
-      usage: {
-        grok_free_token_limit: 1_000_000,
-        grok_billing: { period_type: 'weekly', usage_percent: null, plan: '' },
-        grok_local_usage: {
-          requests: 2,
-          tokens: 250_000,
-          cost: 0,
-          standard_cost: 0
-        },
-        grok_local_usage_24h: {
-          requests: 12,
-          tokens: 750_000,
-          cost: 0,
-          standard_cost: 0
-        }
-      },
-      shown: ['label', 'utilization', 'title'],
-      todayStats: { requests: 2, tokens: 200_000, cost: 0, standard_cost: 0 },
-      contains: ['24h|75|admin.accounts.usageWindow.grokFreeQuota24hHint'],
-      excludes: ['7d|', '200.0K', '250.0K']
-    },
-    {
-      title: 'Free does not substitute today stats when rolling 24h usage is unavailable',
-      id: 4399,
-      usage: {
-        grok_free_token_limit: 1_000_000,
-        grok_billing: { period_type: 'weekly', usage_percent: null, plan: '' },
-        grok_local_usage: {
-          requests: 1,
-          tokens: 250_000,
-          cost: 0,
-          standard_cost: 0,
-          user_cost: 0
-        }
-      },
-      shown: ['label', 'utilization'],
-      todayStats: { requests: 4, tokens: 1_000_000, cost: 0, standard_cost: 0, user_cost: 0 },
-      bars: 0,
-      contains: [],
-      excludes: ['24h|', '1.0M', '250.0K']
-    },
-    {
-      title: 'JWT free tier shows 24h bar despite leftover Heavy billing metrics',
-      id: 4404,
-      usage: {
-        grok_free_token_limit: 500_000,
-        subscription_tier: 'free',
-        grok_billing: {
-          plan: 'SuperGrok Heavy',
-          monthly_limit_cents: 150_000,
-          usage_percent: 10,
-          used_percent: 5
-        },
-        grok_local_usage_24h: {
-          requests: 2,
-          tokens: 250_000,
-          cost: 0,
-          standard_cost: 0
-        }
-      },
-      shown: ['label', 'utilization'],
-      contains: ['24h|'],
-      excludes: ['7d|', '30d|']
-    },
-    {
-      title: 'SuperGrok Lite stays on paid 7d bar, not free 24h',
-      id: 4405,
-      usage: {
-        subscription_tier: 'supergrok_lite',
-        grok_billing: {
-          period_type: 'weekly',
-          plan: 'SuperGrok',
-          usage_percent: 20
-        },
-        grok_local_usage_24h: {
-          requests: 1,
-          tokens: 100,
-          cost: 0,
-          standard_cost: 0
-        }
-      },
-      shown: ['label', 'utilization'],
-      contains: ['7d|'],
-      excludes: ['24h|']
-    },
-    {
-      title: 'credential Free tier keeps the 1M fallback when billing is unavailable',
-      id: 4403,
-      usage: {
-        grok_free_token_limit: 1_000_000,
-        subscription_tier: 'FREE',
-        grok_local_usage_24h: {
-          requests: 3,
-          tokens: 1_000_000,
-          cost: 0,
-          standard_cost: 0
-        }
-      },
-      shown: ['label', 'utilization'],
-      contains: ['24h|100'],
-      excludes: []
-    },
-    {
-      title: 'Free 24h bar shows rolling local usage chips',
-      id: 4410,
-      usage: {
-        grok_free_token_limit: 1_000_000,
-        grok_billing: { period_type: 'weekly', usage_percent: null, plan: '' },
-        grok_local_usage: {
-          requests: 2,
-          tokens: 250_000,
-          cost: 0,
-          standard_cost: 0
-        },
-        grok_local_usage_24h: {
-          requests: 12,
-          tokens: 750_000,
-          cost: 0.12,
-          standard_cost: 0.12,
-          user_cost: 0.04
-        }
-      },
-      shown: ['label', 'utilization', 'windowStats?.tokens'],
-      contains: ['24h|75|750000'],
-      excludes: ['|250000', '7d|']
-    },
-    {
-      title: 'SuperGrok and Heavy bars show period-aligned local 7d and 30d usage',
-      id: 4411,
-      usage: {
-        subscription_tier: 'SuperGrok Heavy',
-        grok_billing: {
-          period_type: 'weekly',
-          usage_percent: 37,
-          used_percent: 12,
-          monthly_limit_cents: 150_000,
-          period_end: '2026-07-16T03:25:00Z',
-          billing_period_end: '2026-08-01T00:00:00Z',
-          plan: 'SuperGrok Heavy'
-        },
-        grok_local_usage: {
-          requests: 1,
-          tokens: 99,
-          cost: 0,
-          standard_cost: 0
-        },
-        grok_local_usage_24h: {
-          requests: 2,
-          tokens: 100,
-          cost: 0,
-          standard_cost: 0
-        },
-        grok_local_usage_7d: {
-          requests: 8,
-          tokens: 2_200_000,
-          cost: 4.42,
-          standard_cost: 4.42
-        },
-        grok_local_usage_monthly: {
-          requests: 20,
-          tokens: 8_000_000,
-          cost: 18.5,
-          standard_cost: 18.5
-        }
-      },
-      shown: ['label', 'utilization', 'windowStats?.tokens'],
-      contains: ['7d|37|2200000', '30d|12|8000000'],
-      excludes: ['|99', '|100', '24h|']
-    },
-    {
-      title: 'paid bars fall back to official seven_day and thirty_day window_stats',
-      id: 4412,
-      usage: {
-        subscription_tier: 'SuperGrok',
-        grok_billing: {
-          period_type: 'weekly',
-          usage_percent: 20,
-          used_percent: 8,
-          monthly_limit_cents: 25_000,
-          plan: 'SuperGrok'
-        },
-        seven_day: {
-          utilization: 20,
-          window_stats: {
-            requests: 6,
-            tokens: 1_500_000,
-            cost: 3.1,
-            standard_cost: 3.1
-          }
-        },
-        thirty_day: {
-          utilization: 8,
-          window_stats: {
-            requests: 14,
-            tokens: 4_400_000,
-            cost: 9.2,
-            standard_cost: 9.2
-          }
-        }
-      },
-      shown: ['label', 'utilization', 'windowStats?.tokens'],
-      contains: ['7d|20|1500000', '30d|8|4400000'],
-      excludes: []
-    },
-    {
-      title: 'paid hides zero prepaid and hides used/limit when monthly limit is 0',
-      id: 4413,
-      usage: {
-        subscription_tier: 'SuperGrok',
-        grok_billing: {
-          period_type: 'weekly',
-          usage_percent: 20,
-          prepaid_balance: 0,
-          monthly_limit: 0,
-          monthly_used: 3.5,
-          plan: 'SuperGrok'
-        }
-      },
-      shown: null,
-      contains: [],
-      excludes: ['admin.accounts.usageWindow.grokPrepaid', 'admin.accounts.usageWindow.grokUsed', '3.5/0']
-    },
-    {
-      title: 'paid shows used/limit without prepaid',
-      id: 4414,
-      usage: {
-        subscription_tier: 'SuperGrok',
-        grok_billing: {
-          period_type: 'weekly',
-          usage_percent: 20,
-          monthly_limit: 25,
-          monthly_used: 3.5,
-          plan: 'SuperGrok'
-        }
-      },
-      shown: null,
-      contains: ['admin.accounts.usageWindow.grokUsed', '3.50/25.0'],
-      excludes: ['admin.accounts.usageWindow.grokPrepaid']
-    },
-    {
-      title: 'paid shows prepaid without a zero monthly limit',
-      id: 4415,
-      usage: {
-        subscription_tier: 'SuperGrok Heavy',
-        grok_billing: {
-          period_type: 'weekly',
-          usage_percent: 20,
-          prepaid_balance: 12.5,
-          monthly_limit: 0,
-          monthly_used: 8,
-          plan: 'SuperGrok Heavy'
-        }
-      },
-      shown: null,
-      contains: ['admin.accounts.usageWindow.grokPrepaid', '$12.5'],
-      excludes: ['admin.accounts.usageWindow.grokUsed', '8.00/0']
-    }
-  ])('Grok $title', async ({ id, usage, shown, todayStats, bars, contains, excludes }) => {
-    const wrapper = await mountGrok(id, usage, shown, todayStats)
+      grok_entitlement_status: 'free',
+      grok_token_quota: { limit: 1_000, remaining: 250 }
+    })
 
-    expect(getUsage).toHaveBeenCalledWith(id)
-    if (bars !== undefined) expect(wrapper.findAll('.usage-bar')).toHaveLength(bars)
-    for (const text of contains) expect(wrapper.text()).toContain(text)
-    for (const text of excludes) expect(wrapper.text()).not.toContain(text)
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4402, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+    expect(wrapper.text()).toContain('30d|')
+    expect(wrapper.text()).not.toContain('24h|')
+  })
+
+  it('Grok OAuth uses the official weekly billing percentage when available', async () => {
+    getUsage.mockResolvedValue({
+      grok_billing: {
+        period_type: 'weekly',
+        usage_percent: 37,
+        period_end: '2026-07-16T03:25:00Z',
+        plan: 'SuperGrok'
+      },
+      grok_local_usage: {
+        requests: 5,
+        tokens: 2_200_000,
+        cost: 4.42,
+        standard_cost: 4.42,
+        user_cost: 0.44
+      },
+      grok_request_quota: { limit: 100, remaining: 100 },
+      grok_token_quota: { limit: 2_000_000, remaining: 2_000_000 }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4201, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'remainingCapacity'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ resetsAt }}|{{ remainingCapacity }}</div>'
+          },
+          AccountQuotaInfo: true,
+        }
+      }
+    })
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('7d|37|2026-07-16T03:25:00Z')
+    expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.grokRequests|')
+    expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.grokTokens|')
+    expect(wrapper.text()).not.toContain('2M|')
   })
 
   it.each([
@@ -1854,7 +1881,7 @@ describe('AccountUsageCell', () => {
     { tokens: 1_000_000, expected: 100 },
     { tokens: 1_100_000, expected: 100 }
   ])('Grok Free derives its 1M quota from local tokens: $tokens -> $expected%', async ({ tokens, expected }) => {
-    const wrapper = await mountGrok(4300 + expected, {
+    getUsage.mockResolvedValue({
       grok_free_token_limit: 1_000_000,
       grok_billing: {
         period_type: 'weekly',
@@ -1870,7 +1897,24 @@ describe('AccountUsageCell', () => {
       },
       grok_request_quota: { limit: 100, remaining: 100 },
       grok_token_quota: { limit: 1_000_000, remaining: 1_000_000 }
-    }, ['label', 'utilization'])
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4300 + expected, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true,
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(wrapper.text()).toContain(`24h|${expected}`)
     expect(wrapper.findAll('.usage-bar')).toHaveLength(1)
@@ -1879,87 +1923,534 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).not.toContain('7d|')
   })
 
-  it('Key 账号在 today stats loading 时显示骨架屏', async () => {
+  it('Grok Free uses rolling 24h usage instead of today-only usage', async () => {
+    getUsage.mockResolvedValue({
+      grok_free_token_limit: 1_000_000,
+      grok_billing: { period_type: 'weekly', usage_percent: null, plan: '' },
+      grok_local_usage: {
+        requests: 2,
+        tokens: 250_000,
+        cost: 0,
+        standard_cost: 0
+      },
+      grok_local_usage_24h: {
+        requests: 12,
+        tokens: 750_000,
+        cost: 0,
+        standard_cost: 0
+      }
+    })
+
     const wrapper = mount(AccountUsageCell, {
       props: {
-        account: makeAccount({
-          id: 3002,
-          platform: 'anthropic',
-          type: 'apikey'
-        }),
-        todayStats: null,
-        todayStatsLoading: true
+        account: makeAccount({ id: 4398, platform: 'grok', type: 'oauth', extra: {} }),
+        todayStats: {
+          requests: 2,
+          tokens: 200_000,
+          cost: 0,
+          standard_cost: 0
+        }
       },
-      global: barStubbed
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'title'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ title }}</div>'
+          },
+          AccountQuotaInfo: true,
+        }
+      }
     })
 
     await flushPromises()
 
-    expect(wrapper.findAll('.animate-pulse').length).toBeGreaterThan(0)
+    expect(wrapper.text()).toContain('24h|75|admin.accounts.usageWindow.grokFreeQuota24hHint')
+    expect(wrapper.text()).not.toContain('7d|')
+    expect(wrapper.text()).not.toContain('200.0K')
+    expect(wrapper.text()).not.toContain('250.0K')
+  })
+
+  it('Grok Free does not substitute today stats when rolling 24h usage is unavailable', async () => {
+    getUsage.mockResolvedValue({
+      grok_free_token_limit: 1_000_000,
+      grok_billing: { period_type: 'weekly', usage_percent: null, plan: '' },
+      grok_local_usage: {
+        requests: 1,
+        tokens: 250_000,
+        cost: 0,
+        standard_cost: 0,
+        user_cost: 0
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4399, platform: 'grok', type: 'oauth', extra: {} }),
+        todayStats: {
+          requests: 4,
+          tokens: 1_000_000,
+          cost: 0,
+          standard_cost: 0,
+          user_cost: 0
+        }
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true,
+        }
+      }
+    })
+
+    await flushPromises()
+
+    expect(wrapper.findAll('.usage-bar')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('24h|')
+    expect(wrapper.text()).not.toContain('1.0M')
+    expect(wrapper.text()).not.toContain('250.0K')
+  })
+
+  it('Grok JWT free tier shows 24h bar even when leftover Heavy billing metrics remain', async () => {
+    getUsage.mockResolvedValue({
+      grok_free_token_limit: 500_000,
+      subscription_tier: 'free',
+      grok_billing: {
+        plan: 'SuperGrok Heavy',
+        monthly_limit_cents: 150_000,
+        usage_percent: 10,
+        used_percent: 5
+      },
+      grok_local_usage_24h: {
+        requests: 2,
+        tokens: 250_000,
+        cost: 0,
+        standard_cost: 0
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4404, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+    expect(wrapper.text()).toContain('24h|')
+    expect(wrapper.text()).not.toContain('7d|')
+    expect(wrapper.text()).not.toContain('30d|')
+  })
+
+  it('Grok SuperGrok Lite stays on paid 7d bar, not free 24h', async () => {
+    getUsage.mockResolvedValue({
+      subscription_tier: 'supergrok_lite',
+      grok_billing: {
+        period_type: 'weekly',
+        plan: 'SuperGrok',
+        usage_percent: 20
+      },
+      grok_local_usage_24h: {
+        requests: 1,
+        tokens: 100,
+        cost: 0,
+        standard_cost: 0
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4405, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+    expect(wrapper.text()).toContain('7d|')
+    expect(wrapper.text()).not.toContain('24h|')
+  })
+
+  it('Grok credential Free tier keeps the 1M fallback when billing is unavailable', async () => {
+    getUsage.mockResolvedValue({
+      grok_free_token_limit: 1_000_000,
+      subscription_tier: 'FREE',
+      grok_local_usage_24h: {
+        requests: 3,
+        tokens: 1_000_000,
+        cost: 0,
+        standard_cost: 0
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4403, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true,
+        }
+      }
+    })
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('24h|100')
+  })
+
+  it('Grok Free 24h bar shows rolling local usage chips', async () => {
+    getUsage.mockResolvedValue({
+      grok_free_token_limit: 1_000_000,
+      grok_billing: { period_type: 'weekly', usage_percent: null, plan: '' },
+      grok_local_usage: {
+        requests: 2,
+        tokens: 250_000,
+        cost: 0,
+        standard_cost: 0
+      },
+      grok_local_usage_24h: {
+        requests: 12,
+        tokens: 750_000,
+        cost: 0.12,
+        standard_cost: 0.12,
+        user_cost: 0.04
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4410, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'windowStats'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+    expect(wrapper.text()).toContain('24h|75|750000')
+    expect(wrapper.text()).not.toContain('|250000')
+    expect(wrapper.text()).not.toContain('7d|')
+  })
+
+  it('Grok SuperGrok and Heavy bars show period-aligned local 7d and 30d usage', async () => {
+    getUsage.mockResolvedValue({
+      subscription_tier: 'SuperGrok Heavy',
+      grok_billing: {
+        period_type: 'weekly',
+        usage_percent: 37,
+        used_percent: 12,
+        monthly_limit_cents: 150_000,
+        period_end: '2026-07-16T03:25:00Z',
+        billing_period_end: '2026-08-01T00:00:00Z',
+        plan: 'SuperGrok Heavy'
+      },
+      grok_local_usage: {
+        requests: 1,
+        tokens: 99,
+        cost: 0,
+        standard_cost: 0
+      },
+      grok_local_usage_24h: {
+        requests: 2,
+        tokens: 100,
+        cost: 0,
+        standard_cost: 0
+      },
+      grok_local_usage_7d: {
+        requests: 8,
+        tokens: 2_200_000,
+        cost: 4.42,
+        standard_cost: 4.42
+      },
+      grok_local_usage_monthly: {
+        requests: 20,
+        tokens: 8_000_000,
+        cost: 18.5,
+        standard_cost: 18.5
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4411, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'windowStats'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+    expect(wrapper.text()).toContain('7d|37|2200000')
+    expect(wrapper.text()).toContain('30d|12|8000000')
+    expect(wrapper.text()).not.toContain('|99')
+    expect(wrapper.text()).not.toContain('|100')
+    expect(wrapper.text()).not.toContain('24h|')
+  })
+
+  it('Grok paid bars fall back to official seven_day and thirty_day window_stats', async () => {
+    getUsage.mockResolvedValue({
+      subscription_tier: 'SuperGrok',
+      grok_billing: {
+        period_type: 'weekly',
+        usage_percent: 20,
+        used_percent: 8,
+        monthly_limit_cents: 25_000,
+        plan: 'SuperGrok'
+      },
+      seven_day: {
+        utilization: 20,
+        window_stats: {
+          requests: 6,
+          tokens: 1_500_000,
+          cost: 3.1,
+          standard_cost: 3.1
+        }
+      },
+      thirty_day: {
+        utilization: 8,
+        window_stats: {
+          requests: 14,
+          tokens: 4_400_000,
+          cost: 9.2,
+          standard_cost: 9.2
+        }
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4412, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'windowStats'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}|{{ windowStats?.tokens }}</div>'
+          },
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+    expect(wrapper.text()).toContain('7d|20|1500000')
+    expect(wrapper.text()).toContain('30d|8|4400000')
+  })
+
+  it('Grok paid hides zero prepaid and hides used/limit when monthly limit is 0', async () => {
+    getUsage.mockResolvedValue({
+      subscription_tier: 'SuperGrok',
+      grok_billing: {
+        period_type: 'weekly',
+        usage_percent: 20,
+        prepaid_balance: 0,
+        monthly_limit: 0,
+        monthly_used: 3.5,
+        plan: 'SuperGrok'
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4413, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
+    })
+
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.grokPrepaid')
+    expect(wrapper.text()).not.toContain('admin.accounts.usageWindow.grokUsed')
+    expect(wrapper.text()).not.toContain('3.5/0')
+  })
+
+  it('Grok paid shows used/limit without prepaid, and prepaid without a zero monthly limit', async () => {
+    getUsage.mockResolvedValueOnce({
+      subscription_tier: 'SuperGrok',
+      grok_billing: {
+        period_type: 'weekly',
+        usage_percent: 20,
+        monthly_limit: 25,
+        monthly_used: 3.5,
+        plan: 'SuperGrok'
+      }
+    })
+
+    const usedOnly = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4414, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
+    })
+    await flushPromises()
+    expect(usedOnly.text()).not.toContain('admin.accounts.usageWindow.grokPrepaid')
+    expect(usedOnly.text()).toContain('admin.accounts.usageWindow.grokUsed')
+    expect(usedOnly.text()).toContain('3.50/25.0')
+
+    getUsage.mockResolvedValueOnce({
+      subscription_tier: 'SuperGrok Heavy',
+      grok_billing: {
+        period_type: 'weekly',
+        usage_percent: 20,
+        prepaid_balance: 12.5,
+        monthly_limit: 0,
+        monthly_used: 8,
+        plan: 'SuperGrok Heavy'
+      }
+    })
+    const prepaidOnly = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({ id: 4415, platform: 'grok', type: 'oauth', extra: {} })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
+    })
+    await flushPromises()
+    expect(prepaidOnly.text()).toContain('admin.accounts.usageWindow.grokPrepaid')
+    expect(prepaidOnly.text()).toContain('$12.5')
+    expect(prepaidOnly.text()).not.toContain('admin.accounts.usageWindow.grokUsed')
+    expect(prepaidOnly.text()).not.toContain('8.00/0')
+  })
+
+  it('Key 账号在 today stats loading 时显示骨架屏', async () => {
+		const wrapper = mount(AccountUsageCell, {
+		  props: {
+		    account: makeAccount({
+		      id: 3002,
+		      platform: 'anthropic',
+		      type: 'apikey'
+		    }),
+		    todayStats: null,
+		    todayStatsLoading: true
+		  },
+		  global: {
+		    stubs: {
+		      UsageProgressBar: true,
+		      AccountQuotaInfo: true
+		    }
+		  }
+		})
+
+		await flushPromises()
+
+		expect(wrapper.findAll('.animate-pulse').length).toBeGreaterThan(0)
   })
 
   it('Key 账号在无 today stats 且无配额时显示兜底短横线', async () => {
-    const wrapper = mount(AccountUsageCell, {
-      props: {
-        account: makeAccount({
-          id: 3003,
-          platform: 'anthropic',
-          type: 'apikey',
-          quota_limit: 0,
-          quota_daily_limit: 0,
-          quota_weekly_limit: 0
-        }),
-        todayStats: null,
-        todayStatsLoading: false
-      },
-      global: barStubbed
-    })
+		const wrapper = mount(AccountUsageCell, {
+		  props: {
+		    account: makeAccount({
+		      id: 3003,
+		      platform: 'anthropic',
+		      type: 'apikey',
+		      quota_limit: 0,
+		      quota_daily_limit: 0,
+		      quota_weekly_limit: 0
+		    }),
+		    todayStats: null,
+		    todayStatsLoading: false
+		  },
+		  global: {
+		    stubs: {
+		      UsageProgressBar: true,
+		      AccountQuotaInfo: true
+		    }
+		  }
+		})
 
-    await flushPromises()
+		await flushPromises()
 
-    expect(wrapper.text().trim()).toBe('-')
+		expect(wrapper.text().trim()).toBe('-')
   })
 
   it('Vertex 账号会在 Gemini 用量窗口里展示 today stats 徽章', async () => {
-    const wrapper = mount(AccountUsageCell, {
-      props: {
-        account: makeAccount({
-          id: 4001,
-          platform: 'gemini',
-          type: 'service_account',
+		const wrapper = mount(AccountUsageCell, {
+		  props: {
+		    account: makeAccount({
+		      id: 4001,
+		      platform: 'gemini',
+		      type: 'service_account',
           credentials: {
             tier_id: 'vertex',
             project_id: 'vertex-proj',
             client_email: 'svc@vertex-proj.iam.gserviceaccount.com',
             location: 'global'
           },
-          extra: {}
-        }),
-        todayStats: {
-          requests: 0,
-          tokens: 0,
-          cost: 0,
-          api_equivalent_cost: 0,
-          standard_cost: 0,
-          user_cost: 0
-        }
-      },
-      global: barStubbed
-    })
+		      extra: {}
+		    }),
+		    todayStats: {
+		      requests: 0,
+		      tokens: 0,
+		      cost: 0,
+		      standard_cost: 0,
+		      user_cost: 0
+		    }
+		  },
+		  global: {
+		    stubs: {
+		      UsageProgressBar: true,
+		      AccountQuotaInfo: true
+		    }
+		  }
+		})
 
-    await flushPromises()
+		await flushPromises()
 
-    expect(wrapper.text()).toContain('0 req')
-    expect(wrapper.text()).toContain('0')
-    expect(wrapper.text()).toContain('A $0.00')
-    expect(wrapper.text()).toContain('U $0.00')
-    expect(wrapper.text()).toContain('vertex')
-    expect(wrapper.text()).not.toContain('admin.accounts.gemini.quotaPolicy.title')
-    expect(wrapper.text()).not.toContain('admin.accounts.gemini.rateLimit.unlimited')
-    await wrapper.setProps({ compact: true })
-    expect(wrapper.text()).not.toContain('admin.accounts.gemini.rateLimit.unlimited')
-    expect(wrapper.find('[data-test="api-equivalent-cost"]').exists()).toBe(false)
-    expect(getUsage).not.toHaveBeenCalled()
+		expect(wrapper.text()).toContain('0 req')
+		expect(wrapper.text()).toContain('0')
+		expect(wrapper.text()).toContain('A $0.00')
+		expect(wrapper.text()).toContain('U $0.00')
+		expect(wrapper.text()).toContain('vertex')
+		expect(wrapper.text()).not.toContain('admin.accounts.gemini.quotaPolicy.title')
+		expect(wrapper.text()).not.toContain('admin.accounts.gemini.rateLimit.unlimited')
+		expect(getUsage).not.toHaveBeenCalled()
   })
 
   it('Vertex 账号不设上限时不显示配额进度条', async () => {
@@ -1977,27 +2468,22 @@ describe('AccountUsageCell', () => {
           tokens: 1200,
           cost: 0.42,
           standard_cost: 0.42,
-          api_equivalent_cost: 0.42,
           user_cost: 0.5
         }
       },
-      global: barStubbed
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
 
     expect(wrapper.text()).toContain('A $0.42')
-    expect(wrapper.text()).toContain('U $0.50')
     expect(wrapper.findAll('usage-progress-bar-stub')).toHaveLength(0)
     expect(getUsage).not.toHaveBeenCalled()
-
-    // Legacy account/standard costs never stand in for missing API-equivalent pricing.
-    await wrapper.setProps({ todayStats: { requests: 3, tokens: 1200, cost: 0.42, standard_cost: 0.42, user_cost: 0.5 } })
-    expect(wrapper.get('[data-test="api-equivalent-cost"]').text()).toBe('A —')
-    expect(wrapper.text()).toContain('U $0.50')
-    expect(wrapper.findAll('usage-progress-bar-stub')).toHaveLength(0)
-    expect(getUsage).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('Vertex 账号设置了配额上限时显示配额进度条', async () => {
@@ -2017,7 +2503,12 @@ describe('AccountUsageCell', () => {
         todayStats: null,
         todayStatsLoading: false
       },
-      global: barStubbed
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
@@ -2048,11 +2539,15 @@ describe('AccountUsageCell', () => {
           tokens: 2300000,
           cost: 1.79,
           standard_cost: 1.79,
-          api_equivalent_cost: 2.57,
           user_cost: 0
         }
       },
-      global: barStubbed
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
@@ -2064,8 +2559,7 @@ describe('AccountUsageCell', () => {
     expect(text).not.toContain('relay.example.com')
     expect(wrapper.find('account-quota-info-stub').exists()).toBe(false)
     expect(text).toContain('123 req')
-    expect(text).toContain('A $2.57')
-    expect(text).not.toContain('A $1.79')
+    expect(text).toContain('A $1.79')
     expect(text).toContain('U $0.00')
     const bars = wrapper.findAll('usage-progress-bar-stub')
     expect(bars.map((bar) => bar.attributes('label'))).toEqual(['1d'])
@@ -2098,7 +2592,12 @@ describe('AccountUsageCell', () => {
           extra: {}
         })
       },
-      global: barStubbed
+      global: {
+        stubs: {
+          UsageProgressBar: true,
+          AccountQuotaInfo: true
+        }
+      }
     })
 
     await flushPromises()
@@ -2110,27 +2609,99 @@ describe('AccountUsageCell', () => {
     expect(getUsage).toHaveBeenCalledWith(4003)
   })
 
-  it.each<[string, number, Record<string, number>, string[], string[]]>([
-    ['会渲染 7d F (Fable) 进度条，且 7d S 逻辑保留', 3001, { seven_day_sonnet: 30, seven_day_fable: 100 }, ['7d S|30', '7d F|100'], []],
-    ['无 Fable 数据时不渲染 7d F 进度条', 3002, {}, [], ['7d S', '7d F']]
-  ])('Anthropic OAuth %s', async (_title, id, scoped, shown, hidden) => {
-    const window = (utilization: number, resets_at = '2026-07-06T22:00:00Z', remaining_seconds = 300000) =>
-      ({ utilization, resets_at, remaining_seconds })
+  it('Anthropic OAuth 会渲染 7d F (Fable) 进度条，且 7d S 逻辑保留', async () => {
     getUsage.mockResolvedValue({
       source: 'passive',
-      five_hour: window(41, '2026-07-03T10:00:00Z', 3600),
-      seven_day: window(56),
-      ...Object.fromEntries(Object.entries(scoped).map(([key, utilization]) => [key, window(utilization)]))
+      five_hour: {
+        utilization: 41,
+        resets_at: '2026-07-03T10:00:00Z',
+        remaining_seconds: 3600
+      },
+      seven_day: {
+        utilization: 56,
+        resets_at: '2026-07-06T22:00:00Z',
+        remaining_seconds: 300000
+      },
+      seven_day_sonnet: {
+        utilization: 30,
+        resets_at: '2026-07-06T22:00:00Z',
+        remaining_seconds: 300000
+      },
+      seven_day_fable: {
+        utilization: 100,
+        resets_at: '2026-07-06T22:00:00Z',
+        remaining_seconds: 300000
+      }
     })
 
     const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ id, platform: 'anthropic', type: 'oauth', extra: {} }) },
-      global: barGlobal('label', 'utilization')
+      props: {
+        account: makeAccount({
+          id: 3001,
+          platform: 'anthropic',
+          type: 'oauth',
+          extra: {}
+        })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true,
+        }
+      }
     })
 
     await flushPromises()
 
-    for (const text of ['5h|41', '7d|56', ...shown]) expect(wrapper.text()).toContain(text)
-    for (const text of hidden) expect(wrapper.text()).not.toContain(text)
+    expect(wrapper.text()).toContain('5h|41')
+    expect(wrapper.text()).toContain('7d|56')
+    expect(wrapper.text()).toContain('7d S|30')
+    expect(wrapper.text()).toContain('7d F|100')
+  })
+
+  it('Anthropic OAuth 无 Fable 数据时不渲染 7d F 进度条', async () => {
+    getUsage.mockResolvedValue({
+      source: 'passive',
+      five_hour: {
+        utilization: 41,
+        resets_at: '2026-07-03T10:00:00Z',
+        remaining_seconds: 3600
+      },
+      seven_day: {
+        utilization: 56,
+        resets_at: '2026-07-06T22:00:00Z',
+        remaining_seconds: 300000
+      }
+    })
+
+    const wrapper = mount(AccountUsageCell, {
+      props: {
+        account: makeAccount({
+          id: 3002,
+          platform: 'anthropic',
+          type: 'oauth',
+          extra: {}
+        })
+      },
+      global: {
+        stubs: {
+          UsageProgressBar: {
+            props: ['label', 'utilization', 'resetsAt', 'color'],
+            template: '<div class="usage-bar">{{ label }}|{{ utilization }}</div>'
+          },
+          AccountQuotaInfo: true,
+        }
+      }
+    })
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('5h|41')
+    expect(wrapper.text()).toContain('7d|56')
+    expect(wrapper.text()).not.toContain('7d S')
+    expect(wrapper.text()).not.toContain('7d F')
   })
 })

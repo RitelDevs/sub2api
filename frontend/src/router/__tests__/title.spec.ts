@@ -24,16 +24,17 @@ describe('resolveDocumentTitle', () => {
     expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - Sub2API')
     expect(resolveDocumentTitle(undefined, '   ')).toBe('Sub2API')
   })
+
+  it('站点名变更时仅影响后续路由标题计算', () => {
+    const before = resolveDocumentTitle('Admin Dashboard', 'Alpha')
+    const after = resolveDocumentTitle('Admin Dashboard', 'Beta')
+
+    expect(before).toBe('Admin Dashboard - Alpha')
+    expect(after).toBe('Admin Dashboard - Beta')
+  })
 })
 
 describe('resolveRouteDocumentTitle', () => {
-  it('follows the admin usage page selection rather than the legacy records metadata', () => {
-    const route = { name: 'AdminUsage', path: '/admin/usage', params: {}, meta: { title: 'Usage Records' }, query: { view: 'analysis' } }
-    expect(resolveRouteDocumentTitle(route, 'Ritel.SI')).toBe('Usage analytics - Ritel.SI')
-    expect(resolveRouteDocumentTitle({ ...route, query: { view: 'records' } }, 'Ritel.SI')).toBe('Request records - Ritel.SI')
-    expect(resolveRouteDocumentTitle({ ...route, path: '/usage' }, 'Ritel.SI', [], { observer: true })).toBe('Usage analytics - Ritel.SI')
-  })
-
   it('自定义页面菜单加载后，使用菜单名称作为标题', () => {
     const route = {
       name: 'CustomPage',
@@ -95,11 +96,18 @@ describe('resolveRouteMetaKeys', () => {
     })
   })
 
-  it.each([
-    ['recharge_only', 'nav.recharge', 'purchase.rechargeDescription'],
-    ['subscription_only', 'nav.subscribe', 'purchase.subscriptionDescription']
-  ] as const)('%s 时 /purchase 切换为对应的单一文案', (billingMode, titleKey, descriptionKey) => {
-    expect(resolveRouteMetaKeys(purchaseRoute, { billingMode })).toEqual({ titleKey, descriptionKey })
+  it('仅充值时 /purchase 切换为纯充值文案', () => {
+    expect(resolveRouteMetaKeys(purchaseRoute, { billingMode: 'recharge_only' })).toEqual({
+      titleKey: 'nav.recharge',
+      descriptionKey: 'purchase.rechargeDescription'
+    })
+  })
+
+  it('仅订阅时 /purchase 切换为纯订阅文案', () => {
+    expect(resolveRouteMetaKeys(purchaseRoute, { billingMode: 'subscription_only' })).toEqual({
+      titleKey: 'nav.subscribe',
+      descriptionKey: 'purchase.subscriptionDescription'
+    })
   })
 
   it('站点类型不影响其他路由', () => {
@@ -118,11 +126,18 @@ describe('resolveRouteDocumentTitle 站点类型', () => {
     meta: { title: 'Purchase Subscription', titleKey: 'nav.buySubscription' }
   }
 
-  it.each([
-    ['recharge_only', '充值 - EzouAPI'],
-    ['subscription_only', '订阅 - EzouAPI'],
-    ['recharge_and_subscription', '充值/订阅 - EzouAPI']
-  ] as const)('%s 时 document.title 为 %s', (billingMode, expected) => {
-    expect(resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode })).toBe(expected)
+  it('仅充值时 document.title 不再带「订阅」', () => {
+    const title = resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode: 'recharge_only' })
+    expect(title).toBe('充值 - EzouAPI')
+  })
+
+  it('仅订阅时 document.title 只剩「订阅」', () => {
+    const title = resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode: 'subscription_only' })
+    expect(title).toBe('订阅 - EzouAPI')
+  })
+
+  it('充值 & 订阅时保留原标题', () => {
+    const title = resolveRouteDocumentTitle(purchaseRoute, 'EzouAPI', [], { billingMode: 'recharge_and_subscription' })
+    expect(title).toBe('充值/订阅 - EzouAPI')
   })
 })

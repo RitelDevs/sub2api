@@ -8,10 +8,6 @@ import { getProviderProfile } from '@/constants/platformCatalog'
 const openaiModels = [
 	// GPT-5.6 系列
   'gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
-  // GPT-6.2 系列
-  'gpt-6.2-sol', 'gpt-6.2-astra',
-  // GPT-6.1 系列
-  'gpt-6.1-sol', 'gpt-6.1-terra',
   // GPT-6 系列
   'gpt-6', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna',
   'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-astra-pro', 'gpt-6.2-sol',
@@ -19,8 +15,7 @@ const openaiModels = [
   'codex-auto-review',
   'gpt-4o-audio-preview', 'gpt-4o-realtime-preview',
   // GPT Image 系列
-  'gpt-image-1', 'gpt-image-1.5', 'gpt-image-2', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst',
-  'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'
+  'gpt-image-2', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'
 ]
 
 // Anthropic Claude

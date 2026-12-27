@@ -1,4 +1,4 @@
-import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import { reactive } from 'vue'
@@ -8,13 +8,12 @@ import Select from '@/components/common/Select.vue'
 import QQBotSiteAISettings from '../QQBotSiteAISettings.vue'
 import type { QQBotConfig, QQSetupOptions } from '@/api/qqbot'
 
-enableAutoUnmount(afterEach)
-
 const api = vi.hoisted(() => ({ setupOptions: vi.fn() }))
 vi.mock('@/api/qqbot', async original => ({
   ...await original<typeof import('@/api/qqbot')>(), qqbotAPI: api,
 }))
 
+const wrappers: VueWrapper[] = []
 const options: QQSetupOptions = {
   groups: [
     { id: 1, name: 'Chat group', platform: 'openai', chat_protocols: ['chat_completions', 'responses'], models: ['chat-alpha', 'chat-beta'] },
@@ -48,6 +47,7 @@ async function setup(model = config()) {
       stubs: { teleport: true, RouterLink: { template: '<a><slot /></a>' } },
     },
   })
+  wrappers.push(wrapper)
   await flushPromises()
   return { wrapper, model: draft }
 }
@@ -63,6 +63,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.setupOptions.mockResolvedValue(options)
 })
+afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 
 describe('QQ bot site model selection', () => {
   it('shows only the selected site group models and writes the chosen model back', async () => {
@@ -96,7 +97,7 @@ describe('QQ bot site model selection', () => {
     expect(model.chat_model).toBe('private-vision-model')
     expect(wrapper.get('[data-testid="setup-chat-model"] button').text()).toContain('private-vision-model')
 
-    await wrapper.get('.select-clear').trigger('click')
+    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
     expect(model.chat_model).toBe('')
   })
 

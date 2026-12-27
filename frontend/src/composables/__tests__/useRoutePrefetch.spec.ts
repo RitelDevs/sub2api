@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { RouteLocationNormalized, Router, RouteRecordNormalized } from 'vue-router'
 
-import { useRoutePrefetch } from '../useRoutePrefetch'
+import { useRoutePrefetch, _adminPrefetchMap, _userPrefetchMap } from '../useRoutePrefetch'
 
 // Mock 路由对象
 const createMockRoute = (path: string): RouteLocationNormalized => ({
@@ -38,17 +38,21 @@ const createMockRouter = (): Router => {
   ]
 
   return {
-    currentRoute: { value: createMockRoute('/dashboard') },
     getRoutes: () => routes as RouteRecordNormalized[]
   } as Router
 }
 
 describe('useRoutePrefetch', () => {
+  let originalRequestIdleCallback: typeof window.requestIdleCallback
+  let originalCancelIdleCallback: typeof window.cancelIdleCallback
   let mockRouter: Router
 
   beforeEach(() => {
-    vi.useFakeTimers()
     mockRouter = createMockRouter()
+
+    // 保存原始函数
+    originalRequestIdleCallback = window.requestIdleCallback
+    originalCancelIdleCallback = window.cancelIdleCallback
 
     // Mock requestIdleCallback 立即执行
     vi.stubGlobal('requestIdleCallback', (cb: IdleRequestCallback) => {
@@ -59,24 +63,79 @@ describe('useRoutePrefetch', () => {
   })
 
   afterEach(() => {
-    vi.clearAllTimers()
-    vi.useRealTimers()
-    vi.unstubAllGlobals()
     vi.restoreAllMocks()
+    // 恢复原始函数
+    window.requestIdleCallback = originalRequestIdleCallback
+    window.cancelIdleCallback = originalCancelIdleCallback
   })
+
+  describe('_isAdminRoute', () => {
+    it('应该正确识别管理员路由', () => {
+      const { _isAdminRoute } = useRoutePrefetch(mockRouter)
+      expect(_isAdminRoute('/admin/dashboard')).toBe(true)
+      expect(_isAdminRoute('/admin/users')).toBe(true)
+      expect(_isAdminRoute('/admin/accounts')).toBe(true)
+    })
+
+    it('应该正确识别非管理员路由', () => {
+      const { _isAdminRoute } = useRoutePrefetch(mockRouter)
+      expect(_isAdminRoute('/dashboard')).toBe(false)
+      expect(_isAdminRoute('/keys')).toBe(false)
+      expect(_isAdminRoute('/usage')).toBe(false)
+    })
+  })
+
+  describe('_getPrefetchConfig', () => {
+    it('管理员 dashboard 应该返回正确的预加载配置', () => {
+      const { _getPrefetchConfig } = useRoutePrefetch(mockRouter)
+      const route = createMockRoute('/admin/dashboard')
+      const config = _getPrefetchConfig(route)
+
+      expect(config).toHaveLength(2)
+    })
+
+    it('普通用户 dashboard 应该返回正确的预加载配置', () => {
+      const { _getPrefetchConfig } = useRoutePrefetch(mockRouter)
+      const route = createMockRoute('/dashboard')
+      const config = _getPrefetchConfig(route)
+
+      expect(config).toHaveLength(2)
+    })
+
+    it('未定义的路由应该返回空数组', () => {
+      const { _getPrefetchConfig } = useRoutePrefetch(mockRouter)
+      const route = createMockRoute('/unknown-route')
+      const config = _getPrefetchConfig(route)
+
+      expect(config).toHaveLength(0)
+    })
+  })
+
   describe('triggerPrefetch', () => {
-    it('应该在浏览器空闲时触发预加载，且不重复预加载同一路由', async () => {
+    it('应该在浏览器空闲时触发预加载', async () => {
       const { triggerPrefetch, prefetchedRoutes } = useRoutePrefetch(mockRouter)
       const route = createMockRoute('/admin/dashboard')
 
       triggerPrefetch(route)
 
       // 等待 requestIdleCallback 执行
-      await vi.advanceTimersByTimeAsync(0)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+
       expect(prefetchedRoutes.value.has('/admin/dashboard')).toBe(true)
+    })
+
+    it('应该避免重复预加载同一路由', async () => {
+      const { triggerPrefetch, prefetchedRoutes } = useRoutePrefetch(mockRouter)
+      const route = createMockRoute('/admin/dashboard')
 
       triggerPrefetch(route)
-      await vi.advanceTimersByTimeAsync(0)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+
+      // 第二次触发
+      triggerPrefetch(route)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+
+      // 只应该预加载一次
       expect(prefetchedRoutes.value.size).toBe(1)
     })
   })
@@ -105,7 +164,7 @@ describe('useRoutePrefetch', () => {
       triggerPrefetch(createMockRoute('/admin/users'))
 
       // 等待执行
-      await vi.advanceTimersByTimeAsync(0)
+      await new Promise((resolve) => setTimeout(resolve, 100))
 
       // 只有最后一个路由应该被预加载
       expect(prefetchedRoutes.value.has('/admin/users')).toBe(true)
@@ -118,7 +177,7 @@ describe('useRoutePrefetch', () => {
       const route = createMockRoute('/admin/dashboard')
 
       triggerPrefetch(route)
-      await vi.advanceTimersByTimeAsync(0)
+      await new Promise((resolve) => setTimeout(resolve, 100))
 
       expect(prefetchedRoutes.value.size).toBeGreaterThan(0)
 
@@ -127,43 +186,17 @@ describe('useRoutePrefetch', () => {
       expect(prefetchedRoutes.value.size).toBe(0)
     })
   })
-  it.each([
-    ['/dashboard', '/usage?view=records', 'focusin'],
-    ['/keys', '/dashboard', 'pointerover'],
-    ['/usage', '/keys', 'focusin'],
-    ['/usage', '/dashboard', 'pointerover'],
-  ])('warms only the selected destination from %s to %s on %s', async (source, target, eventType) => {
-    const { triggerPrefetch, prefetchDestination } = useRoutePrefetch(mockRouter)
-    const importer = mockRouter.getRoutes().find(route => route.path === target.split('?')[0])!.components!.default
-    mockRouter.currentRoute.value = createMockRoute(source)
-    triggerPrefetch(mockRouter.currentRoute.value)
-    await vi.runAllTimersAsync()
-    expect(importer).not.toHaveBeenCalled()
-    const link = document.createElement('a')
-    link.href = target
-    link.addEventListener(eventType, prefetchDestination)
-    link.dispatchEvent(new Event(eventType))
-    link.dispatchEvent(new Event(eventType))
-    expect(importer).toHaveBeenCalledOnce()
-  })
 
-  it('retries a failed intent import and ignores links outside the current workspace', async () => {
-    const { prefetchDestination } = useRoutePrefetch(mockRouter)
-    const importer = vi.mocked(mockRouter.getRoutes().find(route => route.path === '/keys')!.components!.default)
-    const link = document.createElement('a')
-    link.addEventListener('focusin', prefetchDestination)
-    link.href = 'https://example.org/keys'
-    link.dispatchEvent(new Event('focusin'))
-    link.href = '/keys'
-    mockRouter.currentRoute.value = createMockRoute('/login')
-    link.dispatchEvent(new Event('focusin'))
-    expect(importer).not.toHaveBeenCalled()
-    mockRouter.currentRoute.value = createMockRoute('/dashboard')
-    importer.mockRejectedValueOnce(new Error('offline'))
-    link.dispatchEvent(new Event('focusin'))
-    await vi.runAllTimersAsync()
-    link.dispatchEvent(new Event('focusin'))
-    expect(importer).toHaveBeenCalledTimes(2)
+  describe('预加载映射表', () => {
+    it('管理员预加载映射表应该包含正确的路由', () => {
+      expect(_adminPrefetchMap).toHaveProperty('/admin/dashboard')
+      expect(_adminPrefetchMap['/admin/dashboard']).toHaveLength(2)
+    })
+
+    it('用户预加载映射表应该包含正确的路由', () => {
+      expect(_userPrefetchMap).toHaveProperty('/dashboard')
+      expect(_userPrefetchMap['/dashboard']).toHaveLength(2)
+    })
   })
 
   describe('requestIdleCallback 超时处理', () => {
@@ -175,16 +208,24 @@ describe('useRoutePrefetch', () => {
       })
 
       const { triggerPrefetch, prefetchedRoutes } = useRoutePrefetch(mockRouter)
-      const route = createMockRoute('/admin/accounts')
+      const route = createMockRoute('/dashboard')
 
       triggerPrefetch(route)
 
-      // 到达实际 2000ms 超时边界才执行，不进行真实等待。
-      await vi.advanceTimersByTimeAsync(1999)
-      expect(prefetchedRoutes.value.has('/admin/accounts')).toBe(false)
-      await vi.advanceTimersByTimeAsync(1)
+      // 等待超时执行
+      await new Promise((resolve) => setTimeout(resolve, 2100))
 
-      expect(prefetchedRoutes.value.has('/admin/accounts')).toBe(true)
+      expect(prefetchedRoutes.value.has('/dashboard')).toBe(true)
+    })
+  })
+
+  describe('预加载失败处理', () => {
+    it('预加载失败时应该静默处理不影响页面功能', async () => {
+      const { triggerPrefetch } = useRoutePrefetch(mockRouter)
+      const route = createMockRoute('/admin/dashboard')
+
+      // 不应该抛出异常
+      expect(() => triggerPrefetch(route)).not.toThrow()
     })
   })
 
@@ -194,7 +235,7 @@ describe('useRoutePrefetch', () => {
       const route = createMockRoute('/admin/dashboard')
 
       triggerPrefetch(route)
-      await vi.advanceTimersByTimeAsync(0)
+      await new Promise((resolve) => setTimeout(resolve, 100))
 
       // 没有 router，无法获取组件，所以不会预加载
       expect(prefetchedRoutes.value.size).toBe(0)

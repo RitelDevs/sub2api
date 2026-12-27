@@ -45,27 +45,31 @@ const stats = {
   average_duration_ms: 250,
 }
 
-const mountCards = () => mount(UsageStatsCards, { props: { stats }, global: { stubs: { Icon: true, Teleport: true } } })
-
 describe('UsageStatsCards', () => {
   it('keeps total consumption, standard cost and account cost distinct', () => {
     const wrapper = mount(UsageStatsCards, {
       props: { stats: { ...stats, total_actual_cost: 3, total_cost: 12, total_account_cost: 5 } },
       global: { stubs: { Icon: true } },
     })
-    // Identify the cost metric by its visible label, independently of shell or font classes.
-    const costLabel = wrapper.findAll('p').find(paragraph => paragraph.text() === 'Total Cost')
-    expect(costLabel).toBeDefined()
-    const consumption = costLabel!.element.nextElementSibling
-    expect(consumption?.textContent?.trim()).toMatch(/^\$3(?:\.0+)?$/)
-    const detail = consumption?.nextElementSibling?.textContent?.replace(/\s+/g, ' ').trim()
-    expect(detail).toMatch(/Standard \$12(?:\.0+)?/)
-    expect(detail).toMatch(/Cost \$5(?:\.0+)?/)
+    const costCard = wrapper.findAll('.card')[2]
+    expect(costCard.get('.text-xl').text()).toBe('$3.0000')
+    expect(costCard.text()).toContain('Standard $12.0000')
+    expect(costCard.text()).toContain('Cost $5.0000')
     wrapper.unmount()
   })
 
   it('shows cache token breakdown values', () => {
-    const wrapper = mountCards()
+    const wrapper = mount(UsageStatsCards, {
+      props: {
+        stats,
+      },
+      global: {
+        stubs: {
+          Icon: true,
+          Teleport: true,
+        },
+      },
+    })
 
     const text = wrapper.text()
     expect(text).toContain('Cache: 34')
@@ -77,7 +81,17 @@ describe('UsageStatsCards', () => {
   })
 
   it('keeps the cache tooltip out of the layout while it is hidden', () => {
-    const wrapper = mountCards()
+    const wrapper = mount(UsageStatsCards, {
+      props: {
+        stats,
+      },
+      global: {
+        stubs: {
+          Icon: true,
+          Teleport: true,
+        },
+      },
+    })
 
     // 浮层挂到 body 且默认 display: none，固定宽度不会撑宽窄屏页面
     const tooltip = wrapper.get('[role="tooltip"]')
@@ -95,6 +109,7 @@ describe('UsageStatsCards', () => {
     it('is hidden unless the page asks for it, keeping the four-card layout', () => {
       const wrapper = mount(UsageStatsCards, { props: { stats }, global })
       expect(wrapper.find('[data-testid="usage-rate-card"]').exists()).toBe(false)
+      expect(wrapper.classes()).toContain('lg:grid-cols-4')
     })
 
     it('sits between the token and cost cards with per-minute averages of the stats window', () => {
@@ -102,7 +117,7 @@ describe('UsageStatsCards', () => {
         props: { stats: { ...stats, total_requests: 2880, total_tokens: 14_400_000 }, showRate: true, rateWindow: dayWindow },
         global,
       })
-      const cards = wrapper.findAll('.open-metric-strip > div')
+      const cards = wrapper.findAll('.card')
       expect(cards).toHaveLength(5)
       expect(cards[1].text()).toContain('Total Tokens')
       expect(cards[2].attributes('data-testid')).toBe('usage-rate-card')
@@ -110,6 +125,7 @@ describe('UsageStatsCards', () => {
       expect(wrapper.get('[data-testid="usage-rpm"]').text()).toBe('2.00')
       expect(wrapper.get('[data-testid="usage-tpm"]').text()).toBe('10.00K')
       expect(cards[2].attributes('title')).toBe('Per-minute averages over the selected range')
+      expect(wrapper.classes()).not.toContain('lg:grid-cols-4')
     })
 
     it('shows placeholders until stats for a window arrive', () => {
@@ -127,6 +143,7 @@ describe('UsageStatsCards', () => {
       expect(badge.exists()).toBe(true)
       expect(badge.props('noticeId')).toBe(NEW_FEATURE_NOTICES.usageRateCard)
       expect(badge.props('userId')).toBe(7)
+      expect(badge.props('compact')).toBe(true)
 
       const withoutAdmin = mount(UsageStatsCards, { props: { stats, showRate: true, rateWindow: dayWindow }, global })
       expect(withoutAdmin.findComponent({ name: 'NewFeatureBadge' }).exists()).toBe(false)

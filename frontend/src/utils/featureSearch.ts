@@ -2,7 +2,6 @@ export interface SearchNavItem {
   path: string
   label: string
   keywords?: string
-  /** Defined (possibly empty) for setting results shown only while typing. */
   fieldHint?: string
   children?: SearchNavItem[]
   expandOnly?: boolean
@@ -30,8 +29,8 @@ export function buildFeatureSearchEntries(
     for (const item of nodes) {
       if (!item.expandOnly && !seen.has(item.path)) {
         seen.add(item.path)
-        // Field URLs contain internal IDs. Only search the displayed copy and its local context.
-        const context = item.fieldHint === undefined ? [...parents, item.path, routeKeywords(item.path)] : []
+        // Fields share a single route. Match their copy, not internal IDs in the query string.
+        const context = item.fieldHint === undefined ? [...parents, item.path, routeKeywords(item.path)] : parents.slice(1)
         entries.push({
           path: item.path,
           label: item.label,

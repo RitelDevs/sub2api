@@ -54,17 +54,13 @@ const lastEmitted = (wrapper: ReturnType<typeof mountEditor>) =>
   wrapper.emitted('update:modelValue')?.at(-1)?.[0] as AnnouncementTargeting | undefined
 
 describe('AnnouncementTargetingEditor', () => {
-  it('keeps the site scope across audience modes and emits the selected subscription immediately', async () => {
+  it('keeps subsite scope independent of audience edits', async () => {
     const wrapper = mountEditor({ include_subsites: true, any_of: [] })
     for (const mode of ['users', 'all', 'custom']) {
-      await wrapper.get(`[data-testid="announcement-targeting-mode-${mode}"]`).trigger('change')
+      await wrapper.get(`input[name="announcement-targeting-mode"][value="${mode}"]`).trigger('change')
+      await settle()
       expect(lastEmitted(wrapper)?.include_subsites).toBe(true)
     }
-    wrapper.getComponent({ name: 'GroupSelector' }).vm.$emit('update:modelValue', [21])
-    expect(lastEmitted(wrapper)).toEqual({
-      include_subsites: true,
-      ...rule([{ type: 'subscription', operator: 'in', group_ids: [21] }]),
-    })
   })
 
   it('targets specific users through the dedicated mode', async () => {

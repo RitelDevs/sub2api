@@ -1,33 +1,23 @@
 <template>
-  <AppLayout :title="t('tokenGuardV2.title')">
-    <template #actions>
-      <RefreshButton :label="t('tokenGuardV2.refresh')" :disabled="loading || mutationBusy" @click="load()" />
-      <button class="btn" :class="activeSection === 'accounts' ? 'btn-primary' : 'btn-secondary'" :disabled="!encryptionReady || mutationBusy" @click="openCreate">{{ t('tokenGuardV2.addAccount') }}</button>
-    </template>
-    <div class="open-page guard-v2">
+  <AppLayout>
+    <div class="guard-v2">
+      <SmartOpsPageHeader class="mb-5" :title="t('tokenGuardV2.title')" :description="t('tokenGuardV2.description')">
+        <template #icon>
+          <Icon name="credentialOps" size="lg" class="shrink-0" aria-hidden="true" />
+        </template>
+        <template #actions>
+          <button class="btn btn-secondary inline-flex items-center gap-2" :disabled="loading || mutationBusy" @click="load()">
+            <Icon name="refresh" size="sm" :class="{ 'animate-spin': loading }" />{{ t('tokenGuardV2.refresh') }}
+          </button>
+          <button class="btn btn-primary" :disabled="!encryptionReady || mutationBusy" @click="openCreate">{{ t('tokenGuardV2.addAccount') }}</button>
+        </template>
+      </SmartOpsPageHeader>
+
       <p v-if="error && !editorOpen" role="alert" class="error-banner">{{ error }}</p>
       <p v-if="notice" role="status" class="success-banner">{{ notice }}</p>
 
-
-      <section v-if="status.worker" class="open-section mb-5" data-testid="reauth-runtime-status" role="status">
-        <strong>{{ t('tokenGuardV2.runtimeTitle') }}</strong>
-        <p>{{ t(`tokenGuardV2.runtimeStates.${runtimeState}`) }}</p>
-        <p v-if="runtimeReason">{{ t(`tokenGuardV2.runtimeReasons.${runtimeReason}`) }}</p>
-        <small>{{ t(status.worker.mode === 'external' ? 'tokenGuardV2.runtimeExternal' : 'tokenGuardV2.runtimeManaged') }}</small>
-      </section>
-
-      <section class="summary-grid">
-        <article class="summary-card card card-body card-tone-primary"><span>{{ t('tokenGuardV2.monitored') }}</span><strong>{{ accounts.length }}</strong><small>{{ t('tokenGuardV2.intervalHint', { minutes: Math.round(status.probe_interval_seconds / 60) }) }}</small></article>
-        <article class="summary-card card card-body"><span>{{ t('tokenGuardV2.healthy') }}</span><strong>{{ healthyCount }}</strong><small>{{ t('tokenGuardV2.enabledCount', { count: enabledCount }) }}</small></article>
-        <article class="summary-card card card-body"><span>{{ t('tokenGuardV2.needsAttention') }}</span><strong data-testid="guard-issues">{{ issueCount }}</strong><small>{{ t('tokenGuardV2.failureThreshold', { count: status.fail_streak_threshold }) }}</small></article>
-        <article class="summary-card card card-body"><span>{{ t('tokenGuardV2.activeTasks') }}</span><strong>{{ activeTaskCount }}</strong><small>{{ t('tokenGuardV2.workerHint') }}</small></article>
-      </section>
-
-
-      <SegmentedControl v-model="activeSection" test-id-prefix="guard-tab" :label="t('tokenGuardV2.pageTabs')" :options="[{ value: 'accounts', label: t('tokenGuardV2.accountsTab') }, { value: 'rules', label: t('tokenGuardV2.rulesTab') }]" />
-
-      <CredentialEncryptionSetup v-show="activeSection === 'rules' || encryptionMissing" @ready="onEncryption">
-        <div class="mt-4" data-testid="credential-runtime-controls" :aria-busy="runtimeSaving">
+      <CredentialEncryptionSetup class="mb-5" @ready="encryptionReady = $event">
+        <div class="mt-4 border-t border-gray-200 pt-4 dark:border-dark-600" data-testid="credential-runtime-controls" :aria-busy="runtimeSaving">
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="field-label">{{ t('tokenGuardV2.reloginEngine') }}
               <select id="token-guard-v2-engine" :value="runtimeDraft.engine" class="input w-full" :disabled="mutationBusy || loading || !runtimeLoaded" @change="changeRuntime('engine', $event)">
@@ -42,72 +32,109 @@
               </select>
             </label>
           </div>
-          <p class="mt-2 text-sm leading-5 text-gray-500 dark:text-gray-400">{{ t(runtimeDraft.engine === 'session_studio' ? 'tokenGuardV2.sessionStudioGlobalHint' : runtimeDraft.engine === 'local_worker' ? 'tokenGuardV2.localWorkerEngineHint' : 'tokenGuardV2.legacyEngineHint') }}</p>
-          <p class="mt-1 text-sm leading-5 text-gray-500 dark:text-gray-400">{{ t('tokenGuardV2.workerConcurrencyHint') }}</p>
-          <p v-if="runtimeSaving" role="status" class="mt-2 text-sm">{{ t('tokenGuardV2.saving') }}</p>
+          <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t(runtimeDraft.engine === 'session_studio' ? 'tokenGuardV2.sessionStudioGlobalHint' : runtimeDraft.engine === 'local_worker' ? 'tokenGuardV2.localWorkerEngineHint' : 'tokenGuardV2.legacyEngineHint') }}</p>
+          <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('tokenGuardV2.workerConcurrencyHint') }}</p>
+          <p v-if="runtimeSaving" role="status" class="mt-2 text-xs">{{ t('tokenGuardV2.saving') }}</p>
         </div>
       </CredentialEncryptionSetup>
+      <OpenAIReloginSettings class="mb-5" />
+
+      <section v-if="status.worker" class="mb-5 rounded-xl border border-gray-200 p-4 dark:border-gray-700" data-testid="reauth-runtime-status" role="status">
+        <strong>{{ t('tokenGuardV2.runtimeTitle') }}</strong>
+        <p>{{ t(`tokenGuardV2.runtimeStates.${runtimeState}`) }}</p>
+        <p v-if="runtimeReason">{{ t(`tokenGuardV2.runtimeReasons.${runtimeReason}`) }}</p>
+        <small>{{ t(status.worker.mode === 'external' ? 'tokenGuardV2.runtimeExternal' : 'tokenGuardV2.runtimeManaged') }}</small>
+      </section>
+
+      <section class="summary-grid">
+        <article class="summary-card"><span>{{ t('tokenGuardV2.monitored') }}</span><strong>{{ accounts.length }}</strong><small>{{ t('tokenGuardV2.intervalHint', { minutes: Math.round(status.probe_interval_seconds / 60) }) }}</small></article>
+        <article class="summary-card"><span>{{ t('tokenGuardV2.healthy') }}</span><strong>{{ healthyCount }}</strong><small>{{ t('tokenGuardV2.enabledCount', { count: enabledCount }) }}</small></article>
+        <article class="summary-card"><span>{{ t('tokenGuardV2.needsAttention') }}</span><strong>{{ issueCount }}</strong><small>{{ t('tokenGuardV2.failureThreshold', { count: status.fail_streak_threshold }) }}</small></article>
+        <article class="summary-card"><span>{{ t('tokenGuardV2.activeTasks') }}</span><strong>{{ activeTaskCount }}</strong><small>{{ t('tokenGuardV2.workerHint') }}</small></article>
+      </section>
+
+      <nav class="section-tabs" :aria-label="t('tokenGuardV2.pageTabs')">
+        <button type="button" role="tab" data-testid="guard-tab-accounts" :aria-selected="activeSection === 'accounts'" :class="{ active: activeSection === 'accounts' }" @click="activeSection = 'accounts'">{{ t('tokenGuardV2.accountsTab') }}</button>
+        <button type="button" role="tab" data-testid="guard-tab-rules" :aria-selected="activeSection === 'rules'" :class="{ active: activeSection === 'rules' }" @click="activeSection = 'rules'">{{ t('tokenGuardV2.rulesTab') }}</button>
+      </nav>
 
       <section v-if="activeSection === 'accounts'" class="table-card">
         <div class="list-toolbar">
-          <div class="filter-tabs" role="group" :aria-label="t('tokenGuardV2.statusFilter')">
-            <button v-for="filter in accountFilters" :key="filter.value" type="button" class="chip" :aria-pressed="accountFilter === filter.value" :data-on="accountFilter === filter.value" :data-filter="filter.value" @click="accountFilter = filter.value">
+          <div class="filter-tabs" role="tablist" :aria-label="t('tokenGuardV2.statusFilter')">
+            <button v-for="filter in accountFilters" :key="filter.value" type="button" role="tab" :aria-selected="accountFilter === filter.value" :data-filter="filter.value" :class="{ active: accountFilter === filter.value }" @click="accountFilter = filter.value">
               {{ t(filter.label) }} <span>{{ filter.count }}</span>
             </button>
           </div>
-          <label data-field-role="filter" class="search-box"><span class="sr-only">{{ t('common.search') }}</span>
+          <label class="search-box">
             <Icon name="search" size="sm" />
             <input id="token-guard-v2-search" v-model.trim="searchQuery" type="search" :placeholder="t('tokenGuardV2.searchPlaceholder')" />
           </label>
-          <div ref="tableTools0" class="min-w-0" />
         </div>
-        <div class="table-wrap min-w-0">
-          <DataTable column-order-key="admin-token-guard-v2-accounts" :toolbar-target="tableTools0"
- :columns="openRecordColumns"
- :primary-columns="['account','automation','inspection','failure_streak','last_relogin','actions']"
- :data="pagedAccounts" row-key="account_id" :loading="loading">
-<template #cell-account="{ row: item }"><div><strong>{{ item.account_name || `#${item.account_id}` }}</strong><small>#{{ item.account_id }} · {{ item.account_status }}</small></div></template>
-<template #cell-login_mode="{ row: item }"><div>{{ modeLabel(item.login_config?.credential_mode) }}<small>{{ item.login_config?.login_email || '-' }}</small></div></template>
-<template #cell-configuration="{ row: item }"><div><span class="badge" :class="item.login_config?.configured ? 'ok' : 'danger'">{{ item.login_config?.configured ? t('tokenGuardV2.configured') : t('tokenGuardV2.incomplete') }}</span><small>{{ configurationDetail(item) }}</small></div></template>
-<template #cell-automation="{ row: item }"><div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ t('tokenGuardV2.account') }}</th>
+                <th>{{ t('tokenGuardV2.loginMode') }}</th>
+                <th>{{ t('tokenGuardV2.configuration') }}</th>
+                <th>{{ t('tokenGuardV2.automation') }}</th>
+                <th>{{ t('tokenGuardV2.inspection') }}</th>
+                <th>{{ t('tokenGuardV2.failureStreak') }}</th>
+                <th>{{ t('tokenGuardV2.lastInspection') }}</th>
+                <th>{{ t('tokenGuardV2.lastRelogin') }}</th>
+                <th>{{ t('tokenGuardV2.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in pagedAccounts" :key="item.account_id">
+                <td><strong>{{ item.account_name || `#${item.account_id}` }}</strong><small>#{{ item.account_id }} · {{ item.account_status }}</small></td>
+                <td>{{ modeLabel(item.login_config?.credential_mode) }}<small>{{ item.login_config?.login_email || '-' }}</small></td>
+                <td><span class="badge" :class="item.login_config?.configured ? 'ok' : 'danger'">{{ item.login_config?.configured ? t('tokenGuardV2.configured') : t('tokenGuardV2.incomplete') }}</span><small>{{ configurationDetail(item) }}</small></td>
+                <td>
                   <div class="flex flex-col gap-2">
-                    <label class="inline-flex items-center gap-2" :title="t('tokenGuardV2.autoInspectHint')"><Toggle :model-value="item.enabled" :aria-label="t('tokenGuardV2.autoInspect')" :data-testid="'auto-inspect-' + item.account_id" :disabled="mutationBusy || loading" @update:model-value="(value: boolean) => toggleSwitch(item, 'enabled', value)" />{{ t('tokenGuardV2.autoInspect') }}</label>
-                    <label class="inline-flex items-center gap-2" :title="t('tokenGuardV2.autoReloginHint')"><Toggle :model-value="item.auto_relogin_enabled" :aria-label="t('tokenGuardV2.autoRelogin')" :data-testid="'auto-relogin-' + item.account_id" :disabled="mutationBusy || loading" @update:model-value="(value: boolean) => toggleSwitch(item, 'auto_relogin_enabled', value)" />{{ t('tokenGuardV2.autoRelogin') }}</label>
-                    <small v-if="item.relogin_fail_streak">{{ t('tokenGuardV2.reloginBudgetCount', { count: item.relogin_fail_streak || 0, limit: status.relogin_max_failures || 3 }) }}</small>
+                    <label class="inline-flex items-center gap-2" :title="t('tokenGuardV2.autoInspectHint')"><input type="checkbox" role="switch" class="automation-switch" :checked="item.enabled" :aria-label="t('tokenGuardV2.autoInspect')" :data-testid="'auto-inspect-' + item.account_id" :disabled="mutationBusy || loading" @change="toggleSwitch(item, 'enabled', $event)" />{{ t('tokenGuardV2.autoInspect') }}</label>
+                    <label class="inline-flex items-center gap-2" :title="t('tokenGuardV2.autoReloginHint')"><input type="checkbox" role="switch" class="automation-switch" :checked="item.auto_relogin_enabled" :aria-label="t('tokenGuardV2.autoRelogin')" :data-testid="'auto-relogin-' + item.account_id" :disabled="mutationBusy || loading" @change="toggleSwitch(item, 'auto_relogin_enabled', $event)" />{{ t('tokenGuardV2.autoRelogin') }}</label>
+                    <small>{{ t('tokenGuardV2.reloginBudgetCount', { count: item.relogin_fail_streak || 0, limit: status.relogin_max_failures || 3 }) }}</small>
                     <small :data-testid="'automation-state-' + item.account_id" :class="{ 'text-red-700 dark:text-red-300': item.auto_relogin_exhausted }">{{ automationLabel(item) }}</small>
                   </div>
-                </div></template>
-<template #cell-inspection="{ row: item }"><div><span class="badge" :class="probeClass(item.probe_state)">{{ t(`tokenGuardV2.probeStates.${item.probe_state || 'pending'}`) }}</span><small v-if="item.blocked_reason">{{ t('tokenGuardV2.operationFailure.automationBlocked') }}</small><details v-if="item.refresh_failure" @click.stop><summary>{{ t('tokenGuardV2.operationFailure.refreshAttempt') }}</summary><CredentialOperationFailureView :failure="item.refresh_failure" /></details></div></template>
-<template #cell-failure_streak="{ row: item }"><div class="tabular-nums">{{ item.fail_streak }}</div></template>
-<template #cell-last_inspection="{ row: item }"><div>{{ date(item.last_probe_at) }}<details v-if="probeOperationFailure(item)" :data-testid="'probe-history-' + item.account_id"><summary>{{ t('tokenGuardV2.lastInspectionFailure') }}</summary><CredentialOperationFailureView :failure="probeOperationFailure(item)!" /></details><small v-if="item.enabled">{{ t('tokenGuardV2.next') }} {{ date(item.next_probe_at) }}</small><small v-else>{{ t('tokenGuardV2.paused') }}</small></div></template>
-<template #cell-last_relogin="{ row: item }"><div>{{ date(item.latest_task?.finished_at || item.latest_task?.created_at || item.last_reauth_at) }}<small v-if="item.latest_task">{{ taskLabel(item.latest_task) }}</small><CredentialOperationFailureView v-if="taskOperationFailure(item.latest_task)" :failure="taskOperationFailure(item.latest_task)!" /></div></template>
-<template #cell-actions="{ row: item }"><div>
+                </td>
+                <td><span class="badge" :class="probeClass(item.probe_state)">{{ t(`tokenGuardV2.probeStates.${item.probe_state || 'pending'}`) }}</span><details v-if="item.refresh_failure"><summary>{{ t('tokenGuardV2.operationFailure.refreshAttempt') }}</summary><CredentialOperationFailureView :failure="item.refresh_failure" /></details></td>
+                <td class="tabular-nums">{{ item.fail_streak }}</td>
+                <td>{{ date(item.last_probe_at) }}<details v-if="probeOperationFailure(item)" :data-testid="'probe-history-' + item.account_id"><summary>{{ t('tokenGuardV2.lastInspectionFailure') }}</summary><CredentialOperationFailureView :failure="probeOperationFailure(item)!" /></details><small v-if="item.enabled">{{ t('tokenGuardV2.next') }} {{ date(item.next_probe_at) }}</small><small v-else>{{ t('tokenGuardV2.paused') }}</small></td>
+                <td>{{ date(item.latest_task?.finished_at || item.latest_task?.created_at || item.last_reauth_at) }}<small v-if="item.latest_task">{{ taskLabel(item.latest_task) }}</small><CredentialOperationFailureView v-if="taskOperationFailure(item.latest_task)" :failure="taskOperationFailure(item.latest_task)!" /></td>
+                <td>
                   <div class="actions">
-                    <button :title="t('tokenGuardV2.edit')" :aria-label="t('tokenGuardV2.edit')" class="workspace-icon-action theme-action-button" @click="openEdit(item)"><Icon name="edit" size="sm" /><span class="sr-only">{{ t('tokenGuardV2.edit') }}</span></button>
-                    <button :title="t('tokenGuardV2.inspectNow')" :aria-label="t('tokenGuardV2.inspectNow')" class="workspace-icon-action theme-action-button" :disabled="mutationBusy" @click="probe(item)"><Icon name="bolt" size="sm" /><span class="sr-only">{{ t('tokenGuardV2.inspectNow') }}</span></button>
-                    <button :title="t('tokenGuardV2.reloginNow')" :aria-label="t('tokenGuardV2.reloginNow')" class="workspace-icon-action theme-action-button" :disabled="mutationBusy" @click="relogin(item)"><Icon name="login" size="sm" /><span class="sr-only">{{ t('tokenGuardV2.reloginNow') }}</span></button>
-                    <button v-if="item.auto_relogin_exhausted" class="btn btn-ghost btn-sm" :data-testid="'resume-budget-' + item.account_id" :disabled="mutationBusy || loading" @click="resumeBudget(item)">{{ t('tokenGuardV2.resumeReloginBudget') }}</button>
+                    <button class="link-btn" :disabled="mutationBusy" @click="openEdit(item)">{{ t('tokenGuardV2.edit') }}</button>
+                    <button class="link-btn" :disabled="mutationBusy" @click="probe(item)">{{ t('tokenGuardV2.inspectNow') }}</button>
+                    <button class="link-btn" :disabled="mutationBusy" @click="relogin(item)">{{ t('tokenGuardV2.reloginNow') }}</button>
+                    <button v-if="item.auto_relogin_exhausted" class="link-btn" :data-testid="'resume-budget-' + item.account_id" :disabled="mutationBusy || loading" @click="resumeBudget(item)">{{ t('tokenGuardV2.resumeReloginBudget') }}</button>
                     <OpenAITOTPDialog :account-id="item.account_id" :account-name="item.account_name" :configured="!!(item.login_config?.password_configured && item.login_config?.totp_configured)" />
-                    <button :title="t('tokenGuardV2.remove')" :aria-label="t('tokenGuardV2.remove')" class="workspace-icon-action text-red-600 dark:text-red-400" :disabled="mutationBusy" @click="remove(item)"><Icon name="trash" size="sm" /><span class="sr-only">{{ t('tokenGuardV2.remove') }}</span></button>
+                    <button class="link-btn danger-text" :disabled="mutationBusy" @click="remove(item)">{{ t('tokenGuardV2.remove') }}</button>
                   </div>
-                </div></template>
-</DataTable>
+                </td>
+              </tr>
+            </tbody>
+          </table>
           <div v-if="!loading && !filteredAccounts.length" class="empty-state">
             <Icon name="shield" size="xl" />
-            <AppHeading variant="empty" as="h3">{{ t(accounts.length ? 'tokenGuardV2.noResultsTitle' : 'tokenGuardV2.emptyTitle') }}</AppHeading>
+            <h3>{{ t(accounts.length ? 'tokenGuardV2.noResultsTitle' : 'tokenGuardV2.emptyTitle') }}</h3>
             <p>{{ t(accounts.length ? 'tokenGuardV2.noResultsHint' : 'tokenGuardV2.emptyHint') }}</p>
           </div>
         </div>
-        <InfiniteListSentinel
-          :loading="loading"
-          :has-more="visibleAccountCount < filteredAccounts.length"
-          @load-more="visibleAccountCount += 20"
+        <Pagination
+          v-if="filteredAccounts.length"
+          :total="filteredAccounts.length"
+          :page="accountPage"
+          :page-size="accountPageSize"
+          :page-size-options="[10, 20, 50]"
+          @update:page="accountPage = $event"
+          @update:pageSize="handleAccountPageSize"
         />
       </section>
 
-      <section v-else class="rules-card open-section">
+      <section v-else class="rules-card">
         <div class="rules-heading">
-          <div><AppHeading variant="subsection" as="h3">{{ t('tokenGuardV2.rulesTitle') }}</AppHeading><p>{{ t('tokenGuardV2.rulesDescription') }}</p></div>
+          <div><h3>{{ t('tokenGuardV2.rulesTitle') }}</h3><p>{{ t('tokenGuardV2.rulesDescription') }}</p></div>
           <span class="badge" :class="{ ok: !rulesDirty }">{{ t(rulesDirty ? 'tokenGuardV2.rulesUnsaved' : 'tokenGuardV2.rulesConfigurable') }}</span>
         </div>
         <form id="token-guard-v2-rules" class="rules-form" @submit.prevent="saveRulesConfig">
@@ -135,7 +162,7 @@
           <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
           <p v-if="!encryptionReady" role="alert" class="error-banner">{{ t('tokenGuardV2.encryption.editorHint') }}</p>
           <div v-if="!editing" class="account-picker">
-            <label data-field-role="filter" class="search-box picker-search"><span class="sr-only">{{ t('common.search') }}</span>
+            <label class="search-box picker-search">
               <Icon name="search" size="sm" />
               <input id="token-guard-v2-account-search" v-model.trim="accountSearch" type="search" :placeholder="t('tokenGuardV2.accountSearchPlaceholder')" />
             </label>
@@ -180,27 +207,14 @@
         </form>
         <template #footer>
           <button type="button" class="btn btn-secondary" :disabled="mutationBusy" @click="closeEditor">{{ t('tokenGuardV2.cancel') }}</button>
-          <button type="submit" form="token-guard-v2-editor" class="btn btn-primary" :disabled="!canSaveAccount">{{ saving ? t('tokenGuardV2.saving') : t('tokenGuardV2.save') }}</button>
+          <button type="submit" form="token-guard-v2-editor" class="btn btn-primary" :disabled="mutationBusy || !draft.account_id || !encryptionReady || assignedProxySelected">{{ saving ? t('tokenGuardV2.saving') : t('tokenGuardV2.save') }}</button>
         </template>
       </BaseDialog>
     </div>
   </AppLayout>
-
-  <ConfirmationPrompt :confirmation="confirmation" />
 </template>
 
 <script setup lang="ts">
-import SegmentedControl from '@/components/brand/SegmentedControl.vue'
-import RefreshButton from '@/components/common/RefreshButton.vue'
-import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
-
-import Toggle from '@/components/common/Toggle.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import ConfirmationPrompt from '@/components/common/ConfirmationPrompt.vue'
-import { useConfirmation } from '@/composables/useConfirmation'
-const confirmation = useConfirmation()
-
-import DataTable from '@/components/common/DataTable.vue'
 import CredentialOperationFailureView from '@/components/account/CredentialOperationFailure.vue'
 import { probeOperationFailure, taskOperationFailure, safeDiagnosticToken } from '@/utils/credentialOperationFailure'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
@@ -208,13 +222,13 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import CredentialEncryptionSetup from '@/components/account/CredentialEncryptionSetup.vue'
 import OpenAITOTPDialog from '@/components/account/OpenAITOTPDialog.vue'
+import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue'
+import OpenAIReloginSettings from '@/components/admin/operations/OpenAIReloginSettings.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { BaseDialog } from '@/components/common'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import { BaseDialog, Pagination } from '@/components/common'
 import { list as listAccounts } from '@/api/admin/accounts'
 import { getByPlatform as listGroups } from '@/api/admin/groups'
 import { getAllWithCount as listProxies } from '@/api/admin/proxies'
-import { isSharedProxy } from '@/utils/oauthProxyPool'
 import { formatProxyAddress } from '@/utils/proxyUrl'
 import { openAIPlanTypeLabel } from '@/utils/planType'
 import type { AccountListItem, AdminGroup, Proxy } from '@/types'
@@ -241,12 +255,7 @@ import {
 } from '@/api/admin/accountTokenGuardV2'
 
 const { t } = useI18n()
-const tableTools0 = ref<HTMLElement | null>(null)
 const encryptionReady = ref(false)
-// 加密缺失会挡住所有操作，这时在账号页也要看得见；平时它只属于规则页。
-const encryptionMissing = ref(false)
-let encryptionChecks = 0
-function onEncryption(ready: boolean) { encryptionReady.value = ready; encryptionMissing.value = !ready && ++encryptionChecks > 1 }
 const emptyStatus = (): TokenGuardV2Status => ({
   accounts: [],
   probe_interval_seconds: 1800,
@@ -265,7 +274,8 @@ const editing = ref<TokenGuardV2Account | null>(null)
 const activeSection = ref<'accounts' | 'rules'>('accounts')
 const accountFilter = ref<'all' | 'healthy' | 'attention' | 'paused'>('all')
 const searchQuery = ref('')
-const visibleAccountCount = ref(20)
+const accountPage = ref(1)
+const accountPageSize = ref(20)
 const runtimeDraft = reactive<TokenGuardV2RuntimeSettings>({ engine: '', worker_concurrency: 3 })
 const runtimeSaving = ref(false)
 const runtimeLoaded = ref(false)
@@ -320,15 +330,15 @@ const runtimeState = computed(() => {
 })
 const accounts = computed(() => status.accounts)
 const enabledCount = computed(() => accounts.value.filter(item => item.enabled).length)
-const healthyCount = computed(() => accounts.value.filter(isHealthy).length)
-const issueCount = computed(() => accounts.value.filter(needsAttention).length)
+const healthyCount = computed(() => accounts.value.filter(item => item.probe_state === 'ok').length)
+const issueCount = computed(() => accounts.value.filter(item => item.probe_state === 'auth' || item.blocked_reason).length)
 const activeTaskCount = computed(() => accounts.value.filter(item => ['queued', 'running', 'callback_processing'].includes(item.latest_task?.status || '')).length)
 const isHealthy = (item: TokenGuardV2Account) => item.enabled && item.probe_state === 'ok' && item.login_config?.configured && !item.blocked_reason
 const needsAttention = (item: TokenGuardV2Account) => Boolean(item.blocked_reason || !item.login_config?.configured || ['auth', 'transient'].includes(item.probe_state))
 const accountFilters = computed(() => [
   { value: 'all' as const, label: 'tokenGuardV2.filterAll', count: accounts.value.length },
-  { value: 'healthy' as const, label: 'tokenGuardV2.filterHealthy', count: healthyCount.value },
-  { value: 'attention' as const, label: 'tokenGuardV2.filterAttention', count: issueCount.value },
+  { value: 'healthy' as const, label: 'tokenGuardV2.filterHealthy', count: accounts.value.filter(isHealthy).length },
+  { value: 'attention' as const, label: 'tokenGuardV2.filterAttention', count: accounts.value.filter(needsAttention).length },
   { value: 'paused' as const, label: 'tokenGuardV2.filterPaused', count: accounts.value.filter(item => !item.enabled).length }
 ])
 const filteredAccounts = computed(() => {
@@ -350,7 +360,10 @@ const filteredAccounts = computed(() => {
     ].some(value => String(value || '').toLowerCase().includes(query))
   })
 })
-const pagedAccounts = computed(() => filteredAccounts.value.slice(0, visibleAccountCount.value))
+const pagedAccounts = computed(() => {
+  const start = (accountPage.value - 1) * accountPageSize.value
+  return filteredAccounts.value.slice(start, start + accountPageSize.value)
+})
 const matchesAccountGroup = (account: AccountListItem) => {
   if (!accountGroup.value) return true
   if (accountGroup.value === 'ungrouped') return !account.group_ids?.length
@@ -383,7 +396,7 @@ const message = (value: unknown) => {
     ? `${t(`tokenGuardV2.operationFailure.manual.${manualErrors[reason]}`)} (${reason})`
     : t('tokenGuardV2.error')
 }
-const date = (value?: string) => value ? formatDisplayTimestamp(value) : '-'
+const date = (value?: string) => value ? new Date(value).toLocaleString() : '-'
 const modeLabel = (mode?: TokenGuardV2CredentialMode) => !mode ? '-' : mode === 'password_totp' ? t('tokenGuardV2.passwordMode') : t('tokenGuardV2.mailboxMode')
 const engineLabel = (engine?: TokenGuardV2Engine) => engine === 'session_studio' ? t('tokenGuardV2.sessionStudioEngine') : t('tokenGuardV2.localWorkerEngine')
 const effectiveEngine = (config?: TokenGuardV2Account['login_config']) => config?.credential_mode === 'email_otp_url' ? 'local_worker' : runtimeDraft.engine || config?.engine || 'local_worker'
@@ -402,10 +415,9 @@ const proxyChoice = computed({
 })
 const proxyOptionLabel = (proxy: Proxy) => `${proxy.protocol.toUpperCase()} · ${proxy.name} · ${formatProxyAddress(proxy)}`
 const accountProxyId = computed(() => candidates.value.find(account => account.id === draft.account_id)?.proxy_id)
-const assignedElsewhere = (proxy: Proxy) => !isSharedProxy(proxy) && (proxy.account_count ?? 0) > 0 && proxy.id !== accountProxyId.value
+const assignedElsewhere = (proxy: Proxy) => proxy.protocol === 'ipv6' && (proxy.account_count ?? 0) > 0 && proxy.id !== accountProxyId.value
 const assignedProxySelected = computed(() => draft.proxy_source === 'managed_proxy' &&
   proxies.value.some(proxy => proxy.id === draft.proxy_id && assignedElsewhere(proxy)))
-const canSaveAccount = computed(() => !mutationBusy.value && !!draft.account_id && encryptionReady.value && !assignedProxySelected.value)
 const proxyLabel = (source: TokenGuardV2ProxySource = 'account', proxyId?: number) => {
   if (source === 'mihomo') return t('tokenGuardV2.mihomoManagedPool')
   if (source !== 'managed_proxy' || !proxyId) return t('tokenGuardV2.accountProxyDefault')
@@ -472,6 +484,7 @@ function syncRulesDraft(rules: TokenGuardV2Rules) {
     fail_streak_threshold: rules.fail_streak_threshold
   })
 }
+function handleAccountPageSize(size: number) { accountPageSize.value = size; accountPage.value = 1 }
 function openCreate() { if (mutationBusy.value) return; error.value = ''; notice.value = ''; editing.value = null; accountGroup.value = ''; accountSearch.value = ''; resetDraft(); editorOpen.value = true }
 function selectAccount(account: AccountListItem) { draft.account_id = account.id; draft.login_email = accountEmail(account) }
 function openEdit(item: TokenGuardV2Account) {
@@ -489,7 +502,7 @@ function openEdit(item: TokenGuardV2Account) {
 }
 function closeEditor() { if (!mutationBusy.value) editorOpen.value = false }
 
-async function load(silent = false, afterAction = false, isCurrent: () => boolean = () => true) {
+async function load(silent = false, afterAction = false) {
   if ((!afterAction && (loading.value || mutationBusy.value)) || runtimeSaving.value) return
   const generation = ++loadGeneration
   loading.value = true
@@ -501,7 +514,7 @@ async function load(silent = false, afterAction = false, isCurrent: () => boolea
       listProxies(),
       listGroups('openai')
     ])
-    if (!isCurrent() || generation !== loadGeneration) return
+    if (generation !== loadGeneration) return
     currentTime.value = Date.now()
     Object.assign(status, guard)
     if (guard.runtime_settings && !runtimeSaving.value) {
@@ -513,7 +526,7 @@ async function load(silent = false, afterAction = false, isCurrent: () => boolea
     proxies.value = managedProxies
     groups.value = openAIGroups
   } catch (value) {
-    if (isCurrent() && generation === loadGeneration && !silent) error.value = message(value)
+    if (generation === loadGeneration && !silent) error.value = message(value)
   } finally {
     if (generation === loadGeneration) loading.value = false
   }
@@ -544,7 +557,7 @@ async function saveRulesConfig() {
 }
 
 async function save() {
-  if (!canSaveAccount.value) return
+  if (mutationBusy.value || !draft.account_id || !encryptionReady.value || assignedProxySelected.value) return
   invalidateLoad()
   saving.value = true; error.value = ''; notice.value = ''
   try {
@@ -561,15 +574,12 @@ async function save() {
   }
 }
 
-let guardActionVersion = 0
-async function act(item: TokenGuardV2Account, action: () => Promise<unknown>, successKey: string, isCurrent: () => boolean = () => true) {
+async function act(item: TokenGuardV2Account, action: () => Promise<unknown>, successKey: string) {
   if (mutationBusy.value) return
   invalidateLoad()
-  const owner = ++guardActionVersion
   busyId.value = item.account_id; error.value = ''; notice.value = ''
   try {
     const result = await action()
-    if (!isCurrent()) return
     const failure = successKey === 'tokenGuardV2.inspectionQueued'
       ? probeOperationFailure(result as TokenGuardV2Account)
       : successKey === 'tokenGuardV2.reloginQueued' ? taskOperationFailure(result as TokenGuardV2Task) : undefined
@@ -578,36 +588,34 @@ async function act(item: TokenGuardV2Account, action: () => Promise<unknown>, su
     if (failure && !recoveryInProgress) error.value = `${t(`tokenGuardV2.operationFailure.reasons.${failure.category}`)} ${t(`tokenGuardV2.operationFailure.actions.${failure.action}`)}`
     else notice.value = t(successKey, { account: item.account_name })
   } catch (value) {
-    if (isCurrent()) error.value = message(value)
+    error.value = message(value)
   } finally {
     // Keep duplicate actions blocked until the post-action read is applied.
-    await load(true, true, isCurrent)
-    if (owner === guardActionVersion) busyId.value = 0
+    await load(true, true)
+    busyId.value = 0
   }
 }
 
 const probe = (item: TokenGuardV2Account) => act(item, () => probeTokenGuardV2Account(item.account_id), 'tokenGuardV2.inspectionQueued')
 const relogin = (item: TokenGuardV2Account) => act(item, () => reloginTokenGuardV2Account(item.account_id), 'tokenGuardV2.reloginQueued')
 async function resumeBudget(item: TokenGuardV2Account) {
-  const accountId = item.account_id
-  await confirmation.run({ message: t('tokenGuardV2.resumeReloginBudgetConfirm'), danger: false, title: t('common.confirm'), confirmText: t('common.confirm') }, async (isCurrent) => {
-    await act(item, async () => {
-      const saved = await resumeTokenGuardV2Budget(accountId)
-      if (isCurrent()) Object.assign(item, saved)
-    }, 'tokenGuardV2.reloginBudgetResumed', isCurrent)
-  })
-}
-async function toggleSwitch(item: TokenGuardV2Account, field: 'enabled' | 'auto_relogin_enabled', checked: boolean) {
   if (mutationBusy.value) return
+  if (!window.confirm(t('tokenGuardV2.resumeReloginBudgetConfirm'))) return
+  await act(item, async () => { Object.assign(item, await resumeTokenGuardV2Budget(item.account_id)) }, 'tokenGuardV2.reloginBudgetResumed')
+}
+async function toggleSwitch(item: TokenGuardV2Account, field: 'enabled' | 'auto_relogin_enabled', event: Event) {
+  const input = event.target as HTMLInputElement
+  if (mutationBusy.value) { input.checked = item[field]; return }
   invalidateLoad()
   busyId.value = item.account_id; error.value = ''; notice.value = ''
   try {
-    const saved = await updateTokenGuardV2Switches(item.account_id, { [field]: checked })
+    const saved = await updateTokenGuardV2Switches(item.account_id, { [field]: !item[field] })
     Object.assign(item, saved)
     notice.value = t('tokenGuardV2.switchSaved')
   } catch (value) {
     error.value = message(value)
   } finally {
+    input.checked = item[field]
     busyId.value = 0
   }
 }
@@ -631,15 +639,15 @@ async function changeRuntime(field: keyof TokenGuardV2RuntimeSettings, event: Ev
 
 const remove = async (item: TokenGuardV2Account) => {
   if (mutationBusy.value) return
-  const accountId = item.account_id
-  await confirmation.run({ message: t('tokenGuardV2.removeConfirm', { account: item.account_name }), title: t('common.delete'), confirmText: t('common.delete'), danger: true }, async (isCurrent) => {
-    await act(item, () => deleteTokenGuardV2Account(accountId), 'tokenGuardV2.removedNotice', isCurrent)
-  if (!isCurrent()) return
-  })
+  if (!window.confirm(t('tokenGuardV2.removeConfirm', { account: item.account_name }))) return
+  await act(item, () => deleteTokenGuardV2Account(item.account_id), 'tokenGuardV2.removedNotice')
 }
 
 
-watch([accountFilter, searchQuery], () => { visibleAccountCount.value = 20 })
+watch([accountFilter, searchQuery], () => { accountPage.value = 1 })
+watch(() => filteredAccounts.value.length, (total) => {
+  accountPage.value = Math.min(accountPage.value, Math.max(1, Math.ceil(total / accountPageSize.value)))
+})
 
 onMounted(() => {
   void load()
@@ -649,78 +657,85 @@ onMounted(() => {
   }, 30_000)
 })
 onBeforeUnmount(() => { loadGeneration++; if (timer) clearInterval(timer) })
-
-const openRecordColumns = computed(() => [{ key: 'account', label: t('tokenGuardV2.account'), sortable: false },
-  { key: 'login_mode', label: t('tokenGuardV2.loginMode'), sortable: false },
-  { key: 'configuration', label: t('tokenGuardV2.configuration'), sortable: false },
-  { key: 'automation', label: t('tokenGuardV2.automation'), sortable: false, weight: 1.7 },
-  { key: 'inspection', label: t('tokenGuardV2.inspection'), sortable: false },
-  { key: 'failure_streak', label: t('tokenGuardV2.failureStreak'), sortable: false, width: 104 },
-  { key: 'last_inspection', label: t('tokenGuardV2.lastInspection'), sortable: false },
-  { key: 'last_relogin', label: t('tokenGuardV2.lastRelogin'), sortable: false },
-  { key: 'actions', label: t('tokenGuardV2.actions'), sortable: false, width: 276 }])
 </script>
 
 <style scoped>
-.guard-v2 { min-width: 0; overflow-wrap: anywhere; }
-.summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ritel-gap); }
-.summary-card strong { display: block; margin-block: 4px; font: 600 2rem var(--ritel-font-heading); }
-.summary-card small, .table-wrap small { display: block; font-size: .875rem; color: var(--ritel-muted); }
-.summary-card:first-child small { color: inherit; }
-.list-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
-.filter-tabs, .group-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.filter-tabs button, .group-tabs button { padding: 8px 14px; min-height: 44px; background: var(--ritel-surface-2); border-radius: 99px; }
-.filter-tabs button.active, .group-tabs button.active { background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
-.search-box { display: flex; align-items: center; gap: 8px; background: var(--ritel-surface-2); border-radius: 18px; padding: 0 16px; min-height: 48px; min-width: 0; }
-.search-box:focus-within { outline: 2px solid var(--ritel-focus); }
-.search-box input { width: 100%; min-width: 0; background: transparent; outline: none; }
-@media (min-width: 1120px) { .summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.badge { @apply inline-flex rounded-md bg-amber-50 px-2 py-1 text-sm font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300; }
+.guard-v2 { @apply w-full min-w-0 text-gray-900 dark:text-gray-100; }
+.summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:20px; @apply mb-5; }
+.summary-card,.table-card,.rules-card { @apply overflow-hidden rounded-2xl border border-gray-200/80 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900; }
+.summary-card { @apply p-5; }
+.summary-card span { @apply block text-xs font-medium text-gray-400; }
+.summary-card strong { @apply mt-2 block text-2xl font-semibold tabular-nums; }
+.summary-card small { @apply mt-2 block truncate text-xs text-gray-400; }
+.section-tabs { @apply mb-4 flex w-fit gap-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800; }
+.section-tabs button { @apply rounded-lg px-4 py-2 text-xs font-medium text-gray-500 transition-colors dark:text-gray-400; }
+.section-tabs button.active { @apply bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white; }
+.list-toolbar { @apply flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 dark:border-dark-800; }
+.filter-tabs,.group-tabs { @apply flex max-w-full gap-1 overflow-x-auto; }
+.filter-tabs button,.group-tabs button { @apply whitespace-nowrap rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-dark-800; }
+.filter-tabs button span { @apply ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] tabular-nums dark:bg-dark-700; }
+.filter-tabs button.active,.group-tabs button.active { @apply border-primary-200 bg-primary-50 text-primary-700 dark:border-primary-900 dark:bg-primary-950/30 dark:text-primary-300; }
+.search-box { @apply flex min-w-64 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-gray-400 focus-within:border-primary-400 dark:border-dark-600 dark:bg-dark-900; }
+.search-box input { @apply min-w-0 flex-1 border-0 bg-transparent py-2 text-sm text-gray-800 outline-none placeholder:text-gray-400 dark:text-gray-100; }
+.table-wrap { max-height:65vh; @apply overflow-auto overscroll-contain; scrollbar-gutter:stable; }
+table { min-width:1180px; @apply w-full text-left text-xs; }
+thead { @apply sticky top-0 z-10 bg-white text-gray-400 dark:bg-dark-900; }
+th { @apply whitespace-nowrap px-4 py-3 font-medium; }
+td { @apply border-b border-gray-100 px-4 py-4 align-top dark:border-dark-800; }
+td strong { @apply block max-w-52 truncate text-[13px] font-medium; }
+td small { @apply mt-1.5 block max-w-64 text-[10px] leading-4 text-gray-400; }
+tbody tr:hover { @apply bg-gray-50/70 dark:bg-dark-800/50; }
+.badge { @apply inline-flex rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300; }
 .badge.ok { @apply bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300; }
 .badge.danger { @apply bg-red-50 text-red-600 dark:bg-red-950/30 dark:text-red-300; }
-.actions { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.actions { @apply flex max-w-64 flex-wrap gap-1.5; }
+.link-btn { @apply rounded-lg border border-gray-200 px-2.5 py-1 text-[11px] font-medium text-primary-600 transition-colors hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-dark-600 dark:hover:bg-dark-800; }
 .danger-text { @apply text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30; }
 .empty-state { @apply flex min-h-72 flex-col items-center justify-center gap-3 p-8 text-center text-gray-400; }
-.empty-state h3 { @apply text-gray-600 dark:text-gray-300; }
-.empty-state p { @apply max-w-md text-sm leading-5; }
-
+.empty-state h3 { @apply text-sm font-medium text-gray-600 dark:text-gray-300; }
+.empty-state p { @apply max-w-md text-xs leading-5; }
+.rules-card { @apply p-5; }
 .rules-heading { @apply flex flex-wrap items-start justify-between gap-3; }
-.rules-heading p { @apply mt-1 max-w-3xl text-sm leading-5 text-gray-500 dark:text-gray-400; }
+.rules-heading h3 { @apply text-base font-semibold; }
+.rules-heading p { @apply mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400; }
 .rule-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); @apply mt-5 gap-3; }
-.rule-metrics label { @apply rounded-3xl bg-surface-2 p-4; }
-.rule-metrics span { @apply block text-sm text-gray-400; }
+.rule-metrics label { @apply rounded-xl border border-gray-100 bg-gray-50/70 p-4 dark:border-dark-700 dark:bg-dark-800/60; }
+.rule-metrics span { @apply block text-xs text-gray-400; }
 .rule-metrics input { @apply mt-2 inline-block w-28 text-lg font-semibold tabular-nums; }
-.rule-metrics small { @apply ml-1 text-sm text-gray-400; }
+.rule-metrics small { @apply ml-1 text-xs text-gray-400; }
 .rules-actions { @apply mt-4 flex justify-end; }
 .rule-list { @apply mt-5 space-y-3; }
-.rule-list article { @apply flex gap-3 rounded-3xl bg-surface-2 p-4; }
-.rule-list article > span { @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-50 text-sm font-semibold text-primary-700 dark:bg-primary-950/30 dark:text-primary-300; }
+.rule-list article { @apply flex gap-3 rounded-xl border border-gray-100 p-4 dark:border-dark-700; }
+.rule-list article > span { @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold text-primary-700 dark:bg-primary-950/30 dark:text-primary-300; }
 .rule-list strong { @apply text-sm font-medium; }
-.rule-list p { @apply mt-1 text-sm leading-5 text-gray-500 dark:text-gray-400; }
+.rule-list p { @apply mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400; }
 .editor-form { @apply space-y-5; }
-.field-label { @apply block text-sm font-medium text-gray-600 dark:text-gray-300; }
+.field-label { @apply block text-xs font-medium text-gray-600 dark:text-gray-300; }
 .field-label .input { @apply mt-2; }
-.field-hint { @apply mt-1.5 block text-sm font-normal leading-4 text-gray-400; }
+.field-hint { @apply mt-1.5 block text-[11px] font-normal leading-4 text-gray-400; }
 .account-picker { @apply space-y-3; }
 .picker-search { @apply w-full; }
 .account-picker-list { @apply max-h-72 space-y-2 overflow-y-auto rounded-xl border border-gray-200 p-2 dark:border-dark-700; }
 .account-picker-list button { @apply flex w-full items-center justify-between gap-3 rounded-lg border border-transparent px-3 py-3 text-left transition-colors hover:bg-gray-50 dark:hover:bg-dark-800; }
 .account-picker-list button.selected { @apply border-primary-300 bg-primary-50/50 dark:border-primary-800 dark:bg-primary-950/20; }
 .account-picker-list strong { @apply block text-sm font-medium; }
-.account-picker-list small { @apply mt-1 block text-sm text-gray-400; }
-.plan-badge { @apply shrink-0 rounded-md bg-blue-50 px-2 py-1 text-sm font-medium text-blue-700 dark:bg-blue-950/30 dark:text-blue-300; }
-.picker-empty { @apply py-8 text-center text-sm text-gray-400; }
+.account-picker-list small { @apply mt-1 block text-xs text-gray-400; }
+.plan-badge { @apply shrink-0 rounded-md bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 dark:bg-blue-950/30 dark:text-blue-300; }
+.picker-empty { @apply py-8 text-center text-xs text-gray-400; }
 .selected-account { @apply rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-dark-700 dark:bg-dark-800/60; }
-.selected-account span { @apply block text-sm text-gray-400; }
+.selected-account span { @apply block text-xs text-gray-400; }
 .selected-account strong { @apply mt-1 block text-sm font-medium; }
 .mode-grid { @apply grid gap-3 sm:grid-cols-2; }
-.mode-grid legend { @apply col-span-full mb-1 text-sm font-medium text-gray-600 dark:text-gray-300; }
+.mode-grid legend { @apply col-span-full mb-1 text-xs font-medium text-gray-600 dark:text-gray-300; }
 .mode-option,.toggle-row { @apply flex items-start gap-3 rounded-xl border border-gray-200 p-4 dark:border-dark-700; }
 .mode-option:has(input:checked),.toggle-row:has(input:checked) { @apply border-primary-300 bg-primary-50/40 dark:border-primary-800 dark:bg-primary-950/20; }
 .mode-option input,.toggle-row input,.check-row input { @apply mt-1 rounded text-primary-600; }
 .mode-option strong,.toggle-row strong { @apply block text-sm font-medium; }
-.mode-option small,.toggle-row small { @apply mt-1 block text-sm leading-5 text-gray-400; }
-.check-row { @apply flex items-center gap-2 text-sm text-gray-500; }
+.mode-option small,.toggle-row small { @apply mt-1 block text-xs leading-5 text-gray-400; }
+.automation-switch { @apply relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border-0 bg-gray-300 transition-colors checked:bg-primary-600 disabled:cursor-wait dark:bg-dark-600 dark:checked:bg-primary-500; }
+.automation-switch::after { content:''; @apply absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform; }
+.automation-switch:checked::after { @apply translate-x-4; }
+.check-row { @apply flex items-center gap-2 text-xs text-gray-500; }
 .error-banner { @apply mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300; }
 .success-banner { @apply mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300; }
 </style>

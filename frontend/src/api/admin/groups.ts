@@ -257,18 +257,23 @@ export async function toggleStatus(id: number, status: 'active' | 'inactive'): P
   return update(id, { status })
 }
 
-/** Current distinct key bindings and historical usage attributed to this group. */
-export interface GroupStats {
+/**
+ * Get group statistics
+ * @param id - Group ID
+ * @returns Group usage statistics
+ */
+export async function getStats(id: number): Promise<{
   total_api_keys: number
   active_api_keys: number
-  /** Retained usage records, including free requests. */
   total_requests: number
-  /** Sum of actual_cost in USD. Zero with positive total_requests means free usage. */
   total_cost: number
-}
-
-export async function getStats(id: number): Promise<GroupStats> {
-  const { data } = await apiClient.get<GroupStats>(`/admin/groups/${id}/stats`)
+}> {
+  const { data } = await apiClient.get<{
+    total_api_keys: number
+    active_api_keys: number
+    total_requests: number
+    total_cost: number
+  }>(`/admin/groups/${id}/stats`)
   return data
 }
 

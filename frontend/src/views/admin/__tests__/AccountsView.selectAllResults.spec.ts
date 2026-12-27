@@ -1,4 +1,3 @@
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
@@ -107,16 +106,13 @@ const AccountTableFiltersStub = {
 const mountView = () => mount(AccountsView, {
   global: {
     stubs: {
-      OpenAIWeeklyQuotaSummary: true,
-      AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+      AppLayout: { template: '<div><slot /></div>' },
       TablePageLayout: {
-        template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
+        template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
       },
       DataTable: {
-        name: 'DataTable',
-        props: ['data', 'selectedKeys'],
-        emits: ['update:selectedKeys'],
-        template: `<div data-test="data-table"><button data-test="select-table-page" @click="$emit('update:selectedKeys', data.map(row => row.id))">ID</button><button v-for="row in data" :key="row.id" data-test="select-row" :aria-checked="selectedKeys.includes(row.id)">{{ row.id }}</button></div>`
+        props: ['data'],
+        template: '<div data-test="data-table"><div v-for="row in data" :key="row.id"><slot name="cell-select" :row="row" /></div></div>'
       },
       Pagination: true,
       ConfirmDialog: true,
@@ -185,21 +181,18 @@ describe('admin AccountsView select all filtered results', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-test="select-table-page"]').trigger('click')
+    await wrapper.get('[data-test="select-page"]').trigger('click')
     await wrapper.get('[data-test="refresh-token"]').trigger('click')
-    wrapper.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!.vm.$emit('confirm')
     await flushPromises()
 
     expect(batchRefresh).toHaveBeenCalledWith([1, 2, 3])
     expect(listAccounts).toHaveBeenCalledTimes(2)
-    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual(expectedIds)
-    expect(wrapper.findComponent(AccountBulkActionsBarStub).exists()).toBe(expectedIds.length > 0)
-    expect(wrapper.findAll('[data-test="select-row"]').map(button => button.attributes('aria-checked') === 'true'))
+    expect(wrapper.getComponent(AccountBulkActionsBarStub).props('selectedIds')).toEqual(expectedIds)
+    expect(wrapper.findAll<HTMLInputElement>('[data-test="data-table"] input').map(input => input.element.checked))
       .toEqual([1, 2, 3].map(id => expectedIds.includes(id)))
     if (result.failed > 0) {
       expect(showError).toHaveBeenCalledWith('admin.accounts.bulkActions.partialSuccess')
       await wrapper.get('[data-test="refresh-token"]').trigger('click')
-      wrapper.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!.vm.$emit('confirm')
       await flushPromises()
       expect(batchRefresh).toHaveBeenLastCalledWith(expectedIds)
     }
@@ -230,8 +223,6 @@ describe('admin AccountsView select all filtered results', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.findComponent(AccountBulkActionsBarStub).exists()).toBe(false)
-    await wrapper.get('[data-test="select-table-page"]').trigger('click')
     await wrapper.get('[data-test="select-all-results"]').trigger('click')
     await flushPromises()
 
@@ -248,25 +239,8 @@ describe('admin AccountsView select all filtered results', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([])
-    expect(wrapper.findComponent(AccountBulkActionsBarStub).exists()).toBe(false)
-  })
-
-  it('discards a late select-all when the user changes their checked rows', async () => {
-    let finish!: (result: object) => void
-    listAccounts.mockResolvedValueOnce({ items: makeAccounts(2), total: 3, page: 1, page_size: 20, pages: 2 })
-      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.get('[data-test="select-table-page"]').trigger('click')
-    await wrapper.get('[data-test="select-all-results"]').trigger('click')
-    wrapper.getComponent({ name: 'DataTable' }).vm.$emit('update:selectedKeys', [2])
-    finish({ items: makeAccounts(3), total: 3, page: 1, pages: 1 })
-    await flushPromises()
-    expect(wrapper.getComponent({ name: 'DataTable' }).props('selectedKeys')).toEqual([2])
+    expect(wrapper.get('[data-test="selected-count"]').text()).toBe('0')
     expect(wrapper.get('[data-test="all-results-selected"]').text()).toBe('false')
-    expect(showError).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   it('keeps the original page selection when loading all results fails', async () => {
@@ -287,7 +261,7 @@ describe('admin AccountsView select all filtered results', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.get('[data-test="select-table-page"]').trigger('click')
+    await wrapper.get('[data-test="select-page"]').trigger('click')
     expect(wrapper.get('[data-test="selected-count"]').text()).toBe('20')
 
     await wrapper.get('[data-test="select-all-results"]').trigger('click')

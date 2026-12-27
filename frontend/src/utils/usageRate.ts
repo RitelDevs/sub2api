@@ -76,14 +76,15 @@ export const usagePerMinute = (total: number | null | undefined, window: UsageRa
 /**
  * What the Token usage trend needs to turn one bucket's totals into per-minute
  * rates. The window and granularity are captured when the trend is requested,
- * like UsageRateWindow. Bucket labels use the timezone of that same request.
+ * like UsageRateWindow. The server zone is the current public setting: it may
+ * arrive after the trend, and without it the rates are unknown.
  */
 export interface UsageTrendRateContext {
   /** start_date/end_date sent with the trend request, and when it was sent. */
   window: UsageRateWindow
   /** The granularity sent with the trend request ('hour' or 'day'). */
   granularity: string
-  /** IANA zone the backend used to group and label this particular response. */
+  /** IANA zone the backend formats bucket labels in (public settings server_timezone). */
   serverTimezone?: string | null
   /** That zone's UTC offset such as "+08:00", used when the name is not an IANA zone. */
   serverUTCOffset?: string | null
@@ -198,18 +199,6 @@ const trendBucketIntervals = (label: string, ctx: UsageTrendRateContext): Interv
     return serverWallIntervals(ctx, Date.UTC(year, month - 1, day), Date.UTC(year, month - 1, day + 1))
   }
   return null
-}
-
-/** Open records for precisely the returned server bucket, including both copies of a repeated hour. */
-export function usageTrendRecordRange(label: string, ctx: UsageTrendRateContext): { start: string; end: string } | null {
-  const intervals = trendBucketIntervals(label, ctx)
-  if (!intervals?.length || intervals.some((item, i) => i > 0 && intervals[i - 1].end !== item.start)) return null
-  const from = ctx.window.start && parseBoundary(ctx.window.start, false)
-  const to = ctx.window.end && parseBoundary(ctx.window.end, true)
-  if (typeof from !== 'number' || typeof to !== 'number') return null
-  const start = Math.max(from, intervals[0].start)
-  const end = Math.min(to, intervals[intervals.length - 1].end)
-  return end > start ? { start: new Date(start).toISOString(), end: new Date(end).toISOString() } : null
 }
 
 /**

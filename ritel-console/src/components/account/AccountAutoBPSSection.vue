@@ -1,0 +1,44 @@
+<template>
+  <div class="border-t pt-4" data-testid="account-auto-bps">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <label class="input-label mb-0">{{ t('admin.accounts.openai.autoBPS') }}</label>
+        <p class="mt-1 text-xs text-ink-muted">{{ t('admin.accounts.openai.autoBPSDesc') }}</p>
+      </div>
+      <Toggle :model-value="draft.enabled" :disabled="locked" :aria-label="t('admin.accounts.openai.autoBPS')" data-testid="account-auto-bps-toggle" @click="draft.enabled = !draft.enabled" />
+    </div>
+    <p v-if="loading" class="mt-2 text-xs text-ink-muted" data-testid="account-auto-bps-loading">{{ t('admin.accounts.openai.autoBPSLoading') }}</p>
+    <p v-else-if="loadError" class="mt-2 text-xs text-[var(--ritel-danger)]" data-testid="account-auto-bps-load-error">{{ t('admin.accounts.openai.autoBPSLoadFailed', { error: loadError }) }}</p>
+    <p v-else-if="conflictingRuleId != null" class="mt-2 text-xs text-[var(--ritel-gold-deep)]" data-testid="account-auto-bps-conflict">
+      {{ t('admin.accounts.openai.autoBPSRuleConflict', { id: conflictingRuleId }) }}
+      <RouterLink to="/admin/account-quality" class="underline">{{ t('admin.accounts.openai.autoBPSManageRules') }}</RouterLink>
+    </p>
+    <p v-else-if="hasRule" class="mt-2 text-xs text-ink-muted" data-testid="account-auto-bps-pause-hint">{{ t('admin.accounts.openai.autoBPSPauseHint') }}</p>
+    <div v-if="draft.enabled && !locked" class="mt-3 space-y-4">
+      <QualityProbeSchedule v-model="draft.cronExpression" />
+      <QualityBPSSettings v-model:bps="draft.bps" v-model:auto-restore="draft.autoRestore" :target-groups="targetGroups" />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import Toggle from '@/components/common/Toggle.vue'
+// 添加/编辑 OpenAI OAuth 账号时的「降智后自动开启 BPS」开关，设置项与质量运维规则共用 QualityBPSSettings。
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import QualityBPSSettings from '@/components/admin/operations/QualityBPSSettings.vue'
+import QualityProbeSchedule from '@/components/admin/operations/QualityProbeSchedule.vue'
+import { useAuthStore } from '@/stores/auth'
+import type { AdminGroup } from '@/types'
+import type { AutoBPSDraft } from '@/utils/accountAutoBPS'
+
+const props = withDefaults(defineProps<{ groups: AdminGroup[]; loading?: boolean; loadError?: string; hasRule?: boolean; conflictingRuleId?: number | null }>(), {
+  loading: false, loadError: '', hasRule: false, conflictingRuleId: null
+})
+const draft = defineModel<AutoBPSDraft>('draft', { required: true })
+const { t } = useI18n()
+const authStore = useAuthStore()
+// 规则没读出来前不让改，免得保存时拿不准该建还是该改。
+const locked = computed(() => props.loading || !!props.loadError || props.conflictingRuleId != null)
+const targetGroups = computed(() => props.groups.filter(group => group.platform === 'openai' || (!authStore.isSimpleMode && group.platform === 'composite')))
+</script>

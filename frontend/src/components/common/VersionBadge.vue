@@ -1,21 +1,21 @@
 <template>
-  <div ref="versionAnchorRef" class="relative">
+  <div class="relative">
     <!-- Admin: Full version badge with dropdown -->
     <template v-if="isAdmin">
       <button
-        type="button"
         @click="toggleDropdown"
-        :aria-busy="!currentVersion"
-        :aria-expanded="dropdownOpen"
-        class="btn btn-sm max-w-full"
-        :class="hasUpdate ? 'btn-warning' : 'btn-secondary'"
+        class="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors"
+        :class="[
+          hasUpdate
+            ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:hover:bg-amber-900/50'
+            : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-800 dark:text-dark-400 dark:hover:bg-dark-700'
+        ]"
         :title="hasUpdate ? t('version.updateAvailable') : t('version.upToDate')"
       >
-        <span v-if="currentVersion" class="truncate font-medium">v{{ currentVersion }}</span>
+        <span v-if="currentVersion" class="font-medium">v{{ currentVersion }}</span>
         <span
           v-else
           class="h-3 w-12 animate-pulse rounded bg-gray-200 font-medium dark:bg-dark-600"
-          aria-hidden="true"
         ></span>
         <!-- Update indicator -->
         <span v-if="hasUpdate" class="relative flex h-2 w-2">
@@ -27,28 +27,39 @@
       </button>
 
       <!-- Dropdown -->
-      <Teleport to="body">
       <transition name="dropdown">
         <div
           v-if="dropdownOpen"
           ref="dropdownRef"
-          class="version-panel fixed overflow-y-auto whitespace-normal [overflow-wrap:anywhere] bg-surface-2"
-          :style="dropdownStyle"
+          class="absolute left-0 z-50 mt-2 overflow-hidden whitespace-normal rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-200 dark:border-dark-700 dark:bg-dark-800"
+          :class="rollbackPanelOpen && isReleaseBuild ? 'w-80' : 'w-64'"
         >
           <!-- Header with refresh button -->
           <div
-            class="flex items-center justify-between pl-5 pr-3 pt-3"
+            class="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-dark-700"
           >
             <span class="text-sm font-medium text-gray-700 dark:text-dark-300">{{
               t('version.currentVersion')
             }}</span>
-            <RefreshButton :label="t('version.refresh')" :spinning="loading" @click="refreshVersion(true)" :disabled="loading" />
+            <button
+              @click="refreshVersion(true)"
+              class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-dark-200"
+              :disabled="loading"
+              :title="t('version.refresh')"
+            >
+              <Icon
+                name="refresh"
+                size="sm"
+                :stroke-width="2"
+                :class="{ 'animate-spin': loading }"
+              />
+            </button>
           </div>
 
           <div class="p-4">
             <!-- Loading state -->
             <div v-if="loading && !currentVersion && !updateStore.ready" class="flex items-center justify-center py-6">
-              <svg role="status" :aria-label="t('common.loading')" class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
+              <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
                 <circle
                   class="opacity-25"
                   cx="12"
@@ -72,7 +83,7 @@
                 <div class="inline-flex items-center gap-2">
                   <span
                     v-if="currentVersion"
-                    class="ritel-number-display text-2xl"
+                    class="text-2xl font-bold text-gray-900 dark:text-white"
                     >v{{ currentVersion }}</span
                   >
                   <span v-else class="text-2xl font-bold text-gray-400 dark:text-dark-500">--</span>
@@ -114,7 +125,7 @@
               </div>
               <div v-else-if="updateStore.phase === 'unknown' || updateStore.phase === 'failed'" class="space-y-2" role="alert">
                 <div
-                  class="flex items-center gap-3 rounded-2xl p-3 card-tone-orange"
+                  class="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-800/50 dark:bg-red-900/20"
                 >
                   <div
                     class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/50"
@@ -140,7 +151,7 @@
                 <button
                   @click="updateStore.reconcile()"
                   :disabled="updateStore.checking"
-                  class="btn w-full btn-danger"
+                  class="flex w-full items-center justify-center gap-2 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {{ t('version.checkStatus') }}
                 </button>
@@ -149,7 +160,7 @@
               <!-- Confirmed pending restart, including recovery and structured 409. -->
               <div v-else-if="needRestart" class="space-y-2">
                 <div
-                  class="flex items-center gap-3 rounded-2xl p-3 card-tone-blue"
+                  class="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800/50 dark:bg-green-900/20"
                 >
                   <div
                     class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/50"
@@ -179,7 +190,7 @@
                 <button
                   @click="handleRestart"
                   :disabled="restartDisabled"
-                  class="btn w-full btn-success"
+                  class="flex w-full items-center justify-center gap-2 rounded-lg bg-green-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-green-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <svg
                     v-if="restarting"
@@ -239,7 +250,7 @@
                   :href="releaseInfo.html_url"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="group flex items-center gap-3 rounded-2xl p-3 card-tone-orange"
+                  class="group flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 transition-colors hover:bg-amber-100 dark:border-amber-800/50 dark:bg-amber-900/20 dark:hover:bg-amber-900/30"
                 >
                   <div
                     class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/50"
@@ -271,10 +282,10 @@
                 </a>
                 <!-- Source build hint -->
                 <div
-                  class="flex items-center gap-2 rounded-2xl p-2 card-tone-primary"
+                  class="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-2 dark:border-blue-800/50 dark:bg-blue-900/20"
                 >
                   <svg
-                    class="h-3.5 w-3.5 flex-shrink-0 text-primary-500 dark:text-primary-400"
+                    class="h-3.5 w-3.5 flex-shrink-0 text-blue-500 dark:text-blue-400"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
@@ -286,7 +297,7 @@
                       d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
                     />
                   </svg>
-                  <p class="text-xs text-primary-600 dark:text-primary-400">
+                  <p class="text-xs text-blue-600 dark:text-blue-400">
                     {{ t('version.sourceModeHint') }}
                   </p>
                 </div>
@@ -296,7 +307,7 @@
               <div v-else-if="hasUpdate && isReleaseBuild" class="space-y-2">
                 <!-- Update info card -->
                 <div
-                  class="flex items-center gap-3 rounded-2xl p-3 card-tone-orange"
+                  class="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/50 dark:bg-amber-900/20"
                 >
                 <div
                   class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/50"
@@ -322,7 +333,7 @@
                 <button
                   @click="handleUpdate"
                   :disabled="!updateStore.canMutate"
-                  class="btn w-full btn-primary"
+                  class="flex w-full items-center justify-center gap-2 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <svg v-if="updating" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
                     <circle
@@ -376,7 +387,7 @@
                 </a>
 
                 <!-- Version rollback entry -->
-                <div class="pt-2">
+                <div class="border-t border-gray-100 pt-2 dark:border-dark-700">
                   <button
                     @click="toggleRollbackPanel"
                     class="group flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:text-dark-500 dark:hover:bg-dark-700/50 dark:hover:text-dark-300"
@@ -399,10 +410,10 @@
                       <!-- Source build: online rollback unavailable, use git instead -->
                       <div
                         v-if="!isReleaseBuild"
-                        class="flex items-center gap-2 rounded-2xl p-2 card-tone-primary"
+                        class="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-2 dark:border-blue-800/50 dark:bg-blue-900/20"
                       >
                         <svg
-                          class="h-3.5 w-3.5 flex-shrink-0 text-primary-500 dark:text-primary-400"
+                          class="h-3.5 w-3.5 flex-shrink-0 text-blue-500 dark:text-blue-400"
                           fill="none"
                           viewBox="0 0 24 24"
                           stroke="currentColor"
@@ -414,7 +425,7 @@
                             d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
                           />
                         </svg>
-                        <p class="min-w-0 flex-1 text-xs leading-4 text-primary-600 dark:text-primary-400">
+                        <p class="min-w-0 flex-1 text-xs leading-4 text-blue-600 dark:text-blue-400">
                           {{ t('version.rollbackSourceHint') }}
                         </p>
                       </div>
@@ -424,7 +435,7 @@
                         v-else-if="rollbackVersionsLoading"
                         class="flex items-center justify-center py-4"
                       >
-                        <svg role="status" :aria-label="t('common.loading')"
+                        <svg
                           class="h-5 w-5 animate-spin text-primary-500"
                           fill="none"
                           viewBox="0 0 24 24"
@@ -454,7 +465,7 @@
                         </p>
                         <button
                           @click="loadRollbackVersions"
-                          class="w-full rounded-lg py-1.5 text-xs text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700 dark:text-dark-400 dark:hover:bg-dark-700/50 dark:hover:text-dark-200 bg-surface-2"
+                          class="w-full rounded-lg border border-gray-200 py-1.5 text-xs text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700 dark:border-dark-700 dark:text-dark-400 dark:hover:bg-dark-700/50 dark:hover:text-dark-200"
                         >
                           {{ t('version.retry') }}
                         </button>
@@ -470,7 +481,7 @@
 
                       <!-- Version list -->
                       <template v-else>
-                        <p class="px-0.5 text-2xs text-gray-400 dark:text-dark-500">
+                        <p class="px-0.5 text-[11px] text-gray-400 dark:text-dark-500">
                           {{ t('version.rollbackSelectVersion') }}
                         </p>
 
@@ -479,11 +490,11 @@
                           :key="item.version"
                           @click="selectRollbackVersion(item.version)"
                           :disabled="!updateStore.canMutate"
-                          class="flex w-full items-center justify-between rounded-2xl px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+                          class="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60"
                           :class="
                             selectedRollbackVersion === item.version
-                              ? 'card-tone-orange'
-                              : 'bg-surface-3 hover:bg-surface-4'
+                              ? 'border-amber-300 bg-amber-50 shadow-sm dark:border-amber-700 dark:bg-amber-900/20'
+                              : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50 dark:border-dark-700 dark:hover:border-dark-600 dark:hover:bg-dark-700/40'
                           "
                         >
                           <span class="flex items-center gap-2">
@@ -510,7 +521,7 @@
                               >v{{ item.version }}</span
                             >
                           </span>
-                          <span class="text-2xs tabular-nums text-gray-400 dark:text-dark-500">
+                          <span class="text-[11px] tabular-nums text-gray-400 dark:text-dark-500">
                             {{ formatPublishedAt(item.published_at) }}
                           </span>
                         </button>
@@ -518,13 +529,13 @@
                         <!-- Selected version: manual command (per deploy method) + confirm -->
                         <transition name="rollback">
                           <div v-if="selectedRollbackVersion" class="space-y-2">
-                            <p class="px-0.5 text-2xs text-gray-400 dark:text-dark-500">
+                            <p class="px-0.5 text-[11px] text-gray-400 dark:text-dark-500">
                               {{ t('version.manualRollbackCommand') }}
                             </p>
 
                             <!-- Terminal-style block with deploy-method tabs -->
                             <div
-                              class="overflow-hidden rounded-lg bg-surface-2"
+                              class="overflow-hidden rounded-lg border border-gray-200 dark:border-dark-600"
                             >
                               <div
                                 class="flex items-center justify-between border-b border-gray-200 bg-gray-100 px-2 py-1.5 dark:border-dark-600 dark:bg-dark-700"
@@ -536,10 +547,10 @@
                                     v-for="tab in manualTabs"
                                     :key="tab.key"
                                     @click="manualTab = tab.key"
-                                    class="rounded px-2 py-0.5 text-2xs font-medium transition-colors"
+                                    class="rounded px-2 py-0.5 text-[11px] font-medium transition-colors"
                                     :class="
                                       manualTab === tab.key
-                                        ? 'bg-white text-gray-700 dark:bg-dark-800 dark:text-dark-100'
+                                        ? 'bg-white text-gray-700 shadow-sm dark:bg-dark-800 dark:text-dark-100'
                                         : 'text-gray-400 hover:text-gray-600 dark:text-dark-400 dark:hover:text-dark-200'
                                     "
                                   >
@@ -548,7 +559,7 @@
                                 </div>
                                 <button
                                   @click="copyToClipboard(activeManualCommand)"
-                                  class="flex items-center gap-1 rounded px-1.5 py-0.5 text-2xs text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:text-dark-400 dark:hover:bg-dark-600 dark:hover:text-dark-200"
+                                  class="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:text-dark-400 dark:hover:bg-dark-600 dark:hover:text-dark-200"
                                 >
                                   <Icon
                                     :name="copied ? 'check' : 'copy'"
@@ -560,13 +571,13 @@
                                 </button>
                               </div>
                               <code
-                                class="block select-all whitespace-pre-wrap break-all bg-gray-50 p-2.5 font-mono text-2xs leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-dark-300"
+                                class="block select-all whitespace-pre-wrap break-all bg-gray-50 p-2.5 font-mono text-[10px] leading-relaxed text-gray-600 dark:bg-dark-900 dark:text-dark-300"
                                 >{{ activeManualCommand }}</code
                               >
                             </div>
 
                             <p
-                              class="flex items-start gap-1.5 px-0.5 text-2xs leading-4 text-amber-600 dark:text-amber-400"
+                              class="flex items-start gap-1.5 px-0.5 text-[11px] leading-4 text-amber-600 dark:text-amber-400"
                             >
                               <Icon
                                 name="exclamationTriangle"
@@ -580,7 +591,7 @@
                             <button
                               @click="handleRollback"
                               :disabled="!updateStore.canMutate"
-                              class="btn w-full btn-warning"
+                              class="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <svg
                                 v-if="rollingBack"
@@ -622,7 +633,6 @@
           </div>
         </div>
       </transition>
-      </Teleport>
     </template>
 
     <!-- Non-admin: Simple static version text -->
@@ -633,18 +643,12 @@
 </template>
 
 <script setup lang="ts">
-import RefreshButton from '@/components/common/RefreshButton.vue'
-import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
-
-import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useEventListener } from '@vueuse/core'
-import { popoverLayout } from '@/utils/floatingPanel'
-import { useOwnedPopover } from '@/composables/overlayLifecycle'
 import { useSystemUpdateStore } from '@/stores/systemUpdate'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
-import { reloadAfterRestart } from '@/utils/reloadAfterRestart'
+import { buildGatewayUrl } from '@/api/url'
 import {
   getRollbackVersions,
   type RollbackVersionInfo
@@ -671,15 +675,6 @@ const isAdmin = computed(() => authStore.isAdmin)
 
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
-const versionAnchorRef = ref<HTMLElement | null>(null)
-useOwnedPopover(dropdownOpen, { root: () => dropdownRef.value, trigger: () => versionAnchorRef.value?.querySelector('button'), close: closeDropdown })
-const dropdownStyle = ref<ReturnType<typeof popoverLayout>>()
-function positionDropdown() {
-  if (!dropdownOpen.value || !versionAnchorRef.value) return
-  dropdownStyle.value = popoverLayout(versionAnchorRef.value.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, rollbackPanelOpen.value && isReleaseBuild.value ? 320 : 256, dropdownRef.value?.scrollHeight || 400)
-}
-useEventListener(window, 'resize', positionDropdown)
-useEventListener(window, 'scroll', positionDropdown, true)
 
 // Use store's cached version state
 const loading = computed(() => appStore.versionLoading)
@@ -740,8 +735,6 @@ const activeManualCommand = computed(() =>
 // Only show update check for release builds (binary/docker deployment)
 const isReleaseBuild = computed(() => buildType.value === 'release')
 
-watch([dropdownOpen, rollbackPanelOpen], async ([open]) => { if (open) { positionDropdown(); await nextTick(); positionDropdown() } })
-
 function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value
 }
@@ -800,7 +793,7 @@ function formatPublishedAt(publishedAt: string): string {
   if (!publishedAt) return ''
   const date = new Date(publishedAt)
   if (Number.isNaN(date.getTime())) return ''
-  return formatDisplayTimestamp(date)
+  return date.toLocaleDateString()
 }
 
 async function handleRollback() {
@@ -815,7 +808,56 @@ async function handleRestart() {
   if (!isAdmin.value || restartDisabled.value) return
   const receipt = await updateStore.restart()
   if (!mounted || !receipt) return
-  stopRestartPolling = reloadAfterRestart(receipt.boot_id)
+  const previousBootId = receipt.boot_id
+  // The retiring worker can still serve /health during a rolling restart.
+  // Older servers have no boot ID, so keep their initial 8 second delay.
+  const initialDelay = previousBootId ? 600 : 8000
+  const interval = previousBootId ? 500 : 1000
+  const healthUrl = buildGatewayUrl('/health')
+  let nextProbe: ReturnType<typeof setTimeout>
+  let probe: AbortController | undefined
+
+  function reload() {
+    if (!stopRestartPolling) return
+    stopRestartPolling?.()
+    window.location.reload()
+  }
+
+  // Preserve the fallback reload even when a reverse proxy stalls a probe.
+  const deadline = setTimeout(reload, initialDelay + (previousBootId ? 30000 : 10000))
+  stopRestartPolling = () => {
+    clearTimeout(nextProbe)
+    clearTimeout(deadline)
+    probe?.abort()
+    stopRestartPolling = undefined
+  }
+
+  async function poll() {
+    const controller = new AbortController()
+    probe = controller
+    const timeout = setTimeout(() => controller.abort(), 2500)
+    try {
+      const response = await fetch(healthUrl, { cache: 'no-store', signal: controller.signal })
+      const bootId = response.headers.get('x-sub2api-boot-id')
+      // A rollback may restore a server without the header. Require a real
+      // health response so a proxy's HTML fallback cannot signal readiness.
+      if (
+        response.ok &&
+        (!previousBootId || bootId !== previousBootId) &&
+        (await response.json())?.status === 'ok'
+      ) {
+        reload()
+        return
+      }
+    } catch {
+      // Disconnects, probe timeouts and non-JSON proxy responses are transient.
+    } finally {
+      clearTimeout(timeout)
+    }
+    if (stopRestartPolling) nextProbe = setTimeout(poll, interval)
+  }
+
+  nextProbe = setTimeout(poll, initialDelay)
 }
 
 function reloadPage() {
@@ -824,7 +866,8 @@ function reloadPage() {
 
 function handleClickOutside(event: MouseEvent) {
   const target = event.target as Node
-  if (dropdownRef.value && !dropdownRef.value.contains(target) && !versionAnchorRef.value?.contains(target)) {
+  const button = (event.target as Element).closest('button')
+  if (dropdownRef.value && !dropdownRef.value.contains(target) && !button?.contains(target)) {
     closeDropdown()
   }
 }
@@ -852,12 +895,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.version-panel { z-index: 130; border-radius: var(--ritel-radius-menu); box-shadow: var(--ritel-lift); }
-.version-panel .btn { white-space: normal; }
-
 .dropdown-enter-active,
 .dropdown-leave-active {
-  transition: opacity var(--ritel-duration-fx), transform var(--ritel-move-fast);
+  transition: all 0.2s ease;
 }
 
 .dropdown-enter-from,
@@ -868,7 +908,7 @@ onBeforeUnmount(() => {
 
 .rollback-enter-active,
 .rollback-leave-active {
-  transition: opacity var(--ritel-duration-fx), transform var(--ritel-move-fast);
+  transition: all 0.2s ease;
 }
 
 .rollback-enter-from,

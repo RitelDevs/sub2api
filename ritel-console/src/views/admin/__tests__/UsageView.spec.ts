@@ -1,0 +1,1412 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
+enableAutoUnmount(afterEach)
+import { defineComponent, ref, reactive } from 'vue'
+
+import UsageView from '../UsageView.vue'
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
+import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
+import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import { useAppStore } from '@/stores/app'
+import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
+import ColumnSettings from '@/components/common/ColumnSettings.vue'
+import { usagePerMinute } from '@/utils/usageRate'
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 41 } }) }))
+
+vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { template: '<nav />' } }))
+
+const { routerPush, list, exportList, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite, listCleanupTasks, createCleanupTask, showWarning } = vi.hoisted(() => {
+  vi.stubGlobal('localStorage', {
+    getItem: vi.fn(() => null),
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
+  })
+
+  return {
+    routerPush: vi.fn(),
+    listCleanupTasks: vi.fn(),
+    createCleanupTask: vi.fn(),
+    showWarning: vi.fn(),
+    list: vi.fn(),
+		exportList: vi.fn(),
+    getStats: vi.fn(),
+    getSnapshotV2: vi.fn(),
+    getById: vi.fn(),
+    getModelStats: vi.fn(),
+    listErrorLogs: vi.fn(),
+    routeQuery: {} as Record<string, string>,
+		aoaToSheet: vi.fn(() => ({})),
+		sheetAddAoa: vi.fn(),
+		saveAs: vi.fn(),
+		xlsxWrite: vi.fn(() => new Uint8Array([1, 2, 3])),
+  }
+})
+
+const own = vi.hoisted(() => ({
+  list: vi.fn(), getStats: vi.fn(), getModelStats: vi.fn(), getSnapshotV2: vi.fn(), listErrors: vi.fn(),
+  settings: { allow_user_view_error_requests: true },
+}))
+vi.mock('@/api/observerUsage', () => ({ observerUsageAPI: own }))
+
+const messages: Record<string, string> = {
+  'admin.dashboard.timeRange': 'Time Range',
+  'admin.dashboard.day': 'Day',
+  'admin.dashboard.hour': 'Hour',
+  'admin.usage.failedToLoadUser': 'Failed to load user',
+  'admin.usage.user': 'User',
+  'admin.usage.username': 'Username',
+	'admin.usage.requestId': 'Request ID',
+	'admin.usage.upstreamRequestId': 'Upstream ID',
+	'latencyObservability.reasoning_first_ms': 'First reasoning event',
+	'latencyObservability.visible_text_first_ms': 'First visible text',
+	'latencyObservability.response_byte_first_ms': 'First response byte',
+	'usage.requestedModel': 'Requested model',
+	'usage.sentUpstreamModel': 'Sent upstream model',
+	'usage.upstreamResponseModel': 'Upstream response model',
+	'usage.upstreamModelMismatch': 'Upstream model mismatch',
+	'common.yes': 'Yes',
+	'common.no': 'No',
+}
+
+vi.mock('@/api/admin', () => ({
+  adminAPI: {
+    usage: {
+      list,
+      getStats,
+    },
+    dashboard: {
+      getSnapshotV2,
+      getModelStats,
+    },
+    users: {
+      getById,
+    },
+  },
+}))
+
+vi.mock('@/api/admin/usage', () => ({
+  adminUsageAPI: {
+    listCleanupTasks, createCleanupTask,
+		list: exportList,
+  },
+}))
+
+vi.mock('file-saver', () => ({ saveAs }))
+
+vi.mock('xlsx', () => ({
+	utils: {
+		aoa_to_sheet: aoaToSheet,
+		sheet_add_aoa: sheetAddAoa,
+		book_new: vi.fn(() => ({})),
+		book_append_sheet: vi.fn(),
+	},
+	write: xlsxWrite,
+}))
+
+vi.mock('@/api/admin/ops', () => ({
+  listErrorLogs,
+}))
+
+vi.mock('@/stores/app', async () => {
+  const { reactive } = await vi.importActual<typeof import('vue')>('vue')
+  // Reactive like the real store, so settings that load later reach computed state.
+  const settings = reactive(own.settings) as Record<string, unknown>
+  return {
+    useAppStore: () => ({
+      cachedPublicSettings: settings,
+      showError: vi.fn(),
+      showWarning,
+      showSuccess: vi.fn(),
+      showInfo: vi.fn(),
+    }),
+  }
+})
+
+vi.mock('@/utils/format', () => ({
+  formatReasoningEffort: (value: string | null | undefined) => value ?? '-',
+}))
+
+vi.mock('vue-i18n', async () => {
+  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (key: string) => messages[key] ?? key,
+      locale: ref('en'),
+    }),
+  }
+})
+
+const mockRouteState = reactive({ path: '/admin/usage', query: routeQuery })
+const signalConfig = { signal: expect.any(AbortSignal) }
+const normalizeQuery = (query: Record<string, unknown>) => Object.fromEntries(Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]))
+vi.mock('vue-router', () => ({
+  useRoute: () => mockRouteState,
+  useRouter: () => ({
+    push: routerPush,
+    resolve: ({ path, query }: { path: string; query: Record<string, unknown> }) => {
+      const normalized = normalizeQuery(query)
+      return { query: normalized, href: `${path}?${new URLSearchParams(normalized)}` }
+    },
+  }),
+}))
+beforeEach(() => {
+  vi.useFakeTimers()
+  Object.keys(routeQuery).forEach(key => delete routeQuery[key])
+  mockRouteState.query = routeQuery
+  routerPush.mockReset().mockImplementation(({ query }) => { mockRouteState.query = normalizeQuery(query); return Promise.resolve() })
+  list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
+  getStats.mockReset().mockResolvedValue({
+    total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
+    total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
+  })
+  getSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
+  getModelStats.mockReset().mockResolvedValue({ models: [] })
+  getById.mockReset()
+  listErrorLogs.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+const showAnalysis = async (wrapper: ReturnType<typeof mount>) => {
+  (wrapper.vm as any).switchPage('analysis')
+  await flushPromises()
+}
+
+const AppLayoutStub = { template: '<div><slot /></div>' }
+const UsageFiltersStub = defineComponent({
+  props: { showRecordActions: { type: Boolean, default: true } },
+  emits: ['cleanup', 'update:modelValue', 'change', 'export'],
+  setup(_, { expose }) {
+    const userKeyword = ref('')
+    let userSearchRevision = 0
+    const setUserKeyword = (email: string) => {
+      userSearchRevision += 1
+      userKeyword.value = email
+    }
+    expose({
+      getUserSearchRevision: () => userSearchRevision,
+      setUserKeyword,
+      simulateUserInput: setUserKeyword,
+    })
+    return { userKeyword }
+  },
+  template: '<div><slot name="before-filters" /><button v-if="showRecordActions" data-test="cleanup-open" @click="$emit(\'cleanup\')">cleanup</button><span data-test="user-filter-label">{{ userKeyword }}</span><slot name="after-reset" /></div>',
+})
+const UsageTableStub = {
+  props: ['columns'],
+  emits: ['userClick', 'column-reorder'],
+  template: '<div data-test="usage-table"><button class="user-click" @click="$emit(\'userClick\', 2)">user</button></div>',
+}
+const UsageConnectionsStub = { props: ['filters', 'refreshKey'], template: '<div data-test="connection-tab" />' }
+const LatencyObservabilityPanelStub = {
+  props: {
+    startDate: String,
+    endDate: String,
+    model: String,
+    userId: Number,
+    apiKeyId: Number,
+    accountId: Number,
+    groupId: Number,
+    refreshToken: Number,
+    flat: Boolean,
+    hideTitle: Boolean,
+  },
+  template: '<div data-test="latency-tab" />',
+}
+const UserTokenRankingStub = {
+  emits: ['select-user'],
+  template: '<div data-test="ranking"><button class="pick-user" @click="$emit(\'select-user\', 5, \'rank@test.com\')">pick</button></div>',
+}
+const ModelDistributionChartStub = {
+  props: ['metric'],
+  emits: ['update:metric'],
+  template: `
+    <div data-test="model-chart">
+      <span class="metric">{{ metric }}</span>
+      <button class="switch-metric" @click="$emit('update:metric', 'actual_cost')">switch</button>
+    </div>
+  `,
+}
+const GroupDistributionChartStub = {
+  props: ['metric'],
+  emits: ['update:metric'],
+  template: `
+    <div data-test="group-chart">
+      <span class="metric">{{ metric }}</span>
+      <button class="switch-metric" @click="$emit('update:metric', 'actual_cost')">switch</button>
+    </div>
+  `,
+}
+
+const mountUsageView = (stubs: Record<string, unknown> = {}, props: Record<string, unknown> = {}) => mount(UsageView, {
+  props,
+  global: { stubs: {
+    AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+    UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
+    BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
+    ConfirmDialog: { props: ['show'], emits: ['confirm'], template: '<button v-if="show" data-test="cleanup-confirm" @click="$emit(\'confirm\')">confirm</button>' },
+    UserBalanceHistoryModal: true, AuditLogModal: true, Pagination: true, Select: true,
+    DateRangePicker: true, Icon: true, TokenUsageTrend: true,
+    ModelDistributionChart: true, GroupDistributionChart: true,
+    EndpointDistributionChart: true, UserTokenRanking: true,
+    OpsErrorLogTable: true,
+    LatencyObservabilityPanel: LatencyObservabilityPanelStub,
+    ...stubs,
+  } },
+})
+const mountRouteFilteredUsageView = (realDatePicker = false, realCleanupDialog = false) =>
+  mountUsageView({ DateRangePicker: !realDatePicker, UsageCleanupDialog: !realCleanupDialog })
+
+describe('admin UsageView route filters', () => {
+  it('preserves a historical 24-hour deep link when refreshing', async () => {
+    routeQuery.start_date = '2026-09-08T05:12:00Z'
+    routeQuery.end_date = '2026-09-09T05:12:00Z'
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    vi.advanceTimersByTime(120000)
+    ;(wrapper.vm as any).refreshData()
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_date: routeQuery.start_date, end_date: routeQuery.end_date
+    }), expect.anything())
+    wrapper.unmount()
+  })
+
+  it('advances the rolling preset on refresh, but keeps manual times fixed', async () => {
+    vi.setSystemTime(new Date('2026-09-10T05:12:59Z'))
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    vi.setSystemTime(new Date('2026-09-10T05:15:10Z'))
+    ;(wrapper.vm as any).refreshData()
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_date: '2026-09-09T05:15:10.000Z', end_date: '2026-09-10T05:15:10.000Z'
+    }), expect.anything())
+    wrapper.findComponent({ name: 'DateRangePicker' }).vm.$emit('change', {
+      startDate: '2026-09-08T04:37:00.000Z', endDate: '2026-09-09T04:37:00.000Z', preset: null
+    })
+    await flushPromises()
+    vi.advanceTimersByTime(120000)
+    ;(wrapper.vm as any).refreshData()
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_date: '2026-09-08T04:37:00.000Z', end_date: '2026-09-09T04:37:00.000Z'
+    }), expect.anything())
+    wrapper.unmount()
+  })
+
+  it('scopes upstream request records, statistics and chart requests to the exact account', async () => {
+    routeQuery.account_id = '84'
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ account_id: 84 }), expect.anything())
+    expect(getStats).not.toHaveBeenCalled()
+    await showAnalysis(wrapper)
+    expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ account_id: 84 }))
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ account_id: 84 }))
+    wrapper.unmount()
+  })
+
+  it('separates record and analytics reads while preserving every shared filter in navigable URLs and browser back', async () => {
+    Object.assign(routeQuery, { view: 'records', tab: 'usage', user_id: '12', api_key_id: '13', account_id: '14', group_id: '15',
+      model: 'gpt-6-astra', request_id: 'request-123', request_type: 'ws_v2', native_compaction_v2: 'false', billing_type: '0',
+      billing_mode: 'token', upstream_model_mismatch: 'true', start_date: '2026-10-25T12:34:00Z', end_date: '2026-10-26T12:34:00Z' })
+    const expected = { user_id: 12, api_key_id: 13, account_id: 14, group_id: 15, model: 'gpt-6-astra', request_id: 'request-123',
+      request_type: 'ws_v2', native_compaction_v2: false, billing_type: 0, billing_mode: 'token', upstream_model_mismatch: true,
+      start_date: routeQuery.start_date, end_date: routeQuery.end_date }
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.findComponent(UsageFiltersStub).props('showRecordActions')).toBe(true)
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining(expected), expect.anything())
+    for (const fn of [getStats, getModelStats, getSnapshotV2]) expect(fn).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+    const analysisLink = wrapper.get('.usage-page-links a:first-child')
+    expect(analysisLink.attributes('href')).toContain('billing_mode=token')
+    expect(analysisLink.attributes('href')).toContain('request_id=request-123')
+    list.mockClear()
+    await analysisLink.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(UsageFiltersStub).props('showRecordActions')).toBe(false)
+    expect(wrapper.find('[data-test="cleanup-open"]').exists()).toBe(false)
+    expect(list).not.toHaveBeenCalled()
+    for (const fn of [getStats, getModelStats, getSnapshotV2]) expect(fn).toHaveBeenLastCalledWith(expect.objectContaining(expected))
+    expect(wrapper.find('usage-table-stub').exists()).toBe(false)
+    expect(mockRouteState.query).toMatchObject({ ...routeQuery, view: 'analysis', tab: 'analysis' })
+    const analyticsLocation = { ...mockRouteState.query }
+    for (const fn of [getStats, getModelStats, getSnapshotV2]) fn.mockClear()
+    await wrapper.get('.usage-page-links a:last-child').trigger('click')
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining(expected), expect.anything())
+    for (const fn of [getStats, getModelStats, getSnapshotV2]) expect(fn).not.toHaveBeenCalled()
+    list.mockClear()
+    mockRouteState.query = analyticsLocation
+    await flushPromises()
+    expect(list).not.toHaveBeenCalled()
+    expect((wrapper.vm as any).usagePage).toBe('analysis')
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining(expected))
+  })
+
+  it('clears former-scope costs and charts when new filter requests fail', async () => {
+    routeQuery.view = 'analysis'
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const oldTrend = [{ date: '2026-10-27', total_tokens: 100 }]
+    const oldGroups = [{ group_id: 1, name: 'Former scope', actual_cost: 99 }]
+    getStats.mockResolvedValueOnce({ total_requests: 3, total_actual_cost: 99 })
+    getSnapshotV2.mockResolvedValueOnce({ trend: oldTrend, groups: oldGroups })
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.findComponent(UsageStatsCards).props('stats')).toMatchObject({ total_actual_cost: 99 })
+    expect((wrapper.vm as any).trendData).toEqual(oldTrend)
+    expect((wrapper.vm as any).groupStats).toEqual(oldGroups)
+    getStats.mockRejectedValueOnce(new Error('new-scope stats failed'))
+    getSnapshotV2.mockRejectedValueOnce(new Error('new-scope charts failed'))
+    ;(wrapper.vm as any).filters.group_id = 2
+    ;(wrapper.vm as any).applyFilters()
+    await flushPromises()
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ group_id: 2, nocache: 1 }), signalConfig)
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({ group_id: 2 }))
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Usage data could not be loaded.')
+    expect(wrapper.get('[role="alert"] button').text()).toBe('common.retry')
+    expect((wrapper.vm as any).trendData).toEqual([])
+    expect((wrapper.vm as any).groupStats).toEqual([])
+    expect((wrapper.vm as any).inboundEndpointStats).toEqual([])
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(true)
+    errorLog.mockRestore()
+  })
+
+  it('surfaces partial_errors from snapshot-v2 and bypasses cache on retry and manual refresh', async () => {
+    const range = { start_date: '2026-11-24T06:00:00Z', end_date: '2026-11-25T06:00:00Z' }
+    Object.assign(routeQuery, range, { view: 'analysis', preset: 'last24Hours' })
+    const trendPoint = { date: '2026-11-24 12:00', requests: 1, input_tokens: 100, output_tokens: 20, cache_creation_tokens: 0, cache_read_tokens: 0, total_tokens: 120, cost: 0.25, actual_cost: 0.25 }
+    getSnapshotV2.mockResolvedValueOnce({
+      trend: [trendPoint],
+      partial_errors: { groups: 'Group stats timed out' },
+    })
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect((wrapper.vm as any).trendData).toEqual([trendPoint])
+    expect((wrapper.vm as any).groupStats).toEqual([])
+
+    const groupRow = { group_id: 1, group_name: 'default', requests: 1, total_tokens: 120, cost: 0.25, actual_cost: 0.25, account_cost: 0.2 }
+    getSnapshotV2.mockResolvedValueOnce({
+      trend: [trendPoint],
+      groups: [groupRow],
+    })
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({ nocache: 1 }))
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect((wrapper.vm as any).groupStats).toEqual([groupRow])
+  })
+
+  it('distinguishes failed charts from an authoritative empty chart response', async () => {
+    const range = { start_date: '2026-11-24T06:00:00Z', end_date: '2026-11-25T06:00:00Z' }
+    Object.assign(routeQuery, range, { view: 'analysis', preset: 'last24Hours' })
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    getSnapshotV2.mockRejectedValueOnce(new Error('charts unavailable'))
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(true)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Usage data could not be loaded.')
+    getSnapshotV2.mockResolvedValueOnce({ trend: [], groups: [] })
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(getStats).toHaveBeenCalledOnce()
+    expect(getModelStats).toHaveBeenCalledOnce()
+    expect(getSnapshotV2).toHaveBeenCalledTimes(2)
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining(range))
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect((wrapper.vm as any).trendData).toEqual([])
+    expect((wrapper.vm as any).groupStats).toEqual([])
+    errorLog.mockRestore()
+  })
+
+  it('does not present the previous scope or zero totals while new totals are pending', async () => {
+    routeQuery.view = 'analysis'
+    getStats.mockResolvedValueOnce({ total_requests: 4, total_actual_cost: 123 })
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.findComponent(UsageStatsCards).props('stats')).toMatchObject({ total_actual_cost: 123 })
+    let finishStats!: (result: unknown) => void
+    getStats.mockReturnValueOnce(new Promise(resolve => { finishStats = resolve }))
+    ;(wrapper.vm as any).filters.group_id = 2
+    ;(wrapper.vm as any).applyFilters()
+    await flushPromises()
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toBe('Loading usage totals…')
+    finishStats({ total_requests: 1, total_actual_cost: 0 })
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.findComponent(UsageStatsCards).props('stats')).toMatchObject({ total_actual_cost: 0 })
+  })
+
+  it('does not let an older rejected chart request clear newer scoped results', async () => {
+    routeQuery.view = 'analysis'
+    let rejectOld!: (reason: unknown) => void
+    getSnapshotV2.mockReturnValueOnce(new Promise((_, reject) => { rejectOld = reject }))
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    const currentTrend = [{ date: '2026-10-28', total_tokens: 200 }]
+    const currentGroups = [{ group_id: 2, name: 'Current scope' }]
+    getSnapshotV2.mockResolvedValueOnce({ trend: currentTrend, groups: currentGroups })
+    ;(wrapper.vm as any).filters.group_id = 2
+    ;(wrapper.vm as any).applyFilters()
+    await flushPromises()
+    rejectOld(new Error('late old-scope error'))
+    await flushPromises()
+    expect((wrapper.vm as any).trendData).toEqual(currentTrend)
+    expect((wrapper.vm as any).groupStats).toEqual(currentGroups)
+  })
+
+  it('does not fetch records on a direct analytics URL and rejects late analytics after leaving', async () => {
+    routeQuery.view = 'analysis'
+    getStats.mockReturnValueOnce(new Promise(() => {}))
+    let finishModels!: (result: unknown) => void
+    getModelStats.mockReturnValueOnce(new Promise(resolve => { finishModels = resolve }))
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(list).not.toHaveBeenCalled()
+    expect(getSnapshotV2).toHaveBeenCalledOnce()
+    await wrapper.get('.usage-page-links a:last-child').trigger('click')
+    await flushPromises()
+    expect(getStats.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(getModelStats.mock.calls[0]).toHaveLength(1)
+    finishModels({ models: [{ model: 'outdated', total_tokens: 10 }] })
+    await flushPromises()
+    expect((wrapper.vm as any).requestedModelStats).toEqual([])
+    expect(list).toHaveBeenCalledOnce()
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+  })
+
+  it('restores a cached source immediately and drops platform-specific data when leaving the platform', async () => {
+    Object.assign(routeQuery, { view: 'analysis', platform: 'openai' })
+    getModelStats.mockResolvedValueOnce({ models: [{ model: 'openai-only' }] })
+    const wrapper = mountRouteFilteredUsageView()
+    const vm = wrapper.vm as any
+    await flushPromises()
+    let rejectUpstream!: (error: Error) => void
+    getModelStats.mockReturnValueOnce(new Promise((_, reject) => { rejectUpstream = reject }))
+    vm.modelDistributionSource = 'upstream'
+    await flushPromises()
+    expect(vm.modelStatsLoading).toBe(true)
+    vm.modelDistributionSource = 'requested'
+    await flushPromises()
+    expect(vm.modelStatsLoading).toBe(false)
+    expect(vm.requestedModelStats).toEqual([{ model: 'openai-only' }])
+    rejectUpstream(new Error('late upstream failure'))
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(getModelStats).toHaveBeenCalledTimes(2)
+    vm.switchTab('ranking')
+    await flushPromises()
+    vm.switchTab('analysis')
+    await flushPromises()
+    expect(getModelStats).toHaveBeenCalledTimes(3)
+    expect(getModelStats.mock.lastCall?.[0].platform).toBeUndefined()
+    expect(vm.requestedModelStats).toEqual([])
+  })
+
+  it('ignores malformed object identifiers rather than silently narrowing to a different ID', async () => {
+    routeQuery.user_id = '42.5'
+    routeQuery.account_id = '-1'
+    mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ user_id: undefined, account_id: undefined }), expect.anything())
+  })
+
+  it('mounts the latency panel only after selecting its tab and passes supported filters', async () => {
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(wrapper.find('[data-test="latency-tab"]').exists()).toBe(false)
+
+    const vm = wrapper.vm as any
+    vm.filters.model = 'gpt-5.6-sol'
+    vm.filters.user_id = 42
+    vm.filters.api_key_id = 8
+    vm.filters.account_id = 7
+    vm.filters.group_id = 3
+    await wrapper.vm.$nextTick()
+
+    const latencyTab = wrapper.findAll('[data-testid="usage-detail-tab"]').find(tab => tab.text() === 'latencyObservability.title')!
+    await latencyTab.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="latency-tab"]').exists()).toBe(true)
+    expect(wrapper.findComponent(LatencyObservabilityPanelStub).props()).toMatchObject({
+      startDate: expect.any(String),
+      endDate: expect.any(String),
+      model: 'gpt-5.6-sol',
+      userId: 42,
+      apiKeyId: 8,
+      accountId: 7,
+      groupId: 3,
+      flat: true,
+      hideTitle: true,
+    })
+    wrapper.unmount()
+  })
+
+  it('pairs RPM/TPM with the accepted stats range and hides stale scope while loading', async () => {
+    routeQuery.view = 'analysis'
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    const cards = () => wrapper.findComponent(UsageStatsCards)
+    const vm = wrapper.vm as any
+    expect(cards().props('showRate')).toBe(true)
+    expect(cards().props('rateWindow')).toMatchObject({ start: vm.filters.start_date, end: vm.filters.end_date, now: expect.any(Number) })
+
+    let resolveStats!: (value: unknown) => void
+    getStats.mockReturnValueOnce(new Promise((resolve) => { resolveStats = resolve }))
+    vm.onDateRangeChange({ startDate: '2026-11-01', endDate: '2026-11-07', preset: null })
+    await flushPromises()
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-01', end_date: '2026-11-07' }), signalConfig)
+    expect(cards().exists()).toBe(false)
+
+    resolveStats({ total_requests: 10_080, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0 })
+    await flushPromises()
+    expect(cards().props('rateWindow')).toMatchObject({ start: '2026-11-01', end: '2026-11-07' })
+    wrapper.unmount()
+  })
+
+  it('keeps trend rates paired with the request timezone when public settings arrive later', async () => {
+    routeQuery.view = 'analysis'
+    // Public settings arrive after the trend.
+    const settings = useAppStore().cachedPublicSettings as Record<string, unknown>
+    try {
+      const wrapper = mountRouteFilteredUsageView()
+      vi.advanceTimersByTime(120)
+      await flushPromises()
+      const trend = () => wrapper.findComponent(TokenUsageTrend)
+      const vm = wrapper.vm as any
+      expect(trend().props('showRate')).toBe(true)
+      expect(trend().props('noticeUserId')).toBe(41)
+      const firstRequest = getSnapshotV2.mock.lastCall![0]
+      const firstRequestContext = {
+        window: { start: firstRequest.start_date, end: firstRequest.end_date, now: expect.any(Number) },
+        granularity: firstRequest.granularity,
+      }
+      const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      expect(firstRequest.timezone).toBe(browserZone)
+      expect(trend().props('rateContext')).toEqual({ ...firstRequestContext, serverTimezone: browserZone })
+      expect(firstRequest.start_date).toBe(vm.filters.start_date)
+
+      Object.assign(settings, { server_timezone: 'Asia/Shanghai', server_utc_offset: '+08:00' })
+      await flushPromises()
+      expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+      expect(trend().props('rateContext')).toEqual({ ...firstRequestContext, serverTimezone: browserZone })
+
+      let resolveTrend!: (value: unknown) => void
+      getSnapshotV2.mockReturnValueOnce(new Promise((resolve) => { resolveTrend = resolve }))
+      const previousContext = trend().props('rateContext')
+      vm.onDateRangeChange({ startDate: '2026-11-01', endDate: '2026-11-07', preset: null })
+      await flushPromises()
+      const newerRequest = getSnapshotV2.mock.lastCall![0]
+      expect(newerRequest).toMatchObject({ start_date: '2026-11-01', end_date: '2026-11-07' })
+      expect(trend().props('rateContext')).toEqual(previousContext)
+
+      resolveTrend({ trend: [], models: [], groups: [] })
+      await flushPromises()
+      expect(trend().props('rateContext')).toMatchObject({
+        window: { start: '2026-11-01', end: '2026-11-07' },
+        granularity: newerRequest.granularity,
+        serverTimezone: browserZone,
+      })
+      wrapper.unmount()
+    } finally {
+      delete settings.server_timezone
+      delete settings.server_utc_offset
+    }
+  })
+
+  it('uses an explicit calendar and its resolved 25-hour window for cards and trend rates', async () => {
+    Object.assign(routeQuery, { view: 'analysis', timezone: 'America/New_York', start_date: '2026-11-01', end_date: '2026-11-01' })
+    vi.setSystemTime(new Date('2026-11-03T00:00:00Z'))
+    const times = { start_time: '2026-11-01T00:00:00-04:00', end_time: '2026-11-02T00:00:00-05:00' }
+    getStats.mockResolvedValueOnce({ ...times, total_requests: 1500 })
+    getSnapshotV2.mockResolvedValueOnce({ ...times, trend: [], groups: [] })
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    for (const request of [getStats, getSnapshotV2, getModelStats]) {
+      expect(request.mock.lastCall![0].timezone).toBe('America/New_York')
+    }
+    const window = wrapper.getComponent(UsageStatsCards).props('rateWindow')
+    expect(usagePerMinute(1500, window)).toBe(1)
+    expect(wrapper.getComponent(TokenUsageTrend).props('rateContext')).toMatchObject({
+      serverTimezone: 'America/New_York', window: { start: times.start_time, end: times.end_time },
+    })
+  })
+
+  it.each([
+    { startDate: '', endDate: '2026-11-07' },
+    { startDate: '2026-11-01', endDate: '' },
+    { startDate: '', endDate: '' },
+  ])('rejects incomplete admin date ranges without requesting mismatched rate statistics: %j', async (dates) => {
+    routeQuery.view = 'analysis'
+    const wrapper = mountRouteFilteredUsageView(true)
+    await flushPromises()
+    const previousWindow = wrapper.findComponent(UsageStatsCards).props('rateWindow')
+    getStats.mockClear()
+    const picker = wrapper.findComponent(DateRangePicker)
+    await picker.get('.date-picker-trigger').trigger('click')
+    const inputs = picker.findAll('.date-picker-input')
+    await inputs[0].setValue(dates.startDate)
+    await inputs[1].setValue(dates.endDate)
+    expect(picker.get('.date-picker-apply').attributes('disabled')).toBeDefined()
+    await picker.get('.date-picker-apply').trigger('click')
+    await flushPromises()
+    expect(getStats).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(UsageStatsCards).props('rateWindow')).toEqual(previousWindow)
+    wrapper.unmount()
+  })
+
+  it('shows the routed user while applying user_id to usage requests', async () => {
+    routeQuery.user_id = '42'
+    getById.mockResolvedValue({ id: 42, email: 'route-user@test.com' })
+
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+
+    expect(getById).toHaveBeenCalledWith(42, true)
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ user_id: 42 }), expect.anything())
+    expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('route-user@test.com')
+  })
+
+  it('does not apply a stale routed user label after user_id changes', async () => {
+    routeQuery.user_id = '42'
+    let resolveLookup!: (user: { id: number; email: string }) => void
+    getById.mockReturnValue(new Promise((resolve) => { resolveLookup = resolve }))
+
+    const wrapper = mountRouteFilteredUsageView()
+    await wrapper.vm.$nextTick()
+    ;(wrapper.vm as any).filters.user_id = 84
+    ;(wrapper.findComponent(UsageFiltersStub).vm as any).setUserKeyword('current-user@test.com')
+
+    resolveLookup({ id: 42, email: 'stale-user@test.com' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('current-user@test.com')
+  })
+
+  it('does not overwrite newer user input when the routed user lookup succeeds', async () => {
+    routeQuery.user_id = '42'
+    let resolveLookup!: (user: { id: number; email: string }) => void
+    getById.mockReturnValue(new Promise((resolve) => { resolveLookup = resolve }))
+
+    const wrapper = mountRouteFilteredUsageView()
+    await wrapper.vm.$nextTick()
+    ;(wrapper.findComponent(UsageFiltersStub).vm as any).simulateUserInput('new-search@test.com')
+
+    resolveLookup({ id: 42, email: 'route-user@test.com' })
+    await flushPromises()
+
+    expect((wrapper.vm as any).filters.user_id).toBe(42)
+    expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('new-search@test.com')
+  })
+
+  it('does not overwrite newer user input when the routed user lookup fails', async () => {
+    routeQuery.user_id = '42'
+    let rejectLookup!: (error: Error) => void
+    getById.mockReturnValue(new Promise((_, reject) => { rejectLookup = reject }))
+
+    const wrapper = mountRouteFilteredUsageView()
+    await wrapper.vm.$nextTick()
+    ;(wrapper.findComponent(UsageFiltersStub).vm as any).simulateUserInput('new-search@test.com')
+
+    rejectLookup(new Error('lookup failed'))
+    await flushPromises()
+
+    expect((wrapper.vm as any).filters.user_id).toBe(42)
+    expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('new-search@test.com')
+  })
+
+  it('shows the routed user ID when its label lookup fails', async () => {
+    routeQuery.user_id = '42'
+    getById.mockRejectedValue(new Error('lookup failed'))
+
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ user_id: 42 }), expect.anything())
+    expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('42')
+  })
+})
+
+describe('admin UsageView native compaction filter', () => {
+  it('propagates the filter to list/stats/model/snapshot requests and clears it on reset', async () => {
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+
+    list.mockClear()
+    getStats.mockClear()
+    getModelStats.mockClear()
+    getSnapshotV2.mockClear()
+
+    ;(wrapper.vm as any).filters.native_compaction_v2 = true
+    ;(wrapper.vm as any).applyFilters()
+    await flushPromises()
+
+    expect((wrapper.vm as any).breakdownFilters.native_compaction_v2).toBe(true)
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({ native_compaction_v2: true }),
+      expect.anything()
+    )
+    expect(getStats).not.toHaveBeenCalled()
+    await showAnalysis(wrapper)
+    expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: true }))
+    expect(getModelStats).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: true }))
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: true }))
+
+    list.mockClear()
+    getStats.mockClear()
+    getModelStats.mockClear()
+    getSnapshotV2.mockClear()
+
+    ;(wrapper.vm as any).resetFilters()
+    await flushPromises()
+
+    expect((wrapper.vm as any).filters.native_compaction_v2).toBeNull()
+    expect((wrapper.vm as any).breakdownFilters).not.toHaveProperty('native_compaction_v2')
+    expect(list).not.toHaveBeenCalled()
+    ;(wrapper.vm as any).switchPage('records')
+    await flushPromises()
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({ native_compaction_v2: null }),
+      expect.anything()
+    )
+    expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: null }), signalConfig)
+    expect(getModelStats).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: null }))
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ native_compaction_v2: null }))
+  })
+})
+
+describe('admin UsageView distribution metric toggles', () => {
+  beforeEach(() => {
+    routeQuery.view = 'analysis'
+  })
+
+  it('keeps previous model stats visible during refresh until new data arrives', async () => {
+    // 首次加载返回 A
+    getModelStats.mockResolvedValueOnce({ models: [{ model: 'A', total_tokens: 10 }] })
+
+    const wrapper = mountUsageView({ ModelDistributionChart: ModelDistributionChartStub, GroupDistributionChart: GroupDistributionChartStub })
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    expect((wrapper.vm as any).requestedModelStats).toEqual([{ model: 'A', total_tokens: 10 }])
+
+    // 刷新:让第二次 getModelStats 处于 pending,断言旧数据 A 仍在(不被清空成 [])
+    let resolveSecond: (v: any) => void = () => {}
+    getModelStats.mockReturnValueOnce(new Promise((res) => { resolveSecond = res }))
+    ;(wrapper.vm as any).refreshData()
+    await flushPromises()
+    expect((wrapper.vm as any).requestedModelStats).toEqual([{ model: 'A', total_tokens: 10 }])
+
+    // 新数据到达后替换为 B
+    resolveSecond({ models: [{ model: 'B', total_tokens: 20 }] })
+    await flushPromises()
+    expect((wrapper.vm as any).requestedModelStats).toEqual([{ model: 'B', total_tokens: 20 }])
+  })
+
+  it('keeps model and group metric toggles independent without refetching chart data', async () => {
+    const wrapper = mountUsageView({ ModelDistributionChart: ModelDistributionChartStub, GroupDistributionChart: GroupDistributionChartStub })
+
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+    const now = new Date()
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
+      start_date: expect.stringContaining('T'),
+      end_date: expect.stringContaining('T'),
+      granularity: 'hour'
+    }))
+
+    const range = vi.mocked(getSnapshotV2).mock.calls[0]![0]!
+    expect(new Date(range.end_date!).getTime() - new Date(range.start_date!).getTime()).toBe(86400000)
+    expect(new Date(range.end_date!).getTime()).toBeGreaterThanOrEqual(now.getTime() - 1000)
+    expect(new Date(range.end_date!).getTime()).toBeLessThanOrEqual(now.getTime() + 60000)
+
+    const modelChart = wrapper.find('[data-test="model-chart"]')
+    const groupChart = wrapper.find('[data-test="group-chart"]')
+
+    expect(modelChart.find('.metric').text()).toBe('tokens')
+    expect(groupChart.find('.metric').text()).toBe('tokens')
+
+    await modelChart.find('.switch-metric').trigger('click')
+    await flushPromises()
+
+    expect(modelChart.find('.metric').text()).toBe('actual_cost')
+    expect(groupChart.find('.metric').text()).toBe('tokens')
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+
+    await groupChart.find('.switch-metric').trigger('click')
+    await flushPromises()
+
+    expect(modelChart.find('.metric').text()).toBe('actual_cost')
+    expect(groupChart.find('.metric').text()).toBe('actual_cost')
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('admin UsageView column preferences', () => {
+  beforeEach(() => {
+    vi.mocked(localStorage.getItem).mockReset().mockReturnValue(null)
+    vi.mocked(localStorage.setItem).mockReset()
+  })
+
+  it('retains every column and moves request IDs between main rows and details', async () => {
+    const wrapper = mountUsageView({ UsageTable: UsageTableStub })
+    await wrapper.vm.$nextTick()
+
+    const usageTable = wrapper.findComponent(UsageTableStub)
+    expect(usageTable.props('columns').map((column: { key: string }) => column.key)).toEqual([
+      'created_at', 'user', 'username', 'api_key', 'account', 'model', 'tokens', 'cost', 'latency',
+      'content_reasoning_first_ms', 'content_visible_text_first_ms', 'content_response_byte_first_ms',
+      'group', 'reasoning_effort', 'endpoint', 'stream', 'billing_mode', 'ip_address',
+      'request_id', 'upstream_request_id', 'user_agent',
+    ])
+    const usernameColumn = () => usageTable.props('columns').find((column: { key: string }) => column.key === 'username')
+    expect(usernameColumn()).toMatchObject({ label: 'Username', primary: true })
+    wrapper.findComponent(ColumnSettings).vm.$emit('toggle', 'username')
+    await wrapper.vm.$nextTick()
+    expect(usernameColumn().primary).toBe(false)
+    const requestIdColumn = () => usageTable.props('columns').find((column: { key: string }) => column.key === 'request_id')
+    expect(requestIdColumn().primary).toBe(false)
+    wrapper.findComponent(ColumnSettings).vm.$emit('toggle', 'request_id')
+    await wrapper.vm.$nextTick()
+    expect(requestIdColumn().primary).toBe(true)
+    wrapper.findComponent(ColumnSettings).vm.$emit('toggle', 'request_id')
+    await wrapper.vm.$nextTick()
+    expect(requestIdColumn().primary).toBe(false)
+    expect(usageTable.props('columns')).toHaveLength(21)
+    expect(localStorage.setItem).toHaveBeenCalledWith('table-columns:admin-usage:v1', expect.any(String))
+  })
+
+  it('supports reordering all columns including the required time and user columns', async () => {
+    const wrapper = mountUsageView({ UsageTable: UsageTableStub })
+    await wrapper.vm.$nextTick()
+
+    const usageTable = wrapper.findComponent(UsageTableStub)
+    const originalKeys = usageTable.props('columns').map((column: { key: string }) => column.key)
+    const reordered = [...originalKeys].reverse()
+    usageTable.vm.$emit('column-reorder', reordered)
+    await wrapper.vm.$nextTick()
+    expect(usageTable.props('columns').map((column: { key: string }) => column.key)).toEqual(reordered)
+    wrapper.findComponent(ColumnSettings).vm.$emit('reset')
+    await wrapper.vm.$nextTick()
+    expect(usageTable.props('columns').map((column: { key: string }) => column.key)).toEqual(originalKeys)
+  })
+})
+
+describe('admin UsageView handleUserClick', () => {
+  it('opens user via include_deleted when clicking a usage row user', async () => {
+    getById.mockResolvedValue({ id: 2, email: 'd@test.com', deleted_at: '2026-05-28T00:00:00Z' })
+
+    const wrapper = mountUsageView({ UsageTable: UsageTableStub })
+
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+
+    await wrapper.find('[data-test="usage-table"] .user-click').trigger('click')
+    await flushPromises()
+
+    expect(getById).toHaveBeenCalledWith(2, true)
+  })
+})
+
+describe('admin UsageView errors tab filter forwarding', () => {
+  it('opens a fixed email report directly on errors with exact encoded dimensions', async () => {
+    Object.assign(routeQuery, { tab: 'errors', start_date: '2026-12-04T09:32:00.123Z', end_date: '2026-12-04T09:37:00.123Z', account_id: '42', group_id: '7', model: 'model/a + 漢', platform: 'openai', error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32), client_status: '200', upstream_status: '0', report_balance_mode: 'collapse' })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(true)
+    expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
+      usage_insights: true, view: 'all', account_id: 42, group_id: 7, model: 'model/a + 漢', platform: 'openai',
+      start_time: '2026-12-04T09:32:00.123Z', end_time: '2026-12-04T09:37:00.123Z',
+      error_code: 'rate_limit_exceeded', reason_key: 'b'.repeat(32), report_key: 'a'.repeat(32),
+      client_status: 200, upstream_status: 0, report_balance_mode: 'collapse',
+    }), signalConfig)
+    const vm = wrapper.vm as any
+    vm.filters.status_code = 403
+    vm.filters.api_key_id = 999
+    vm.filters.error_phase = 'request'
+    vm.errPage = 4
+    vm.applyRouteQueryFilters()
+    await vm.refreshData()
+    await flushPromises()
+    expect(listErrorLogs.mock.lastCall?.[0].end_time).toBe('2026-12-04T09:37:00.123Z')
+    expect(listErrorLogs.mock.lastCall?.[0]).toMatchObject({ page: 1, api_key_id: undefined, status_codes: undefined, phase: undefined })
+    wrapper.unmount()
+  })
+
+  it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
+    const wrapper = mountUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+
+    // 模拟用户在过滤器里选择了模型/账户/分组
+    const vm = wrapper.vm as any
+    vm.filters.model = 'gpt-5.3-codex'
+    vm.filters.account_id = 7
+    vm.filters.group_id = 3
+    await flushPromises()
+
+    // 切换到「错误请求」标签（第二个 tab 按钮）触发 loadAdminErrors
+    const tabs = wrapper.findAll('[data-testid="usage-detail-tab"]')
+    await tabs[1].trigger('click')
+    await flushPromises()
+
+    expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
+      view: 'all',
+      usage_insights: true,
+      model: 'gpt-5.3-codex',
+      account_id: 7,
+      group_id: 3,
+    }), signalConfig)
+    wrapper.findComponent({ name: 'DateRangePicker' }).vm.$emit('change', {
+      startDate: '2026-09-10', endDate: '2026-09-10', preset: 'today'
+    })
+    await flushPromises()
+    expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_time: new Date('2026-09-10T00:00:00').toISOString(),
+      end_time: new Date('2026-09-11T00:00:00').toISOString(),
+    }), signalConfig)
+    wrapper.findComponent({ name: 'DateRangePicker' }).vm.$emit('change', {
+      startDate: '2026-09-10T05:37:00Z', endDate: '2026-09-10T06:42:00Z', preset: null
+    })
+    await flushPromises()
+    expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_time: '2026-09-10T05:37:00.000Z', end_time: '2026-09-10T06:42:00.000Z',
+    }), signalConfig)
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(true)
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(false)
+    expect(wrapper.findComponent(TokenUsageTrend).exists()).toBe(false)
+    const usageCalls = list.mock.calls.length
+    const chartCalls = getSnapshotV2.mock.calls.length
+    vm.filters.status_code = 403
+    await vm.refreshData()
+    await flushPromises()
+    expect(listErrorLogs.mock.lastCall?.[0].status_codes).toBe('403')
+    expect(list.mock.calls.length).toBe(usageCalls)
+    expect(getSnapshotV2.mock.calls.length).toBe(chartCalls)
+    await showAnalysis(wrapper)
+    expect(getSnapshotV2.mock.calls.length).toBeGreaterThan(chartCalls)
+    expect(wrapper.find('[data-testid="error-request-insights"]').exists()).toBe(false)
+    expect(wrapper.findComponent(UsageStatsCards).exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('admin UsageView ranking tab', () => {
+  it('mounts ranking lazily and drill-down sets user filter then jumps back to usage tab', async () => {
+    const wrapper = mountUsageView({ UserTokenRanking: UserTokenRankingStub, UsageConnections: UsageConnectionsStub })
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+
+    // 懒挂载:切到排行 tab 前不渲染
+    expect(wrapper.find('[data-test="ranking"]').exists()).toBe(false)
+
+    const tabs = wrapper.findAll('[data-testid="usage-detail-tab"]')
+    expect(tabs).toHaveLength(4)
+    expect(wrapper.find('[data-test="connection-tab"]').exists()).toBe(false)
+    await tabs[2].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="connection-tab"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="ranking"]').exists()).toBe(false)
+    await showAnalysis(wrapper)
+    const rankingTab = wrapper.findAll('[data-testid="usage-detail-tab"]').find(tab => tab.text() === 'usage.tabs.ranking')!
+    await rankingTab.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="ranking"]').exists()).toBe(true)
+
+    // 下钻:设置 user_id、切回用量明细 tab 并按新筛选重新拉取列表
+    list.mockClear()
+    await wrapper.find('[data-test="ranking"] .pick-user').trigger('click')
+    await flushPromises()
+
+    expect((wrapper.vm as any).activeTab).toBe('usage')
+    expect((wrapper.vm as any).filters.user_id).toBe(5)
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ user_id: 5 }), expect.anything())
+  })
+})
+
+describe('admin UsageView Excel export', () => {
+	beforeEach(() => {
+		exportList.mockReset().mockResolvedValue({
+			items: [{
+				id: 1,
+				created_at: '2026-08-04T00:00:00Z',
+				user: { id: 7, email: 'alice@test.com', username: '  Alice  ' },
+				model: 'gpt-5.6-sol',
+				upstream_model: 'gpt-5.5',
+				upstream_response_model: 'gpt-5.4',
+				upstream_model_mismatch: true,
+				request_type: 'sync',
+				input_tokens: 1,
+				output_tokens: 1,
+				cache_read_tokens: 0,
+				cache_creation_tokens: 0,
+				duration_ms: 10,
+			}],
+			total: 1,
+			pages: 1,
+		})
+		aoaToSheet.mockClear()
+		sheetAddAoa.mockClear()
+		saveAs.mockClear()
+		xlsxWrite.mockClear()
+	})
+
+	it('exports requested, sent, response, and mismatch as separate admin columns', async () => {
+		const wrapper = mountRouteFilteredUsageView()
+		vi.advanceTimersByTime(120)
+		await flushPromises()
+		;(wrapper.vm as any).filters.native_compaction_v2 = true
+
+		await (wrapper.vm as any).exportToExcel()
+		await flushPromises()
+
+		expect(exportList).toHaveBeenCalledWith(
+			expect.objectContaining({ native_compaction_v2: true }),
+			expect.anything()
+		)
+
+		const headers = aoaToSheet.mock.calls[0][0][0]
+		expect(headers.slice(1, 3)).toEqual(['User', 'Username'])
+		expect(headers.slice(5, 9)).toEqual([
+			'Requested model',
+			'Sent upstream model',
+			'Upstream response model',
+			'Upstream model mismatch',
+		])
+		const row = sheetAddAoa.mock.calls[0][1][0]
+		expect(row.slice(1, 3)).toEqual(['alice@test.com', 'Alice'])
+		expect(row.slice(5, 9)).toEqual(['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'Yes'])
+		const cacheRateIndex = headers.indexOf('usage.latencyCacheRate')
+		expect(cacheRateIndex).toBe(headers.indexOf('admin.usage.cacheCreationTokens') + 1)
+		expect(row[cacheRateIndex]).toBe('0%')
+		expect(saveAs).toHaveBeenCalledTimes(1)
+	})
+
+	it('exports numeric cost components for image and text-only requests', async () => {
+		exportList.mockResolvedValueOnce({
+			items: [
+				{ input_cost: 0.001, image_input_cost: 0.020, image_output_cost: 0.120, total_cost: 0.141 },
+				{ output_cost: 0.003, cache_read_cost: 0.002, cache_creation_cost: 0.004, total_cost: 0.009 },
+			],
+			total: 2,
+		})
+		const wrapper = mountRouteFilteredUsageView()
+		await (wrapper.vm as any).exportToExcel()
+
+		const headers = aoaToSheet.mock.calls[0][0][0]
+		const rows = sheetAddAoa.mock.calls[0][1]
+		const costColumns = [
+			'admin.usage.inputCost', 'admin.usage.outputCost', 'usage.imageInputCost',
+			'usage.imageOutputCost', 'admin.usage.cacheReadCost', 'admin.usage.cacheCreationCost',
+		].map(header => headers.indexOf(header))
+		expect(rows.map(row => costColumns.map(column => row[column]))).toEqual([
+			[0.001, 0, 0.020, 0.120, 0, 0],
+			[0, 0.003, 0, 0, 0.002, 0.004],
+		])
+	})
+})
+
+describe('observer own usage view', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    own.settings.allow_user_view_error_requests = true
+    own.list.mockResolvedValue({ items: [], total: 0 })
+    own.getStats.mockResolvedValue({ total_requests: 2, total_account_cost: 3 })
+    own.getModelStats.mockResolvedValue({ models: [] })
+    own.getSnapshotV2.mockResolvedValue({ trend: [], groups: [] })
+    own.listErrors.mockResolvedValue({ items: [], total: 0 })
+  })
+  const mountObserver = (realDatePickerAndCards = false) => mountUsageView({
+    UsageStatsCards: !realDatePickerAndCards, UsageTable: UsageTableStub, DateRangePicker: !realDatePickerAndCards,
+  }, { observerMode: true })
+  it('shows trend RPM/TPM without the admin new-feature badge', async () => {
+    routeQuery.view = 'analysis'
+    const wrapper = mountObserver()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    const trend = wrapper.findComponent(TokenUsageTrend)
+    const request = own.getSnapshotV2.mock.lastCall![0]
+    expect(trend.props('showRate')).toBe(true)
+    expect(trend.props('noticeUserId') ?? null).toBeNull()
+    expect(request.timezone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    expect(trend.props('rateContext')).toMatchObject({
+      serverTimezone: request.timezone,
+      window: { start: request.start_date, end: request.end_date },
+      granularity: request.granularity,
+    })
+    wrapper.unmount()
+  })
+
+  it.each([
+    { startDate: '', endDate: '2026-11-05' },
+    { startDate: '2026-11-04', endDate: '' },
+    { startDate: '', endDate: '' },
+  ])('rejects incomplete observer date ranges while retaining the applied range: %j', async ({ startDate, endDate }) => {
+    routeQuery.view = 'analysis'
+    const wrapper = mountObserver(true)
+    await flushPromises()
+    const previousWindow = wrapper.findComponent(UsageStatsCards).props('rateWindow')
+    own.getStats.mockClear()
+    const picker = wrapper.findComponent(DateRangePicker)
+    await picker.get('.date-picker-trigger').trigger('click')
+    const inputs = picker.findAll('.date-picker-input')
+    await inputs[0].setValue(startDate)
+    await inputs[1].setValue(endDate)
+    expect(picker.get('.date-picker-apply').attributes('disabled')).toBeDefined()
+    await picker.get('.date-picker-apply').trigger('click')
+    await flushPromises()
+    expect(own.getStats).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(UsageStatsCards).props('rateWindow')).toEqual(previousWindow)
+    wrapper.unmount()
+  })
+
+  it('hides old-scope stats while pending or failed and discards out-of-order responses', async () => {
+    const now = new Date(2026, 10, 10, 6, 30)
+    vi.setSystemTime(now)
+    routeQuery.view = 'analysis'
+    const wrapper = mountObserver()
+    await flushPromises()
+    const cards = () => wrapper.findComponent(UsageStatsCards)
+    let resolveA!: (stats: unknown) => void
+    let resolveB!: (stats: unknown) => void
+    own.getStats.mockReturnValueOnce(new Promise(resolve => { resolveA = resolve }))
+    own.getStats.mockReturnValueOnce(new Promise(resolve => { resolveB = resolve }))
+
+    ;(wrapper.vm as any).onDateRangeChange({ startDate: '2026-11-03', endDate: '2026-11-05', preset: null })
+    await flushPromises()
+    expect(own.getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-03', end_date: '2026-11-05' }), signalConfig)
+    expect(cards().exists()).toBe(false)
+
+    const newerNow = new Date(2026, 10, 11, 7)
+    vi.setSystemTime(newerNow)
+    ;(wrapper.vm as any).onDateRangeChange({ startDate: '2026-11-04', endDate: '2026-11-11', preset: null })
+    await flushPromises()
+    expect(own.getStats.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(own.getStats).toHaveBeenLastCalledWith(expect.objectContaining({ start_date: '2026-11-04', end_date: '2026-11-11' }), signalConfig)
+    expect(cards().exists()).toBe(false)
+
+    const newerStats = { total_requests: 21000, total_tokens: 42000 }
+    const newerWindow = { start: '2026-11-04', end: '2026-11-11', now: newerNow.getTime() }
+    vi.setSystemTime(new Date(2026, 10, 12, 8))
+    resolveB(newerStats)
+    await flushPromises()
+    expect(cards().props('stats')).toEqual(newerStats)
+    expect(cards().props('rateWindow')).toEqual(newerWindow)
+    expect(usagePerMinute(cards().props('stats')!.total_requests, cards().props('rateWindow'))).toBe(2)
+
+    resolveA({ total_requests: 4320, total_tokens: 432000 })
+    await flushPromises()
+    expect(cards().props('stats')).toEqual(newerStats)
+    expect(cards().props('rateWindow')).toEqual(newerWindow)
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      own.getStats.mockRejectedValueOnce(new Error('fixture stats unavailable'))
+      ;(wrapper.vm as any).onDateRangeChange({ startDate: '2026-11-05', endDate: '2026-11-12', preset: null })
+      await flushPromises()
+      expect(consoleError).toHaveBeenCalled()
+      expect(cards().exists()).toBe(false)
+    } finally {
+      consoleError.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it('uses own APIs for filters, charts and export, without admin actions', async () => {
+    routeQuery.user_id = '999'
+    const wrapper = mountObserver()
+    await vi.advanceTimersByTimeAsync(150)
+    await flushPromises()
+    expect(own.list).toHaveBeenCalledWith(expect.objectContaining({ user_id: undefined }), expect.anything())
+    expect(own.getStats).not.toHaveBeenCalled()
+    await showAnalysis(wrapper)
+    expect(own.getStats).toHaveBeenCalled()
+    expect(own.getModelStats).toHaveBeenCalled()
+    expect(own.getSnapshotV2).toHaveBeenCalled()
+    expect(wrapper.find('usage-cleanup-dialog-stub').exists()).toBe(false)
+    expect(wrapper.find('user-balance-history-modal-stub').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('usage.tabs.ranking')
+    expect(wrapper.text()).not.toContain('connections.title')
+    expect(wrapper.text()).not.toContain('latencyObservability.title')
+    for (const name of ['model-distribution-chart-stub', 'group-distribution-chart-stub', 'endpoint-distribution-chart-stub']) {
+      expect(wrapper.findComponent(name).props('enableBreakdown')).toBe(false)
+    }
+    (wrapper.vm as any).switchPage('records')
+    await flushPromises()
+    await wrapper.find('.user-click').trigger('click')
+    const filter = wrapper.findComponent(UsageFiltersStub)
+    filter.vm.$emit('update:modelValue', { account_id: 7, group_id: 8, api_key_id: 9, model: 'gpt', start_date: '2026-09-01', end_date: '2026-09-02' })
+    filter.vm.$emit('change')
+    await flushPromises()
+    expect(own.list).toHaveBeenLastCalledWith(expect.objectContaining({ account_id: 7, group_id: 8, api_key_id: 9 }), expect.anything())
+    filter.vm.$emit('cleanup')
+    filter.vm.$emit('export')
+    await flushPromises()
+    expect(own.list).toHaveBeenLastCalledWith(expect.objectContaining({ page_size: 100, exact_total: true, account_id: 7 }), expect.anything())
+    expect(saveAs).toHaveBeenCalled()
+    const errorTab = wrapper.findAll('[data-testid="usage-detail-tab"]').find(tab => tab.text() === 'usage.tabs.errors')!
+    await errorTab.trigger('click')
+    await flushPromises()
+    expect(own.listErrors).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-09-01', account_id: 7, group_id: 8 }), signalConfig)
+    for (const fn of [list, exportList, getStats, getModelStats, getSnapshotV2, getById, listErrorLogs]) expect(fn).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+  it('honors the user error visibility switch', async () => {
+    own.settings.allow_user_view_error_requests = false
+    const wrapper = mountObserver()
+    await vi.advanceTimersByTimeAsync(150)
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="usage-detail-tab"]')).toHaveLength(1)
+    expect(own.listErrors).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+describe('admin UsageView rolling 24 hour requests', () => {
+  const now = new Date('2026-10-01T00:01:02.123+09:00')
+
+  beforeEach(() => {
+    vi.setSystemTime(now)
+    exportList.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
+    getStats.mockReset().mockResolvedValue({ total_requests: 2, total_cost: 12, total_actual_cost: 3, total_account_cost: 5 })
+  })
+
+  const expectRequests = (end: Date) => {
+    const range = { start_date: new Date(end.getTime() - 86_400_000).toISOString(), end_date: end.toISOString() }
+    for (const request of [list, getStats, getModelStats, getSnapshotV2]) {
+      expect(request.mock.lastCall?.[0]).toMatchObject(range)
+      const params = request.mock.lastCall![0]
+      expect(Date.parse(params.end_date) - Date.parse(params.start_date)).toBe(86_400_000)
+    }
+    expect(getSnapshotV2.mock.lastCall?.[0].granularity).toBe('hour')
+    return range
+  }
+
+  it.each([
+    ['rolling', undefined, undefined],
+    ['routed exact', '2026-09-30T00:00:00Z', '2026-10-01T00:00:00Z'],
+    ['mixed', '2026-09-30', '2026-10-01T00:00:00Z'],
+  ])('blocks %s cleanup until calendar dates are explicitly selected', async (_, start, end) => {
+    if (start) routeQuery.start_date = start
+    if (end) routeQuery.end_date = end
+    listCleanupTasks.mockReset().mockResolvedValue({ items: [], total: 0 })
+    createCleanupTask.mockReset()
+    showWarning.mockClear()
+    const wrapper = mountRouteFilteredUsageView(true, true)
+    await flushPromises()
+    await wrapper.get('[data-test="cleanup-open"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('button').some(b => b.text() === 'admin.usage.cleanup.submit')).toBe(false)
+    expect(wrapper.find('[data-test="cleanup-confirm"]').exists()).toBe(false)
+    expect(listCleanupTasks).not.toHaveBeenCalled()
+    expect(createCleanupTask).not.toHaveBeenCalled()
+    expect(showWarning).toHaveBeenCalledWith('admin.usage.cleanup.calendarRangeRequired')
+  })
+
+  it('submits unchanged natural dates after an explicit picker selection', async () => {
+    listCleanupTasks.mockReset().mockResolvedValue({ items: [], total: 0 })
+    createCleanupTask.mockReset().mockResolvedValue({ id: 1 })
+    const wrapper = mountRouteFilteredUsageView(true, true)
+    await flushPromises()
+    await wrapper.get('[data-test="cleanup-open"]').trigger('click')
+    const picker = wrapper.findComponent(DateRangePicker)
+    await picker.get('.date-picker-trigger').trigger('click')
+    await picker.findAll('.date-picker-preset').find(b => b.text() === 'dates.today')!.trigger('click')
+    await picker.get('.date-picker-apply').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="cleanup-open"]').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.findComponent(UsageCleanupDialog)
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    expect(dialog.props()).toMatchObject({ show: true, startDate: today, endDate: today })
+    await dialog.findAll('button').find(b => b.text() === 'admin.usage.cleanup.submit')!.trigger('click')
+    await wrapper.get('[data-test="cleanup-confirm"]').trigger('click')
+    await flushPromises()
+    expect(createCleanupTask).toHaveBeenCalledOnce()
+    expect(createCleanupTask).toHaveBeenCalledWith({ start_date: today, end_date: today, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+  })
+
+  it('uses the same precise cross-midnight window for list, cards and charts on initial load', async () => {
+    const wrapper = mountRouteFilteredUsageView(true)
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    await showAnalysis(wrapper)
+    expectRequests(now)
+    expect(wrapper.findComponent(DateRangePicker).get('.date-picker-trigger').text()).toContain('dates.last24Hours')
+    expect(wrapper.findComponent(UsageStatsCards).props('stats')).toMatchObject({
+      total_actual_cost: 3, total_cost: 12, total_account_cost: 5
+    })
+  })
+
+  it('refreshes the rolling window once and keeps pagination/export on that applied snapshot', async () => {
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    const refreshedAt = new Date('2026-10-02T00:00:00.456+09:00')
+    vi.setSystemTime(refreshedAt)
+    ;(wrapper.vm as any).refreshData()
+    await flushPromises()
+    await showAnalysis(wrapper)
+    const range = expectRequests(refreshedAt)
+    vi.setSystemTime(new Date('2026-10-02T00:05:00.789+09:00'))
+    expect((wrapper.vm as any).buildUsageListParams(2, 50, false)).toMatchObject({ ...range, page: 2 })
+    await (wrapper.vm as any).exportToExcel()
+    expect(exportList.mock.lastCall?.[0]).toMatchObject(range)
+    expect((wrapper.vm as any).connectionFilters).toMatchObject({ start_time: range.start_date, end_time: range.end_date })
+    ;(wrapper.vm as any).switchPage('records')
+    ;(wrapper.vm as any).switchTab('errors')
+    await flushPromises()
+    expect(listErrorLogs.mock.lastCall?.[0]).toMatchObject({ start_time: range.start_date, end_time: range.end_date })
+  })
+
+  it('applies the actual picker selection after midnight and resets back to rolling time', async () => {
+    routeQuery.start_date = '2026-09-20'
+    routeQuery.end_date = '2026-09-25'
+    const wrapper = mountRouteFilteredUsageView(true)
+    await flushPromises()
+    const picker = wrapper.findComponent(DateRangePicker)
+    await picker.get('.date-picker-trigger').trigger('click')
+    await picker.findAll('.date-picker-preset').find(b => b.text() === 'dates.last24Hours')!.trigger('click')
+    await picker.get('.date-picker-apply').trigger('click')
+    await flushPromises()
+    await showAnalysis(wrapper)
+    expectRequests(now)
+    const resetAt = new Date('2026-10-02T00:00:00.789+09:00')
+    vi.setSystemTime(resetAt)
+    ;(wrapper.vm as any).resetFilters()
+    await flushPromises()
+    ;(wrapper.vm as any).switchPage('records')
+    await flushPromises()
+    await showAnalysis(wrapper)
+    expectRequests(resetAt)
+  })
+
+  it('preserves manual/routed calendar dates on refresh', async () => {
+    routeQuery.start_date = '2026-09-30'
+    routeQuery.end_date = '2026-10-01'
+    const wrapper = mountRouteFilteredUsageView(true)
+    await flushPromises()
+    ;(wrapper.vm as any).refreshData()
+    await flushPromises()
+    await showAnalysis(wrapper)
+    for (const request of [list, getStats, getModelStats, getSnapshotV2]) {
+      expect(request.mock.lastCall?.[0]).toMatchObject({ start_date: '2026-09-30', end_date: '2026-10-01' })
+    }
+    expect(wrapper.findComponent(DateRangePicker).get('.date-picker-trigger').text()).not.toContain('dates.last24Hours')
+  })
+})

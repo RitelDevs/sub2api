@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed } from 'vue'
-import { useThemeChartColors } from '@/composables/useThemeChartColors'
-import { useChartTheme } from '@/utils/chartTheme'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -36,16 +33,16 @@ const emit = defineEmits<{
   (e: 'openUpstreamErrors'): void
 }>()
 const { t } = useI18n()
-const chartTheme = useChartTheme()
-const palette = useThemeChartColors()
 
+const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
 const colors = computed(() => ({
-  ...chartTheme.value,
-  red: palette.value.series[6]!,
-  redAlpha: palette.value.series[6]! + '20',
-  purple: palette.value.series[3]!,
-  purpleAlpha: palette.value.series[3]! + '20',
-  gray: palette.value.text
+  red: '#ef4444',
+  redAlpha: '#ef444420',
+  purple: '#8b5cf6',
+  purpleAlpha: '#8b5cf620',
+  gray: '#9ca3af',
+  grid: isDarkMode.value ? '#374151' : '#f3f4f6',
+  text: isDarkMode.value ? '#9ca3af' : '#6b7280'
 }))
 
 const totalRequestErrors = computed(() => sumNumbers(props.points.map((p) => p.error_count_sla ?? 0)))
@@ -113,41 +110,42 @@ const options = computed(() => {
   const c = colors.value
   return {
     responsive: true,
-    animation: false as const,
     maintainAspectRatio: false,
     interaction: { intersect: false, mode: 'index' as const },
     plugins: {
       legend: {
         position: 'top' as const,
         align: 'end' as const,
-        labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 13 } }
+        labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 10 } }
       },
       tooltip: {
-        ...chartTheme.value.tooltip,
+        backgroundColor: isDarkMode.value ? '#1f2937' : '#ffffff',
+        titleColor: isDarkMode.value ? '#f3f4f6' : '#111827',
+        bodyColor: isDarkMode.value ? '#d1d5db' : '#4b5563',
+        borderColor: c.grid,
+        borderWidth: 1,
         padding: 10,
         displayColors: true
       }
     },
     scales: {
       x: {
-        border: { color: chartTheme.value.grid },
         type: 'category' as const,
         grid: { display: false },
         ticks: {
           color: c.text,
-          font: { size: 13 },
+          font: { size: 10 },
           maxTicksLimit: 8,
           autoSkip: true,
           autoSkipPadding: 10
         }
       },
       y: {
-        border: { color: chartTheme.value.grid },
         type: 'linear' as const,
         display: true,
         position: 'left' as const,
         grid: { color: c.grid, borderDash: [4, 4] },
-        ticks: { color: c.text, font: { size: 13 }, precision: 0 }
+        ticks: { color: c.text, font: { size: 10 }, precision: 0 }
       }
     }
   }
@@ -155,9 +153,9 @@ const options = computed(() => {
 </script>
 
 <template>
-  <div class="open-section flex h-full flex-col">
-    <div class="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
-      <AppHeading variant="subsection" as="h3" class="flex items-center gap-2 text-gray-900 dark:text-white">
+  <div class="flex h-full flex-col rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
+    <div class="mb-4 flex shrink-0 items-center justify-between">
+      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
         <svg class="h-4 w-4 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             stroke-linecap="round"
@@ -168,11 +166,11 @@ const options = computed(() => {
         </svg>
         {{ t('admin.ops.errorTrend') }}
         <HelpTooltip :content="t('admin.ops.tooltips.errorTrend')" />
-      </AppHeading>
+      </h3>
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="inline-flex items-center rounded-lg px-2 py-1 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-800 bg-surface-2"
+          class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
           :disabled="!hasRequestErrors"
           @click="emit('openRequestErrors')"
         >
@@ -180,7 +178,7 @@ const options = computed(() => {
         </button>
         <button
           type="button"
-          class="inline-flex items-center rounded-lg px-2 py-1 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-dark-800 bg-surface-2"
+          class="inline-flex items-center rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:hover:bg-dark-800"
           :disabled="!hasUpstreamErrors"
           @click="emit('openUpstreamErrors')"
         >
@@ -192,7 +190,7 @@ const options = computed(() => {
     <div class="min-h-0 flex-1">
       <Line v-if="state === 'ready' && chartData" :data="chartData" :options="options" />
       <div v-else class="flex h-full items-center justify-center">
-        <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400" role="status" aria-busy="true">{{ t('common.loading') }}</div>
+        <div v-if="state === 'loading'" class="animate-pulse text-sm text-gray-400">{{ t('common.loading') }}</div>
         <EmptyState v-else :title="t('common.noData')" :description="t('admin.ops.charts.emptyError')" />
       </div>
     </div>

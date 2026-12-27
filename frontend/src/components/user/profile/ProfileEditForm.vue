@@ -1,12 +1,41 @@
 <template>
-  <form class="grid gap-3" @submit.prevent="handleUpdateProfile">
-    <label for="username" class="input-label !mb-0">{{ t('profile.username') }}</label>
-    <div class="flex flex-wrap gap-2">
-      <input id="username" v-model="username" type="text" autofocus class="input min-w-0 flex-1 basis-full sm:basis-48" autocomplete="nickname" />
-      <button type="submit" :disabled="loading" class="btn btn-primary">{{ loading ? t('common.saving') : t('common.save') }}</button>
-      <button type="button" class="btn btn-ghost" :disabled="loading" @click="emit('close')">{{ t('common.cancel') }}</button>
+  <div :class="props.embedded ? 'space-y-4' : 'card'">
+    <div
+      v-if="!props.embedded"
+      class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
+    >
+      <h2 class="text-lg font-medium text-gray-900 dark:text-white">
+        {{ t('profile.editProfile') }}
+      </h2>
     </div>
-  </form>
+    <div :class="props.embedded ? '' : 'px-6 py-6'">
+      <form @submit.prevent="handleUpdateProfile" class="space-y-4">
+        <div v-if="props.embedded">
+          <p class="text-sm font-semibold text-gray-900 dark:text-white">
+            {{ t('profile.editProfile') }}
+          </p>
+        </div>
+        <div>
+          <label for="username" class="input-label">
+            {{ t('profile.username') }}
+          </label>
+          <input
+            id="username"
+            v-model="username"
+            type="text"
+            class="input"
+            :placeholder="t('profile.enterUsername')"
+          />
+        </div>
+
+        <div class="flex justify-end pt-4">
+          <button type="submit" :disabled="loading" class="btn btn-primary">
+            {{ loading ? t('profile.updating') : t('profile.updateProfile') }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -17,8 +46,12 @@ import { useAppStore } from '@/stores/app'
 import { userAPI } from '@/api'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
-const props = defineProps<{ initialUsername: string }>()
-const emit = defineEmits<{ close: []; pending: [boolean] }>()
+const props = withDefaults(defineProps<{
+  initialUsername: string
+  embedded?: boolean
+}>(), {
+  embedded: false,
+})
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -34,32 +67,25 @@ watch(() => props.initialUsername, (val) => {
 })
 
 const handleUpdateProfile = async () => {
-  if (loading.value) return
   if (!username.value.trim()) {
     appStore.showError(t('profile.usernameRequired'))
     return
   }
 
   loading.value = true
-  emit('pending', true)
-  const owner = authStore.user?.id
   const submittedUsername = username.value
   try {
     const updatedUser = await userAPI.updateProfile({
       username: submittedUsername
     })
-    if (authStore.user?.id !== owner) return
-    const untouched = username.value === submittedUsername
-    if (untouched) username.value = updatedUser.username
+    if (username.value === submittedUsername) username.value = updatedUser.username
     savedUsername = updatedUser.username
     authStore.user = updatedUser
     appStore.showSuccess(t('profile.updateSuccess'))
-    if (untouched) emit('close')
   } catch (error: unknown) {
-    if (authStore.user?.id === owner) appStore.showError(extractApiErrorMessage(error, t('profile.updateFailed')))
+    appStore.showError(extractApiErrorMessage(error, t('profile.updateFailed')))
   } finally {
     loading.value = false
-    emit('pending', false)
   }
 }
 </script>

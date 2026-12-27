@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { post, remove, credentialGet, credentialCreate } = vi.hoisted(() => ({
+const { get, post, patch, remove, credentialGet, credentialCreate } = vi.hoisted(() => ({
+  get: vi.fn(),
   post: vi.fn(),
+  patch: vi.fn(),
   remove: vi.fn(),
   credentialGet: vi.fn(),
   credentialCreate: vi.fn()
@@ -9,7 +11,9 @@ const { post, remove, credentialGet, credentialCreate } = vi.hoisted(() => ({
 
 vi.mock('@/api/client', () => ({
   apiClient: {
+    get,
     post,
+    patch,
     delete: remove
   }
 }))
@@ -44,32 +48,20 @@ class FakeRegistrationCredential extends FakePublicKeyCredential {
   }
 }
 
-function mockLoginResponses() {
-  post
-    .mockResolvedValueOnce({
-      data: {
-        session_token: 'one-time-session',
-        options: {
-          publicKey: {
-            challenge: 'AQID',
-            rpId: 'sub2api.example.com',
-            userVerification: 'required'
-          }
-        }
-      }
-    })
-    .mockResolvedValueOnce({ data: { access_token: 'access', token_type: 'Bearer', user: { id: 1 } } })
-  credentialGet.mockResolvedValue(new FakePublicKeyCredential())
-}
-
 describe('passkey api', () => {
   beforeEach(() => {
+    get.mockReset()
     post.mockReset()
+    patch.mockReset()
     remove.mockReset()
     credentialGet.mockReset()
     credentialCreate.mockReset()
 
     vi.stubGlobal('PublicKeyCredential', FakePublicKeyCredential)
+    Object.defineProperty(window, 'PublicKeyCredential', {
+      configurable: true,
+      value: FakePublicKeyCredential
+    })
     Object.defineProperty(navigator, 'credentials', {
       configurable: true,
       value: { get: credentialGet, create: credentialCreate }
@@ -81,7 +73,27 @@ describe('passkey api', () => {
   })
 
   it('converts assertion options and response bytes to WebAuthn JSON', async () => {
-    mockLoginResponses()
+    post
+      .mockResolvedValueOnce({
+        data: {
+          session_token: 'one-time-session',
+          options: {
+            publicKey: {
+              challenge: 'AQID',
+              rpId: 'sub2api.example.com',
+              userVerification: 'required'
+            }
+          }
+        }
+      })
+      .mockResolvedValueOnce({
+        data: {
+          access_token: 'access',
+          token_type: 'Bearer',
+          user: { id: 1 }
+        }
+      })
+    credentialGet.mockResolvedValue(new FakePublicKeyCredential())
 
     await passkeyAPI.login()
 
@@ -109,7 +121,21 @@ describe('passkey api', () => {
   })
 
   it('sends Tencent captcha proof only with the passkey begin request', async () => {
-    mockLoginResponses()
+    post
+      .mockResolvedValueOnce({
+        data: {
+          session_token: 'one-time-session',
+          options: {
+            publicKey: {
+              challenge: 'AQID',
+              rpId: 'sub2api.example.com',
+              userVerification: 'required'
+            }
+          }
+        }
+      })
+      .mockResolvedValueOnce({ data: { access_token: 'access', token_type: 'Bearer', user: { id: 1 } } })
+    credentialGet.mockResolvedValue(new FakePublicKeyCredential())
 
     await passkeyAPI.login({
       tencent_captcha_ticket: 'ticket-value',

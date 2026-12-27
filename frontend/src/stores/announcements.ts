@@ -38,7 +38,6 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       loading.value = true
       const all = await announcementsAPI.list(false)
       if (generation !== fetchGeneration) return
-      if (!Array.isArray(all)) throw new TypeError('Invalid announcements response')
       // Header order stays independent of the bell's unread-first ordering and display limit.
       headerAnnouncements.value = all.filter(a => a.show_in_header).sort((a, b) => b.id - a.id)
       announcements.value = all.slice(0, 20)

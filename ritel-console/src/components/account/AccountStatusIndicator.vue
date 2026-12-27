@@ -1,0 +1,483 @@
+<template>
+  <div v-if="compact" class="account-status-compact" @click.stop>
+    <ExcelBPSCredentialStatus :state="account.excel_bps_credential_state" />
+    <HelpTooltip trigger="click" class="!ml-0 w-full" width-class="w-80">
+      <template #trigger>
+        <button type="button" data-testid="compact-account-status" class="account-status-summary" :aria-label="`${account.name}: ${t('common.status')}`">
+          <span class="account-status-lines">
+            <span v-if="compactStatusText" class="account-status-primary" :class="compactStatusClass" :title="compactStatusText">{{ compactStatusText }}</span>
+            <span v-if="borrowRequiredModels.length" class="account-status-borrowing">
+              <span v-for="model in borrowRequiredModels" :key="model" data-testid="compact-borrow-route" :title="`${model} · ${routeHint(model)}`" :class="routeState(model) === 'ready' ? 'text-[var(--ritel-leaf-deep)]' : 'text-[var(--ritel-gold-deep)]'">
+                {{ model === 'gpt-6-astra' ? 'Astra' : 'Sol' }} · {{ statusCopy.routes[routeState(model)] }}
+              </span>
+            </span>
+            <span v-else-if="activeModelStatuses.length" class="account-status-model-limits text-[var(--ritel-gold-deep)]" data-testid="compact-model-limits">{{ statusCopy.modelLimits(activeModelStatuses.length) }}</span>
+          </span>
+          <span class="account-status-controls" aria-hidden="true">
+            <span v-if="protocolEnabled && isExcelBPSEnabled" class="account-status-protocol">bps</span>
+            <Icon name="chevronDown" size="xs" />
+          </span>
+        </button>
+      </template>
+      <div data-testid="account-status-details" class="account-status-details" @click.stop>
+        <AccountStatusIndicator :account="account" :borrow-routes="borrowRoutes" :borrow-now="borrowNow" :borrow-runtime-loaded="borrowRuntimeLoaded" :borrow-runtime-error="borrowRuntimeError" :global-bps-enabled="globalBpsEnabled" @show-temp-unsched="emit('show-temp-unsched', $event)" />
+      </div>
+    </HelpTooltip>
+  </div>
+  <div v-else class="flex flex-col items-start gap-1">
+    <ExcelBPSCredentialStatus :state="account.excel_bps_credential_state" />
+    <span
+      v-if="protocolEnabled && isExcelBPSEnabled"
+      data-testid="bps-status-badge"
+      class="inline-flex items-center rounded-full bg-[#217346] px-1.5 py-0.5 text-xs font-semibold leading-3 text-white"
+      :title="t('admin.accounts.openai.excelBPS')"
+    >bps</span>
+    <div v-for="model in borrowRequiredModels" :key="model" class="flex flex-col items-start gap-1">
+      <span data-testid="borrow-required-badge" class="badge-warning inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium" :title="t(nativeBorrowQuality(account, model) === 'degraded' ? 'admin.astraGateway.borrowRequiredDegradedHint' : 'admin.astraGateway.borrowRequiredHint')">{{ model === 'gpt-6-astra' ? 'Astra' : '6.1 Sol' }} · {{ t('admin.astraGateway.borrowRequired') }}</span>
+      <span data-testid="borrow-route-badge" class="text-xs" :class="routeState(model) === 'ready' ? 'text-[var(--ritel-leaf-deep)]' : 'text-ink-muted'" :title="routeHint(model)">{{ t(`admin.astraGateway.routeStates.${routeState(model)}`) }}</span>
+      <span v-if="retryAt(model)" data-testid="borrow-retry-at" class="text-xs text-ink-muted">{{ t('admin.astraGateway.retryAt', { time: formatDateTime(retryAt(model)) }) }}</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <span v-if="hasError" :class="['badge text-xs', statusClass]">{{ statusText }}</span>
+      <!-- OpenAI OAuth RPM Display - keep the pause reason explicit -->
+      <div v-else-if="isRPMPaused" class="flex flex-col items-center gap-1">
+        <span class="badge text-xs badge-warning">{{ t('admin.accounts.status.rpmPaused') }}</span>
+        <span class="text-xs text-ink-muted">{{ rpmResumeText }}</span>
+      </div>
+
+      <!-- Rate Limit Display (429) - Two-line layout -->
+      <div v-else-if="isRateLimited" class="flex flex-col items-center gap-1">
+        <span class="badge text-xs badge-warning">{{ t('admin.accounts.status.rateLimited') }}</span>
+        <span class="text-xs text-ink-muted">{{ rateLimitResumeText }}</span>
+      </div>
+
+      <!-- Overload Display (529) - Two-line layout -->
+      <div v-else-if="isOverloaded" class="flex flex-col items-center gap-1">
+        <span class="badge text-xs badge-danger">{{ t('admin.accounts.status.overloaded') }}</span>
+        <span class="text-xs text-ink-muted">{{ overloadCountdown }}</span>
+      </div>
+
+      <!-- Main Status Badge (shown when not rate limited/overloaded) -->
+      <template v-else>
+        <div v-if="isTempUnschedulable" class="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            :class="['badge text-xs', statusClass, 'cursor-pointer']"
+            :title="t('admin.accounts.status.viewTempUnschedDetails')"
+            @click="handleTempUnschedClick"
+          >
+            {{ statusText }}
+          </button>
+          <span class="max-w-[180px] text-center text-xs leading-4 text-ink-muted">
+            {{ tempUnschedRecoveryText }}
+          </span>
+        </div>
+        <span v-else :class="['badge text-xs', statusClass]">
+          {{ statusText }}
+        </span>
+      </template>
+
+      <ExcelBPSCooldownBadge :account="account" />
+
+      <!-- Error Info Indicator -->
+      <HelpTooltip v-if="hasError && account.error_message" class="!ml-0" width-class="w-72">
+        <template #trigger>
+          <svg
+            class="h-4 w-4 cursor-help text-[var(--ritel-danger)] transition-colors hover:text-[var(--ritel-danger)]"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"
+            />
+          </svg>
+        </template>
+        <div class="whitespace-pre-wrap break-words">{{ account.error_message }}</div>
+      </HelpTooltip>
+
+      <!-- Rate Limit Indicator (429) -->
+      <HelpTooltip v-if="isRateLimited" class="!ml-0" width-class="w-56">
+        <template #trigger>
+          <span
+            class="badge-warning inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
+          >
+            <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
+            429
+          </span>
+        </template>
+        {{ t('admin.accounts.status.rateLimitedUntil', { time: formatDateTime(account.rate_limit_reset_at) }) }}
+      </HelpTooltip>
+
+      <!-- Model Status Indicators (普通限流 / 超量请求中) -->
+      <div
+        v-if="activeModelStatuses.length > 0"
+        :class="[
+          activeModelStatuses.length <= 4
+            ? 'flex flex-col gap-1'
+            : activeModelStatuses.length <= 8
+              ? 'columns-2 gap-x-2'
+              : 'columns-3 gap-x-2'
+        ]"
+      >
+        <HelpTooltip v-for="item in activeModelStatuses" :key="`${item.kind}-${item.model}`" class="!ml-0 !flex mb-1 break-inside-avoid" width-class="w-80">
+          <template #trigger>
+            <!-- 积分已用尽 -->
+            <span
+              v-if="item.kind === 'credits_exhausted'"
+              class="badge-danger inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
+            >
+              <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
+              {{ t('admin.accounts.status.creditsExhausted') }}
+              <span class="text-xs opacity-70">{{ formatCountdown(item.reset_at) }}</span>
+            </span>
+            <!-- 正在走积分（模型限流但积分可用）-->
+            <span
+              v-else-if="item.kind === 'credits_active'"
+              class="badge-warning inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
+            >
+              <span>⚡</span>
+              {{ formatScopeName(item.model) }}
+              <span class="text-xs opacity-70">{{ formatCountdown(item.reset_at) }}</span>
+            </span>
+            <!-- 普通模型限流 -->
+            <span
+              v-else
+              class="badge-purple inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
+            >
+              <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
+              {{ formatScopeName(item.model) }}
+              <span class="text-xs opacity-70">{{ item.kind === 'quality_hold' ? t('qualityOps.waitingForRecovery') : formatCountdown(item.reset_at) }}</span>
+            </span>
+          </template>
+          {{
+            item.kind === 'quality_hold'
+              ? t('qualityOps.cooldownRecoveryHint')
+              : item.kind === 'credits_exhausted'
+              ? t('admin.accounts.status.creditsExhaustedUntil', { time: formatDateTimeToMinute(item.reset_at) })
+              : item.kind === 'credits_active'
+                ? t('admin.accounts.status.modelCreditOveragesUntil', { model: formatScopeName(item.model), time: formatDateTimeToMinute(item.reset_at) })
+                : t('admin.accounts.status.modelRateLimitedUntil', { model: formatScopeName(item.model), time: formatDateTimeToMinute(item.reset_at) })
+          }}
+        </HelpTooltip>
+      </div>
+
+      <!-- Overload Indicator (529) -->
+      <HelpTooltip v-if="isOverloaded" class="!ml-0" width-class="w-56">
+        <template #trigger>
+          <span
+            class="badge-danger inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium"
+          >
+            <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
+            529
+          </span>
+        </template>
+        {{ t('admin.accounts.status.overloadedUntil', { time: formatTime(account.overload_until) }) }}
+      </HelpTooltip>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import ExcelBPSCredentialStatus from './ExcelBPSCredentialStatus.vue'
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
+import Icon from '@/components/icons/Icon.vue'
+import ExcelBPSCooldownBadge from './ExcelBPSCooldownBadge.vue'
+import type { Account } from '@/types'
+import type { AstraRouteStatus } from '@/api/admin/astraGateway'
+import { borrowingRouteState, canonicalBorrowModel, gatewayBorrowReasonKey, nativeBorrowQuality, requiredBorrowModels } from '@/utils/gatewayBorrowStatus'
+import { formatCountdown, formatDateTime, formatDateTimeToMinute, formatCountdownWithSuffix, formatTime } from '@/utils/format'
+import { isExcelBPSEligible } from '@/utils/excelBPSEligibility'
+
+const { t, locale } = useI18n()
+const compactCopy = {
+  en: { borrowing: 'Borrowing required', modelLimits: (count: number) => `${count} model limits`, routes: { ready: 'Ready', expired: 'Expired', waiting: 'Waiting', unavailable: 'Unavailable', unknown: 'Unverified' } },
+  cn: { borrowing: '需要借票', modelLimits: (count: number) => `${count} 项模型限流`, routes: { ready: '就绪', expired: '已过期', waiting: '待验证', unavailable: '不可用', unknown: '未核验' } },
+  hk: { borrowing: '需要借票', modelLimits: (count: number) => `${count} 項模型限流`, routes: { ready: '就緒', expired: '已過期', waiting: '待驗證', unavailable: '不可用', unknown: '未核驗' } },
+}
+const statusCopy = computed(() => /^zh/i.test(locale?.value || '') ? (/^zh(?:[-_]CN)?$/i.test(locale?.value || '') ? compactCopy.cn : compactCopy.hk) : compactCopy.en)
+
+const props = withDefaults(defineProps<{
+  account: Account
+  compact?: boolean
+  borrowRoutes?: AstraRouteStatus[]
+  borrowNow?: number
+  borrowRuntimeLoaded?: boolean
+  borrowRuntimeError?: boolean
+  globalBpsEnabled?: boolean
+}>(), { globalBpsEnabled: true, compact: false })
+
+const emit = defineEmits<{
+  (e: 'show-temp-unsched', account: Account): void
+}>()
+
+const protocolEnabled = computed(() => props.globalBpsEnabled)
+const statusNow = computed(() => props.borrowNow ?? Date.now())
+
+const isExcelBPSEnabled = computed(() => isExcelBPSEligible(props.account))
+
+// Required policy and current readiness are independent, especially for legacy models without quality evidence.
+const borrowRequiredModels = computed(() => requiredBorrowModels(props.account))
+function routeFor(model: string) { return props.borrowRoutes?.find(row => row.account_id === props.account.id && canonicalBorrowModel(row.model) === model) }
+function routeState(model: string) {
+  if (props.borrowRuntimeError) return 'unknown'
+  if (!props.borrowRuntimeLoaded) return 'unknown'
+  return borrowingRouteState(routeFor(model), props.borrowNow ?? Date.now())
+}
+function retryAt(model: string) { const retry = routeFor(model)?.retry_at; return retry && Date.parse(retry) > (props.borrowNow ?? Date.now()) && routeState(model) !== 'ready' ? retry : undefined }
+function routeHint(model: string) {
+  const row = routeFor(model)
+  if (routeState(model) === 'ready') return t('admin.astraGateway.routeReadyHint')
+  const key = gatewayBorrowReasonKey(row?.reason)
+  return t(key || 'admin.astraGateway.routeUnavailableHint')
+}
+
+// Computed: is rate limited (429)
+const isRateLimited = computed(() => {
+  if (!props.account.rate_limit_reset_at) return false
+  return Date.parse(props.account.rate_limit_reset_at) > statusNow.value
+})
+
+type AccountModelStatusItem = {
+  kind: 'rate_limit' | 'credits_exhausted' | 'credits_active' | 'quality_hold'
+  model: string
+  reset_at: string
+}
+
+// Computed: active model statuses (普通模型限流 + 积分耗尽 + 走积分中)
+const activeModelStatuses = computed<AccountModelStatusItem[]>(() => {
+  const extra = props.account.extra as Record<string, unknown> | undefined
+  const modelLimits = extra?.model_rate_limits as
+    | Record<string, { rate_limited_at: string; rate_limit_reset_at: string; reason?: string }>
+    | undefined
+  const now = new Date(statusNow.value)
+  const items: AccountModelStatusItem[] = []
+
+  if (!modelLimits) return items
+
+  // 检查 AICredits key 是否生效（积分是否耗尽）
+  const aiCreditsEntry = modelLimits['AICredits']
+  const hasActiveAICredits = aiCreditsEntry && new Date(aiCreditsEntry.rate_limit_reset_at) > now
+  const allowOverages = !!(extra?.allow_overages)
+
+  for (const [model, info] of Object.entries(modelLimits)) {
+    if (/^quality_rule:[1-9]\d*$/.test(info.reason || '')) {
+      items.push({ kind: 'quality_hold', model, reset_at: info.rate_limit_reset_at })
+      continue
+    }
+    if (new Date(info.rate_limit_reset_at) <= now) continue
+
+    if (model === 'AICredits') {
+      // AICredits key → 积分已用尽
+      items.push({ kind: 'credits_exhausted', model, reset_at: info.rate_limit_reset_at })
+    } else if (allowOverages && !hasActiveAICredits) {
+      // 普通模型限流 + overages 启用 + 积分可用 → 正在走积分
+      items.push({ kind: 'credits_active', model, reset_at: info.rate_limit_reset_at })
+    } else {
+      // 普通模型限流
+      items.push({ kind: 'rate_limit', model, reset_at: info.rate_limit_reset_at })
+    }
+  }
+
+  return items
+})
+
+const formatScopeName = (scope: string): string => {
+  const aliases: Record<string, string> = {
+    // Claude 系列
+    'claude-fable-5-2': 'CFable52',
+    'claude-mythos-5-2': 'CMythos52',
+    'claude-fable-5-1': 'CFable51',
+    'claude-fable-5': 'CFable5',
+    'claude-opus-4-6': 'COpus46',
+    'claude-opus-4-6-thinking': 'COpus46T',
+    'claude-opus-4-7': 'COpus47',
+    'claude-opus-4-8': 'COpus48',
+    'claude-opus-5-5': 'COpus55',
+    'claude-opus-5': 'COpus5',
+    'claude-sonnet-4-6': 'CSon46',
+    'claude-sonnet-4-5': 'CSon45',
+    'claude-sonnet-4-5-thinking': 'CSon45T',
+    'claude-sonnet-5-5': 'CSon55',
+    'claude-sonnet-5': 'CSon5',
+    // Gemini 2.5 系列
+    'gemini-2.5-flash': 'G25F',
+    'gemini-2.5-flash-lite': 'G25FL',
+    'gemini-2.5-flash-thinking': 'G25FT',
+    'gemini-2.5-pro': 'G25P',
+    'gemini-2.5-flash-image': 'G25I',
+    // Gemini 3.5 系列
+    'gemini-3.5-flash': 'G35F',
+    // Gemini 3 系列
+    'gemini-3-flash': 'G3F',
+    'gemini-3.1-pro-high': 'G3PH',
+    'gemini-3.1-pro-low': 'G3PL',
+    'gemini-3-pro-image': 'G3PI',
+    'gemini-3.1-flash-image': 'G31FI',
+    // 其他
+    'gpt-oss-120b-medium': 'GPT120',
+    'tab_flash_lite_preview': 'TabFL',
+    // 旧版 scope 别名（兼容）
+    claude: 'Claude',
+    claude_sonnet: 'CSon',
+    claude_opus: 'COpus',
+    claude_haiku: 'CHaiku',
+    gemini_text: 'Gemini',
+    gemini_image: 'GImg',
+    gemini_flash: 'GFlash',
+    gemini_pro: 'GPro',
+  }
+  return aliases[scope] || scope
+}
+
+// Computed: is overloaded (529)
+const isOverloaded = computed(() => {
+  if (!props.account.overload_until) return false
+  return Date.parse(props.account.overload_until) > statusNow.value
+})
+
+const isRPMPaused = computed(() =>
+  props.account.platform === 'openai' && props.account.type === 'oauth' &&
+  props.account.status === 'active' && props.account.schedulable &&
+  (props.account.base_rpm ?? 0) > 0 &&
+  (props.account.rpm_paused === true ||
+    (props.account.current_rpm ?? 0) >= (props.account.base_rpm ?? 0))
+)
+
+const rpmResumeText = computed(() => {
+  if (props.account.rpm_reset_at) {
+    return t('admin.accounts.status.rpmPausedUntil', {
+      time: formatDateTime(new Date(props.account.rpm_reset_at * 1000).toISOString())
+    })
+  }
+  return t('admin.accounts.status.rpmPausedRetry')
+})
+
+// Computed: is temp unschedulable
+const isTempUnschedulable = computed(() => {
+  if (!props.account.temp_unschedulable_until) return false
+  return Date.parse(props.account.temp_unschedulable_until) > statusNow.value
+})
+
+// Computed: has error status
+const hasError = computed(() => {
+  return props.account.status === 'error'
+})
+
+const isQuotaExceeded = computed(() => {
+  const exceeded = (used?: number | null, limit?: number | null) =>
+    typeof limit === 'number' && limit > 0 && typeof used === 'number' && used >= limit
+  return (
+    exceeded(props.account.quota_used, props.account.quota_limit) ||
+    exceeded(props.account.quota_daily_used, props.account.quota_daily_limit) ||
+    exceeded(props.account.quota_weekly_used, props.account.quota_weekly_limit)
+  )
+})
+
+// Computed: countdown text for rate limit (429)
+const rateLimitCountdown = computed(() => {
+  return formatCountdown(props.account.rate_limit_reset_at)
+})
+
+const rateLimitResumeText = computed(() => {
+  if (!rateLimitCountdown.value) return ''
+  return t('admin.accounts.status.rateLimitedAutoResume', { time: rateLimitCountdown.value })
+})
+
+// Computed: countdown text for overload (529)
+const overloadCountdown = computed(() => {
+  return formatCountdownWithSuffix(props.account.overload_until)
+})
+
+const tempUnschedRecoveryText = computed(() => {
+  if (!isTempUnschedulable.value || !props.account.temp_unschedulable_until) return ''
+  return t('admin.accounts.status.tempUnschedulableUntil', {
+    time: formatDateTime(props.account.temp_unschedulable_until)
+  })
+})
+
+// Computed: status badge class
+const statusClass = computed(() => {
+  if (hasError.value) {
+    return 'badge-danger'
+  }
+  if (isTempUnschedulable.value) {
+    return 'badge-warning'
+  }
+  if (props.account.status !== 'active') {
+    return props.account.status === 'error' ? 'badge-danger' : 'badge-gray'
+  }
+  if (isQuotaExceeded.value) {
+    return 'badge-warning'
+  }
+  if (!props.account.schedulable) {
+    return 'badge-gray'
+  }
+  return 'badge-success'
+})
+
+// Computed: status text
+const statusText = computed(() => {
+  if (hasError.value) {
+    return t('admin.accounts.status.error')
+  }
+  if (isTempUnschedulable.value) {
+    return t('admin.accounts.status.tempUnschedulable')
+  }
+  if (props.account.status !== 'active') {
+    return t(`admin.accounts.status.${props.account.status}`)
+  }
+  if (isQuotaExceeded.value) {
+    return t('admin.accounts.status.quotaExceeded')
+  }
+  if (!props.account.schedulable) {
+    return t('admin.accounts.status.paused')
+  }
+  return t(`admin.accounts.status.${props.account.status}`)
+})
+
+const hasBpsCooldown = computed(() => props.account.platform === 'openai' && props.account.type === 'oauth' &&
+  props.account.extra?.openai_excel_bps === true && typeof props.account.extra.openai_excel_bps_rate_limit_reset_at === 'string' &&
+  Date.parse(props.account.extra.openai_excel_bps_rate_limit_reset_at) > statusNow.value)
+const compactStatusText = computed(() => {
+  if (hasError.value || props.account.status !== 'active') return statusText.value
+  if (isRPMPaused.value) return t('admin.accounts.status.rpmPaused')
+  if (isRateLimited.value) return `429 · ${t('admin.accounts.status.rateLimited')}`
+  if (isOverloaded.value) return `529 · ${t('admin.accounts.status.overloaded')}`
+  if (isTempUnschedulable.value || isQuotaExceeded.value || !props.account.schedulable) return statusText.value
+  if (hasBpsCooldown.value) return t('admin.accounts.status.bpsCooldown')
+  if (borrowRequiredModels.value.length) return ''
+  return statusText.value
+})
+const compactStatusClass = computed(() => {
+  if (hasError.value || isOverloaded.value) return 'text-[var(--ritel-danger)]'
+  if (props.account.status !== 'active' || !props.account.schedulable) return 'text-ink-muted'
+  if (isRPMPaused.value || isRateLimited.value || isTempUnschedulable.value || isQuotaExceeded.value || hasBpsCooldown.value || activeModelStatuses.value.length ||
+    borrowRequiredModels.value.some(model => routeState(model) !== 'ready')) return 'text-[var(--ritel-gold-deep)]'
+  return 'text-[var(--ritel-leaf-deep)]'
+})
+
+const handleTempUnschedClick = () => {
+  if (!isTempUnschedulable.value) return
+  emit('show-temp-unsched', props.account)
+}
+</script>
+
+<style scoped>
+.account-status-compact { min-width: 0; max-width: 15rem; }
+.account-status-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .35rem; width: 100%; min-height: 32px; border: 0; padding: 0; background: transparent; font: inherit; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer; }
+.account-status-lines { display: grid; gap: .15rem; min-width: 0; }
+.account-status-primary, .account-status-borrowing > span, .account-status-model-limits { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+.account-status-primary { font-weight: 600; }
+.account-status-primary::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor; }
+.account-status-borrowing { display: grid; gap: .15rem; min-width: 0; font-size: 12px; }
+.account-status-controls { display: inline-flex; flex: none; align-items: center; gap: .25rem; white-space: nowrap; }
+.account-status-controls > svg { flex: none; color: var(--ritel-muted); }
+.account-status-protocol { color: var(--ritel-muted); font-size: 12px; font-weight: 500; }
+.account-status-details { padding: .25rem .5rem .25rem 0; }
+</style>

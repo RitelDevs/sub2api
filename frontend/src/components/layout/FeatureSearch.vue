@@ -1,17 +1,29 @@
 <template>
-  <button type="button" class="search-trigger" :title="`${copy.search} (${shortcut})`" :aria-label="copy.search" aria-haspopup="dialog" :aria-expanded="show" @click="open">
-    <Icon name="search" :stroke-width="2" class="h-[22px] w-[22px]" aria-hidden="true" />
-    <span>{{ copy.search }}</span><kbd>{{ shortcut }}</kbd>
-  </button>
+  <div class="px-3 pb-2">
+    <button
+      type="button"
+      class="flex h-10 w-full items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm text-gray-500 transition-colors hover:border-primary-300 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:border-dark-600 dark:bg-dark-800 dark:text-dark-300 dark:hover:text-primary-400"
+      :class="{ 'justify-center px-0': collapsed }"
+      :title="`${t('common.featureSearch.title')} (${shortcut})`"
+      :aria-label="t('common.featureSearch.title')"
+      aria-haspopup="dialog"
+      :aria-expanded="show"
+      @click="open"
+    >
+      <Icon name="search" size="md" class="shrink-0" aria-hidden="true" />
+      <template v-if="!collapsed">
+        <span class="flex-1 text-left">{{ t('common.featureSearch.title') }}</span>
+        <kbd class="whitespace-nowrap rounded border border-gray-200 px-1 text-xs dark:border-dark-600">{{ shortcut }}</kbd>
+      </template>
+    </button>
+  </div>
   <BaseDialog :show="show" :title="t('common.featureSearch.title')" :close-on-click-outside="true" @close="show = false">
     <div class="relative">
-      <Icon name="search" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-      <label class="block min-w-0 w-full" data-field-role="filter">
-        <span class="sr-only">{{ placeholder }}</span>
-        <input
+      <Icon name="search" class="pointer-events-none absolute left-3 top-3 text-gray-400" aria-hidden="true" />
+      <input
         ref="inputRef"
         v-model="query"
-        class="input !pl-12"
+        class="input w-full pl-10"
         type="text"
         role="combobox"
         autocomplete="off"
@@ -24,13 +36,12 @@
         :aria-activedescendant="results.length ? `feature-search-option-${selectedIndex}` : undefined"
         @keydown="handleInputKeydown"
       />
-      </label>
     </div>
-    <div class="my-3 flex items-center gap-2 px-2 text-sm text-ink-muted">
+    <div class="my-3 flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
       <p role="status" aria-live="polite">{{ t('common.featureSearch.resultCount', { count: results.length }) }}</p>
-      <NewFeatureBadge v-if="hasSettings" :notice-id="NEW_FEATURE_NOTICES.settingsFieldSearch" :user-id="adminId ?? authStore.user?.id" />
+      <NewFeatureBadge v-if="hasSettings" :notice-id="NEW_FEATURE_NOTICES.settingsFieldSearch" :user-id="adminId" />
     </div>
-    <div id="feature-search-results" ref="resultsRef" role="listbox" :aria-label="t('common.featureSearch.title')" class="segmented max-h-[45vh] overflow-y-auto">
+    <div id="feature-search-results" ref="resultsRef" role="listbox" :aria-label="t('common.featureSearch.title')" class="max-h-[45vh] space-y-1 overflow-y-auto">
       <button
         v-for="(item, index) in results"
         :id="`feature-search-option-${index}`"
@@ -39,15 +50,16 @@
         role="option"
         tabindex="-1"
         :aria-selected="selectedIndex === index"
-        class="segmented-row"
+        class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors"
+        :class="selectedIndex === index ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'text-gray-700 hover:bg-gray-50 dark:text-dark-200 dark:hover:bg-dark-800'"
         @mousemove="selectedIndex = index"
         @mousedown.prevent
         @click="navigate(item)"
       >
         <div class="min-w-0 flex-1">
-          <div class="truncate font-semibold">{{ item.label }}</div>
-          <div v-if="item.fieldHint" class="line-clamp-2 break-words text-sm" :title="item.fieldHint">{{ item.fieldHint }}</div>
-          <div v-if="item.group" class="truncate text-sm opacity-75">{{ item.group }}</div>
+          <div class="truncate text-sm font-medium">{{ item.label }}</div>
+          <div v-if="item.fieldHint" class="mt-1 line-clamp-2 text-xs leading-5" :title="item.fieldHint">{{ item.fieldHint }}</div>
+          <div class="mt-0.5 truncate text-xs text-gray-500 dark:text-dark-400">{{ item.group || item.path }}</div>
         </div>
         <Icon name="arrowRight" size="sm" aria-hidden="true" />
       </button>
@@ -55,80 +67,67 @@
     <p v-if="!results.length" class="py-8 text-center text-sm text-gray-500 dark:text-dark-400">
       {{ t('common.featureSearch.noResults') }}
     </p>
+    <template #footer>
+      <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('common.featureSearch.hint') }}</p>
+    </template>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { prepareConsoleMenuKey } from '@/navigation/consoleNavigation'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import type { SettingsField } from 'virtual:settings-fields'
 import Icon from '@/components/icons/Icon.vue'
 import { buildFeatureSearchEntries, searchFeatures, type FeatureSearchEntry, type SearchNavItem } from '@/utils/featureSearch'
-import { consoleShellCopy } from '@/utils/consoleShellUi'
-import { hasSettingsSearch, withSettingsSearch } from '@/utils/settingsSearch'
-import type { SettingTarget } from 'virtual:admin-settings-index'
+import { withSettingsSearch } from '@/utils/settingsSearch'
 import { focusSettingsLocation } from '@/composables/useSettingsNavigation'
 import { useAppStore } from '@/stores/app'
-import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{ items: SearchNavItem[]; adminId?: number }>()
+const props = defineProps<{ items: SearchNavItem[]; collapsed?: boolean; adminId?: number }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 const { t, locale } = useI18n()
 const router = useRouter()
-const prepareMenu = inject(prepareConsoleMenuKey, null)
 const appStore = useAppStore()
-const authStore = useAuthStore()
-const copy = computed(() => consoleShellCopy(locale.value))
 const show = ref(false)
 const query = ref('')
 const selectedIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
 const resultsRef = ref<HTMLElement | null>(null)
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
-const hasSettings = computed(() => hasSettingsSearch(props.items))
+const hasSettings = computed(() => props.items.some(item => item.path === '/admin/settings' && !item.expandOnly))
 const placeholder = computed(() => t(hasSettings.value ? 'common.featureSearch.settingsPlaceholder' : 'common.featureSearch.placeholder'))
-const fields = shallowRef<SettingTarget[]>()
-watch(() => show.value && hasSettings.value, async (allowed, _, cleanup) => {
-  if (!allowed || fields.value) return
-  let cancelled = false
-  cleanup(() => { cancelled = true })
-  try {
-    const index = await import('@/utils/adminSettingsIndex')
-    if (!cancelled) fields.value = index.default
-  } catch {
-    if (!cancelled) appStore.showInfo(t('common.featureSearch.indexUnavailable'))
-  }
-})
-// Never substitute live settings, account data or credentials into a hint.
-const settingText = (key: string) => t(key, { index: '…', url: '…', max: '…', requests: '…', length: '…' })
+const fields = shallowRef<SettingsField[]>()
+// Search never interpolates a live form value into a description.
+const settingText = (key: string) => t(key, { index: '…', url: '…', max: '…', requests: '…' })
 const searchItems = computed(() => withSettingsSearch(props.items, settingText, locale.value, appStore.cachedPublicSettings?.model_plaza_mode, fields.value))
 const entries = computed(() => buildFeatureSearchEntries(searchItems.value, path => {
   const meta = router.resolve(path).meta
-  return [meta.title, typeof meta.titleKey === 'string' ? t(meta.titleKey) : ''].filter(Boolean).join(' ')
+  return [meta.title, meta.titleKey ? t(meta.titleKey) : ''].filter(Boolean).join(' ')
 }))
-const results = computed(() => show.value ? searchFeatures(entries.value, query.value) : [])
+const results = computed(() => searchFeatures(entries.value, query.value))
 watch(results, () => { selectedIndex.value = 0 })
 
 async function open() {
   // Avoid stacking a command dialog over an active form or confirmation.
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-  prepareMenu?.()
   query.value = ''
   selectedIndex.value = 0
   show.value = true
+  if (hasSettings.value && !fields.value) {
+    void import('@/utils/settingsFields')
+      .then(module => { fields.value = module.default })
+      .catch(() => appStore.showInfo(t('common.featureSearch.indexUnavailable')))
+  }
   await nextTick()
   await nextTick() // BaseDialog restores its own initial focus first.
   inputRef.value?.focus()
 }
 
-let stopFocus: (() => void) | undefined
-onUnmounted(() => stopFocus?.())
 async function navigate(item: FeatureSearchEntry) {
-  stopFocus?.()
   show.value = false
   emit('navigate', item.path)
   const target = router.resolve(item.path)
@@ -136,8 +135,7 @@ async function navigate(item: FeatureSearchEntry) {
   await router.push(item.path)
   if (sameLocation && target.path === '/admin/settings') {
     await nextTick()
-    stopFocus = focusSettingsLocation(target.query.tab, target.hash, target.query.field,
-      () => appStore.showInfo(t('common.featureSearch.fieldHidden')))
+    focusSettingsLocation(target.query.tab, target.hash, target.query.field)
   }
 }
 
@@ -184,15 +182,3 @@ function handleDocumentKeydown(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', handleDocumentKeydown))
 onUnmounted(() => document.removeEventListener('keydown', handleDocumentKeydown))
 </script>
-
-<style scoped>
-.search-trigger { display: inline-flex; min-width: 200px; min-height: 48px; align-items: center; gap: 10px; padding: 0 18px 0 22px; border-radius: 24px; background: var(--ritel-surface-3); color: var(--ritel-muted); font-weight: 500; transition: border-radius var(--ritel-move-fast), background-color var(--ritel-duration-fx); }
-.search-trigger:hover { background: var(--ritel-surface-4); }
-.search-trigger:active { border-radius: 12px; }
-.search-trigger span { flex: 1; text-align: left; }
-.search-trigger kbd { font-size: .8125rem; opacity: .75; }
-@media (max-width: 1180px) {
-  .search-trigger { min-width: 48px; width: 48px; justify-content: center; padding: 0; color: var(--ritel-fg); }
-  .search-trigger :is(span, kbd) { display: none; }
-}
-</style>

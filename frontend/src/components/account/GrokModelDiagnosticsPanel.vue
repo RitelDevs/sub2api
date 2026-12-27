@@ -1,7 +1,7 @@
 <template>
   <section
     data-testid="grok-model-diagnostics"
-    class="min-w-0 max-w-full overflow-hidden rounded-[14px] text-sm text-ink bg-surface-2"
+    class="min-w-0 max-w-full overflow-hidden rounded-xl border border-gray-200 bg-white text-sm text-gray-700 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200"
   >
     <div
       data-testid="grok-diagnostics-summary"
@@ -9,12 +9,12 @@
     >
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
-          <AppHeading as="h3" variant="minor" class="text-ink">
+          <h3 class="text-sm font-medium text-gray-900 dark:text-gray-100">
             {{ t('admin.accounts.grokModelDiagnostics.catalogTitle') }}
-          </AppHeading>
+          </h3>
           <p data-testid="grok-diagnostics-state" :class="stateClass">{{ headline }}</p>
         </div>
-        <p class="mt-1 text-xs text-ink-muted">
+        <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
           <span v-if="modelCountLabel">{{ modelCountLabel }}</span>
           <span v-if="catalogHost">{{ modelCountLabel ? ' · ' : '' }}{{ catalogHost }}</span>
           <span data-testid="grok-diagnostics-last-success">
@@ -37,20 +37,20 @@
       </button>
     </div>
 
-    <p v-if="loading" class="px-4 pb-3 text-xs text-ink-muted">
+    <p v-if="loading" class="px-4 pb-3 text-xs text-gray-500 dark:text-dark-400">
       {{ t('common.loading') }}
     </p>
     <p
       v-if="refreshFailed"
       data-testid="grok-diagnostics-refresh-failed"
-      class="px-4 pb-3 text-xs text-[var(--ritel-danger)]"
+      class="px-4 pb-3 text-xs text-red-600 dark:text-red-400"
     >
       {{ t('admin.accounts.grokModelDiagnostics.refreshFailed') }}
     </p>
 
     <div
       v-if="showFailureNotice || showFallbackNotice || showStateNotice || showPreviousValid"
-      class="badge-warning mx-4 mb-3 rounded-[18px] px-3 py-2 text-xs"
+      class="mx-4 mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
     >
       <p v-if="showFailureNotice" class="flex items-start gap-2">
         <Icon name="exclamationTriangle" size="xs" aria-hidden="true" class="mt-0.5 shrink-0" />
@@ -68,7 +68,7 @@
 
     <div
       v-if="missingMappings.length > 0"
-      class="badge-warning mx-4 mb-3 rounded-[18px] px-3 py-2 text-xs"
+      class="mx-4 mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
     >
       <p data-testid="grok-diagnostics-missing-summary" class="flex items-start gap-2">
         <Icon name="exclamationTriangle" size="xs" aria-hidden="true" class="mt-0.5 shrink-0" />
@@ -111,11 +111,11 @@
       </div>
     </div>
 
-    <div class="border-t">
+    <div class="border-t border-gray-200 dark:border-dark-600">
       <button
         type="button"
         data-testid="grok-diagnostics-details-toggle"
-        class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-ink"
+        class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-gray-800 dark:text-gray-100"
         :aria-expanded="detailsOpen"
         :aria-controls="detailsId"
         @click="detailsOpen = !detailsOpen"
@@ -132,11 +132,11 @@
         v-if="detailsOpen"
         :id="detailsId"
         data-testid="grok-diagnostics-details"
-        class="border-t p-4"
+        class="border-t border-gray-200 p-4 dark:border-dark-600"
       >
         <dl class="space-y-3 text-xs">
           <div>
-            <dt class="text-ink-muted">
+            <dt class="text-gray-500 dark:text-dark-400">
               {{ effectiveState !== 'fresh'
                 ? t('admin.accounts.grokModelDiagnostics.historicalSource')
                 : t('admin.accounts.grokModelDiagnostics.source') }}
@@ -146,11 +146,11 @@
             </dd>
           </div>
           <div>
-            <dt class="text-ink-muted">{{ t('admin.accounts.grokModelDiagnostics.lastSuccess') }}</dt>
+            <dt class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.grokModelDiagnostics.lastSuccess') }}</dt>
             <dd>{{ observedTime(diagnostics?.fetched_at) }}</dd>
           </div>
           <div>
-            <dt class="text-ink-muted">{{ t('admin.accounts.grokModelDiagnostics.lastAttempt') }}</dt>
+            <dt class="text-gray-500 dark:text-dark-400">{{ t('admin.accounts.grokModelDiagnostics.lastAttempt') }}</dt>
             <dd data-testid="grok-diagnostics-last-attempt" class="min-w-0 break-all">
               <template v-if="diagnostics?.last_attempt">
                 {{ attemptLabel }}
@@ -163,11 +163,11 @@
         </dl>
 
         <div class="mt-4">
-          <AppHeading as="h4" variant="minor" class="text-ink">
+          <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">
             {{ effectiveState !== 'fresh'
               ? t('admin.accounts.grokModelDiagnostics.historicalModels')
               : t('admin.accounts.grokModelDiagnostics.upstreamModels') }}
-          </AppHeading>
+          </h4>
           <ul class="mt-1 max-h-48 space-y-1 overflow-y-auto">
             <li
               v-for="model in diagnostics?.models ?? []"
@@ -181,13 +181,13 @@
         </div>
 
         <div class="mt-4" data-testid="grok-diagnostics-mappings">
-          <AppHeading as="h4" variant="minor" class="text-ink">
+          <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">
             {{ t('admin.accounts.grokModelDiagnostics.savedMappings') }}
-          </AppHeading>
-          <p v-if="hasFreshGaps" class="mt-1 text-xs text-ink-muted">
+          </h4>
+          <p v-if="hasFreshGaps" class="mt-1 text-xs text-gray-500 dark:text-dark-400">
             {{ t('admin.accounts.grokModelDiagnostics.compatibilityNotice') }}
           </p>
-          <div class="mt-2 hidden text-xs text-ink-muted sm:grid sm:grid-cols-2 sm:gap-3">
+          <div class="mt-2 hidden text-xs text-gray-500 dark:text-dark-400 sm:grid sm:grid-cols-2 sm:gap-3">
             <span>{{ t('admin.accounts.grokModelDiagnostics.requestColumn') }}</span>
             <span>{{ t('admin.accounts.grokModelDiagnostics.targetColumn') }}</span>
           </div>
@@ -203,7 +203,7 @@
     <p
       v-if="dirty"
       data-testid="grok-diagnostics-dirty"
-      class="flex items-start gap-2 px-4 py-3 text-xs text-ink-muted"
+      class="flex items-start gap-2 px-4 py-3 text-xs text-gray-500 dark:text-dark-400"
     >
       <Icon name="infoCircle" size="xs" aria-hidden="true" class="mt-0.5 shrink-0" />
       <span>{{ t('admin.accounts.grokModelDiagnostics.savedConfigHint') }}</span>
@@ -212,7 +212,6 @@
 </template>
 
 <script setup lang="ts">
-import AppHeading from '@/components/common/AppHeading.vue'
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { GrokModelDiagnosticItem, GrokModelDiagnostics } from '@/types'
@@ -373,12 +372,12 @@ const stateClass = computed(() => {
     || attemptStatus.value === 'failed'
     || attemptStatus.value === 'configured_fallback'
   if (!attention && effectiveState.value === 'fresh') {
-    return 'text-xs font-medium text-[var(--ritel-leaf-deep)]'
+    return 'text-xs font-medium text-emerald-700 dark:text-emerald-300'
   }
   if (effectiveState.value === 'unknown' && attemptStatus.value !== 'failed' && attemptStatus.value !== 'configured_fallback') {
-    return 'text-xs font-medium text-ink-muted'
+    return 'text-xs font-medium text-gray-500 dark:text-dark-400'
   }
-  return 'text-xs font-medium text-[var(--ritel-gold-deep)]'
+  return 'text-xs font-medium text-amber-800 dark:text-amber-200'
 })
 
 const attemptLabel = computed(() => {

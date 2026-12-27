@@ -8,7 +8,7 @@
     @close="requestClose"
   >
     <form id="bulk-edit-channel-form" class="space-y-5" @submit.prevent="submit">
-      <div class="rounded-3xl card-tone-primary p-4">
+      <div class="rounded-lg bg-primary-50 p-4 dark:bg-primary-900/20">
         <p class="text-sm font-medium text-primary-800 dark:text-primary-200">
           {{ t('admin.channels.bulkEdit.selectionInfo', { count: pendingTargets.length }) }}
         </p>
@@ -23,7 +23,7 @@
       <fieldset :disabled="saving || readingFile" class="space-y-5">
         <div>
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enableStatus" type="checkbox" data-testid="bulk-status-enabled" />
+            <input v-model="enableStatus" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-status-enabled" />
             {{ t('admin.channels.form.status') }}
           </label>
           <Select v-if="enableStatus" v-model="status" :options="statusOptions" class="mt-2" data-testid="bulk-status" />
@@ -31,26 +31,26 @@
 
         <div>
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enableRestriction" type="checkbox" data-testid="bulk-restriction-enabled" />
+            <input v-model="enableRestriction" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-restriction-enabled" />
             {{ t('admin.channels.form.restrictModels') }}
           </label>
           <label v-if="enableRestriction" class="mt-2 flex items-center gap-2 text-sm">
-            <input v-model="restrictModels" type="checkbox" data-testid="bulk-restrict-models" />
+            <input v-model="restrictModels" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-restrict-models" />
             {{ t('admin.channels.form.restrictModelsHint') }}
           </label>
         </div>
 
         <div>
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enableBillingSource" type="checkbox" data-testid="bulk-billing-enabled" />
+            <input v-model="enableBillingSource" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-billing-enabled" />
             {{ t('admin.channels.form.billingModelSource') }}
           </label>
           <Select v-if="enableBillingSource" v-model="billingSource" :options="billingOptions" class="mt-2" data-testid="bulk-billing-source" />
         </div>
 
-        <div class="pt-4">
+        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
           <label class="flex items-center gap-2 text-sm font-medium">
-            <input v-model="enablePricing" type="checkbox" data-testid="bulk-pricing-enabled" />
+            <input v-model="enablePricing" type="checkbox" class="rounded border-gray-300 text-primary-600" data-testid="bulk-pricing-enabled" />
             {{ t('admin.channels.form.modelPricing') }}
           </label>
           <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.bulkEdit.pricingHint') }}</p>
@@ -58,7 +58,7 @@
           <div v-if="enablePricing" class="mt-3 space-y-3">
             <div v-if="pricingById" class="space-y-2" data-testid="bulk-matched-pricing">
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('admin.channels.bulkEdit.matchedPricingHint') }}</p>
-              <div v-for="channel in pendingTargets" :key="channel.id" class="rounded-lg p-3 bg-surface-2">
+              <div v-for="channel in pendingTargets" :key="channel.id" class="rounded-lg border border-gray-200 p-3 dark:border-dark-600">
                 <span class="text-sm font-medium">{{ channel.name }}</span>
                 <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">
                   {{ pricingById[channel.id]?.name }} · {{ pricingById[channel.id]?.platforms.map(section => platformLabel(section.platform)).join(' / ') }}
@@ -104,7 +104,6 @@
                   :entry="entry"
                   :platform="section.platform"
                   enable-time-pricing
-                  enable-sale-discount
                   enable-tier-multipliers
                   @update="section.entries.splice(index, 1, $event)"
                   @remove="section.entries.splice(index, 1)"
@@ -148,8 +147,13 @@ import type { Channel, ChannelModelPricing, UpdateChannelRequest } from '@/api/a
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import PricingEntryCard from './PricingEntryCard.vue'
-import { channelPriceToAPI } from './channelPricingForm'
-import { createDefaultTimePricingForm } from './types'
+import {
+  createDefaultTimePricingForm,
+  formIntervalsToAPI,
+  formReasoningEffortMultipliersToAPI,
+  formTimePricingToAPI,
+  mTokToPerToken,
+} from './types'
 import { MAX_PRICING_FILE_BYTES } from '@/views/admin/channelPricingTransfer'
 import {
   channelPricingToPlatforms,
@@ -173,9 +177,9 @@ const emit = defineEmits<{
   close: []
   updated: [successfulIds: number[]]
 }>()
-const { t, te } = useI18n()
+const { t } = useI18n()
 const appStore = useAppStore()
-type Target = Pick<Channel, 'id' | 'name' | 'updated_at'>
+type Target = Pick<Channel, 'id' | 'name'>
 const sourceChannels = ref<Channel[]>([])
 const pendingTargets = ref<Target[]>([])
 const failures = ref<Array<Target & { message: string }>>([])
@@ -208,8 +212,7 @@ const billingOptions = computed(() => [
 ])
 
 function platformLabel(platform: string) {
-  const key = `admin.groups.platforms.${platform}`
-  return te?.(key) === false ? catalogPlatformLabel(platform) : t(key)
+  return t(`admin.groups.platforms.${platform}`, catalogPlatformLabel(platform))
 }
 
 function notifyError(error: unknown) {
@@ -265,7 +268,7 @@ watch(() => props.show, show => {
   generation++
   if (!show || saving.value) return
   sourceChannels.value = JSON.parse(JSON.stringify(props.channels)) as Channel[]
-  pendingTargets.value = sourceChannels.value.map(({ id, name, updated_at }) => ({ id, name, updated_at }))
+  pendingTargets.value = sourceChannels.value.map(({ id, name }) => ({ id, name }))
   failures.value = []
   completedCount.value = 0
   enableStatus.value = false
@@ -323,7 +326,26 @@ async function importPricing(event: Event) {
 }
 
 function pricingToAPI(platforms: PricingPlatform[]): ChannelModelPricing[] {
-  return platforms.flatMap(section => section.entries.map(entry => channelPriceToAPI(entry, section.platform)))
+  return platforms.flatMap(section => section.entries.map(entry => ({
+    platform: section.platform,
+    models: [...entry.models],
+    billing_mode: entry.billing_mode,
+    input_price: mTokToPerToken(entry.input_price),
+    output_price: mTokToPerToken(entry.output_price),
+    cache_write_price: mTokToPerToken(entry.cache_write_price),
+    cache_write_1h_price: mTokToPerToken(entry.cache_write_1h_price),
+    cache_write_12h_price: mTokToPerToken(entry.cache_write_12h_price),
+    cache_read_price: mTokToPerToken(entry.cache_read_price),
+    image_input_price: mTokToPerToken(entry.image_input_price),
+    image_output_price: mTokToPerToken(entry.image_output_price),
+    per_request_price: entry.per_request_price == null || entry.per_request_price === '' ? null : Number(entry.per_request_price),
+    fast_multiplier: entry.fast_multiplier == null || entry.fast_multiplier === '' ? null : Number(entry.fast_multiplier),
+    flex_multiplier: entry.flex_multiplier == null || entry.flex_multiplier === '' ? null : Number(entry.flex_multiplier),
+    ultrafast_multiplier: entry.ultrafast_multiplier == null || entry.ultrafast_multiplier === '' ? null : Number(entry.ultrafast_multiplier),
+    reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
+    intervals: formIntervalsToAPI(entry.intervals),
+    time_pricing: formTimePricingToAPI(entry.time_pricing),
+  })))
 }
 
 function withoutPricingIDs(pricing: ChannelModelPricing): ChannelModelPricing {
@@ -369,7 +391,6 @@ async function submit() {
         if (template) {
           const current = await adminAPI.channels.getById(target.id)
           const replacedPlatforms = new Set<string>(template.platforms.map(section => section.platform))
-          update.expected_updated_at = target.updated_at
           update.model_pricing = [
             ...(current.model_pricing || []).filter(pricing => !replacedPlatforms.has(pricing.platform || 'anthropic')).map(withoutPricingIDs),
             ...pricingToAPI(template.platforms),
@@ -382,7 +403,7 @@ async function submit() {
       }
     }
     completedCount.value += successfulIds.length
-    pendingTargets.value = failed.map(({ id, name, updated_at }) => ({ id, name, updated_at }))
+    pendingTargets.value = failed.map(({ id, name }) => ({ id, name }))
     failures.value = failed
     if (successfulIds.length) emit('updated', successfulIds)
     if (failed.length) {

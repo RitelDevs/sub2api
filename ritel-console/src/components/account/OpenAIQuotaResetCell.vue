@@ -1,0 +1,579 @@
+<template>
+  <div v-if="visible" class="space-y-1">
+    <!--
+      Unified action row. Parents that already render their own "local query"
+      affordance (e.g. AccountUsageCell's active-sampling refresh) pass it in
+      via the #pre-actions slot so the user sees a single row of related
+      buttons rather than two near-duplicate "查询" rows.
+
+      The 5h / 7d window bars are deliberately NOT rendered here — the local
+      active-sampling display (UsageProgressBar in AccountUsageCell) already
+      owns that real estate. This cell queries Codex points and reset credits,
+      and lets the operator consume a reset credit if needed.
+    -->
+    <div class="flex flex-wrap items-center" :class="mode === 'primary' ? 'gap-0.5' : 'gap-1.5'">
+      <template v-if="mode !== 'supplementary'">
+        <slot name="pre-actions" />
+
+        <button
+          type="button"
+          class="theme-action-button inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          :class="{ 'min-h-6': mode === 'primary' }"
+          :disabled="loading || resetting"
+          :title="countButtonTitle"
+          @click="handleQuery()"
+        >
+          <svg
+            class="h-2.5 w-2.5"
+            :class="{ 'animate-spin': loading }"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+            />
+          </svg>
+          {{ t('admin.accounts.openaiQuotaReset.count') }}<span v-if="data"> {{ availableResetCount }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium text-[var(--ritel-orange-deep)] transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
+          :class="{ 'min-h-6': mode === 'primary' }"
+          :disabled="resetting || loading || !canReset"
+          :title="resetButtonTitle"
+          @click="openResetConfirm"
+        >
+          <svg
+            class="h-2.5 w-2.5"
+            :class="{ 'animate-spin': resetting }"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M20 12a8 8 0 11-2.343-5.657L20 8m0 0V4m0 4h-4"
+            />
+          </svg>
+          {{ t('admin.accounts.openaiQuotaReset.reset') }}
+        </button>
+
+      </template>
+      <button
+        v-if="mode !== 'primary'"
+        type="button"
+        data-testid="codex-credits"
+        class="inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium text-[var(--ritel-leaf-deep)] transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
+        :disabled="loading || resetting"
+        :title="creditsButtonTitle"
+        @click="handleQuery()"
+      >
+        {{ t('admin.accounts.openaiQuotaReset.points') }}
+        <span class="truncate tabular-nums">{{ creditsDisplay }}</span>
+      </button>
+      <OpenAIReferralCell v-if="mode !== 'primary'" :account="account" />
+    </div>
+
+    <div v-if="creditsCacheWarning" class="text-xs text-[var(--ritel-gold-deep)]">
+      {{ t('admin.accounts.openaiQuotaReset.pointsCachePersistFailed') }}
+    </div>
+
+    <div
+      v-if="mode !== 'primary' && autoResetState"
+      class="flex flex-wrap items-center gap-1 text-xs"
+      data-testid="auto-reset-credit-state"
+    >
+      <span
+        class="inline-flex items-center rounded-full px-1.5 py-0.5 font-medium"
+        :class="autoResetStateClass"
+      >
+        {{ autoResetStateLabel }}
+        <span v-if="autoResetState.trigger_window" class="ml-1 tabular-nums">
+          {{ autoResetState.trigger_window }}
+        </span>
+      </span>
+      <span v-if="autoResetState.checked_at" class="text-ink-muted">
+        {{ formatResetCreditExpiry(autoResetState.checked_at, 'short') }}
+      </span>
+      <span
+        v-if="autoResetState.error_code"
+        class="max-w-full truncate text-[var(--ritel-danger)]"
+        :title="autoResetState.error_code"
+      >
+        {{ autoResetState.error_code }}
+      </span>
+    </div>
+
+    <div v-if="mode !== 'primary' && primaryResetCreditExpiry" class="space-y-1">
+      <div class="flex flex-wrap items-center gap-1">
+        <span
+          class="inline-flex max-w-full items-center rounded-full bg-surface-3 px-1.5 py-0.5 text-xs leading-4 text-ink-muted tabular-nums"
+          :title="t('admin.accounts.openaiQuotaReset.expiresAtFull', { time: formatResetCreditExpiry(primaryResetCreditExpiry, 'full') })"
+        >
+          {{ t('admin.accounts.openaiQuotaReset.expiresAt', { time: formatResetCreditExpiry(primaryResetCreditExpiry, 'short') }) }}
+        </span>
+        <button
+          v-if="hiddenResetCreditCount > 0"
+          type="button"
+          data-testid="reset-credit-expiry-toggle"
+          class="inline-flex items-center rounded-full bg-surface-3 px-1.5 py-0.5 text-xs font-medium leading-4 text-ink-muted transition-colors hover:bg-surface-4"
+          :aria-expanded="showResetCreditDetails"
+          :aria-label="resetCreditDetailsToggleLabel"
+          :title="resetCreditDetailsTitle"
+          @click="toggleResetCreditDetails"
+        >
+          +{{ hiddenResetCreditCount }}
+        </button>
+      </div>
+
+      <div
+        v-if="showResetCreditDetails && resetCreditExpirations.length > 1"
+        data-testid="reset-credit-expiry-details"
+        class="inline-grid max-w-full gap-0.5 rounded-full px-1.5 py-1 text-xs leading-4 text-ink-muted bg-surface-2"
+      >
+        <span class="sr-only">{{ t('admin.accounts.openaiQuotaReset.expirationDetails') }}</span>
+        <span
+          v-for="(expiresAt, index) in resetCreditExpirations"
+          :key="`${expiresAt}-${index}`"
+          class="flex min-w-0 items-center gap-1 tabular-nums"
+          :title="t('admin.accounts.openaiQuotaReset.expiresAtFull', { time: formatResetCreditExpiry(expiresAt, 'full') })"
+        >
+          <span class="h-1 w-1 shrink-0 rounded-full bg-surface-4" />
+          <span class="truncate">{{ formatResetCreditExpiry(expiresAt, 'short') }}</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- Error / success feedback -->
+    <div
+      v-if="error"
+      class="text-xs text-[var(--ritel-danger)]"
+      :title="error"
+    >
+      {{ truncatedError }}
+    </div>
+    <div
+      v-else-if="resetWarning"
+      class="text-xs text-[var(--ritel-gold-deep)]"
+    >
+      {{ resetWarning }}
+    </div>
+    <div
+      v-else-if="resetMessage"
+      class="text-xs text-[var(--ritel-leaf-deep)]"
+    >
+      {{ resetMessage }}
+    </div>
+
+    <ConfirmDialog
+      :show="showResetConfirm"
+      :busy="resetting"
+      :title="t('admin.accounts.openaiQuotaReset.confirmTitle')"
+      :message="t('admin.accounts.openaiQuotaReset.confirmMessage', { count: availableResetCount })"
+      :confirm-text="t('admin.accounts.openaiQuotaReset.reset')"
+      :cancel-text="t('common.cancel')"
+      danger
+      @confirm="confirmReset"
+      @cancel="showResetConfirm = false"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
+
+import { ref, computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { Account } from '@/types'
+import { extractApiErrorCode, extractApiErrorMetadata } from '@/utils/apiError'
+import {
+  refreshOpenAIQuota,
+  resetOpenAIQuota,
+  type OpenAIQuotaUsage,
+  type OpenAIQuotaResetResult
+} from '@/api/admin/accounts'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import { useConfirmedAction } from '@/composables/useConfirmation'
+import OpenAIReferralCell from '@/components/account/OpenAIReferralCell.vue'
+
+const props = withDefaults(defineProps<{
+  account: Account
+  /** Split the compact main-row actions from the expandable account tools. */
+  mode?: 'all' | 'primary' | 'supplementary'
+}>(), { mode: 'all' })
+
+export type AccountQuotaError = { id: number; message: string }
+
+const emit = defineEmits<{
+  'account-updated': [account: Account]
+  'account-error': [failure: AccountQuotaError]
+}>()
+
+const { t } = useI18n()
+
+// Visible only for OpenAI OAuth accounts.
+const visible = computed(() => props.account.platform === 'openai' && props.account.type === 'oauth')
+
+const loading = ref(false)
+const resetAction = useConfirmedAction(() => ({ active: visible.value, identity: [props.account.id, props.account.parent_account_id] }))
+const resetting = resetAction.busy
+const resetTarget = ref<number | null>(null)
+const error = ref<string | null>(null)
+const data = ref<OpenAIQuotaUsage | null>(null)
+const cachedData = ref<OpenAIQuotaUsage | null>(null)
+const resetMessage = ref<string | null>(null)
+const resetWarning = ref<string | null>(null)
+const showResetConfirm = ref(false)
+const showResetCreditDetails = ref(false)
+const creditsCacheWarning = ref(false)
+
+const readCachedCredits = (account: Account) => {
+  const snapshot = account.extra?.codex_credits_snapshot
+  const credits = snapshot?.credits
+  if (!credits || typeof credits.has_credits !== 'boolean' || typeof credits.unlimited !== 'boolean') return null
+  if (credits.balance != null && typeof credits.balance !== 'string') return null
+  return { credits, fetched_at: snapshot.fetched_at }
+}
+const creditsData = ref(readCachedCredits(props.account))
+const creditsDisplay = computed(() => {
+  const credits = creditsData.value?.credits
+  if (!credits) return '—'
+  if (credits.unlimited) return t('admin.accounts.openaiQuotaReset.pointsUnlimited')
+  if (!credits.has_credits) return '0'
+  const balance = credits.balance?.trim()
+  // Keep the upstream decimal string intact, including fractional points.
+  if (balance && Number.isFinite(Number(balance)) && Number(balance) >= 0) return balance
+  return t('admin.accounts.openaiQuotaReset.pointsAvailable')
+})
+const creditsButtonTitle = computed(() => {
+  const fetchedAt = creditsData.value?.fetched_at
+  const refresh = t('admin.accounts.openaiQuotaReset.pointsTooltip')
+  if (!fetchedAt || !Number.isFinite(fetchedAt)) return refresh
+  return `${refresh}\n${t('admin.accounts.openaiQuotaReset.pointsUpdatedAt', {
+    time: formatDisplayTimestamp(fetchedAt * 1000)
+  })}`
+})
+
+const updateCredits = (usage: OpenAIQuotaUsage | null) => {
+  creditsData.value = usage?.credits ? { credits: usage.credits, fetched_at: usage.fetched_at } : null
+}
+
+type AutoResetCreditState = NonNullable<NonNullable<Account['extra']>['codex_auto_reset_credit_state']>
+const validAutoResetStatuses = new Set(['checking', 'available', 'resetting', 'success', 'no_credit', 'failed'])
+const autoResetState = computed<AutoResetCreditState | null>(() => {
+  if (props.account.extra?.auto_reset_credit_enabled !== true) return null
+  const state = props.account.extra?.codex_auto_reset_credit_state
+  if (!state || typeof state !== 'object' || !validAutoResetStatuses.has(String(state.status))) return null
+  return state
+})
+const autoResetStateLabel = computed(() => {
+  if (!autoResetState.value?.status) return ''
+  const keyByStatus: Record<string, string> = {
+    checking: 'checking',
+    available: 'available',
+    resetting: 'resetting',
+    success: 'success',
+    no_credit: 'noCredit',
+    failed: 'failed'
+  }
+  return t(`admin.accounts.openaiQuotaReset.autoStatus.${keyByStatus[autoResetState.value.status]}`)
+})
+const autoResetStateClass = computed(() => {
+  switch (autoResetState.value?.status) {
+    case 'available':
+      return 'badge-info'
+    case 'success':
+      return 'badge-success'
+    case 'no_credit':
+    case 'failed':
+      return 'badge-danger'
+    case 'resetting':
+      return 'badge-warning'
+    default:
+      return 'bg-surface-3 text-ink-muted'
+  }
+})
+
+// Rehydrate the card from the persisted snapshot. Credits that already expired
+// are dropped and the count is clamped to what remains: the snapshot has no
+// freshness signal, so an unfiltered read would offer to consume credits that no
+// longer exist. A snapshot claiming credits with no usable expiration left is
+// treated as absent, which keeps the reset button gated on a live query.
+const readCachedResetCredits = (account: Account): OpenAIQuotaUsage | null => {
+  const cached = account.extra?.codex_reset_credit_snapshot
+  if (!cached || typeof cached !== 'object' || Array.isArray(cached)) return null
+
+  const { available_count: count, credits: rawCredits } = cached as {
+    available_count?: unknown
+    credits?: unknown
+  }
+  if (typeof count !== 'number' || !Number.isFinite(count)) return null
+
+  const now = Date.now()
+  const credits: { expires_at?: string }[] = []
+  if (Array.isArray(rawCredits)) {
+    for (const credit of rawCredits) {
+      if (!credit || typeof credit !== 'object') continue
+      const expiresAt = (credit as { expires_at?: unknown }).expires_at
+      if (typeof expiresAt !== 'string' || expiresAt.trim() === '') continue
+      const expiryTime = new Date(expiresAt).getTime()
+      // Unparsable timestamps are kept: they are already rendered verbatim and
+      // dropping them would silently understate the available count.
+      if (!Number.isNaN(expiryTime) && expiryTime <= now) continue
+      credits.push({ expires_at: expiresAt })
+    }
+  }
+  const availableCount = Math.min(Math.max(count, 0), credits.length)
+  // A snapshot that claimed credits but has none left is no longer informative;
+  // report "unknown" so the operator re-queries instead of trusting it.
+  if (count > 0 && availableCount <= 0) return null
+  return {
+    fetched_at: 0,
+    rate_limit_reset_credits: {
+      available_count: availableCount,
+      credits
+    }
+  }
+}
+
+cachedData.value = readCachedResetCredits(props.account)
+data.value = cachedData.value
+
+// 影子账号的额度查询会 resolve 到母账号,但影子本身不支持重置(后端返回 409);
+// 重置必须在母账号上进行。前端据此禁用影子的重置入口(外审 F6)。
+const isShadow = computed(() => props.account.parent_account_id != null)
+
+const availableResetCount = computed(() => data.value?.rate_limit_reset_credits?.available_count ?? 0)
+// Prefer the live payload and fall back to the persisted snapshot only when the
+// live state is unknown, so the count and the expirations never come from two
+// different generations of the same data.
+const resetCreditExpirations = computed(() =>
+  ((data.value ?? cachedData.value)?.rate_limit_reset_credits?.credits ?? [])
+    .map((credit) => credit.expires_at?.trim() ?? '')
+    .filter((expiresAt) => expiresAt.length > 0)
+    .sort(compareResetCreditExpiry)
+)
+const primaryResetCreditExpiry = computed(() => resetCreditExpirations.value[0] ?? '')
+const hiddenResetCreditCount = computed(() => Math.max(resetCreditExpirations.value.length - 1, 0))
+const canReset = computed(() => availableResetCount.value > 0 && !isShadow.value)
+
+const resetCreditDetailsTitle = computed(() =>
+  resetCreditExpirations.value
+    .map((expiresAt) => formatResetCreditExpiry(expiresAt, 'full'))
+    .join('\n')
+)
+
+const resetCreditDetailsToggleLabel = computed(() => {
+  if (showResetCreditDetails.value) {
+    return t('admin.accounts.openaiQuotaReset.collapseExpirations')
+  }
+  return t('admin.accounts.openaiQuotaReset.expandExpirations', { count: hiddenResetCreditCount.value })
+})
+
+const resetButtonTitle = computed(() => {
+  if (isShadow.value) return t('admin.accounts.openaiQuotaReset.resetTooltipShadow')
+  if (!data.value) return t('admin.accounts.openaiQuotaReset.resetTooltipNeedQuery')
+  if (!canReset.value) return t('admin.accounts.openaiQuotaReset.resetTooltipNoCredits')
+  return t('admin.accounts.openaiQuotaReset.resetTooltipReady')
+})
+
+// "次数" button doubles as the upstream-query trigger and the count display.
+// Tooltip differs between "click to load" (no data yet) and "click to refresh".
+const countButtonTitle = computed(() => {
+  if (!data.value) return t('admin.accounts.openaiQuotaReset.countTooltipLoad')
+  const label = t('admin.accounts.openaiQuotaReset.countTooltipRefresh')
+  return props.mode === 'primary' && resetCreditDetailsTitle.value
+    ? `${label}\n${resetCreditDetailsTitle.value}`
+    : label
+})
+
+const truncatedError = computed(() => {
+  if (!error.value) return ''
+  return error.value.length > 80 ? `${error.value.slice(0, 80)}…` : error.value
+})
+
+const getResetCreditExpiryTime = (value: string): number => {
+  const time = new Date(value).getTime()
+  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time
+}
+
+const compareResetCreditExpiry = (a: string, b: string): number => {
+  const diff = getResetCreditExpiryTime(a) - getResetCreditExpiryTime(b)
+  if (diff !== 0) return diff
+  return a.localeCompare(b)
+}
+
+const formatResetCreditExpiry = (value: string, style: 'short' | 'full'): string => {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+
+  const options: Intl.DateTimeFormatOptions = {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  }
+  if (style === 'full') {
+    options.year = 'numeric'
+  }
+
+  return new Intl.DateTimeFormat(undefined, options).format(date)
+}
+
+const extractErrorMessage = (e: unknown): string => {
+  // The project's axios response interceptor (api/client.ts) flattens server
+  // errors into { status, code, message, reason, ... } and re-rejects them, so
+  // the message lives at the top level rather than under .response.data. Fall
+  // back to the raw axios shape for the cancellation/network branches that
+  // bypass the flattening, and finally to the generic i18n string.
+  const err = e as {
+    message?: string
+    reason?: string
+    response?: { data?: { message?: string; error?: string } }
+  }
+  return (
+    err?.message ||
+    err?.reason ||
+    err?.response?.data?.message ||
+    err?.response?.data?.error ||
+    t('common.error')
+  )
+}
+
+const toggleResetCreditDetails = () => {
+  if (hiddenResetCreditCount.value <= 0) return
+  showResetCreditDetails.value = !showResetCreditDetails.value
+}
+
+const handleQuery = async () => {
+  if (loading.value || resetting.value) return
+  const accountID = props.account.id
+  loading.value = true
+  creditsCacheWarning.value = false
+  error.value = null
+  resetMessage.value = null
+  resetWarning.value = null
+  showResetCreditDetails.value = false
+  try {
+    const result = await refreshOpenAIQuota(accountID)
+    if (props.account.id !== accountID) return
+    updateCredits(result)
+    creditsCacheWarning.value = result.credits_cache_persisted === false
+    // The upstream read succeeded even when the snapshot write was rejected, so
+    // the live count is always adopted. Only the persisted view is left alone,
+    // which keeps the displayed expirations consistent with what is stored.
+    data.value = result
+    if (result.cache_persisted) {
+      cachedData.value = result
+    } else {
+      resetWarning.value = t('admin.accounts.openaiQuotaReset.refreshCachePersistFailed')
+    }
+  } catch (e) {
+    if (props.account.id !== accountID) return
+    error.value = extractErrorMessage(e)
+    // Only patch the credential owner after the server confirms the status write.
+    const ownerID = props.account.parent_account_id ?? accountID
+    if (extractApiErrorCode(e) === 'OPENAI_QUOTA_UPSTREAM_ERROR' &&
+        extractApiErrorMetadata(e)?.account_error_id === String(ownerID)) {
+      emit('account-error', { id: ownerID, message: error.value })
+      error.value = t('admin.accounts.needsReauth')
+    }
+  } finally {
+    if (props.account.id === accountID) loading.value = false
+  }
+}
+
+const openResetConfirm = () => {
+  if (resetting.value || loading.value) return
+  if (!canReset.value) {
+    error.value = t('admin.accounts.openaiQuotaReset.noCreditsAvailable')
+    return
+  }
+  if (showResetConfirm.value) return
+  resetTarget.value = props.account.id
+  showResetConfirm.value = true
+}
+
+const confirmReset = async () => {
+  const accountID = resetTarget.value
+  if (!showResetConfirm.value || accountID === null || accountID !== props.account.id || resetting.value || !visible.value) return
+  if (!canReset.value) {
+    error.value = t('admin.accounts.openaiQuotaReset.noCreditsAvailable')
+    return
+  }
+  await resetAction.run(async (isCurrent) => {
+  creditsCacheWarning.value = false
+  error.value = null
+  resetMessage.value = null
+  resetWarning.value = null
+  try {
+    const result: OpenAIQuotaResetResult = await resetOpenAIQuota(accountID)
+    if (!isCurrent()) return
+    showResetConfirm.value = false
+    resetTarget.value = null
+    updateCredits(result.quota ?? null)
+    showResetCreditDetails.value = false
+    if (result.cache_refreshed && result.quota) {
+      data.value = result.quota
+      cachedData.value = result.quota
+    } else {
+      // A credit was consumed but the post-reset count could not be read back.
+      // Whatever we still hold is one generation stale, so report the count as
+      // unknown instead of letting a second consumption start from stale data.
+      data.value = null
+    }
+    if (result.account) emit('account-updated', result.account)
+
+    if (result.warning_code === 'reset_credit_cache_refresh_failed') {
+      resetWarning.value = t('admin.accounts.openaiQuotaReset.resetCacheRefreshFailed')
+    } else if (result.warning_code === 'account_state_recovery_failed') {
+      resetWarning.value = t('admin.accounts.openaiQuotaReset.resetAccountRecoveryFailed')
+    } else if (result.warning_code === 'account_state_refresh_failed') {
+      resetWarning.value = t('admin.accounts.openaiQuotaReset.resetAccountRefreshFailed')
+    } else {
+      resetMessage.value = t('admin.accounts.openaiQuotaReset.resetSuccess', {
+        windows: result.windows_reset
+      })
+    }
+  } catch (e) {
+    if (!isCurrent()) return
+    error.value = extractErrorMessage(e)
+  }
+  })
+}
+
+watch(
+  () => [props.account.id, props.account.parent_account_id, visible.value],
+  () => {
+    // Account row may be reused across paginated lists; reset local state.
+    cachedData.value = readCachedResetCredits(props.account)
+    data.value = cachedData.value
+    creditsData.value = readCachedCredits(props.account)
+    creditsCacheWarning.value = false
+    error.value = null
+    resetMessage.value = null
+    resetWarning.value = null
+    loading.value = false
+    showResetConfirm.value = false
+    resetTarget.value = null
+    showResetCreditDetails.value = false
+  },
+  { flush: 'sync' }
+)
+
+watch(
+  resetCreditExpirations,
+  () => {
+    if (hiddenResetCreditCount.value <= 0) {
+      showResetCreditDetails.value = false
+    }
+  }
+)
+</script>

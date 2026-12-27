@@ -1,0 +1,175 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import Panel from '../ModerationUserPanel.vue'
+import Summary from '../ModerationUsersSummary.vue'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import DataTable from '@/components/common/DataTable.vue'
+const { get, manage, list } = vi.hoisted(() => ({ get: vi.fn(), manage: vi.fn(), list: vi.fn() }))
+vi.mock('@/api/admin/riskControl', () => ({ getModerationUser: get, manageModerationUser: manage, listModerationUsers: list }))
+vi.mock('@/api/admin/users', () => ({ update: vi.fn() }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+const initial = { user_id: 306, version: 2, generation: 1, current_count: 10, auto_ban_exempt: false, keyword_exempt: false, api_audit_exempt: false, email_exempt: false, owned_disable: true, status: 'disabled', reason: '', actor_id: null, updated_at: null }
+const options = { global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } } }
+beforeEach(() => { vi.resetAllMocks(); get.mockResolvedValue({ ...initial }); manage.mockResolvedValue({ ...initial, version: 3, current_count: 0, generation: 2 }); list.mockResolvedValue({ items: [], total: 0 }) })
+async function mountPanel() {
+  const wrapper = mount(Panel, { props: { userId: 306 } })
+  await flushPromises()
+  return wrapper
+}
+async function apply(wrapper: Awaited<ReturnType<typeof mountPanel>>, action: 'reset' | 'unban' | 'save-exemption', reason = 'reviewed') {
+  await wrapper.get('[data-test="reason"]').setValue(reason)
+  await wrapper.get('[data-test="confirm"]').setValue(true)
+  await wrapper.get(`[data-test="${action}"]`).trigger('click'); await flushPromises()
+}
+describe('moderation user controls', () => {
+  it('requires confirmation and reason; resetting retains disable and does not send an exemption', async () => {
+    const wrapper = await mountPanel()
+    expect(wrapper.get('[data-test="reset"]').attributes('disabled')).toBeDefined()
+    await apply(wrapper, 'reset')
+    expect(manage).toHaveBeenCalledWith(306, { action: 'reset', version: 2, reason: 'reviewed', confirm: true })
+    expect(wrapper.emitted('changed')?.[0]?.[0]).toMatchObject({ status: 'disabled', current_count: 0 })
+    expect(wrapper.get('[data-test="confirm"]').element).toHaveProperty('checked', false)
+  })
+  it('does not offer restoration for another source, and allowlisting is an explicit separate action', async () => {
+    get.mockResolvedValue({ ...initial, owned_disable: false })
+    const wrapper = await mountPanel()
+    expect(wrapper.get('[data-test="unban"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="exempt"]').setValue(true)
+    await apply(wrapper, 'save-exemption', 'trusted intermediary')
+    expect(manage).toHaveBeenCalledWith(306, { action: 'exemption', version: 2, reason: 'trusted intermediary', confirm: true, auto_ban_exempt: true, keyword_exempt: false, api_audit_exempt: false, email_exempt: false })
+  })
+  it('shows a failure without reporting success or overwriting current state', async () => {
+    manage.mockRejectedValue({ response: { data: { message: 'MODERATION_STATE_CONFLICT' } } })
+    const wrapper = await mountPanel()
+    await apply(wrapper, 'unban')
+    expect(wrapper.get('[role="alert"]').text()).toBe('MODERATION_STATE_CONFLICT')
+    expect(wrapper.emitted('changed')).toBeUndefined()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+  it('shows empty state, filters and paginates without requesting sensitive content', async () => {
+    const wrapper = mount(Summary, options); await flushPromises()
+    expect(wrapper.get('[data-test="empty"]').exists()).toBe(true)
+    expect(list).toHaveBeenLastCalledWith({ page: 1, page_size: 20, state: 'exempt' })
+    list.mockResolvedValue({ items: [initial], total: 2 })
+    await wrapper.findAll('[role="tab"]')[1].trigger('click'); await flushPromises()
+    list.mockResolvedValueOnce({ items: [{ ...initial, user_id: 307 }], total: 2 })
+    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more'); await flushPromises()
+    expect(list).toHaveBeenLastCalledWith({ page: 2, page_size: 20, state: 'all' })
+    expect(wrapper.findComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
+    expect(wrapper.findComponent(DataTable).props('data')).toHaveLength(2)
+    wrapper.unmount()
+  })
+  it('preserves loaded users on append failure, retries and refreshes the loaded window after an edit', async () => {
+    list.mockResolvedValueOnce({ items: [initial], total: 2 })
+    const wrapper = mount(Summary, options); await flushPromises()
+    await wrapper.get('input').setValue('999')
+    list.mockRejectedValueOnce(new Error('offline'))
+    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more'); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('offline')
+    expect(wrapper.findComponent(DataTable).props('data')).toEqual([initial])
+    expect(list).toHaveBeenLastCalledWith({ page: 2, page_size: 20, state: 'exempt' })
+    list.mockResolvedValueOnce({ items: [initial, { ...initial, user_id: 307 }], total: 2 })
+    wrapper.findComponent(InfiniteListSentinel).vm.$emit('retry'); await flushPromises()
+    expect(wrapper.findComponent(DataTable).props('data')).toHaveLength(2)
+    await wrapper.findAll('[aria-label="common.edit"]')[0].trigger('click'); await flushPromises()
+    list.mockResolvedValueOnce({ items: [{ ...initial, reason: 'updated' }], total: 2 })
+      .mockResolvedValueOnce({ items: [{ ...initial, user_id: 307 }], total: 2 })
+    wrapper.findComponent(Panel).vm.$emit('changed', initial); await flushPromises()
+    expect(list.mock.calls.slice(-2).map(([params]) => params.page)).toEqual([1, 2])
+    expect(wrapper.findComponent(DataTable).props('data')[0].reason).toBe('updated')
+    wrapper.unmount()
+  })
+  it('clears the selected editor and ignores old pages when the submitted filter changes', async () => {
+    let resolveOld!: (value: unknown) => void
+    list.mockResolvedValueOnce({ items: [initial], total: 2 })
+    const wrapper = mount(Summary, options); await flushPromises()
+    await wrapper.get('[aria-label="common.edit"]').trigger('click'); await flushPromises()
+    list.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more'); await flushPromises()
+    list.mockResolvedValueOnce({ items: [{ ...initial, user_id: 400 }], total: 1 })
+    await wrapper.get('input').setValue('400')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    resolveOld({ items: [{ ...initial, user_id: 307 }], total: 2 }); await flushPromises()
+    expect(wrapper.findComponent(DataTable).props('data').map((row: { user_id: number }) => row.user_id)).toEqual([400])
+    expect(wrapper.findComponent(Panel).exists()).toBe(false)
+    expect(list).toHaveBeenLastCalledWith({ page: 1, page_size: 20, state: 'exempt', user_id: 400 })
+    wrapper.unmount()
+  })
+  it('edits four independent allowlists and displays server readback', async () => {
+    manage.mockResolvedValue({ ...initial, keyword_exempt: true, api_audit_exempt: false, version: 3 })
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-test="keyword-exempt"]').setValue(true)
+    await wrapper.get('[data-test="api-audit-exempt"]').setValue(true)
+    await wrapper.get('[data-test="email-exempt"]').setValue(true)
+    await apply(wrapper, 'save-exemption')
+    expect(manage.mock.calls[0][1]).toMatchObject({ auto_ban_exempt: false, keyword_exempt: true, api_audit_exempt: true, email_exempt: true })
+    expect(wrapper.get('[data-test="keyword-exempt"]').element).toHaveProperty('checked', true)
+    expect(wrapper.get('[data-test="api-audit-exempt"]').element).toHaveProperty('checked', false)
+    expect(wrapper.get('[data-test="email-exempt"]').element).toHaveProperty('checked', false)
+  })
+  it('lists concrete types and filters each independently', async () => {
+    list.mockResolvedValue({ items: [{ ...initial, keyword_exempt: true, api_audit_exempt: true, email_exempt: true }], total: 1 })
+    const wrapper = mount(Summary, options); await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('admin.moderationUsers.keywordExemption')
+    expect(wrapper.get('tbody').text()).toContain('admin.moderationUsers.apiAuditExemption')
+    expect(wrapper.get('tbody').text()).toContain('admin.moderationUsers.emailExemption')
+    for (const type of ['auto_ban_exempt', 'keyword_exempt', 'api_audit_exempt', 'email_exempt']) {
+      await wrapper.get(`[data-test="filter-${type}"]`).trigger('click'); await flushPromises()
+      expect(list).toHaveBeenLastCalledWith({ page: 1, page_size: 20, state: type })
+    }
+  })
+
+  it.each([
+    ['auto_ban_exempt', 'exempt'],
+    ['keyword_exempt', 'keyword-exempt'],
+    ['api_audit_exempt', 'api-audit-exempt'],
+  ])('revokes %s while preserving the other three switches', async (field, selector) => {
+    get.mockResolvedValue({ ...initial, auto_ban_exempt: true, keyword_exempt: true, api_audit_exempt: true, email_exempt: true })
+    const wrapper = await mountPanel()
+    await wrapper.get(`[data-test="${selector}"]`).setValue(false)
+    await apply(wrapper, 'save-exemption', 'revoked')
+    expect(manage.mock.calls[0][1]).toMatchObject({ auto_ban_exempt: true, keyword_exempt: true, api_audit_exempt: true, email_exempt: true, [field]: false })
+  })
+  it('treats missing legacy review switches as false without offering an unchanged save', async () => {
+    get.mockResolvedValue({ ...initial, keyword_exempt: undefined, api_audit_exempt: undefined, email_exempt: undefined })
+    const wrapper = await mountPanel()
+    expect(wrapper.get('[data-test="keyword-exempt"]').element).toHaveProperty('checked', false)
+    expect(wrapper.get('[data-test="api-audit-exempt"]').element).toHaveProperty('checked', false)
+    expect(wrapper.get('[data-test="email-exempt"]').element).toHaveProperty('checked', false)
+    await wrapper.get('[data-test="reason"]').setValue('reviewed')
+    await wrapper.get('[data-test="confirm"]').setValue(true)
+    expect(wrapper.get('[data-test="save-exemption"]').attributes('disabled')).toBeDefined()
+  })
+
+  it.each(Array.from({ length: 16 }, (_, mask) => mask))('toggles only email in independent flag fixture %i', async (mask) => {
+    const flags = { auto_ban_exempt: !!(mask & 1), keyword_exempt: !!(mask & 2), api_audit_exempt: !!(mask & 4), email_exempt: !!(mask & 8) }
+    get.mockResolvedValue({ ...initial, ...flags })
+    manage.mockResolvedValue({ ...initial, ...flags, email_exempt: !flags.email_exempt, version: 3 })
+    const wrapper = await mountPanel()
+    expect(wrapper.get('[data-test="exempt"]').element).toHaveProperty('checked', flags.auto_ban_exempt)
+    expect(wrapper.get('[data-test="keyword-exempt"]').element).toHaveProperty('checked', flags.keyword_exempt)
+    expect(wrapper.get('[data-test="api-audit-exempt"]').element).toHaveProperty('checked', flags.api_audit_exempt)
+    expect(wrapper.get('[data-test="email-exempt"]').element).toHaveProperty('checked', flags.email_exempt)
+    await wrapper.get('[data-test="email-exempt"]').setValue(!flags.email_exempt)
+    await apply(wrapper, 'save-exemption', 'mail only')
+    expect(manage).toHaveBeenCalledWith(306, { action: 'exemption', version: 2, reason: 'mail only', confirm: true, ...flags, email_exempt: !flags.email_exempt })
+    expect(wrapper.get('[data-test="email-exempt"]').element).toHaveProperty('checked', !flags.email_exempt)
+    expect(wrapper.emitted('changed')?.[0]?.[0]).toMatchObject({ status: 'disabled', current_count: 10, generation: 1 })
+  })
+
+  it('reloads email readback after a failed save without claiming success', async () => {
+    manage.mockRejectedValue({ response: { data: { message: 'MODERATION_CACHE_INVALIDATION_FAILED' } } })
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-test="email-exempt"]').setValue(true)
+    await apply(wrapper, 'save-exemption', 'mail only')
+    expect(manage).toHaveBeenCalledWith(306, { action: 'exemption', version: 2, reason: 'mail only', confirm: true, auto_ban_exempt: false, keyword_exempt: false, api_audit_exempt: false, email_exempt: true })
+    expect(wrapper.get('[role="alert"]').text()).toBe('MODERATION_CACHE_INVALIDATION_FAILED')
+    expect(wrapper.emitted('changed')).toBeUndefined()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="confirm"]').element).toHaveProperty('checked', false)
+    get.mockResolvedValue({ ...initial, email_exempt: true, version: 3 })
+    await wrapper.get('button').trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-test="email-exempt"]').element).toHaveProperty('checked', true)
+    expect(wrapper.get('[data-test="save-exemption"]').attributes('disabled')).toBeDefined()
+  })
+})

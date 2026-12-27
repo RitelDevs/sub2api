@@ -134,6 +134,9 @@ export interface AccountOpsRuleInput {
 export async function saveAccountOpsNotificationSettings(settings: AccountOpsNotificationSettings): Promise<AccountOpsConfig> {
   return (await apiClient.put('/admin/account-ops/notification-settings', settings)).data
 }
+export async function saveAccountOpsRule(id: number, rule: AccountOpsRuleInput): Promise<AccountOpsConfig> {
+  return (await apiClient.put(`/admin/account-ops/rules/${id}`, rule)).data
+}
 export async function saveAccountOpsRulesBatch(accountIds: number[], rule: AccountOpsRuleInput): Promise<AccountOpsConfig> {
   return (await apiClient.put('/admin/account-ops/rules/batch', { account_ids: accountIds, rule })).data
 }
@@ -143,6 +146,9 @@ export interface AccountOpsRuleBatchGroup {
 }
 export async function saveAccountOpsRuleGroups(groups: AccountOpsRuleBatchGroup[]): Promise<AccountOpsConfig> {
   return (await apiClient.put('/admin/account-ops/rules/batch', { groups })).data
+}
+export async function deleteAccountOpsRule(id: number, metric: 'balance' | 'quota'): Promise<AccountOpsConfig> {
+  return (await apiClient.delete(`/admin/account-ops/rules/${id}`, { params: { metric } })).data
 }
 export async function saveAccountOpsWebhook(id: string, input: Omit<AccountOpsWebhookInput, 'id'>): Promise<AccountOpsConfig> {
   return (await apiClient.put(`/admin/account-ops/webhooks/${encodeURIComponent(id)}`, input)).data
@@ -159,6 +165,9 @@ export interface AccountOpsSettings {
 }
 export async function getAccountOpsSettings(): Promise<AccountOpsSettings> {
   return (await apiClient.get('/admin/account-ops/config')).data
+}
+export async function saveAccountOpsSettings(config: AccountOpsConfigInput): Promise<AccountOpsConfig> {
+  return (await apiClient.put('/admin/account-ops/config', config)).data
 }
 export async function getAccountOpsThresholdAccounts(): Promise<AccountOpsThresholdAccount[]> {
   const { data } = await apiClient.get<{ items: AccountOpsThresholdAccount[] }>('/admin/account-ops/threshold-accounts')

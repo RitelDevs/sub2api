@@ -1,10 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
 import vue from '@vitejs/plugin-vue'
-import { adminSettingsSearch } from './vite.adminSettingsSearch'
+import { settingsFields } from './vite.settingsFields'
 
 export default defineConfig({
-  plugins: [adminSettingsSearch(), vue()],
+  plugins: [settingsFields(), vue()],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
@@ -17,7 +17,6 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    testTimeout: 10000,
     environment: 'jsdom',
     setupFiles: ['./src/__tests__/setup.ts'],
     include: ['src/**/*.{test,spec}.{js,ts,jsx,tsx}'],
@@ -32,7 +31,15 @@ export default defineConfig({
         'src/**/*.spec.ts',
         'src/**/*.test.ts',
         'src/main.ts'
-      ]
+      ],
+      thresholds: {
+        global: {
+          statements: 80,
+          branches: 80,
+          functions: 80,
+          lines: 80
+        }
+      }
     }
   }
 })

@@ -1,4 +1,4 @@
-import type { PlazaCurrencySettings } from "@/api/modelPlaza";
+import type { PlazaCurrencySettings } from '@/api/modelPlaza';
 /**
  * Admin Settings API endpoints
  * Handles system settings management for administrators
@@ -8,7 +8,6 @@ import { apiClient } from "../client";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import type {
   AccountPlatform,
-  CcsImportConfig,
   CustomEndpoint,
   CustomMenuItem,
   LoginAgreementDocument,
@@ -25,15 +24,15 @@ export interface DefaultSubscriptionSetting {
 
 // ── 平台限额类型 ──────────────────────────────────────────────────
 /** 可设置默认限额的平台：平台清单中的全部具体平台（与后端 AllowedQuotaPlatforms 同源）。 */
-export type PlatformType = AccountPlatform;
-export const QUOTA_PLATFORMS = listPlatformIds();
-export type QuotaWindowType = "daily" | "weekly" | "monthly";
+export type PlatformType = AccountPlatform
+export const QUOTA_PLATFORMS = listPlatformIds()
+export type QuotaWindowType = "daily" | "weekly" | "monthly"
 
 /** 单平台三档限额；null = 不限制，undefined = 未填（等价 null） */
 export interface PlatformQuotaLimits {
-  daily: number | null;
-  weekly: number | null;
-  monthly: number | null;
+  daily:   number | null
+  weekly:  number | null
+  monthly: number | null
 }
 
 /**
@@ -41,10 +40,8 @@ export interface PlatformQuotaLimits {
  * 可能额外含后端新加、前端尚未收录的平台 key：整体替换语义下 normalize/sanitize
  * 必须原样保留这些 key，否则一次保存就会静默删除该平台的默认配额。
  */
-export type DefaultPlatformQuotasMap = Partial<
-  Record<PlatformType, PlatformQuotaLimits>
-> &
-  Record<string, PlatformQuotaLimits | undefined>;
+export type DefaultPlatformQuotasMap = Partial<Record<PlatformType, PlatformQuotaLimits>> &
+  Record<string, PlatformQuotaLimits | undefined>
 
 export type SchedulingThresholdPlatformType =
   | "openai"
@@ -56,103 +53,97 @@ export type SchedulingThresholdPlatformType =
   | "opencode_go"
   | "command_code"
   | "mistral"
-  | "ollama_cloud";
+  | "ollama_cloud"
 
-export type AccountSchedulingThresholdsMap = Record<
-  SchedulingThresholdPlatformType,
-  number
->;
+export type AccountSchedulingThresholdsMap = Record<SchedulingThresholdPlatformType, number>
 
 // 与后端 AllowedSchedulingThresholdPlatforms 保持一致（deepseek 为余额型，
 // 走余额检测而非用量阈值；minimax Coding/Token Plan、OpenCode GO、Command Code 与 Mistral 有滚动/月度窗口）。
 // 走余额检测而非用量阈值；minimax Coding/Token Plan 与 OpenCode GO 有滚动窗口；
 // ollama_cloud 仅 legacy 账号有 5h/7d 滚动窗口，credits 型月度信用池无窗口不停调）。
-export const SCHEDULING_THRESHOLD_PLATFORMS: SchedulingThresholdPlatformType[] =
-  [
-    "openai",
-    "anthropic",
-    "grok",
-    "kimi",
-    "zhipu",
-    "minimax",
-    "opencode_go",
-    "command_code",
-    "mistral",
-    "ollama_cloud",
-  ];
+export const SCHEDULING_THRESHOLD_PLATFORMS: SchedulingThresholdPlatformType[] = [
+  "openai",
+  "anthropic",
+  "grok",
+  "kimi",
+  "zhipu",
+  "minimax",
+  "opencode_go",
+  "command_code",
+  "mistral",
+  "ollama_cloud",
+]
 
 export function normalizeAccountSchedulingThresholdsMap(
   input?: Partial<Record<SchedulingThresholdPlatformType, number>> | null,
 ): AccountSchedulingThresholdsMap {
-  const result = {} as AccountSchedulingThresholdsMap;
+  const result = {} as AccountSchedulingThresholdsMap
   for (const platform of SCHEDULING_THRESHOLD_PLATFORMS) {
-    const value = input?.[platform];
-    result[platform] =
-      typeof value === "number" && Number.isFinite(value)
-        ? Math.min(100, Math.max(1, Math.trunc(value)))
-        : 100;
+    const value = input?.[platform]
+    result[platform] = typeof value === "number" && Number.isFinite(value)
+      ? Math.min(100, Math.max(1, Math.trunc(value)))
+      : 100
   }
-  return result;
+  return result
 }
 
 export function sanitizeAccountSchedulingThresholdsMap(
   input?: Partial<Record<SchedulingThresholdPlatformType, number>> | null,
 ): AccountSchedulingThresholdsMap {
-  return normalizeAccountSchedulingThresholdsMap(input);
+  return normalizeAccountSchedulingThresholdsMap(input)
 }
 
 /** 归一化为全平台 × 3 窗口（缺失填 null），供模板非空绑定；保留输入中的未知平台 key */
-export function normalizePlatformQuotasMap(
-  input?: DefaultPlatformQuotasMap | null,
-): DefaultPlatformQuotasMap {
+export function normalizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | null): DefaultPlatformQuotasMap {
   const normalizeOne = (src?: PlatformQuotaLimits): PlatformQuotaLimits => ({
-    daily: typeof src?.daily === "number" ? src.daily : null,
-    weekly: typeof src?.weekly === "number" ? src.weekly : null,
+    daily:   typeof src?.daily === "number" ? src.daily : null,
+    weekly:  typeof src?.weekly === "number" ? src.weekly : null,
     monthly: typeof src?.monthly === "number" ? src.monthly : null,
-  });
-  const result: DefaultPlatformQuotasMap = {};
+  })
+  const result: DefaultPlatformQuotasMap = {}
   for (const p of listPlatformIds()) {
-    result[p] = normalizeOne(input?.[p]);
+    result[p] = normalizeOne(input?.[p])
   }
   // 稳健性护栏：后端新加、前端尚未收录的平台 key 原样保留（整体替换语义下
   // 丢弃 = 静默删除该平台的默认配额）。
   if (input) {
     for (const [key, value] of Object.entries(input)) {
       if (!(listPlatformIds() as readonly string[]).includes(key)) {
-        result[key] = normalizeOne(value);
+        result[key] = normalizeOne(value)
       }
     }
   }
-  return result;
+  return result
 }
 
 /** 提交前清洗：非有限数/负数/空字符串 → null（保留 0 = 显式禁用），返回全平台嵌套 map；保留未知平台 key */
-export function sanitizePlatformQuotasMap(
-  input?: DefaultPlatformQuotasMap | null,
-): DefaultPlatformQuotasMap {
-  const clean = (v: unknown): number | null =>
-    typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+export function sanitizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | null): DefaultPlatformQuotasMap {
+  const clean = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null)
   const sanitizeOne = (src?: PlatformQuotaLimits): PlatformQuotaLimits => ({
-    daily: clean(src?.daily),
-    weekly: clean(src?.weekly),
-    monthly: clean(src?.monthly),
-  });
-  const result: DefaultPlatformQuotasMap = {};
+    daily: clean(src?.daily), weekly: clean(src?.weekly), monthly: clean(src?.monthly),
+  })
+  const result: DefaultPlatformQuotasMap = {}
   for (const p of listPlatformIds()) {
-    result[p] = sanitizeOne(input?.[p]);
+    result[p] = sanitizeOne(input?.[p])
   }
   if (input) {
     for (const [key, value] of Object.entries(input)) {
       if (!(listPlatformIds() as readonly string[]).includes(key)) {
-        result[key] = sanitizeOne(value);
+        result[key] = sanitizeOne(value)
       }
     }
   }
-  return result;
+  return result
 }
 
 export type AuthSourceType =
-  "email" | "linuxdo" | "oidc" | "wechat" | "github" | "google" | "dingtalk";
+  | "email"
+  | "linuxdo"
+  | "oidc"
+  | "wechat"
+  | "github"
+  | "google"
+  | "dingtalk";
 
 export interface AuthSourceDefaultsValue {
   balance: number;
@@ -269,6 +260,19 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     qufu: "qufu_wxpay",
   },
 };
+const WECHAT_CONNECT_MODE_OPTIONS: WeChatConnectModeOption[] = [
+  { value: "open", labelZh: "PC 应用", labelEn: "PC App" },
+  {
+    value: "mp",
+    labelZh: "公众号",
+    labelEn: "Official Account",
+  },
+  {
+    value: "mobile",
+    labelZh: "移动应用",
+    labelEn: "Mobile App",
+  },
+];
 const WECHAT_CONNECT_MODE_ALIASES: Record<string, WeChatConnectMode> = {
   open: "open",
   open_platform: "open",
@@ -327,10 +331,7 @@ export function buildAuthSourceDefaultsState(
         raw[`auth_source_default_${source}_grant_on_signup`] === true,
       grant_on_first_bind:
         raw[`auth_source_default_${source}_grant_on_first_bind`] === true,
-      platform_quotas: normalizePlatformQuotasMap(
-        raw[`auth_source_default_${source}_platform_quotas`] as
-          DefaultPlatformQuotasMap | undefined,
-      ),
+      platform_quotas: normalizePlatformQuotasMap(raw[`auth_source_default_${source}_platform_quotas`] as DefaultPlatformQuotasMap | undefined),
     };
     return acc;
   }, {} as AuthSourceDefaultsState);
@@ -358,8 +359,7 @@ export function appendAuthSourceDefaultsToUpdateRequest(
       current.grant_on_signup;
     target[`auth_source_default_${source}_grant_on_first_bind`] =
       current.grant_on_first_bind;
-    target[`auth_source_default_${source}_platform_quotas`] =
-      sanitizePlatformQuotasMap(current.platform_quotas);
+    target[`auth_source_default_${source}_platform_quotas`] = sanitizePlatformQuotasMap(current.platform_quotas)
   }
 
   return payload;
@@ -380,10 +380,11 @@ export function normalizePaymentVisibleMethodSource(
   const normalized = source.trim().toLowerCase();
   if (!normalized) return "";
 
-  const aliases = PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES[method];
-  return Object.prototype.hasOwnProperty.call(aliases, normalized)
-    ? aliases[normalized]
-    : "";
+  return PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES[method][normalized] ?? "";
+}
+
+export function getWeChatConnectModeOptions(): WeChatConnectModeOption[] {
+  return WECHAT_CONNECT_MODE_OPTIONS;
 }
 
 export function normalizeWeChatConnectMode(source: unknown): WeChatConnectMode {
@@ -464,10 +465,10 @@ export interface EmailCodeProtection {
  * System settings interface
  */
 export interface SystemSettings {
-  excel_bps_enabled: boolean;
-  prism_browser_enabled: boolean;
-  prism_browser_base_url: string;
-  prism_browser_api_key_configured: boolean;
+	excel_bps_enabled: boolean;
+	prism_browser_enabled: boolean;
+	prism_browser_base_url: string;
+	prism_browser_api_key_configured: boolean;
   // Registration settings
   registration_enabled: boolean;
   email_code_protection_revision?: string;
@@ -501,9 +502,6 @@ export interface SystemSettings {
   affiliate_rebate_freeze_hours: number;
   affiliate_rebate_duration_days: number;
   affiliate_rebate_per_invitee_cap: number;
-  affiliate_signup_bonus: number;
-  affiliate_first_recharge_bonus: number;
-  affiliate_first_recharge_min_amount: number;
   affiliate_admin_recharge_enabled: boolean;
   default_concurrency: number;
   default_user_rpm_limit: number;
@@ -563,8 +561,6 @@ export interface SystemSettings {
   home_content: string;
   compact_home_enabled: boolean;
   hide_ccs_import_button: boolean;
-  ccs_import_config?: CcsImportConfig;
-  quick_key_default_groups?: Record<string, number>;
   table_default_page_size: number;
   table_page_size_options: number[];
   backend_mode_enabled: boolean;
@@ -695,8 +691,6 @@ export interface SystemSettings {
   openai_409_omit_encrypted_history_enabled: boolean;
   openai_same_user_continuation_enabled: boolean;
   openai_400_omit_encrypted_history_enabled: boolean;
-  reasoning_effort_fallback_enabled?: boolean;
-  reasoning_effort_fallback_default?: string;
 
   // Per-platform account auto-pause thresholds (100 = disabled)
   account_scheduling_thresholds: AccountSchedulingThresholdsMap;
@@ -740,12 +734,8 @@ export interface SystemSettings {
   openai_request_timezone_auto: boolean;
   openai_codex_ticket_enabled: boolean;
   openai_codex_ticket_fail_closed: boolean;
-  openai_codex_ticket_strategy?: "fixed" | "standby";
-  openai_codex_ticket_harvest_scope?: {
-    mode: "all" | "selected" | "selected_accounts";
-    group_ids: number[];
-    account_policy: "schedulable_only" | "prioritize_schedulable";
-  };
+  openai_codex_ticket_strategy?: 'fixed' | 'standby';
+  openai_codex_ticket_harvest_scope?: { mode: 'all' | 'selected' | 'selected_accounts'; group_ids: number[]; account_policy: 'schedulable_only' | 'prioritize_schedulable' };
   openai_codex_ticket_strict_response?: boolean;
   openai_codex_ticket_candy_observation?: boolean;
   openai_codex_ticket_harvest_proxy_url: string;
@@ -788,15 +778,6 @@ export interface SystemSettings {
   payment_recharge_fee_rate: number;
   payment_recharge_fee_waiver_min: number;
   payment_usdt_recharge_fee_waiver_min: number;
-  balance_retail_pricing_enabled?: boolean;
-  balance_retail_cost_rate?: number;
-  balance_retail_fixed_cost_gbp?: number;
-  balance_retail_quote_ttl_seconds?: number;
-  balance_retail_fx_source?: string;
-  balance_retail_fx_usd_per_gbp?: number;
-  balance_retail_fx_cny_per_gbp?: number;
-  balance_retail_fx_asof?: string;
-  balance_retail_fx_max_age_hours?: number;
   payment_recharge_bonus_tiers?: RechargeBonusTier[];
   payment_recharge_bonus_mode?: string;
   payment_recharge_bonus_notice?: string;
@@ -855,7 +836,7 @@ export interface SystemSettings {
 
   // Channel Monitor feature switch
   channel_monitor_enabled: boolean;
-  channel_monitor_mode?: "v1" | "v2" | "v3";
+  channel_monitor_mode?: 'v1' | 'v2' | 'v3';
   channel_monitor_default_interval_seconds: number;
   channel_monitor_hide_throughput?: boolean;
   channel_monitor_show_quota?: boolean;
@@ -890,13 +871,13 @@ export interface SystemSettings {
 
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: boolean;
-  agent_reseller_enabled: boolean;
+  agent_reseller_enabled: boolean
 
   // OpenAI fast/flex policy
   openai_fast_policy_settings?: OpenAIFastPolicySettings;
 
   // Allow user view error requests
-  error_requests_balance_mode: "hide" | "collapse";
+  error_requests_balance_mode: 'hide' | 'collapse';
   allow_user_view_error_requests: boolean;
   usage_show_long_context_badge: boolean;
   usage_show_cache_rate: boolean;
@@ -907,7 +888,7 @@ export interface SystemSettings {
   request_capture_enabled: boolean;
   request_capture_quota_mib: number;
   request_capture_retention_days: number;
-  excel_bps_image_mode: "relay" | "native";
+  excel_bps_image_mode: 'relay' | 'native'
   excel_bps_image_relay_enabled: boolean;
   excel_bps_image_base_url: string;
   excel_bps_image_body_limit_mib: number;
@@ -926,10 +907,10 @@ export interface SystemSettings {
 }
 
 export interface UpdateSettingsRequest {
-  excel_bps_enabled?: boolean;
-  prism_browser_enabled?: boolean;
-  prism_browser_base_url?: string;
-  prism_browser_api_key?: string;
+	excel_bps_enabled?: boolean;
+	prism_browser_enabled?: boolean;
+	prism_browser_base_url?: string;
+	prism_browser_api_key?: string;
   registration_enabled?: boolean;
   email_code_protection_revision?: string;
   email_code_protection?: Partial<EmailCodeProtection>;
@@ -957,9 +938,6 @@ export interface UpdateSettingsRequest {
   affiliate_rebate_freeze_hours?: number;
   affiliate_rebate_duration_days?: number;
   affiliate_rebate_per_invitee_cap?: number;
-  affiliate_signup_bonus?: number;
-  affiliate_first_recharge_bonus?: number;
-  affiliate_first_recharge_min_amount?: number;
   affiliate_admin_recharge_enabled?: boolean;
   default_concurrency?: number;
   default_user_rpm_limit?: number;
@@ -1018,8 +996,6 @@ export interface UpdateSettingsRequest {
   home_content?: string;
   compact_home_enabled?: boolean;
   hide_ccs_import_button?: boolean;
-  ccs_import_config?: CcsImportConfig;
-  quick_key_default_groups?: Record<string, number>;
   table_default_page_size?: number;
   table_page_size_options?: number[];
   backend_mode_enabled?: boolean;
@@ -1136,8 +1112,6 @@ export interface UpdateSettingsRequest {
   openai_409_omit_encrypted_history_enabled?: boolean;
   openai_same_user_continuation_enabled?: boolean;
   openai_400_omit_encrypted_history_enabled?: boolean;
-  reasoning_effort_fallback_enabled?: boolean;
-  reasoning_effort_fallback_default?: string;
   account_scheduling_thresholds?: AccountSchedulingThresholdsMap;
   enable_identity_patch?: boolean;
   identity_patch_prompt?: string;
@@ -1168,12 +1142,8 @@ export interface UpdateSettingsRequest {
   openai_request_timezone_auto?: boolean;
   openai_codex_ticket_enabled?: boolean;
   openai_codex_ticket_fail_closed?: boolean;
-  openai_codex_ticket_strategy?: "fixed" | "standby";
-  openai_codex_ticket_harvest_scope?: {
-    mode: "all" | "selected" | "selected_accounts";
-    group_ids: number[];
-    account_policy: "schedulable_only" | "prioritize_schedulable";
-  };
+  openai_codex_ticket_strategy?: 'fixed' | 'standby';
+  openai_codex_ticket_harvest_scope?: { mode: 'all' | 'selected' | 'selected_accounts'; group_ids: number[]; account_policy: 'schedulable_only' | 'prioritize_schedulable' };
   openai_codex_ticket_harvest_proxy_url?: string;
   openai_codex_ticket_use_saved_static_proxy?: boolean;
   openai_codex_ticket_strict_response?: boolean;
@@ -1212,15 +1182,6 @@ export interface UpdateSettingsRequest {
   payment_recharge_fee_rate?: number;
   payment_recharge_fee_waiver_min?: number;
   payment_usdt_recharge_fee_waiver_min?: number;
-  balance_retail_pricing_enabled?: boolean;
-  balance_retail_cost_rate?: number;
-  balance_retail_fixed_cost_gbp?: number;
-  balance_retail_quote_ttl_seconds?: number;
-  balance_retail_fx_source?: string;
-  balance_retail_fx_usd_per_gbp?: number;
-  balance_retail_fx_cny_per_gbp?: number;
-  balance_retail_fx_asof?: string;
-  balance_retail_fx_max_age_hours?: number;
   payment_recharge_bonus_tiers?: RechargeBonusTier[];
   payment_recharge_bonus_mode?: string;
   payment_recharge_bonus_notice?: string;
@@ -1267,7 +1228,7 @@ export interface UpdateSettingsRequest {
 
   // Channel Monitor feature switch
   channel_monitor_enabled?: boolean;
-  channel_monitor_mode?: "v1" | "v2" | "v3";
+  channel_monitor_mode?: 'v1' | 'v2' | 'v3';
   channel_monitor_default_interval_seconds?: number;
   channel_monitor_hide_throughput?: boolean;
   channel_monitor_show_quota?: boolean;
@@ -1300,12 +1261,12 @@ export interface UpdateSettingsRequest {
 
   // Affiliate (邀请返利) feature switch
   affiliate_enabled?: boolean;
-  agent_reseller_enabled?: boolean;
+  agent_reseller_enabled?: boolean
 
   // OpenAI fast/flex policy
   openai_fast_policy_settings?: OpenAIFastPolicySettings;
 
-  error_requests_balance_mode?: "hide" | "collapse";
+  error_requests_balance_mode?: 'hide' | 'collapse';
   allow_user_view_error_requests?: boolean;
   usage_show_long_context_badge?: boolean;
   usage_show_cache_rate?: boolean;
@@ -1316,7 +1277,7 @@ export interface UpdateSettingsRequest {
   request_capture_enabled?: boolean;
   request_capture_quota_mib?: number;
   request_capture_retention_days?: number;
-  excel_bps_image_mode?: "relay" | "native";
+  excel_bps_image_mode?: 'relay' | 'native'
   excel_bps_image_relay_enabled?: boolean;
   excel_bps_image_base_url?: string;
   excel_bps_image_body_limit_mib?: number;
@@ -1717,9 +1678,9 @@ export async function getOpenAIWebSocketIngressSettings(): Promise<OpenAIWebSock
   return data;
 }
 
-export async function updateOpenAIWebSocketIngressSettings(settings: {
-  mode: OpenAIWebSocketIngressMode;
-}): Promise<OpenAIWebSocketIngressSettings> {
+export async function updateOpenAIWebSocketIngressSettings(
+  settings: { mode: OpenAIWebSocketIngressMode },
+): Promise<OpenAIWebSocketIngressSettings> {
   const { data } = await apiClient.put<OpenAIWebSocketIngressSettings>(
     "/admin/settings/openai-websocket-ingress",
     settings,
@@ -1743,22 +1704,6 @@ export async function updateAccountPerformanceSettings(
 ): Promise<AccountPerformanceSettings> {
   const { data } = await apiClient.put<AccountPerformanceSettings>(
     "/admin/settings/account-performance",
-    settings,
-  );
-  return data;
-}
-
-export interface OpenAIWeeklyQuotaLimit {
-  plan: string;
-  weekly_limit: number;
-}
-
-/** Update only the selected plan's per-account weekly estimate. */
-export async function updateOpenAIWeeklyQuotaLimit(
-  settings: OpenAIWeeklyQuotaLimit,
-): Promise<OpenAIWeeklyQuotaLimit> {
-  const { data } = await apiClient.put<OpenAIWeeklyQuotaLimit>(
-    "/admin/settings/openai-weekly-quota",
     settings,
   );
   return data;
@@ -1964,7 +1909,6 @@ export const settingsAPI = {
   updateOpenAIWebSocketIngressSettings,
   getAccountPerformanceSettings,
   updateAccountPerformanceSettings,
-  updateOpenAIWeeklyQuotaLimit,
   getRectifierSettings,
   updateRectifierSettings,
   getBetaPolicySettings,

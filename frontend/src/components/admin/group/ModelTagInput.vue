@@ -1,35 +1,35 @@
 <template>
   <div
-    class="flex min-h-[38px] flex-wrap items-center gap-1 rounded-[18px] px-2 py-1 focus-within:bg-surface-2"
+    class="flex min-h-[38px] flex-wrap items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 focus-within:border-primary-500 dark:border-dark-500 dark:bg-dark-700"
     data-testid="model-tag-input"
   >
     <span
       v-for="model in modelValue"
       :key="model"
-      class="inline-flex items-center gap-1 rounded bg-[var(--ritel-rose-container)] px-2 py-0.5 text-xs font-medium text-[var(--ritel-danger)]"
+      class="inline-flex items-center gap-1 rounded bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/20 dark:text-red-300"
       data-testid="model-tag"
     >
       {{ model }}
       <button
         type="button"
-        class="rounded hover:text-[var(--ritel-danger)]"
-        :aria-label="t('consoleFields.removeModel', { model })"
+        class="rounded hover:text-red-900 dark:hover:text-red-100"
+        :aria-label="`remove ${model}`"
         @click="removeModel(model)"
       >
         <Icon name="x" size="xs" />
       </button>
     </span>
-    <label class="block min-w-0 min-w-[140px] flex-1"><span class="mb-1 block text-xs text-ink-muted">{{ t('consoleFields.model') }}</span><input
+    <input
       v-model="draft"
       :list="listId"
       type="text"
       autocomplete="off"
-      class="min-w-[140px] flex-1 border-0 bg-transparent px-1 py-0.5 text-sm text-ink focus:outline-none focus:ring-0"
+      class="min-w-[140px] flex-1 border-0 bg-transparent px-1 py-0.5 text-sm text-gray-900 focus:outline-none focus:ring-0 dark:text-white"
       :placeholder="placeholder"
       data-testid="model-tag-draft"
       @keydown="handleKeydown"
       @blur="commitDraft"
-    /></label>
+    />
     <datalist :id="listId">
       <option v-for="candidate in availableCandidates" :key="candidate" :value="candidate" />
     </datalist>
@@ -37,16 +37,12 @@
 </template>
 
 <script lang="ts">
-
 let modelTagInputCounter = 0
 </script>
 
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
-
-const { t } = useI18n()
 
 const props = defineProps<{
   modelValue: string[]

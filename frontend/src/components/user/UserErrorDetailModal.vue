@@ -1,58 +1,94 @@
 <template>
-  <BaseDialog :show="show" :title="t('usage.personal.failures')" width="normal" close-on-click-outside @close="emit('update:show', false)">
-    <div v-if="loading" class="flex justify-center py-12"><LoadingSpinner /></div>
-
-    <div v-else-if="loadError" class="grid justify-items-center gap-4 py-10 text-center" role="alert">
-      {{ t('usage.errors.detail.loadFailed') }}
-      <button v-if="errorId != null" type="button" class="btn btn-secondary" @click="fetchDetail(errorId)">{{ t('usage.troubleshooting.retry') }}</button>
+  <BaseDialog :show="show" :title="t('usage.errors.detail.title')" width="wide" @close="emit('update:show', false)">
+    <!-- Loading -->
+    <div v-if="loading" class="flex justify-center py-10">
+      <svg class="h-7 w-7 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+      </svg>
     </div>
 
-    <div v-else-if="detail && failure" class="error-detail">
-      <UsageRequestHeader :id="detail.id" :model="detail.model" :created-at="detail.created_at" :group="detail.group_name" />
-      <div class="diagnosis card-tone-orange">
-        <div class="diagnosis-result">
-          <StatusBadge v-if="detail.status_code" :status="String(detail.status_code)" :tone="failure.tone" :label="`HTTP ${detail.status_code}`" />
-          <span v-if="failure.interrupted" class="interruption" aria-hidden="true"><Icon name="xCircle" /></span>
-          <AppHeading as="h3" variant="subsection">{{ failure.title }}</AppHeading>
+    <!-- Error state -->
+    <div v-else-if="loadError" class="py-8 text-center text-sm text-red-500">
+      {{ t('usage.errors.detail.loadFailed') }}
+      <button v-if="errorId != null" type="button" class="btn btn-secondary mt-3" @click="fetchDetail(errorId)">{{ t('usage.troubleshooting.retry') }}</button>
+    </div>
+
+    <!-- Detail content -->
+    <div v-else-if="detail" class="space-y-4 text-sm">
+      <UsageTroubleshooting :key="detail.id" :detail="detail" />
+      <div class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 [&>div]:min-w-0 [&_p]:break-words">
+        <!-- Time -->
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.time') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ formatDateTime(detail.created_at) }}</p>
         </div>
-        <p v-if="failure.warning">{{ failure.warning }}</p>
-        <p v-if="detail.key_deleted" class="flex flex-wrap items-center gap-2">
-          {{ detail.key_name || t('usage.apiKeyFilter') }}
-          <StatusBadge status="deleted" tone="danger" :label="t('usage.errors.keyDeleted')" />
-        </p>
+        <!-- Model -->
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.model') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.model || '-' }}</p>
+        </div>
+        <!-- Endpoint -->
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.endpoint') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.inbound_endpoint || '-' }}</p>
+        </div>
+        <!-- Status Code -->
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.clientHttpStatus' : 'usage.errors.status') }}</span>
+          <p class="mt-0.5">
+            <span class="badge" :class="statusClass(detail.status_code)">{{ formatErrorStatusLabel(detail.status_code, t) }}</span>
+          </p>
+          <p v-if="detail.category === 'transport_error' && detail.status_code >= 200 && detail.status_code < 300" class="mt-1 text-xs text-amber-700 dark:text-amber-300">
+            {{ t('usage.errors.detail.streamFailedAfterHeaders') }}
+          </p>
+        </div>
+        <!-- Category -->
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.category') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ t('usage.errors.categories.' + detail.category) }}</p>
+        </div>
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('admin.usage.group') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.group_name || '-' }}</p>
+        </div>
+        <!-- Platform -->
+        <div>
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.platform') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.platform || '-' }}</p>
+        </div>
+        <!-- Upstream status code -->
+        <div v-if="detail.upstream_status_code != null">
+          <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.detail.upstreamStatus') }}</span>
+          <p class="mt-0.5 text-gray-900 dark:text-dark-100">{{ detail.upstream_status_code }}</p>
+        </div>
       </div>
-      <UsageTroubleshooting :key="detail.id" :detail="detail" @compare="emit('compare', detail)" />
-      <details class="error-evidence">
-        <summary>{{ t('usage.personal.technical') }}</summary>
-        <dl>
-          <div v-for="fact in facts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
-        </dl>
-        <p v-if="failure.interrupted && detail.status_code === 200">{{ t('usage.errors.detail.streamFailedAfterHeaders') }}</p>
-        <p v-if="message">{{ message }}</p>
-        <details v-if="detail.error_body">
-          <summary>{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.gatewayErrorBody' : 'usage.errors.detail.responseBody') }}</summary>
-          <pre tabindex="0">{{ detail.error_body }}</pre>
-        </details>
-      </details>
+
+      <!-- Message -->
+      <div v-if="detail.message || detail.status_code === 499">
+        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t('usage.errors.message') }}</span>
+        <p class="mt-0.5 text-gray-900 dark:text-dark-100 break-all">{{ formatErrorMessageForStatus(detail.status_code, userErrorMessage(detail, t), t) }}</p>
+      </div>
+
+      <!-- Error Body -->
+      <div v-if="detail.error_body">
+        <span class="font-medium text-gray-500 dark:text-dark-400">{{ t(detail.category === 'transport_error' ? 'usage.errors.detail.gatewayErrorBody' : 'usage.errors.detail.responseBody') }}</span>
+        <pre class="mt-1 overflow-auto max-h-[40vh] whitespace-pre-wrap break-all rounded-lg bg-gray-50 dark:bg-dark-900 border border-gray-200 dark:border-dark-700 p-3 text-xs text-gray-800 dark:text-dark-200">{{ detail.error_body }}</pre>
+      </div>
     </div>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { getMyErrorDetail } from '@/api/usage'
-import Icon from '@/components/icons/Icon.vue'
-import UsageRequestHeader from '@/features/user-usage/UsageRequestHeader.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
-import { formatErrorMessageForStatus } from '@/utils/errorBadges'
-import { userErrorMessage } from '@/utils/userErrorMessage'
-import { failurePresentation } from '@/features/user-usage/failurePresentation'
+import { formatDateTime } from '@/utils/format'
 import type { UserErrorRequestDetail } from '@/types'
 import UsageTroubleshooting from './UsageTroubleshooting.vue'
+import { formatErrorStatusLabel, formatErrorMessageForStatus } from '@/utils/errorBadges'
+import { userErrorMessage } from '@/utils/userErrorMessage'
 
 const props = defineProps<{
   show: boolean
@@ -61,7 +97,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:show', v: boolean): void
-  (e: 'compare', row: UserErrorRequestDetail): void
 }>()
 
 const { t } = useI18n()
@@ -69,86 +104,42 @@ const { t } = useI18n()
 const loading = ref(false)
 const loadError = ref(false)
 const detail = ref<UserErrorRequestDetail | null>(null)
-let request: AbortController | undefined
-const failure = computed(() => detail.value && failurePresentation(detail.value, t))
-const message = computed(() => {
-  const item = detail.value
-  return item && formatErrorMessageForStatus(item.status_code, userErrorMessage(item, t), t)
-})
-const facts = computed(() => {
-  const item = detail.value
-  if (!item) return []
-  return [
-    { label: t('usage.personal.errorId'), value: item.request_id && `#${item.id}` },
-    { label: t('usage.apiKeyFilter'), value: !item.key_deleted && item.key_name },
-    { label: t('usage.errors.category'), value: failure.value?.classification },
-    { label: t(item.category === 'transport_error' ? 'usage.errors.detail.clientHttpStatus' : 'usage.errors.status'), value: item.status_code },
-    { label: t('usage.errors.detail.upstreamStatus'), value: item.upstream_status_code },
-    { label: t('usage.errors.platform'), value: item.platform },
-    { label: t('usage.errors.endpoint'), value: item.inbound_endpoint },
-  ].filter(fact => fact.value)
-})
+let requestVersion = 0
 
 watch(
   () => [props.show, props.errorId] as const,
   ([show, id], _, onCleanup) => {
-    onCleanup(() => {
-      request?.abort()
-      request = undefined
-    })
-    detail.value = null
-    loadError.value = false
-    loading.value = false
-    if (show && id != null) void fetchDetail(id)
+    onCleanup(() => { requestVersion++ })
+    if (show && id != null) {
+      fetchDetail(id)
+    } else if (!show) {
+      detail.value = null
+      loadError.value = false
+    }
   },
   { immediate: true }
 )
 
 async function fetchDetail(id: number) {
-  if (request || !props.show || id !== props.errorId) return
-  request = new AbortController()
-  const { signal } = request
+  const version = ++requestVersion
   loading.value = true
   loadError.value = false
+  detail.value = null
   try {
-    const result = await getMyErrorDetail(id, { signal })
-    if (signal.aborted) return
-    if (result?.id !== id) {
-      loadError.value = true
-      return
-    }
-    detail.value = result
+    const result = await getMyErrorDetail(id)
+    if (version === requestVersion) detail.value = result
   } catch (e) {
-    if (signal.aborted) return
+    if (version !== requestVersion) return
     console.error('[UserErrorDetailModal] Failed to load error detail:', e)
     loadError.value = true
   } finally {
-    if (!signal.aborted) {
-      request = undefined
-      loading.value = false
-    }
+    if (version === requestVersion) loading.value = false
   }
 }
 
-</script>
-
-<style scoped>
-.error-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
-.diagnosis { display: grid; gap: 6px; padding: 14px 16px; border-radius: var(--ritel-radius-tile); }
-.diagnosis-result { display: flex; align-items: center; gap: 8px; }
-.diagnosis-result h3 { text-wrap: balance; }
-.interruption { display: flex; flex: 1 0 30px; align-items: center; color: var(--ritel-orange-deep); }
-.interruption::before { content: ''; flex: 1; height: 3px; border-radius: 3px; background: currentColor; }
-.error-evidence { background: var(--ritel-surface-2); padding: 2px 14px; border-radius: var(--ritel-radius-field); font-size: .875rem; }
-.error-evidence summary { font-weight: 600; }
-.error-evidence dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-block: 6px 12px; }
-.error-evidence dt { color: var(--ritel-muted); }
-.error-evidence dd { font-weight: 600; }
-.error-evidence p { margin-bottom: 10px; white-space: pre-wrap; }
-.error-evidence pre { max-height: 40vh; padding: 12px; margin-bottom: 12px; overflow: auto; border-radius: 14px; background: var(--ritel-surface-3); white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 360px) {
-  .diagnosis { padding-inline: 12px; }
-  .diagnosis-result { gap: 6px; }
-  .diagnosis-result h3 { font-size: 1rem; }
+function statusClass(code: number) {
+  if (code >= 500) return 'badge-danger'
+  if (code === 429) return 'badge-warning'
+  return 'badge-gray'
 }
-</style>
+</script>

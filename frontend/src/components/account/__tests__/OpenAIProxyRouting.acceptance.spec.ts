@@ -6,6 +6,7 @@ import CreateAccountModal from '../CreateAccountModal.vue'
 import EditAccountModal from '../EditAccountModal.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import { defaultExcelBPSDefaults } from '@/utils/excelBPSDefaults'
 import type { Account, Proxy } from '@/types'
 
@@ -28,7 +29,7 @@ vi.mock('@/api/admin', () => ({ adminAPI: {
     syncUpstreamModels: vi.fn().mockResolvedValue({ models: [], metadata: {} }),
     probeUpstreamBilling: vi.fn().mockResolvedValue({})
   },
-  proxies: { getNativeIpv6Status: vi.fn().mockResolvedValue({ configured: false }), getProxyAccounts: mocks.getProxyAccounts, testProxy: mocks.testProxy },
+  proxies: { getProxyAccounts: mocks.getProxyAccounts, testProxy: mocks.testProxy },
   scheduledTests: { listByAccount: vi.fn().mockResolvedValue([]) },
   settings: {
     getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
@@ -46,9 +47,6 @@ vi.mock('@/api/admin/upstreamChannels', () => ({
 vi.mock('@/api/admin/credentialEncryption', () => ({
   getCredentialEncryption: vi.fn().mockResolvedValue({ configured: true, source: 'server_config' }),
   initializeCredentialEncryption: vi.fn()
-}))
-vi.mock('@/api/admin/openaiAuthConnections', () => ({
-  listAuthConnections: vi.fn(async () => [])
 }))
 vi.mock('@/api/admin/siwc', async () => ({
   ...await vi.importActual<typeof import('@/api/admin/siwc')>('@/api/admin/siwc'),
@@ -87,26 +85,26 @@ function account(bps = false, extra: Record<string, unknown> = {}): Account {
     group_ids: [], expires_at: null, auto_pause_on_expired: false
   } as Account
 }
-function options() {
+function options(pinia = createPinia()) {
   return {
-    plugins: [createPinia()],
+    plugins: [pinia],
     stubs: {
-      BaseDialog: BaseDialogStub, teleport: true, RouterLink: true, OAuthAuthorizationFlow: AuthorizationFlow,
+      BaseDialog: BaseDialogStub, teleport: true, OAuthAuthorizationFlow: AuthorizationFlow,
       Select: true, Icon: true, PlatformIcon: true, ProxyAdBanner: true, ConfirmDialog: true,
       GroupSelector: true, ModelWhitelistSelector: true, QuotaLimitCard: true
     }
   }
 }
-async function createModal(bps = false) {
-  const wrapper = mount(CreateAccountModal, { props: { show: true, proxies: catalog, groups: [] }, global: options() })
+async function createModal(bps = false, pinia = createPinia()) {
+  const wrapper = mount(CreateAccountModal, { props: { show: true, proxies: catalog, groups: [] }, global: options(pinia) })
   const openai = wrapper.findAll('button').find(button => button.text().trim() === 'OpenAI')!
   await openai.trigger('click')
   if (bps) await wrapper.get('[data-testid="openai-bps-oauth"]').trigger('click')
   await flushPromises()
   return wrapper
 }
-async function editModal(value: Account) {
-  const wrapper = mount(EditAccountModal, { props: { show: true, account: value, proxies: catalog, groups: [] }, global: options() })
+async function editModal(value: Account, pinia = createPinia()) {
+  const wrapper = mount(EditAccountModal, { props: { show: true, account: value, proxies: catalog, groups: [] }, global: options(pinia) })
   await flushPromises()
   return wrapper
 }
@@ -252,10 +250,7 @@ describe('unified OpenAI proxy routing acceptance', () => {
     const complete = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.oauth.completeAuth'))!
     await complete.trigger('click')
     await flushPromises()
-    // Exchange stays on the server-selected exit. The saved request pool still includes both IDs.
-    expect(mocks.exchangeCode.mock.calls).toEqual([['/admin/openai/exchange-code', {
-      code: 'fixture-code', state: 'fixture-state', session_id: 'fixture-session', proxy_mode: 'request', proxy_ids: [22]
-    }]])
+    expect(mocks.exchangeCode).toHaveBeenCalledWith('/admin/openai/exchange-code', expect.objectContaining({ proxy_mode: 'request', proxy_ids: [11, 22] }))
     expect(mocks.exchangeCode.mock.lastCall?.[1]).not.toHaveProperty('proxy_id')
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ proxy_id: 45, extra: expect.objectContaining({
       openai_proxy_mode: 'request', openai_proxy_ids: [11, 22]
@@ -300,11 +295,37 @@ describe('unified OpenAI proxy routing acceptance', () => {
     expect(saved.extra).toMatchObject({ openai_proxy_mode: 'request', openai_proxy_ids: [11] })
   })
 
-  it('announces multi-proxy routing in both Create and Edit', async () => {
-    for (const wrapper of [await createModal(), await editModal(account(true))]) {
-      const notice = wrapper.findAllComponents(NewFeatureBadge)
-        .find(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.openaiAccountMultiProxy)
-      expect(notice?.props('userId')).toBe(41)
+  it('shows the new announcement after an old dismissal and synchronizes Create/Edit dismissal across reloads', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const notices = useNewFeatureNoticeStore()
+    notices.dismiss(41, NEW_FEATURE_NOTICES.bpsAccountMultiProxy)
+    const created = await createModal(false, pinia)
+    const edited = await editModal(account(true), pinia)
+    const noticeId = NEW_FEATURE_NOTICES.openaiAccountMultiProxy
+    expect(noticeId).toBe('2026-11-16-openai-account-multi-proxy')
+    function notice(wrapper: VueWrapper) {
+      return wrapper.findAllComponents(NewFeatureBadge).find(badge => badge.props('noticeId') === noticeId)!
     }
+    expect(notice(created).get('button').exists()).toBe(true)
+    expect(notice(edited).get('button').exists()).toBe(true)
+    await notice(created).get('button').trigger('click')
+    expect(notice(created).find('button').exists()).toBe(false)
+    expect(notice(edited).find('button').exists()).toBe(false)
+    created.unmount()
+    edited.unmount()
+
+    const reloadedPinia = createPinia()
+    setActivePinia(reloadedPinia)
+    const reopenedCreate = await createModal(false, reloadedPinia)
+    const reopenedEdit = await editModal(account(true), reloadedPinia)
+    expect(notice(reopenedCreate).find('button').exists()).toBe(false)
+    expect(notice(reopenedEdit).find('button').exists()).toBe(false)
+    expect(useNewFeatureNoticeStore().isDismissed(41, NEW_FEATURE_NOTICES.bpsAccountMultiProxy)).toBe(true)
+    const futureNotice = mount(NewFeatureBadge, {
+      props: { noticeId: 'fixture-future-independent-feature', userId: 41 },
+      global: { plugins: [reloadedPinia] }
+    })
+    expect(futureNotice.find('button').exists()).toBe(true)
   })
 })

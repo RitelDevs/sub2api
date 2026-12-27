@@ -1,25 +1,39 @@
 <template>
-  <DataTable :primary-columns="['id', ...(showUser ? ['user_email'] : []), 'pay_amount', 'status', 'created_at', 'actions']" :column-order-key="showUser ? 'table-columns:orders-admin:v1' : 'table-columns:orders-user:v1'" :columns="columns" :data="orders" :loading="loading">
+  <DataTable :columns="columns" :data="orders" :loading="loading">
     <template #cell-id="{ value }">
-      <span class="font-semibold tabular-nums">#{{ value }}</span>
+      <span class="font-mono text-sm">#{{ value }}</span>
     </template>
     <template #cell-out_trade_no="{ value }">
-      <span class="inline-flex items-center gap-1">{{ displayOrderNumber(value) }}<button type="button" class="workspace-icon-action" :aria-label="t('common.copy')" :title="t('common.copy')" @click="copyToClipboard(value)"><Icon name="copy" size="sm" /></button></span>
+      <span class="text-sm text-gray-900 dark:text-white">{{ value }}</span>
     </template>
     <template v-if="showUser" #cell-user_email="{ value, row }">
-      {{ value || row.user_name || '#' + row.user_id }}<span v-if="row.user_notes" class="ml-1 text-sm text-ink-muted">({{ row.user_notes }})</span>
+      <div class="text-sm">
+        <span class="text-gray-900 dark:text-white">{{ value || row.user_name || '#' + row.user_id }}</span>
+        <span v-if="row.user_notes" class="ml-1 text-xs text-gray-400">({{ row.user_notes }})</span>
+      </div>
     </template>
-    <template #cell-pay_amount="{ row }">
-      <OrderAmounts :order="row" />
+    <template #cell-pay_amount="{ value, row }">
+      <div class="text-sm">
+        <span class="font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(row) }}{{ value.toFixed(2) }}</span>
+        <span v-if="row.fee_rate > 0" class="ml-1 text-xs text-gray-400" :title="t('payment.orders.fee') + ': ' + row.fee_rate + '%'">
+          ({{ t('payment.orders.fee') }} {{ row.fee_rate }}%)
+        </span>
+        <div v-if="row.amount !== row.pay_amount || (row.bonus_amount ?? 0) > 0" class="text-xs text-gray-500">
+          {{ t('payment.orders.creditedAmount') }}: {{ creditedAmountSymbol }}{{ row.amount.toFixed(2) }}
+          <span v-if="(row.bonus_amount ?? 0) > 0" class="ml-1 text-amber-600 dark:text-amber-400">
+            ({{ t('payment.orders.bonusIncluded', { amount: creditedAmountSymbol + (row.bonus_amount ?? 0).toFixed(2) }) }})
+          </span>
+        </div>
+      </div>
     </template>
     <template #cell-payment_type="{ value }">
-      {{ t(value === 'gelv_alipay' ? 'gelv.alipayName' : value === 'gelv' ? 'gelv.name' : 'payment.methods.' + value, value) }}
+      <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('payment.methods.' + value, value) }}</span>
     </template>
     <template #cell-status="{ value }">
       <OrderStatusBadge :status="value" />
     </template>
     <template #cell-created_at="{ value }">
-      <span class="text-ink-muted tabular-nums">{{ formatDate(value) }}</span>
+      <span class="text-xs text-gray-500 dark:text-gray-400">{{ formatDate(value) }}</span>
     </template>
     <template #cell-actions="{ row }">
       <slot name="actions" :row="row" />
@@ -28,19 +42,15 @@
 </template>
 
 <script setup lang="ts">
-import { displayOrderNumber, formatTimestamp } from '@/utils/consoleDisplay'
-import { useClipboard } from '@/composables/useClipboard'
-import OrderAmounts from './OrderAmounts.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PaymentOrder } from '@/types/payment'
 import type { Column } from '@/components/common/types'
-import Icon from '@/components/icons/Icon.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
+import { currencySymbol } from '@/components/payment/currency'
 
 const { t } = useI18n()
-const { copyToClipboard } = useClipboard()
 
 const props = defineProps<{
   orders: PaymentOrder[]
@@ -48,7 +58,13 @@ const props = defineProps<{
   showUser?: boolean
 }>()
 
-const formatDate = formatTimestamp
+function formatDate(dateStr: string) { return new Date(dateStr).toLocaleString() }
+
+const creditedAmountSymbol = currencySymbol('USD')
+
+function paymentAmountSymbol(order: PaymentOrder): string {
+  return currencySymbol(order.currency)
+}
 
 const columns = computed((): Column[] => {
   const cols: Column[] = [
@@ -59,11 +75,11 @@ const columns = computed((): Column[] => {
     cols.push({ key: 'user_email', label: t('payment.admin.colUser') })
   }
   cols.push(
-    { key: 'pay_amount', label: t('payment.orders.amount') },
+    { key: 'pay_amount', label: t('payment.orders.payAmount') },
     { key: 'payment_type', label: t('payment.orders.paymentMethod') },
-    { key: 'status', label: t('payment.orders.status'), width: 156 },
+    { key: 'status', label: t('payment.orders.status') },
     { key: 'created_at', label: t('payment.orders.createdAt') },
-    { key: 'actions', label: t('common.actions'), width: 340 },
+    { key: 'actions', label: t('common.actions') },
   )
   return cols
 })

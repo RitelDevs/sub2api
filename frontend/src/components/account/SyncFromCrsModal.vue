@@ -13,16 +13,16 @@
       class="space-y-4"
       @submit.prevent="handlePreview"
     >
-      <div class="text-sm text-ink-muted">
+      <div class="text-sm text-gray-600 dark:text-dark-300">
         {{ t('admin.accounts.syncFromCrsDesc') }}
       </div>
       <div
-        class="rounded-[18px] bg-surface-2 p-3 text-xs text-ink-muted"
+        class="rounded-lg bg-gray-50 p-3 text-xs text-gray-500 dark:bg-dark-700/60 dark:text-dark-400"
       >
         {{ t('admin.accounts.crsUpdateBehaviorNote') }}
       </div>
       <div
-        class="badge-warning rounded-[18px] p-3 text-xs"
+        class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-600 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-400"
       >
         {{ t('admin.accounts.crsVersionRequirement') }}
       </div>
@@ -58,10 +58,11 @@
           </div>
         </div>
 
-        <label class="flex items-center gap-2 text-sm text-ink">
+        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-dark-300">
           <input
             v-model="form.sync_proxies"
             type="checkbox"
+            class="rounded border-gray-300 dark:border-dark-600"
           />
           {{ t('admin.accounts.syncProxies') }}
         </label>
@@ -73,20 +74,20 @@
       <!-- Existing accounts (read-only info) -->
       <div
         v-if="previewResult.existing_accounts.length"
-        class="rounded-[18px] bg-surface-2 p-3"
+        class="rounded-lg bg-gray-50 p-3 dark:bg-dark-700/60"
       >
-        <div class="mb-2 text-sm font-medium text-ink">
+        <div class="mb-2 text-sm font-medium text-gray-700 dark:text-dark-300">
           {{ t('admin.accounts.crsExistingAccounts') }}
-          <span class="ml-1 text-xs text-ink-muted">({{ previewResult.existing_accounts.length }})</span>
+          <span class="ml-1 text-xs text-gray-400">({{ previewResult.existing_accounts.length }})</span>
         </div>
-        <div class="max-h-32 overflow-auto text-xs text-ink-muted">
+        <div class="max-h-32 overflow-auto text-xs text-gray-500 dark:text-dark-400">
           <div
             v-for="acc in previewResult.existing_accounts"
             :key="acc.crs_account_id"
             class="flex items-center gap-2 py-0.5"
           >
             <span
-              class="badge-info inline-block rounded-full px-1.5 py-0.5 text-xs font-medium"
+              class="inline-block rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
             >{{ acc.platform }} / {{ acc.type }}</span>
             <span class="truncate">{{ acc.name }}</span>
           </div>
@@ -96,51 +97,52 @@
       <!-- New accounts (selectable) -->
       <div v-if="previewResult.new_accounts.length">
         <div class="mb-2 flex items-center justify-between">
-          <div class="text-sm font-medium text-ink">
+          <div class="text-sm font-medium text-gray-900 dark:text-white">
             {{ t('admin.accounts.crsNewAccounts') }}
-            <span class="ml-1 text-xs text-ink-muted">({{ previewResult.new_accounts.length }})</span>
+            <span class="ml-1 text-xs text-gray-400">({{ previewResult.new_accounts.length }})</span>
           </div>
           <div class="flex gap-2">
             <button
               type="button"
-              class="theme-action-link text-xs"
+              class="text-xs text-blue-600 hover:text-blue-700 dark:text-blue-400"
               @click="selectAll"
             >{{ t('admin.accounts.crsSelectAll') }}</button>
             <button
               type="button"
-              class="theme-action-link text-xs"
+              class="text-xs text-gray-500 hover:text-gray-600 dark:text-gray-400"
               @click="selectNone"
             >{{ t('admin.accounts.crsSelectNone') }}</button>
           </div>
         </div>
         <div
-          class="max-h-48 overflow-auto rounded-[18px] p-2 bg-surface-2"
+          class="max-h-48 overflow-auto rounded-lg border border-gray-200 p-2 dark:border-dark-600"
         >
           <label
             v-for="acc in previewResult.new_accounts"
             :key="acc.crs_account_id"
-            class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 hover:bg-surface-3"
+            class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-dark-700/40"
           >
             <input
               type="checkbox"
               :checked="selectedIds.has(acc.crs_account_id)"
+              class="rounded border-gray-300 dark:border-dark-600"
               @change="toggleSelect(acc.crs_account_id)"
             />
             <span
-              class="badge-success inline-block rounded-full px-1.5 py-0.5 text-xs font-medium"
+              class="inline-block rounded bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400"
             >{{ acc.platform }} / {{ acc.type }}</span>
-            <span class="truncate text-sm text-ink">{{ acc.name }}</span>
+            <span class="truncate text-sm text-gray-700 dark:text-dark-300">{{ acc.name }}</span>
           </label>
         </div>
-        <div class="mt-1 text-xs text-ink-muted">
+        <div class="mt-1 text-xs text-gray-400">
           {{ t('admin.accounts.crsSelectedCount', { count: selectedIds.size }) }}
         </div>
       </div>
 
       <!-- Sync options summary -->
-      <div class="flex items-center gap-2 text-xs text-ink-muted">
+      <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-dark-400">
         <span>{{ t('admin.accounts.syncProxies') }}:</span>
-        <span :class="form.sync_proxies ? 'text-[var(--ritel-leaf-deep)]' : 'text-ink-muted'">
+        <span :class="form.sync_proxies ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-dark-500'">
           {{ form.sync_proxies ? t('common.yes') : t('common.no') }}
         </span>
       </div>
@@ -148,7 +150,7 @@
       <!-- No new accounts -->
       <div
         v-if="!previewResult.new_accounts.length"
-        class="rounded-[18px] bg-surface-2 p-4 text-center text-sm text-ink-muted"
+        class="rounded-lg bg-gray-50 p-4 text-center text-sm text-gray-500 dark:bg-dark-700/60 dark:text-dark-400"
       >
         {{ t('admin.accounts.crsNoNewAccounts') }}
         <span v-if="previewResult.existing_accounts.length">
@@ -160,21 +162,21 @@
     <!-- Step 3: Result -->
     <div v-else-if="currentStep === 'result' && result" class="space-y-4">
       <div
-        class="space-y-2 rounded-[18px] p-4 bg-surface-2"
+        class="space-y-2 rounded-xl border border-gray-200 p-4 dark:border-dark-700"
       >
-        <div class="text-sm font-medium text-ink">
+        <div class="text-sm font-medium text-gray-900 dark:text-white">
           {{ t('admin.accounts.syncResult') }}
         </div>
-        <div class="text-sm text-ink">
+        <div class="text-sm text-gray-700 dark:text-dark-300">
           {{ t('admin.accounts.syncResultSummary', result) }}
         </div>
 
         <div v-if="errorItems.length" class="mt-2">
-          <div class="text-sm font-medium text-[var(--ritel-danger)]">
+          <div class="text-sm font-medium text-red-600 dark:text-red-400">
             {{ t('admin.accounts.syncErrors') }}
           </div>
           <div
-            class="mt-2 max-h-48 overflow-auto rounded-[18px] bg-surface-2 p-3 font-mono text-xs"
+            class="mt-2 max-h-48 overflow-auto rounded-lg bg-gray-50 p-3 font-mono text-xs dark:bg-dark-800"
           >
             <div v-for="(item, idx) in errorItems" :key="idx" class="whitespace-pre-wrap">
               {{ item.kind }} {{ item.crs_account_id }} — {{ item.action

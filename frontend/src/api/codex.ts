@@ -1,12 +1,18 @@
-import { normalizeV1BaseUrl } from '@/utils/url'
-
 export interface CodexModelsManifestResult {
   content: string
   modelCount: number
   responseBytes: number
 }
 
-export const OPENAI_CODEX_CATALOG_CLIENT_VERSION = '0.177.3'
+// The browser requests a version whose catalog includes GPT-6.2 Astra.
+export const OPENAI_CODEX_CATALOG_CLIENT_VERSION = '0.166.0'
+
+function normalizeCodexBaseUrl(baseUrl: string): string {
+  const fallback = typeof window !== 'undefined' ? window.location.origin : ''
+  const value = (baseUrl.trim() || fallback).replace(/\/+$/, '')
+  if (!value) return '/v1'
+  return /\/v1$/i.test(value) ? value : `${value}/v1`
+}
 
 export function buildCodexModelsManifestUrl(
   baseUrl: string,
@@ -21,8 +27,7 @@ export function buildCodexModelsManifestUrl(
 }
 
 export function buildCodexModelCatalogUrl(baseUrl: string): string {
-  const fallback = typeof window !== 'undefined' ? window.location.origin : ''
-  return `${normalizeV1BaseUrl(baseUrl.trim() || fallback) || '/v1'}/models`
+  return `${normalizeCodexBaseUrl(baseUrl)}/models`
 }
 
 function isCodexModelsManifest(value: unknown): value is { models: unknown[] } {

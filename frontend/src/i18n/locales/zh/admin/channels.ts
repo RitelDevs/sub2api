@@ -166,16 +166,6 @@ export default {
         modelsPlaceholder: '输入完整模型名后按回车添加',
         modelInputHint: '按回车添加，支持粘贴批量导入',
         billingMode: '计费模式',
-        saleDiscount: '模型折扣',
-        saleMultiplier: '售价系数',
-        saleHelp: '0.6 表示六折。请填写折前原价，避免对已有售价重复打折。关闭折扣后将按原价销售，服务档位、分时和思考等级倍率另算。',
-        saleOriginal: '折前原价',
-        saleEffective: '折后单价 · 已优惠 {percent}%',
-        clearNonTextPrices: '清除图片、按次和 1 小时缓存价格',
-        saleScopeError: '折扣仅支持指定模型的 OpenAI 文本 Token 价卡。请移除通配符、区间、按次、图片及 1 小时缓存价格。',
-        saleMultiplierError: '售价系数须大于 0 且小于 1，最多 4 位小数。',
-        salePricesError: '请填写输入、输出、两种缓存写入和缓存读取的全部原价。每项须大于 0，最多 6 位小数。',
-        salePrecisionError: '折后每百万 Token 单价超过 6 位小数，请调整原价或售价系数。',
         defaultPrices: '默认价格（未命中区间时使用）',
         inputPrice: '输入',
         outputPrice: '输出',
@@ -857,7 +847,7 @@ export default {
         selected: '已选择 {count} 条订阅',
         selectSubscription: '选择订阅 #{id}',
         clearSelection: '清空选择',
-        selectionHint: '最多选择 100 条已加载订阅；筛选或排序时清空选择。',
+        selectionHint: '当前页选择，翻页或筛选会清空，最多 100 条。各操作仅处理适用状态的订阅。',
         selectionLimit: '每次最多操作 100 条订阅',
         selectionRequired: '请至少选择一条订阅',
         confirmTargets: '本次将处理以下 {count} 条订阅',
@@ -901,6 +891,7 @@ export default {
       daysRemaining: '剩余 {days} 天',
       hoursMinutesRemaining: '剩余 {hours} 小时 {minutes} 分钟',
       minutesRemaining: '剩余 {minutes} 分钟',
+      remainingDays: '剩余天数',
       noExpiration: '无过期时间',
       status: {
         active: '生效中',
@@ -924,6 +915,9 @@ export default {
       },
       selectUser: '选择用户',
       selectGroup: '选择订阅分组',
+      groupHint: '仅显示订阅计费类型的分组',
+      validityHint: '订阅的有效天数',
+      adjustingFor: '为以下用户调整订阅',
       currentExpiration: '当前到期时间',
       adjustDaysPlaceholder: '正数延长，负数缩短',
       adjustHint: '输入正数延长订阅，负数缩短订阅（缩短后剩余天数需大于0）',
@@ -939,6 +933,7 @@ export default {
       quotaResetSuccess: '配额重置成功',
       failedToResetQuota: '重置配额失败',
       noSubscriptionsYet: '暂无订阅',
+      assignFirstSubscription: '分配一个订阅以开始使用。',
       subscriptionAssigned: '订阅分配成功',
       subscriptionAdjusted: '订阅调整成功',
       subscriptionRevoked: '订阅撤销成功',
@@ -955,6 +950,36 @@ export default {
       validityDaysRequired: '请输入有效的天数（至少1天）',
       revokeConfirm: "确定要撤销 '{user}' 的订阅吗？可稍后在已撤销列表中恢复。",
       restoreConfirm: "确定要恢复 '{user}' 的订阅吗？如果原订阅已过期，恢复后将显示为已过期。",
+      guide: {
+        title: '订阅管理教程',
+        subtitle: '订阅模式允许你按时间周期为用户分配使用额度，支持日/周/月配额限制。按照以下步骤即可完成配置。',
+        showGuide: '使用指南',
+        step1: {
+          title: '创建订阅分组',
+          line1: '前往「分组管理」页面，点击「创建分组」',
+          line2: '将计费类型设为「订阅」，配置日/周/月额度限制',
+          line3: '保存分组，确保状态为「正常」',
+          link: '前往分组管理'
+        },
+        step2: {
+          title: '分配订阅给用户',
+          line1: '点击本页右上角「分配订阅」按钮',
+          line2: '在弹窗中搜索用户邮箱并选择目标用户',
+          line3: '选择订阅分组、设置有效期天数，点击「分配」'
+        },
+        step3: {
+          title: '管理已有订阅'
+        },
+        actions: {
+          adjust: '调整',
+          adjustDesc: '延长或缩短订阅有效期',
+          resetQuota: '重置配额',
+          resetQuotaDesc: '将日/周/月用量归零，重新开始计算',
+          revoke: '撤销',
+          revokeDesc: '立即终止该用户的订阅，可在已撤销列表中恢复'
+        },
+        tip: '提示：订阅分组下拉列表中只会显示计费类型为「订阅」且状态为「正常」的分组。如果没有可选项，请先到分组管理中创建。'
+      }
     },
 
     // Accounts Management

@@ -1,14 +1,10 @@
 <template>
-  <div class="min-w-0">
-    <div class="min-w-0" :class="flat ? '' : 'open-section'">
+  <div class="flex h-full min-h-0 flex-col">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden" :class="flat ? '' : 'card'">
       <IpGeoBatchToolbar :ips="rows.map((r) => r.client_ip)" @failed="emit('ipGeoBatchFailed')" />
 
       <DataTable
-        :toolbar-target="toolbarTarget"
         :columns="columns"
-        :primary-columns="['created_at', 'message', 'user', 'model', 'status', 'actions']"
-        v-on="columnOrderListeners"
-        :column-order-key="columnOrderListeners.columnReorder ? undefined : 'admin-ops-error-details'"
         :data="rows"
         :loading="loading"
         clickable-rows
@@ -89,7 +85,7 @@
             <span class="text-gray-900 dark:text-white">{{ row.api_key_name || '#' + row.api_key_id }}</span>
             <span
               v-if="row.api_key_deleted"
-              class="ml-1 inline-flex items-center rounded px-1 py-px text-2xs font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30"
+              class="ml-1 inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30"
             >{{ t('admin.ops.errorLog.keyDeletedBadge') }}</span>
           </div>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
@@ -120,7 +116,7 @@
             </span>
             <span
               v-if="row.severity"
-              :class="['rounded px-1.5 py-0.5 text-2xs font-medium', getSeverityClass(row.severity)]"
+              :class="['rounded px-1.5 py-0.5 text-[10px] font-medium', getSeverityClass(row.severity)]"
             >{{ row.severity }}</span>
             <span
               v-if="row.request_type != null && row.request_type > 0"
@@ -162,9 +158,9 @@
         </template>
 
         <template #cell-actions="{ row }">
-          <button :aria-label="t('admin.ops.errorLog.details')"
+          <button
             type="button"
-            class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-600 dark:hover:text-primary-400 workspace-icon-action"
+            class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-600 dark:hover:text-primary-400"
             :title="t('admin.ops.errorLog.details')"
             @click.stop="emit('openErrorDetail', row.id)"
           >
@@ -172,31 +168,30 @@
           </button>
         </template>
 
-        <template #empty>
-          <EmptyState :role="error ? 'alert' : undefined" :message="error ? t('usage.errors.failedToLoad') : t('admin.ops.errorLog.noErrors')" />
-        </template>
+        <template #empty><EmptyState :message="t('admin.ops.errorLog.noErrors')" /></template>
       </DataTable>
     </div>
 
     <div class="flex-shrink-0">
-      <InfiniteListSentinel
-        :loading="loading || loadingMore"
-        :error="error"
-        :has-more="hasMore ?? rows.length < total"
-        @load-more="emit('load-more')"
-        @retry="emit('retry')"
+      <Pagination
+        v-if="total > 0"
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="emit('update:page', $event)"
+        @update:pageSize="emit('update:pageSize', $event)"
       />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { getCurrentInstance, computed } from 'vue'
+import { computed } from 'vue'
 import { balanceErrorSource } from '../utils/balanceError'
 import { useI18n } from 'vue-i18n'
 import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import Pagination from '@/components/common/Pagination.vue'
 import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar.vue'
 import type { OpsErrorLog } from '@/api/admin/ops'
@@ -207,32 +202,31 @@ import { mapErrorSortKey, statusCodeBadgeClass } from '@/utils/errorBadges'
 
 const { t } = useI18n()
 
+// 列序对齐管理端用量明细:身份(用户→Key→账号)→ 请求形态(平台→模型→端点→分组→类型)
+// → 结果(状态→消息)→ 时间→UA→IP→操作
 const allColumns = computed<Column[]>(() => [
-  { key: 'created_at', label: t('admin.ops.errorLog.time'), sortable: true },
   { key: 'user', label: t('admin.ops.errorLog.user') },
   { key: 'api_key', label: t('admin.ops.errorLog.apiKey') },
   { key: 'account', label: t('admin.ops.errorLog.account') },
+  { key: 'platform', label: t('admin.ops.errorLog.platform') },
   { key: 'model', label: t('admin.ops.errorLog.model'), sortable: true },
-  { key: 'status', label: t('admin.ops.errorLog.status'), sortable: true },
-  { key: 'message', label: t('admin.ops.errorLog.message') },
-  { key: 'category', label: t('usage.errors.category') },
+  { key: 'endpoint', label: t('admin.ops.errorLog.endpoint') },
   { key: 'group', label: t('admin.ops.errorLog.group') },
   { key: 'type', label: t('admin.ops.errorLog.type') },
-  { key: 'platform', label: t('admin.ops.errorLog.platform') },
-  { key: 'endpoint', label: t('admin.ops.errorLog.endpoint') },
-  { key: 'actions', label: t('admin.ops.errorLog.action') },
-  { key: 'client_ip', label: t('admin.ops.errorLog.ip') },
+  { key: 'category', label: t('usage.errors.category') },
+  { key: 'status', label: t('admin.ops.errorLog.status'), sortable: true },
+  { key: 'message', label: t('admin.ops.errorLog.message') },
+  { key: 'created_at', label: t('admin.ops.errorLog.time'), sortable: true },
   { key: 'user_agent', label: t('usage.userAgent') },
+  { key: 'client_ip', label: t('admin.ops.errorLog.ip') },
+  { key: 'actions', label: t('admin.ops.errorLog.action') },
 ])
 
-// Explicit column preferences retain their supplied order.
+// 传入 visibleColumnKeys 时按其过滤(列设置);未传则全量(Ops 弹窗等使用方)
 const columns = computed<Column[]>(() => {
-  const selectedColumns = props.visibleColumnKeys
-    ? props.visibleColumnKeys.flatMap(key => allColumns.value.find(column => column.key === key) ?? [])
+  const visibleColumns = props.visibleColumnKeys
+    ? allColumns.value.filter((c) => props.visibleColumnKeys!.includes(c.key))
     : allColumns.value
-  const visibleColumns = props.primaryColumnKeys === undefined
-    ? selectedColumns
-    : selectedColumns.map(column => ({ ...column, primary: props.primaryColumnKeys!.includes(column.key) }))
   if (!props.summaryFirst) return visibleColumns
 
   return [
@@ -300,20 +294,15 @@ function getTypeBadge(log: OpsErrorLog): { label: string; className: string } {
 }
 
 interface Props {
-  toolbarTarget?: string | HTMLElement | null
   rows: OpsErrorLog[]
   total: number
   loading: boolean
-  page?: number
-  pageSize?: number
-  loadingMore?: boolean
-  error?: unknown
-  hasMore?: boolean
+  page: number
+  pageSize: number
   /** 用户邮箱可点击(emit userClick),仅在有弹窗承接的使用方开启 */
   userClickable?: boolean
   /** 列设置:仅显示这些 key 的列;不传则全量 */
   visibleColumnKeys?: string[]
-  primaryColumnKeys?: string[]
   /** 运维弹窗优先展示时间和响应内容 */
   summaryFirst?: boolean
   /** 嵌入统一卡片内使用：去掉自身卡片外观 */
@@ -322,11 +311,8 @@ interface Props {
 
 interface Emits {
   (e: 'openErrorDetail', id: number): void
-  (e: 'load-more'): void
-  (e: 'retry'): void
   (e: 'update:page', value: number): void
   (e: 'update:pageSize', value: number): void
-  (e: 'column-reorder', keys: string[]): void
   (e: 'ipGeoBatchFailed'): void
   (e: 'sort', sortBy: string, sortOrder: 'asc' | 'desc'): void
   (e: 'userClick', userId: number, email?: string): void
@@ -334,9 +320,6 @@ interface Emits {
 
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
-const columnOrderListeners = getCurrentInstance()?.vnode.props?.onColumnReorder
-  ? { columnReorder: (keys: string[]) => emit('column-reorder', keys) }
-  : {}
 
 function onSort(key: string, order: 'asc' | 'desc') {
   emit('sort', mapErrorSortKey(key), order)

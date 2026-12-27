@@ -13,7 +13,7 @@ export default {
     tie: 'Priority {priority} broke a tie',
     analysis: 'Read-only analysis · load not collected',
     live: 'Latest selection · observed load',
-    latencyHint: 'Uses the selected window and the group and model from the latest selection on this instance. Expand an account for five-minute buckets.'
+    latencyHint: 'Uses the selected window and the group and model from the latest selection on this instance. Expand an account for five-minute buckets.',
   },
   cache_weight: 'Cache hit rate weight',
   cacheWeightHint: 'Optional in every mode. A weight of 0 disables cache preference. The rate is the mean across requests. Missing scores use the pool median, or 0.5 when no account has data.',
@@ -77,7 +77,7 @@ export default {
 
 
   profit: 'Recent profit / margin',
-  economics: { not_applicable: 'OAuth does not use cost or profit scoring', usage: 'Usage records', rate: 'Rate estimate', unknown: 'Insufficient profit samples' },
+  economics: { usage: 'Usage records', rate: 'Rate estimate', unknown: 'Insufficient profit samples' },
   priority: 'Priority',
   balanceProtocols: 'Balance compatible BPS and native accounts',
   balanceProtocolsHint: 'Only group-, model-, quota- and transport-compatible accounts participate. Account protocols stay intact and BPS is never enabled automatically. Disable to restore BPS preference.',

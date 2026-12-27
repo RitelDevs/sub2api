@@ -3,7 +3,6 @@ import type { AdminUsageLog } from '@/types'
 // Synthetic sampled boundaries: the displayed server totals must never lose 97ms.
 export const serverLatency = {
   id: 97,
-  request_type: 'ws_v2',
   request_id: 'synthetic-server-latency',
   model: 'synthetic-model',
   created_at: '2026-11-04T12:00:00Z',

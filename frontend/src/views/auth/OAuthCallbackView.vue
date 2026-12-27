@@ -1,59 +1,151 @@
 <template>
-  <AuthLayout>
-    <AuthOutcome v-if="isProcessing" busy shape="cookie12" tone="blue" :title="t('auth.oidc.callbackTitle', { providerName })" />
+  <div class="min-h-screen bg-gray-50 px-4 py-10 dark:bg-dark-900">
+    <div class="mx-auto max-w-2xl">
+      <div v-if="isProcessing" class="card p-6 text-center">
+        <div class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"></div>
+        <h1 class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
+          {{ t('auth.oauth.callbackTitle') }}
+        </h1>
+        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          {{ t('auth.oauth.callbackHint') }}
+        </p>
+      </div>
 
-    <template v-else-if="needsRegistrationCompletion">
-      <AuthHead :title="t('auth.oidc.completeRegistration')"><strong><bdi>{{ registrationEmail }}</bdi></strong></AuthHead>
-      <div class="grid gap-5">
-        <input type="email" :value="registrationEmail" autocomplete="username" readonly disabled hidden />
-        <AuthField id="oauth-password" v-model="password" type="password" autocomplete="new-password" :label="t('auth.passwordLabel')" :hint="t('auth.passwordHint')" :disabled="isSubmitting" @keyup.enter="handleSubmitRegistration" />
-        <AuthField id="oauth-confirm-password" v-model="confirmPassword" type="password" autocomplete="new-password" :label="t('auth.confirmPassword')" :disabled="isSubmitting" @keyup.enter="handleSubmitRegistration" />
-        <AuthField v-if="invitationRequired" id="oauth-invitation-code" v-model="invitationCode" autocomplete="off" :label="t('auth.invitationCodeLabel')" :disabled="isSubmitting" @keyup.enter="handleSubmitRegistration" />
-        <p v-if="registrationError" role="alert" class="input-error-text">{{ registrationError }}</p>
-        <button class="btn btn-primary btn-lg w-full" type="button" :disabled="isSubmitting || !canSubmitRegistration" @click="handleSubmitRegistration">
-          {{ isSubmitting ? t('common.processing') : t('auth.oidc.completeRegistration') }}
+      <div v-else-if="needsRegistrationCompletion" class="card p-6">
+        <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+          {{ t('auth.oidc.callbackTitle', { providerName }) }}
+        </h1>
+        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          {{ registrationHint }}
+        </p>
+
+        <div class="mt-6 space-y-4">
+          <div>
+            <label class="input-label">{{ t('auth.emailLabel') }}</label>
+            <input
+              class="input w-full"
+              type="email"
+              :value="registrationEmail"
+              readonly
+              disabled
+            />
+          </div>
+          <div>
+            <label class="input-label">{{ t('auth.passwordLabel') }}</label>
+            <input
+              v-model="password"
+              type="password"
+              class="input w-full"
+              :placeholder="t('auth.createPasswordPlaceholder')"
+              :disabled="isSubmitting"
+              autocomplete="new-password"
+              @keyup.enter="handleSubmitRegistration"
+            />
+          </div>
+          <div>
+            <label class="input-label">{{ t('auth.confirmPassword') }}</label>
+            <input
+              v-model="confirmPassword"
+              type="password"
+              class="input w-full"
+              :placeholder="t('auth.confirmPasswordPlaceholder')"
+              :disabled="isSubmitting"
+              autocomplete="new-password"
+              @keyup.enter="handleSubmitRegistration"
+            />
+          </div>
+          <div v-if="invitationRequired">
+            <label class="input-label">{{ t('auth.invitationCodeLabel') }}</label>
+            <input
+              v-model="invitationCode"
+              type="text"
+              class="input w-full"
+              :placeholder="t('auth.invitationCodePlaceholder')"
+              :disabled="isSubmitting"
+              @keyup.enter="handleSubmitRegistration"
+            />
+          </div>
+          <p v-if="registrationError" class="text-sm text-red-600 dark:text-red-400">
+            {{ registrationError }}
+          </p>
+          <button
+            class="btn btn-primary w-full"
+            type="button"
+            :disabled="isSubmitting || !canSubmitRegistration"
+            @click="handleSubmitRegistration"
+          >
+            {{ isSubmitting ? t('common.processing') : t('auth.oidc.completeRegistration') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-else-if="invalidCallback" class="card p-6 text-center">
+        <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+          {{ t('auth.oauth.invalidCallbackTitle') }}
+        </h1>
+        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          {{ t('auth.oauth.invalidCallbackHint') }}
+        </p>
+        <button class="btn btn-primary mt-6" type="button" @click="router.replace('/login')">
+          {{ t('auth.backToLogin') }}
         </button>
       </div>
-    </template>
 
-    <AuthOutcome v-else-if="invalidCallback || (!code && !state) || (error && !code)" shape="gem" tone="orange" icon="link" :title="t('auth.oauth.invalidCallbackTitle')" :text="t('auth.oauth.invalidCallbackHint')">
-      <button class="btn btn-primary btn-lg" type="button" @click="router.replace('/login')">{{ t('auth.backToLogin') }}</button>
-    </AuthOutcome>
+      <div v-else class="card p-6">
+        <h1 class="text-lg font-semibold text-gray-900 dark:text-white">
+          {{ t('auth.oauth.callbackTitle') }}
+        </h1>
+        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          {{ t('auth.oauth.callbackHint') }}
+        </p>
 
-    <template v-else>
-      <AuthHead :title="t('auth.oauth.callbackTitle')">{{ t('auth.oauth.callbackHint') }}</AuthHead>
-      <div class="grid gap-5">
-        <div>
-          <label for="oauth-code" class="input-label">{{ t('auth.oauth.code') }}</label>
-          <div class="flex gap-2">
-            <input id="oauth-code" class="input min-w-0 flex-1 font-mono" :value="code" readonly />
-            <button type="button" class="btn btn-tonal shrink-0" :disabled="!code" @click="copy(code)">{{ t('common.copy') }}</button>
+        <div class="mt-6 space-y-4">
+          <div>
+            <label class="input-label">{{ t('auth.oauth.code') }}</label>
+            <div class="flex gap-2">
+              <input class="input flex-1 font-mono text-sm" :value="code" readonly />
+              <button class="btn btn-secondary" type="button" :disabled="!code" @click="copy(code)">
+                {{ t('common.copy') }}
+              </button>
+            </div>
           </div>
-        </div>
-        <div>
-          <label for="oauth-state" class="input-label">{{ t('auth.oauth.state') }}</label>
-          <div class="flex gap-2">
-            <input id="oauth-state" class="input min-w-0 flex-1 font-mono" :value="state" readonly />
-            <button type="button" class="btn btn-tonal shrink-0" :disabled="!state" @click="copy(state)">{{ t('common.copy') }}</button>
+
+          <div>
+            <label class="input-label">{{ t('auth.oauth.state') }}</label>
+            <div class="flex gap-2">
+              <input class="input flex-1 font-mono text-sm" :value="state" readonly />
+              <button
+                class="btn btn-secondary"
+                type="button"
+                :disabled="!state"
+                @click="copy(state)"
+              >
+                {{ t('common.copy') }}
+              </button>
+            </div>
           </div>
-        </div>
-        <div>
-          <label for="oauth-fullUrl" class="input-label">{{ t('auth.oauth.fullUrl') }}</label>
-          <div class="flex gap-2">
-            <input id="oauth-fullUrl" class="input min-w-0 flex-1 font-mono" :value="fullUrl" readonly />
-            <button type="button" class="btn btn-tonal shrink-0" :disabled="!fullUrl" @click="copy(fullUrl)">{{ t('common.copy') }}</button>
+
+          <div>
+            <label class="input-label">{{ t('auth.oauth.fullUrl') }}</label>
+            <div class="flex gap-2">
+              <input class="input flex-1 font-mono text-xs" :value="fullUrl" readonly />
+              <button
+                class="btn btn-secondary"
+                type="button"
+                :disabled="!fullUrl"
+                @click="copy(fullUrl)"
+              >
+                {{ t('common.copy') }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </template>
-  </AuthLayout>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { AuthLayout } from '@/components/layout'
-import AuthField from '@/components/auth/AuthField.vue'
-import AuthHead from '@/components/auth/AuthHead.vue'
-import AuthOutcome from '@/components/auth/AuthOutcome.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -113,6 +205,11 @@ const fullUrl = computed(() => {
 })
 const providerName = computed(() =>
   pendingProvider.value === 'google' ? 'Google' : 'GitHub'
+)
+const registrationHint = computed(() =>
+  invitationRequired.value
+    ? t('auth.oidc.invitationRequired', { providerName: providerName.value })
+    : t('auth.oidc.completeRegistration')
 )
 const canSubmitRegistration = computed(() => {
   if (!registrationEmail.value.trim()) return false
@@ -274,7 +371,6 @@ onMounted(async () => {
     params.get('error_description') || params.get('error_message') || ''
 
   if (fragmentError) {
-    invalidCallback.value = true
     appStore.showError(fragmentErrorDescription || fragmentError)
     return
   }
@@ -296,7 +392,6 @@ onMounted(async () => {
   } catch (error: unknown) {
     const message = (error as { message?: string })?.message || t('auth.loginFailed')
     appStore.showError(message)
-    invalidCallback.value = true
     isProcessing.value = false
   }
 })

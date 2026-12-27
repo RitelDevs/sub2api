@@ -12,7 +12,6 @@ const i18n = createI18n({
   missingWarn: false,
   messages: {
     en: {
-      billing: { choosePlan: "Select plan", chooseRenewal: "Select renewal" },
       payment: {
         days: "days",
         weeks: "weeks",
@@ -24,6 +23,7 @@ const i18n = createI18n({
           rate: "Rate",
           unlimited: "Unlimited",
         },
+        subscribeNow: "Subscribe now",
       },
     },
   },
@@ -68,8 +68,7 @@ describe("SubscriptionPlanCard", () => {
     expect(text).toContain("Imagen");
   });
 
-  // #4607：管理端保存的单位是复数（months/weeks），此前用户侧只匹配单数
-  // 'month'，「1 个月」的套餐卡片被显示成「1天」。按已启用 JIT 的真实本地翻译核对单位。
+  // #4607: admin settings store plural units; display the translated matching period.
   it("renders plural admin-form validity units instead of mislabeled days (#4607)", () => {
     expect(mountPlanCard("openai", { validity_days: 1, validity_unit: "months" }).text()).toContain("/ month");
     expect(mountPlanCard("openai", { validity_days: 3, validity_unit: "months" }).text()).toContain("/ 3months");
@@ -86,7 +85,27 @@ describe("SubscriptionPlanCard", () => {
     expect(mountPlanCard("openai", { currency: "" }).text()).toContain("$10");
   });
 
-  it("keeps identity, terms and the actionable purchase offer available", () => {
+  it.each([
+    ["long Chinese", "企业全球加速专业订阅套餐（含高级模型与优先支持）"],
+    ["long English", "Enterprise Global Acceleration Subscription with Priority Support"],
+    ["unbroken token", "EnterpriseGlobalAccelerationSubscriptionWithPrioritySupport1234567890"],
+  ])("keeps the full %s plan title accessible in a bounded two-line area", (_label, name) => {
+    const wrapper = mountPlanCard("openai", { name });
+    const title = wrapper.get("h3");
+
+    expect(title.text()).toBe(name);
+    expect(title.attributes("title")).toBe(name);
+    expect(title.classes()).toEqual(expect.arrayContaining([
+      "min-w-0",
+      "h-12",
+      "break-words",
+      "line-clamp-2",
+      "[overflow-wrap:anywhere]",
+    ]));
+    expect(title.classes()).not.toContain("truncate");
+  });
+
+  it("keeps title, badge, price, description, and purchase action in separate bounded regions", () => {
     const wrapper = mountPlanCard("openai", {
       name: "Enterprise Global Acceleration Subscription with Priority Support",
       price: 123.45,
@@ -97,48 +116,34 @@ describe("SubscriptionPlanCard", () => {
     const badge = wrapper.findAll("span").find((node) => node.text() === "OpenAI");
     const price = wrapper.findAll("span").find((node) => node.text() === "123.45");
 
-    expect(title.text()).toBe("Enterprise Global Acceleration Subscription with Priority Support");
-    expect(title.attributes("title")).toBe(title.text());
-    expect(badge?.text()).toBe("OpenAI");
-    expect(price?.text()).toBe("123.45");
+    expect(title.element.parentElement?.classList).toContain("min-w-0");
+    expect(title.element.parentElement?.classList).toContain("flex-1");
+    expect(badge?.classes()).toContain("shrink-0");
+    expect([...(badge?.element.parentElement?.classList ?? [])]).toEqual(expect.arrayContaining([
+      "flex",
+      "items-center",
+      "justify-end",
+    ]));
     expect(badge?.element.parentElement?.textContent).toContain("/ 30days");
+    expect(badge?.element.parentElement?.parentElement?.classList).toContain("shrink-0");
+    expect(price?.element.parentElement?.parentElement?.classList).toContain("shrink-0");
     expect(wrapper.get("p").text()).toBe("Includes advanced models and priority support.");
-    expect(wrapper.get("button").text()).toBe("Select plan");
-    expect(wrapper.get("button").attributes("aria-label")).toContain(title.text());
-  });
-});
-
-
-describe("SubscriptionPlanCard live group terms", () => {
-  it("keeps product identity and custom benefits while reading current group quotas", async () => {
-    const wrapper = mountPlanCard("openai", {
-      name: "Commercial product", group_name: "ChatGPT Plus .3", group_status: "active", for_sale: true,
-      daily_limit_usd: 10, weekly_limit_usd: 70, monthly_limit_usd: 1120,
-      features: ["月额度：$280", "Priority support", "每日客服支持"],
-    });
-    expect(wrapper.get("h3").text()).toBe("Commercial product");
-    expect(wrapper.find('[data-testid="plan-group-name"]').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain("ChatGPT Plus .3");
-    expect(wrapper.text()).toContain("$1120");
-    expect(wrapper.text()).not.toContain("$280");
-    expect(wrapper.text()).toContain("Priority support");
-    expect(wrapper.text()).toContain("每日客服支持");
-    await wrapper.setProps({ plan: { ...wrapper.props("plan"), group_name: "Renamed group", monthly_limit_usd: 2240 } });
-    expect(wrapper.text()).toContain("$2240");
-    expect(wrapper.text()).not.toContain("$1120");
-    expect(wrapper.text()).not.toContain("Renamed group");
+    expect(wrapper.get("button").text()).toBe("Subscribe now");
   });
 
-  it("shows unlimited for zero and absent caps instead of a zero allowance", () => {
-    const wrapper = mountPlanCard("openai", { daily_limit_usd: 0, weekly_limit_usd: -1, monthly_limit_usd: null });
-    expect(wrapper.text()).toContain("Unlimited");
-    expect(wrapper.text()).not.toContain("$0");
-  });
+  it("keeps short plan titles compact and aligned", () => {
+    const wrapper = mountPlanCard("openai", { name: "Pro", description: "" });
+    const title = wrapper.get("h3");
+    const badge = wrapper.findAll("span").find((node) => node.text() === "OpenAI");
 
-  it.each([{ for_sale: false }, { group_status: "inactive" }])("does not select unavailable stale plan %j", async (overrides) => {
-    const wrapper = mountPlanCard("openai", { for_sale: true, group_status: "active", ...overrides });
-    expect(wrapper.get("button").attributes("disabled")).toBeDefined();
-    await wrapper.get("button").trigger("click");
-    expect(wrapper.emitted("select")).toBeUndefined();
+    expect(title.text()).toBe("Pro");
+    expect(title.attributes("title")).toBe("Pro");
+    expect(title.classes()).toEqual(expect.arrayContaining(["text-base", "font-bold", "h-12"]));
+    expect([...(badge?.element.parentElement?.classList ?? [])]).toEqual(expect.arrayContaining([
+      "flex",
+      "items-center",
+      "justify-end",
+    ]));
+    expect(badge?.element.parentElement?.textContent).toContain("/ 30days");
   });
 });

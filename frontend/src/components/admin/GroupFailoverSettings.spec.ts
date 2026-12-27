@@ -34,12 +34,6 @@ describe('GroupFailoverSettings', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
-  it('keeps billing risk beside the switch in Hong Kong Chinese', () => {
-    const wrapper = render(true, true, 'zh-Hant-HK')
-    expect(wrapper.get('[role="switch"]').attributes('aria-label')).toBe('啟用跨分組故障轉移')
-    expect(wrapper.get('label').element.closest('div')?.parentElement?.textContent).toContain('額外上游費用')
-  })
-
   it('describes the same limited scope in Chinese', () => {
     const wrapper = render(false, true, 'zh-CN')
     expect(wrapper.text()).toContain('默认关闭')

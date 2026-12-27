@@ -33,7 +33,7 @@
       <p class="input-hint">{{ t("admin.groups.form.maxReasoningEffortOverLimitHint") }}</p>
     </div>
 
-    <div class="pt-4">
+    <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
       <div class="mb-3 flex items-center justify-between gap-3">
         <div>
           <label class="input-label mb-0">
@@ -45,7 +45,7 @@
         </div>
         <button
           type="button"
-          class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[18px] px-2.5 text-sm font-medium text-[var(--ritel-primary)] transition-colors hover:bg-[var(--ritel-primary-container)] hover:text-[var(--ritel-primary)] focus:outline-none focus:ring-2 focus:ring-primary-500/30"
+          class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-primary-600 transition-colors hover:bg-primary-50 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500/30 dark:text-primary-400 dark:hover:bg-primary-900/20 dark:hover:text-primary-300"
           @click="addGroup"
         >
           <Icon name="plus" size="sm" />
@@ -57,7 +57,7 @@
         <div
           v-for="group in mappings"
           :key="group.id"
-          class="open-section space-y-3"
+          class="space-y-3 rounded-lg border border-gray-200 bg-gray-50/40 p-3 dark:border-dark-600 dark:bg-dark-800/40"
         >
           <div
             class="grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)_2.75rem]"
@@ -72,7 +72,6 @@
                 :options="matchTypeOptions"
                 :placeholder="t('admin.groups.form.reasoningEffortMatchTypePlaceholder')"
                 :error="showValidation && !!groupErrors(group.id).match_type"
-              :aria-describedby="showValidation && groupErrors(group.id).match_type ? `${idPrefix}-${group.id}-match-type-error` : undefined"
                 :aria-label="t('admin.groups.form.reasoningEffortMatchType')"
                 :searchable="false"
                 clearable
@@ -80,8 +79,7 @@
               />
               <p
                 v-if="showValidation && groupErrors(group.id).match_type"
-              :id="`${idPrefix}-${group.id}-match-type-error`"
-                class="mt-1 text-xs text-[var(--ritel-danger)]"
+                class="mt-1 text-xs text-red-600 dark:text-red-400"
                 role="alert"
               >
                 {{ mappingErrorText(groupErrors(group.id).match_type) }}
@@ -109,7 +107,7 @@
 
             <button
               type="button"
-              class="flex h-11 w-11 items-center justify-center self-end rounded-[18px] text-ink-muted transition-colors hover:bg-[var(--ritel-rose-container)] hover:text-[var(--ritel-danger)] focus:outline-none focus:ring-2 focus:ring-red-500/30"
+              class="flex h-11 w-11 items-center justify-center self-end rounded-lg text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/30 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               :title="t('admin.groups.form.removeReasoningEffortMapping')"
               :aria-label="t('admin.groups.form.removeReasoningEffortMapping')"
               @click="removeGroup(group.id)"
@@ -120,7 +118,7 @@
 
           <p
             v-if="showValidation && groupErrors(group.id).duplicateScope"
-            class="text-xs text-[var(--ritel-danger)]"
+            class="text-xs text-red-600 dark:text-red-400"
             role="alert"
           >
             {{ mappingErrorText(groupErrors(group.id).duplicateScope) }}
@@ -141,7 +139,6 @@
                 :options="reasoningEffortSourceOptions"
                 :placeholder="t('admin.groups.form.reasoningEffortFromPlaceholder')"
                 :error="showValidation && !!pairErrors(pair.id).from"
-              :aria-describedby="showValidation && pairErrors(pair.id).from ? `${idPrefix}-${pair.id}-from-error` : undefined"
                 :aria-label="t('admin.groups.form.reasoningEffortFrom')"
                 :searchable="false"
                 clearable
@@ -149,15 +146,14 @@
               />
               <p
                 v-if="showValidation && pairErrors(pair.id).from"
-              :id="`${idPrefix}-${pair.id}-from-error`"
-                class="mt-1 text-xs text-[var(--ritel-danger)]"
+                class="mt-1 text-xs text-red-600 dark:text-red-400"
                 role="alert"
               >
                 {{ mappingErrorText(pairErrors(pair.id).from) }}
               </p>
             </div>
 
-            <div class="hidden h-11 items-center justify-center self-end text-ink-muted md:flex">
+            <div class="hidden h-11 items-center justify-center self-end text-gray-400 md:flex dark:text-dark-400">
               <Icon name="arrowRight" size="sm" />
             </div>
 
@@ -171,7 +167,6 @@
                 :options="reasoningEffortTargetOptions"
                 :placeholder="t('admin.groups.form.reasoningEffortToPlaceholder')"
                 :error="showValidation && !!pairErrors(pair.id).to"
-              :aria-describedby="showValidation && pairErrors(pair.id).to ? `${idPrefix}-${pair.id}-to-error` : undefined"
                 :aria-label="t('admin.groups.form.reasoningEffortTo')"
                 :searchable="false"
                 clearable
@@ -179,8 +174,7 @@
               />
               <p
                 v-if="showValidation && pairErrors(pair.id).to"
-              :id="`${idPrefix}-${pair.id}-to-error`"
-                class="mt-1 text-xs text-[var(--ritel-danger)]"
+                class="mt-1 text-xs text-red-600 dark:text-red-400"
                 role="alert"
               >
                 {{ mappingErrorText(pairErrors(pair.id).to) }}
@@ -189,7 +183,7 @@
 
             <button
               type="button"
-              class="flex h-11 w-11 items-center justify-center self-end rounded-[18px] text-ink-muted transition-colors hover:bg-[var(--ritel-rose-container)] hover:text-[var(--ritel-danger)] focus:outline-none focus:ring-2 focus:ring-red-500/30"
+              class="flex h-11 w-11 items-center justify-center self-end rounded-lg text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/30 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               :title="t('admin.groups.form.removeReasoningEffortPair')"
               :aria-label="t('admin.groups.form.removeReasoningEffortPair')"
               @click="removePair(group.id, pair.id)"
@@ -200,7 +194,7 @@
 
           <button
             type="button"
-            class="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-[var(--ritel-primary)] transition-colors hover:text-[var(--ritel-primary)] focus:outline-none focus:ring-2 focus:ring-primary-500/30"
+            class="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary-600 transition-colors hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500/30 dark:text-primary-400 dark:hover:text-primary-300"
             @click="addPair(group.id)"
           >
             <Icon name="plus" size="sm" />

@@ -1,38 +1,79 @@
-import type { GroupPlatform } from '@/types'
-import type { CcsImportApp } from '@/types/ccswitch'
-import { ccSwitchModelFamily, ccSwitchModelOptions, selectCcSwitchModel, type CcSwitchImportContext } from './ccsModelSelection'
+import type { ApiKey } from '@/types'
+import { resolveSiteProviderName } from '@/utils/codexQuickConfig'
 
-// Magpie requires HTTPS for the balance URL even for a local provider.
-function normalizeRoot(baseUrl: string, key: string): string | undefined {
+type ImportKey = Pick<ApiKey, 'id' | 'name' | 'key' | 'group_id' | 'group_ids' | 'group'>
+type Endpoint = 'chat' | 'responses' | 'anthropic' | 'gemini'
+type Endpoints = Partial<Record<Endpoint, string>>
+type ImportResult =
+  | { url: string }
+  | { error: 'unsupportedGroup' | 'invalidBase' | 'invalidKey' }
+
+function resolveEndpoints(row: ImportKey, root: string): Endpoints | undefined {
+  const group = row.group
+  // Multi-group and composite routing can choose a different platform per model.
+  if (!group || row.group_id == null || (row.group_ids?.length ?? 0) > 1 || group.claude_code_only) {
+    return
+  }
+
+  const v1 = `${root}/v1`
+  const openai = { chat: v1, responses: v1 }
+  switch (group.platform) {
+    case 'anthropic':
+      return { anthropic: root }
+    case 'openai':
+      return group.allow_messages_dispatch ? { ...openai, anthropic: root } : openai
+    case 'gemini':
+      return { gemini: `${root}/v1beta` }
+    case 'antigravity': {
+      const dedicated = root.endsWith('/antigravity') ? root : `${root}/antigravity`
+      return { anthropic: dedicated, gemini: `${dedicated}/v1beta` }
+    }
+    // These platforms serve Messages without the OpenAI group dispatch switch.
+    case 'grok':
+    case 'kimi':
+    case 'zhipu':
+    case 'deepseek':
+    case 'minimax':
+    case 'opencode_go':
+    case 'command_code':
+    case 'cline':
+    case 'mistral':
+    case 'qwen':
+    case 'mimo':
+    case 'doubao':
+    case 'hunyuan':
+      return { ...openai, anthropic: root }
+  }
+}
+
+// Match the desktop importer's HTTP exception for loopback and private hosts.
+// URL.hostname has already normalized IP literals and lowercased any DNS name.
+function isLocalHost(hostname: string): boolean {
+  if (hostname === 'localhost' || hostname.endsWith('.local') || hostname === '[::1]' || /^\[f[cd][0-9a-f]{2}:/.test(hostname)) {
+    return true
+  }
+  const mapped = /^\[::ffff:([0-9a-f]+):([0-9a-f]+)\]$/.exec(hostname)
+  if (!mapped && !/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) return false
+  const firstWord = mapped ? parseInt(mapped[1], 16) : 0
+  const [a, b] = mapped ? [firstWord >> 8, firstWord & 255] : hostname.split('.').map(Number)
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+function normalizeRoot(baseUrl: string): string | undefined {
   const value = baseUrl.trim()
   // Check the raw separators too: URL.search/hash are empty for a lone ? or #.
-  if (!/^https:\/\/[^/]/i.test(value) || /[?#\\\s\p{Cc}]/u.test(value)) return
+  if (!/^https?:\/\/[^/]/i.test(value) || /[?#\\\s]/.test(value)) return
 
   try {
-    // Go rejects malformed escapes that the browser URL parser preserves.
-    if (value.includes(key) || decodeURIComponent(value).includes(key)) return
     const url = new URL(value)
-    if (!url.hostname || url.username || url.password) return
+    if (!url.hostname || url.username || url.password || (url.protocol === 'http:' && !isLocalHost(url.hostname))) {
+      return
+    }
     const path = url.pathname.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '')
     return `${url.origin}${path}`
   } catch {
     return
   }
-}
-
-// Protocols belong to the provider. Replacing it after changing the selected
-// model must keep the endpoints needed by the rest of its catalog.
-function providerEndpoints(platform: GroupPlatform, root: string, models: string[]) {
-  const endpoints: Record<string, string> = {}
-  for (const id of models) {
-    const family = ccSwitchModelFamily(id)
-    if (platform === 'anthropic' || (platform === 'antigravity' && family !== 'gemini') ||
-      (platform === 'composite' && family === 'anthropic')) endpoints.anthropic = root
-    else if (family === 'gemini' && platform !== 'openai') endpoints.gemini = `${root}/v1beta`
-    else if (family === 'openai') endpoints.responses = `${root}/v1`
-    else endpoints.chat = `${root}/v1`
-  }
-  return endpoints
 }
 
 function instanceId(dashboardOrigin: string, root: string): string {
@@ -45,57 +86,34 @@ function instanceId(dashboardOrigin: string, root: string): string {
   return hash.toString(16).padStart(16, '0')
 }
 
-interface MagpieImportInput {
-  baseUrl: string
-  apiKey: string
-  dashboardOrigin?: string
-  keyId: number
-  keyName: string
-  platform: GroupPlatform
-  app: CcsImportApp
-  context: CcSwitchImportContext
-}
+export function buildMagpieImportLink(input: {
+  dashboardOrigin: string
+  baseUrl?: string
+  siteName?: string
+  row: ImportKey
+}): ImportResult {
+  const { row, dashboardOrigin } = input
+  const root = normalizeRoot(input.baseUrl?.trim() || dashboardOrigin)
+  if (!root) return { error: 'invalidBase' }
 
-/** The bridge supports entering the key in the native dialog. Keep it out of browser history.
- * Roles, reasoning, context and service tier are not Magpie import parameters.
- */
-export function buildMagpieImportUrl(input: MagpieImportInput): string {
-  const { platform, context } = input
-  if (platform === 'typesafe') throw new Error('No conversation provider for this group')
-  if (!Number.isSafeInteger(input.keyId) || input.keyId <= 0) throw new Error('Missing key identity')
-  const key = input.apiKey.trim()
-  if (!key || new TextEncoder().encode(key).length > 4096 || [...key].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
-    throw new Error('Invalid API key')
+  const endpoints = resolveEndpoints(row, root)
+  if (!endpoints) return { error: 'unsupportedGroup' }
+
+  const key = row.key.trim()
+  if (!key || [...row.key].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || new TextEncoder().encode(key).length > 4096) {
+    return { error: 'invalidKey' }
   }
-  // Check the full label before truncation could expose a prefix of the key.
-  if (input.keyName.includes(key)) throw new Error('Invalid provider metadata')
-  const normalizedRoot = normalizeRoot(input.baseUrl, key)
-  if (!normalizedRoot) throw new Error('Import requires an HTTPS API base URL')
-  const base = new URL(normalizedRoot)
-  const { model } = selectCcSwitchModel(platform, input.app, context)
-  if (!model) throw new Error('No authorized compatible models')
-  const models = [model, ...ccSwitchModelOptions(platform, context).filter(id => id !== model)]
-  if (models.length > 200 || models.some(id => /[,\s\p{Cc}]/u.test(id))) {
-    throw new Error('Model list cannot be represented by Magpie')
-  }
-  const usageRoot = platform === 'antigravity' ? normalizedRoot.replace(/\/antigravity$/, '') : normalizedRoot
-  const root = platform === 'antigravity' ? `${usageRoot}/antigravity` : normalizedRoot
-  // The receiver permits 80 UTF-8 bytes. A stable per-key ID avoids replacing
-  // another key; reimporting this key is confirmed by Magpie's own dialog.
-  let name = ''
-  for (const character of `Ritel.SI API · ${input.keyName.replace(/\p{Cc}/gu, ' ').trim()}`) {
-    if (new TextEncoder().encode(name + character).length > 80) break
-    name += character
-  }
+
+  const site = resolveSiteProviderName(input.siteName)
+  const isOpenAI = row.group?.platform === 'openai'
+  const keyName = row.name.trim()
+  const name = isOpenAI || !keyName ? site : `${keyName} · ${site}`
   const query = new URLSearchParams({
-    name, id: `sub2api-${instanceId(input.dashboardOrigin || base.origin, normalizedRoot)}-${input.keyId}`,
-    ...providerEndpoints(platform, root, models), models: models.join(','), website: base.origin,
-    balance: `${usageRoot}/v1/usage`
+    name,
+    id: `sub2api-${instanceId(dashboardOrigin, root)}-${row.id}`,
+    ...endpoints,
+    key
   })
-  // The receiver recognizes exactly /v1/usage and can read limits without
-  // a top-level remaining field. A prefixed deployment needs an explicit path.
-  if (usageRoot !== base.origin) query.set('balance_path', 'remaining')
-  // A user-supplied label or endpoint may itself contain a pasted credential.
-  if (Array.from(query.values()).some(value => value.includes(key))) throw new Error('Invalid provider metadata')
-  return `https://usemagpie.ai/import#${query.toString()}`
+  if (isOpenAI) query.set('catalog', 'openai')
+  return { url: `magpie://import?${query}` }
 }

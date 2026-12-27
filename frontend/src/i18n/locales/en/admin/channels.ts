@@ -166,16 +166,6 @@ export default {
         modelsPlaceholder: 'Type full model name and press Enter',
         modelInputHint: 'Press Enter to add, supports paste for batch import.',
         billingMode: 'Billing Mode',
-        saleDiscount: 'Model discount',
-        saleMultiplier: 'Sale multiplier',
-        saleHelp: '0.6 charges 60% of the list price. Enter the original prices to avoid discounting a sale price twice. Turning this off restores list prices. Service tier, time and reasoning multipliers still apply.',
-        saleOriginal: 'List prices',
-        saleEffective: 'Discounted prices · {percent}% off',
-        clearNonTextPrices: 'Clear image, per-request and 1-hour cache prices',
-        saleScopeError: 'Use exact OpenAI text model names and flat token prices. Remove wildcards, intervals, per-request prices, image prices and 1-hour cache prices.',
-        saleMultiplierError: 'Enter a multiplier between 0 and 1, excluding both endpoints, with up to 4 decimal places.',
-        salePricesError: 'Enter positive input, output, both cache write and cache read prices, each with up to 6 decimal places.',
-        salePrecisionError: 'The discounted price per million tokens exceeds 6 decimal places. Adjust the list price or multiplier.',
         defaultPrices: 'Default prices (fallback when no interval matches)',
         inputPrice: 'Input',
         outputPrice: 'Output',
@@ -689,7 +679,7 @@ export default {
 
     // Channel Monitor
     channelMonitor: {
-      title: 'Channel Status',
+      title: 'Channel Monitor',
       description: 'Monitor channel availability, latency and status',
       searchPlaceholder: 'Search monitor name...',
       allProviders: 'All Providers',
@@ -857,7 +847,7 @@ export default {
         selected: '{count} subscriptions selected',
         selectSubscription: 'Select subscription #{id}',
         clearSelection: 'Clear Selection',
-        selectionHint: 'Select up to 100 loaded subscriptions. Filtering or sorting clears the selection.',
+        selectionHint: 'Select up to 100 subscriptions on this page. Changing pages or filters clears the selection. Each action only processes subscriptions with an applicable status.',
         selectionLimit: 'You can process up to 100 subscriptions at a time',
         selectionRequired: 'Select at least one subscription',
         confirmTargets: 'This action will process the following {count} subscriptions',
@@ -901,6 +891,7 @@ export default {
       daysRemaining: '{days} days remaining',
       hoursMinutesRemaining: '{hours}h {minutes}m remaining',
       minutesRemaining: '{minutes}m remaining',
+      remainingDays: 'Remaining days',
       noExpiration: 'No expiration',
       status: {
         active: 'Active',
@@ -924,6 +915,9 @@ export default {
       },
       selectUser: 'Select a user',
       selectGroup: 'Select a subscription group',
+      groupHint: 'Only groups with subscription billing type are shown',
+      validityHint: 'Number of days the subscription will be valid',
+      adjustingFor: 'Adjusting subscription for',
       currentExpiration: 'Current expiration',
       adjustDaysPlaceholder: 'Positive to extend, negative to shorten',
       adjustHint: 'Enter positive number to extend, negative to shorten (remaining days must be > 0)',
@@ -939,6 +933,7 @@ export default {
       quotaResetSuccess: 'Quota reset successfully',
       failedToResetQuota: 'Failed to reset quota',
       noSubscriptionsYet: 'No subscriptions yet',
+      assignFirstSubscription: 'Assign a subscription to get started.',
       subscriptionAssigned: 'Subscription assigned successfully',
       subscriptionAdjusted: 'Subscription adjusted successfully',
       subscriptionRevoked: 'Subscription revoked successfully',
@@ -957,6 +952,36 @@ export default {
         "Are you sure you want to revoke the subscription for '{user}'? You can restore it later from the revoked list.",
       restoreConfirm:
         "Restore the subscription for '{user}'? If the original subscription has expired, it will be restored as expired.",
+      guide: {
+        title: 'Subscription Management Guide',
+        subtitle: 'Subscription mode lets you assign time-based usage quotas to users, with daily/weekly/monthly limits. Follow these steps to get started.',
+        showGuide: 'Usage Guide',
+        step1: {
+          title: 'Create a Subscription Group',
+          line1: 'Go to "Group Management" page, click "Create Group"',
+          line2: 'Set billing type to "Subscription", configure daily/weekly/monthly quota limits',
+          line3: 'Save the group and ensure its status is "Active"',
+          link: 'Go to Group Management'
+        },
+        step2: {
+          title: 'Assign Subscription to User',
+          line1: 'Click the "Assign Subscription" button in the top right',
+          line2: 'Search for a user by email and select them',
+          line3: 'Choose a subscription group, set validity days, then click "Assign"'
+        },
+        step3: {
+          title: 'Manage Existing Subscriptions'
+        },
+        actions: {
+          adjust: 'Adjust',
+          adjustDesc: 'Extend or shorten the subscription validity period',
+          resetQuota: 'Reset Quota',
+          resetQuotaDesc: 'Reset daily/weekly/monthly usage to zero',
+          revoke: 'Revoke',
+          revokeDesc: 'Immediately terminate the subscription (restorable from the revoked list)'
+        },
+        tip: 'Tip: Only groups with billing type "Subscription" and status "Active" appear in the group dropdown. If no options are available, create one in Group Management first.'
+      }
     },
 
     // Accounts

@@ -1,10 +1,10 @@
 <template>
-  <fieldset class="min-w-0 space-y-3 rounded-[18px] bg-surface-3 p-4 [overflow-wrap:anywhere]" :disabled="busy">
+  <fieldset class="space-y-3 rounded-lg border p-3 dark:border-dark-600" :disabled="busy">
     <legend class="px-1 font-medium">{{ t('profitOps.linkTitle', { provider: `${provider.provider_name} #${provider.provider_id}` }) }}</legend>
     <p>{{ t('profitOps.currentLink', { channel: currentChannel }) }}</p>
-    <p class="text-sm text-ink-muted">{{ t('profitOps.linkImpact') }}</p>
-    <form v-if="!fixedTarget" class="flex flex-wrap items-end gap-2" @submit.prevent="verify">
-      <label class="min-w-0">{{ t('profitOps.existingId') }}<input v-model="id" type="number" min="1" step="1" required class="input block" @input="clearTarget" /></label>
+    <p class="text-sm text-gray-500">{{ t('profitOps.linkImpact') }}</p>
+    <form class="flex flex-wrap items-end gap-2" @submit.prevent="verify">
+      <label>{{ t('profitOps.existingId') }}<input v-model="id" type="number" min="1" step="1" required class="input block" @input="clearTarget" /></label>
       <button class="btn btn-secondary" :disabled="!validId || busy">{{ t('profitOps.checkChannel') }}</button>
     </form>
     <template v-if="target">
@@ -12,10 +12,10 @@
       <label class="flex items-center gap-2"><input v-model="confirmed" type="checkbox" />{{ t('profitOps.confirmLink', { provider: provider.provider_name, channel: target.name }) }}</label>
     </template>
     <div class="flex flex-wrap gap-2">
-      <button type="button" class="btn btn-tonal" :disabled="!target || !confirmed || busy" @click="save">{{ t('profitOps.saveLink') }}</button>
+      <button type="button" class="btn btn-primary" :disabled="!target || !confirmed || busy" @click="save">{{ t('profitOps.saveLink') }}</button>
       <button type="button" class="btn btn-secondary" @click="emit('cancel')">{{ t('upstreamEntities.cancel') }}</button>
     </div>
-    <p v-if="error" role="alert" class="text-[var(--ritel-danger)]">{{ t('profitOps.channelNotVerified') }}</p>
+    <p v-if="error" role="alert" class="text-red-600">{{ t('profitOps.channelNotVerified') }}</p>
   </fieldset>
 </template>
 
@@ -24,11 +24,11 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getUpstreamChannel, type UpstreamChannel } from '@/api/admin/upstreamChannels'
 import { linkProfitChannel, type ProfitProvider } from '@/api/admin/profitOperations'
-const props = defineProps<{ provider: ProfitProvider; currentChannel: string; fixedTarget?: UpstreamChannel }>()
+const props = defineProps<{ provider: ProfitProvider; currentChannel: string }>()
 const emit = defineEmits<{ cancel: []; busy: [value: boolean]; reread: [providerId: number, channelId: number, state: 'written' | 'conflict' | 'failed'] }>()
 const { t } = useI18n()
-const id = ref<number | ''>(props.fixedTarget?.id ?? ''), confirmed = ref(false), busy = ref(false), error = ref(false)
-const target = ref<UpstreamChannel | null>(props.fixedTarget ?? null)
+const id = ref<number | ''>(''), confirmed = ref(false), busy = ref(false), error = ref(false)
+const target = ref<UpstreamChannel | null>(null)
 const validId = computed(() => typeof id.value === 'number' && Number.isSafeInteger(id.value) && id.value > 0 && id.value !== props.provider.channel_id)
 function clearTarget() { target.value = null; confirmed.value = false; error.value = false }
 function setBusy(value: boolean) { busy.value = value; emit('busy', value) }

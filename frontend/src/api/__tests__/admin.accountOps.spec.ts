@@ -1,13 +1,8 @@
-// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAccountOpsThresholdAccounts, refreshAccountOpsBalance, testAccountOpsWebhook, saveAccountOpsWebhook, deleteAccountOpsWebhook, saveAccountOpsNotificationSettings } from '../admin/accountOps'
-const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }))
+import { getAccountOpsThresholdAccounts, refreshAccountOpsBalance, testAccountOpsWebhook } from '../admin/accountOps'
+const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('../client', () => ({ apiClient: client }))
-beforeEach(() => {
-  vi.resetAllMocks()
-  client.put.mockResolvedValue({ data: { enabled: false } })
-  client.delete.mockResolvedValue({ data: { enabled: false } })
-})
+beforeEach(() => vi.resetAllMocks())
 describe('account operations notification endpoints', () => {
   it('explicitly refreshes the saved account without passing credentials or toggles', async () => {
     client.post.mockResolvedValue({ data: { account_id: 7, balance_status: 'ok' } })
@@ -25,20 +20,5 @@ describe('account operations notification endpoints', () => {
     client.post.mockResolvedValue({ data: { ok: true } })
     expect(await testAccountOpsWebhook('bot/a')).toEqual({ ok: true })
     expect(client.post).toHaveBeenCalledWith('/admin/account-ops/webhooks/bot%2Fa/test')
-  })
-})
-
-describe('scoped account-ops updates', () => {
-  it('changes a bot without posting rules or unrelated credentials', async () => {
-    const input = { provider: 'wecom' as const, enabled: true, url: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=test-only' }
-    await saveAccountOpsWebhook('bot/a', input)
-    expect(client.put).toHaveBeenCalledWith('/admin/account-ops/webhooks/bot%2Fa', input)
-    await deleteAccountOpsWebhook('bot/a')
-    expect(client.delete).toHaveBeenCalledWith('/admin/account-ops/webhooks/bot%2Fa')
-  })
-  it('writes only common notification fields', async () => {
-    const settings = { enabled: false, recipient: '', balance_low: true, weekly_quota: false, cooldown_minutes: 60 }
-    await saveAccountOpsNotificationSettings(settings)
-    expect(client.put).toHaveBeenCalledWith('/admin/account-ops/notification-settings', settings)
   })
 })

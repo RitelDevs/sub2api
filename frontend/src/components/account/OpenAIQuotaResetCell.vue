@@ -11,66 +11,61 @@
       owns that real estate. This cell queries Codex points and reset credits,
       and lets the operator consume a reset credit if needed.
     -->
-    <div class="flex flex-wrap items-center" :class="mode === 'primary' ? 'gap-0.5' : 'gap-1.5'">
-      <template v-if="mode !== 'supplementary'">
-        <slot name="pre-actions" />
+    <div class="flex flex-wrap items-center gap-1.5">
+      <slot name="pre-actions" />
 
-        <button
-          type="button"
-          class="theme-action-button inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-          :class="{ 'min-h-6': mode === 'primary' }"
-          :disabled="loading || resetting"
-          :title="countButtonTitle"
-          @click="handleQuery()"
-        >
-          <svg
-            class="h-2.5 w-2.5"
-            :class="{ 'animate-spin': loading }"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-          {{ t('admin.accounts.openaiQuotaReset.count') }}<span v-if="data"> {{ availableResetCount }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-xs font-medium text-[var(--ritel-orange-deep)] transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
-          :class="{ 'min-h-6': mode === 'primary' }"
-          :disabled="resetting || loading || !canReset"
-          :title="resetButtonTitle"
-          @click="openResetConfirm"
-        >
-          <svg
-            class="h-2.5 w-2.5"
-            :class="{ 'animate-spin': resetting }"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M20 12a8 8 0 11-2.343-5.657L20 8m0 0V4m0 4h-4"
-            />
-          </svg>
-          {{ t('admin.accounts.openaiQuotaReset.reset') }}
-        </button>
-
-      </template>
       <button
-        v-if="mode !== 'primary'"
+        type="button"
+        class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+        :disabled="loading || resetting"
+        :title="countButtonTitle"
+        @click="handleQuery()"
+      >
+        <svg
+          class="h-2.5 w-2.5"
+          :class="{ 'animate-spin': loading }"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+          />
+        </svg>
+        {{ t('admin.accounts.openaiQuotaReset.count') }}<span v-if="data"> {{ availableResetCount }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-orange-600 transition-colors hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-orange-400 dark:hover:bg-orange-900/30"
+        :disabled="resetting || loading || !canReset"
+        :title="resetButtonTitle"
+        @click="openResetConfirm"
+      >
+        <svg
+          class="h-2.5 w-2.5"
+          :class="{ 'animate-spin': resetting }"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M20 12a8 8 0 11-2.343-5.657L20 8m0 0V4m0 4h-4"
+          />
+        </svg>
+        {{ t('admin.accounts.openaiQuotaReset.reset') }}
+      </button>
+
+      <button
         type="button"
         data-testid="codex-credits"
-        class="inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium text-[var(--ritel-leaf-deep)] transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-900/30"
         :disabled="loading || resetting"
         :title="creditsButtonTitle"
         @click="handleQuery()"
@@ -78,20 +73,20 @@
         {{ t('admin.accounts.openaiQuotaReset.points') }}
         <span class="truncate tabular-nums">{{ creditsDisplay }}</span>
       </button>
-      <OpenAIReferralCell v-if="mode !== 'primary'" :account="account" />
+      <OpenAIReferralCell :account="account" />
     </div>
 
-    <div v-if="creditsCacheWarning" class="text-xs text-[var(--ritel-gold-deep)]">
+    <div v-if="creditsCacheWarning" class="text-[10px] text-amber-600 dark:text-amber-400">
       {{ t('admin.accounts.openaiQuotaReset.pointsCachePersistFailed') }}
     </div>
 
     <div
-      v-if="mode !== 'primary' && autoResetState"
-      class="flex flex-wrap items-center gap-1 text-xs"
+      v-if="autoResetState"
+      class="flex flex-wrap items-center gap-1 text-[10px]"
       data-testid="auto-reset-credit-state"
     >
       <span
-        class="inline-flex items-center rounded-full px-1.5 py-0.5 font-medium"
+        class="inline-flex items-center rounded px-1.5 py-0.5 font-medium"
         :class="autoResetStateClass"
       >
         {{ autoResetStateLabel }}
@@ -99,22 +94,22 @@
           {{ autoResetState.trigger_window }}
         </span>
       </span>
-      <span v-if="autoResetState.checked_at" class="text-ink-muted">
+      <span v-if="autoResetState.checked_at" class="text-gray-500 dark:text-gray-400">
         {{ formatResetCreditExpiry(autoResetState.checked_at, 'short') }}
       </span>
       <span
         v-if="autoResetState.error_code"
-        class="max-w-full truncate text-[var(--ritel-danger)]"
+        class="max-w-full truncate text-red-600 dark:text-red-400"
         :title="autoResetState.error_code"
       >
         {{ autoResetState.error_code }}
       </span>
     </div>
 
-    <div v-if="mode !== 'primary' && primaryResetCreditExpiry" class="space-y-1">
+    <div v-if="primaryResetCreditExpiry" class="space-y-1">
       <div class="flex flex-wrap items-center gap-1">
         <span
-          class="inline-flex max-w-full items-center rounded-full bg-surface-3 px-1.5 py-0.5 text-xs leading-4 text-ink-muted tabular-nums"
+          class="inline-flex max-w-full items-center rounded bg-gray-100 px-1.5 py-0.5 text-[10px] leading-4 text-gray-600 tabular-nums dark:bg-dark-800 dark:text-gray-300"
           :title="t('admin.accounts.openaiQuotaReset.expiresAtFull', { time: formatResetCreditExpiry(primaryResetCreditExpiry, 'full') })"
         >
           {{ t('admin.accounts.openaiQuotaReset.expiresAt', { time: formatResetCreditExpiry(primaryResetCreditExpiry, 'short') }) }}
@@ -123,7 +118,7 @@
           v-if="hiddenResetCreditCount > 0"
           type="button"
           data-testid="reset-credit-expiry-toggle"
-          class="inline-flex items-center rounded-full bg-surface-3 px-1.5 py-0.5 text-xs font-medium leading-4 text-ink-muted transition-colors hover:bg-surface-4"
+          class="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-gray-600 transition-colors hover:bg-gray-200 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
           :aria-expanded="showResetCreditDetails"
           :aria-label="resetCreditDetailsToggleLabel"
           :title="resetCreditDetailsTitle"
@@ -136,7 +131,7 @@
       <div
         v-if="showResetCreditDetails && resetCreditExpirations.length > 1"
         data-testid="reset-credit-expiry-details"
-        class="inline-grid max-w-full gap-0.5 rounded-full px-1.5 py-1 text-xs leading-4 text-ink-muted bg-surface-2"
+        class="inline-grid max-w-full gap-0.5 rounded border border-gray-200 bg-white px-1.5 py-1 text-[10px] leading-4 text-gray-600 shadow-sm dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300"
       >
         <span class="sr-only">{{ t('admin.accounts.openaiQuotaReset.expirationDetails') }}</span>
         <span
@@ -145,7 +140,7 @@
           class="flex min-w-0 items-center gap-1 tabular-nums"
           :title="t('admin.accounts.openaiQuotaReset.expiresAtFull', { time: formatResetCreditExpiry(expiresAt, 'full') })"
         >
-          <span class="h-1 w-1 shrink-0 rounded-full bg-surface-4" />
+          <span class="h-1 w-1 shrink-0 rounded-full bg-gray-400 dark:bg-dark-500" />
           <span class="truncate">{{ formatResetCreditExpiry(expiresAt, 'short') }}</span>
         </span>
       </div>
@@ -154,27 +149,26 @@
     <!-- Error / success feedback -->
     <div
       v-if="error"
-      class="text-xs text-[var(--ritel-danger)]"
+      class="text-[10px] text-red-600 dark:text-red-400"
       :title="error"
     >
       {{ truncatedError }}
     </div>
     <div
       v-else-if="resetWarning"
-      class="text-xs text-[var(--ritel-gold-deep)]"
+      class="text-[10px] text-amber-600 dark:text-amber-400"
     >
       {{ resetWarning }}
     </div>
     <div
       v-else-if="resetMessage"
-      class="text-xs text-[var(--ritel-leaf-deep)]"
+      class="text-[10px] text-emerald-600 dark:text-emerald-400"
     >
       {{ resetMessage }}
     </div>
 
     <ConfirmDialog
       :show="showResetConfirm"
-      :busy="resetting"
       :title="t('admin.accounts.openaiQuotaReset.confirmTitle')"
       :message="t('admin.accounts.openaiQuotaReset.confirmMessage', { count: availableResetCount })"
       :confirm-text="t('admin.accounts.openaiQuotaReset.reset')"
@@ -187,8 +181,6 @@
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
-
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Account } from '@/types'
@@ -200,20 +192,15 @@ import {
   type OpenAIQuotaResetResult
 } from '@/api/admin/accounts'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import { useConfirmedAction } from '@/composables/useConfirmation'
 import OpenAIReferralCell from '@/components/account/OpenAIReferralCell.vue'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   account: Account
-  /** Split the compact main-row actions from the expandable account tools. */
-  mode?: 'all' | 'primary' | 'supplementary'
-}>(), { mode: 'all' })
-
-export type AccountQuotaError = { id: number; message: string }
+}>()
 
 const emit = defineEmits<{
   'account-updated': [account: Account]
-  'account-error': [failure: AccountQuotaError]
+  'account-error': [failure: { id: number; message: string }]
 }>()
 
 const { t } = useI18n()
@@ -222,9 +209,7 @@ const { t } = useI18n()
 const visible = computed(() => props.account.platform === 'openai' && props.account.type === 'oauth')
 
 const loading = ref(false)
-const resetAction = useConfirmedAction(() => ({ active: visible.value, identity: [props.account.id, props.account.parent_account_id] }))
-const resetting = resetAction.busy
-const resetTarget = ref<number | null>(null)
+const resetting = ref(false)
 const error = ref<string | null>(null)
 const data = ref<OpenAIQuotaUsage | null>(null)
 const cachedData = ref<OpenAIQuotaUsage | null>(null)
@@ -257,7 +242,7 @@ const creditsButtonTitle = computed(() => {
   const refresh = t('admin.accounts.openaiQuotaReset.pointsTooltip')
   if (!fetchedAt || !Number.isFinite(fetchedAt)) return refresh
   return `${refresh}\n${t('admin.accounts.openaiQuotaReset.pointsUpdatedAt', {
-    time: formatDisplayTimestamp(fetchedAt * 1000)
+    time: new Date(fetchedAt * 1000).toLocaleString()
   })}`
 })
 
@@ -288,16 +273,16 @@ const autoResetStateLabel = computed(() => {
 const autoResetStateClass = computed(() => {
   switch (autoResetState.value?.status) {
     case 'available':
-      return 'badge-info'
+      return 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
     case 'success':
-      return 'badge-success'
+      return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
     case 'no_credit':
     case 'failed':
-      return 'badge-danger'
+      return 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'
     case 'resetting':
-      return 'badge-warning'
+      return 'bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300'
     default:
-      return 'bg-surface-3 text-ink-muted'
+      return 'bg-gray-100 text-gray-600 dark:bg-dark-800 dark:text-gray-300'
   }
 })
 
@@ -388,10 +373,7 @@ const resetButtonTitle = computed(() => {
 // Tooltip differs between "click to load" (no data yet) and "click to refresh".
 const countButtonTitle = computed(() => {
   if (!data.value) return t('admin.accounts.openaiQuotaReset.countTooltipLoad')
-  const label = t('admin.accounts.openaiQuotaReset.countTooltipRefresh')
-  return props.mode === 'primary' && resetCreditDetailsTitle.value
-    ? `${label}\n${resetCreditDetailsTitle.value}`
-    : label
+  return t('admin.accounts.openaiQuotaReset.countTooltipRefresh')
 })
 
 const truncatedError = computed(() => {
@@ -496,28 +478,25 @@ const openResetConfirm = () => {
     error.value = t('admin.accounts.openaiQuotaReset.noCreditsAvailable')
     return
   }
-  if (showResetConfirm.value) return
-  resetTarget.value = props.account.id
   showResetConfirm.value = true
 }
 
 const confirmReset = async () => {
-  const accountID = resetTarget.value
-  if (!showResetConfirm.value || accountID === null || accountID !== props.account.id || resetting.value || !visible.value) return
+  showResetConfirm.value = false
+  if (resetting.value) return
   if (!canReset.value) {
     error.value = t('admin.accounts.openaiQuotaReset.noCreditsAvailable')
     return
   }
-  await resetAction.run(async (isCurrent) => {
+  resetting.value = true
+  const accountID = props.account.id
   creditsCacheWarning.value = false
   error.value = null
   resetMessage.value = null
   resetWarning.value = null
   try {
     const result: OpenAIQuotaResetResult = await resetOpenAIQuota(accountID)
-    if (!isCurrent()) return
-    showResetConfirm.value = false
-    resetTarget.value = null
+    if (props.account.id !== accountID) return
     updateCredits(result.quota ?? null)
     showResetCreditDetails.value = false
     if (result.cache_refreshed && result.quota) {
@@ -543,14 +522,15 @@ const confirmReset = async () => {
       })
     }
   } catch (e) {
-    if (!isCurrent()) return
+    if (props.account.id !== accountID) return
     error.value = extractErrorMessage(e)
+  } finally {
+    if (props.account.id === accountID) resetting.value = false
   }
-  })
 }
 
 watch(
-  () => [props.account.id, props.account.parent_account_id, visible.value],
+  () => props.account.id,
   () => {
     // Account row may be reused across paginated lists; reset local state.
     cachedData.value = readCachedResetCredits(props.account)
@@ -561,11 +541,10 @@ watch(
     resetMessage.value = null
     resetWarning.value = null
     loading.value = false
+    resetting.value = false
     showResetConfirm.value = false
-    resetTarget.value = null
     showResetCreditDetails.value = false
-  },
-  { flush: 'sync' }
+  }
 )
 
 watch(

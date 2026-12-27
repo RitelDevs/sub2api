@@ -1,19 +1,27 @@
 <template>
-  <div class="open-section">
+  <div class="card">
     <!-- Header -->
-    <div class="pb-5">
+    <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
       <div class="flex items-center justify-between">
         <div>
-          <AppHeading as="h2" variant="section" class="text-gray-900 dark:text-white">
+          <h2 class="text-base font-semibold text-gray-900 dark:text-white">
             {{ t('admin.settings.payment.providerManagement') }}
             <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.paymentProviderFees" :user-id="userId" />
-          </AppHeading>
+          </h2>
           <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.settings.payment.providerManagementDesc') }}
           </p>
         </div>
         <div class="flex items-center gap-2">
-          <RefreshButton class="btn-sm" :spinning="loading" @click="emit('refresh')" :disabled="loading" />
+          <button
+            type="button"
+            @click="emit('refresh')"
+            :disabled="loading"
+            class="btn btn-secondary btn-sm"
+            :title="t('common.refresh')"
+          >
+            <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
+          </button>
           <button
             type="button"
             @click="emit('create')"
@@ -29,10 +37,10 @@
     </div>
 
     <!-- List -->
-    <div class="min-w-0">
+    <div class="p-4">
       <!-- Loading -->
       <div v-if="loading && !providers.length" class="flex items-center justify-center py-6">
-        <div role="status" :aria-label="t('common.loading')" class="h-5 w-5 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
+        <div class="h-5 w-5 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
       </div>
 
       <!-- Provider cards (draggable) -->
@@ -87,11 +95,10 @@
 </template>
 
 <script setup lang="ts">
-import RefreshButton from '@/components/common/RefreshButton.vue'
-import AppHeading from '@/components/common/AppHeading.vue'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VueDraggable } from 'vue-draggable-plus'
+import Icon from '@/components/icons/Icon.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import ProviderCard from './ProviderCard.vue'

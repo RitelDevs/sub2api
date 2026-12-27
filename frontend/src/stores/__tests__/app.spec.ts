@@ -16,7 +16,54 @@ function createDeferred<T>() {
 }
 
 function createPublicSettings(overrides: Partial<PublicSettings> = {}): PublicSettings {
-  return { site_name: 'Test Site', version: '1.0.0', ...overrides } as PublicSettings
+  return {
+    registration_enabled: false,
+    email_verify_enabled: false,
+    force_email_on_third_party_signup: false,
+    registration_email_suffix_whitelist: [],
+    promo_code_enabled: true,
+    password_reset_enabled: false,
+    invitation_code_enabled: false,
+    turnstile_enabled: false,
+    turnstile_site_key: '',
+    site_name: 'Test Site',
+    site_logo: '',
+    site_subtitle: '',
+    api_base_url: '',
+    contact_info: '',
+    doc_url: '',
+    home_content: '',
+    compact_home_enabled: false,
+    hide_ccs_import_button: false,
+    payment_enabled: false,
+    risk_control_enabled: false,
+    table_default_page_size: 20,
+    table_page_size_options: [10, 20, 50, 100],
+    custom_menu_items: [],
+    custom_endpoints: [],
+    linuxdo_oauth_enabled: false,
+    wechat_oauth_enabled: false,
+    oidc_oauth_enabled: false,
+    oidc_oauth_provider_name: 'OIDC',
+    github_oauth_enabled: false,
+    google_oauth_enabled: false,
+    backend_mode_enabled: false,
+    version: '1.0.0',
+    balance_low_notify_enabled: false,
+    account_quota_notify_enabled: false,
+    balance_low_notify_threshold: 0,
+    channel_monitor_enabled: true,
+    channel_monitor_default_interval_seconds: 60,
+    available_channels_enabled: false,
+    subscription_enabled: true,
+    payment_balance_disabled: false,
+    model_plaza_enabled: false,
+    model_plaza_require_auth: false,
+    plugin_management_enabled: false,
+    service_quota_enabled: false,
+    affiliate_enabled: false,
+    ...overrides,
+  }
 }
 
 // Mock API 模块
@@ -46,17 +93,39 @@ describe('useAppStore', () => {
   // --- Toast 消息管理 ---
 
   describe('Toast 消息管理', () => {
-    it.each([
-      ['showSuccess', 'success'],
-      ['showError', 'error']
-    ] as const)('%s 创建 %s 类型 toast', (method, type) => {
+    it('showSuccess 创建 success 类型 toast', () => {
       const store = useAppStore()
-      const id = store[method]('提示')
+      const id = store.showSuccess('操作成功')
 
       expect(id).toMatch(/^toast-/)
       expect(store.toasts).toHaveLength(1)
-      expect(store.toasts[0].type).toBe(type)
-      expect(store.toasts[0].message).toBe('提示')
+      expect(store.toasts[0].type).toBe('success')
+      expect(store.toasts[0].message).toBe('操作成功')
+    })
+
+    it('showError 创建 error 类型 toast', () => {
+      const store = useAppStore()
+      store.showError('出错了')
+
+      expect(store.toasts).toHaveLength(1)
+      expect(store.toasts[0].type).toBe('error')
+      expect(store.toasts[0].message).toBe('出错了')
+    })
+
+    it('showWarning 创建 warning 类型 toast', () => {
+      const store = useAppStore()
+      store.showWarning('警告信息')
+
+      expect(store.toasts).toHaveLength(1)
+      expect(store.toasts[0].type).toBe('warning')
+    })
+
+    it('showInfo 创建 info 类型 toast', () => {
+      const store = useAppStore()
+      store.showInfo('提示信息')
+
+      expect(store.toasts).toHaveLength(1)
+      expect(store.toasts[0].type).toBe('info')
     })
 
     it('toast 在指定 duration 后自动消失', () => {
@@ -96,6 +165,17 @@ describe('useAppStore', () => {
       expect(store.toasts).toHaveLength(0)
     })
 
+    it('hasActiveToasts 正确反映 toast 状态', () => {
+      const store = useAppStore()
+      expect(store.hasActiveToasts).toBe(false)
+
+      store.showSuccess('消息')
+      expect(store.hasActiveToasts).toBe(true)
+
+      store.clearAllToasts()
+      expect(store.hasActiveToasts).toBe(false)
+    })
+
     it('多个 toast 的 ID 唯一', () => {
       const store = useAppStore()
       const id1 = store.showSuccess('消息1')
@@ -104,6 +184,53 @@ describe('useAppStore', () => {
 
       expect(id1).not.toBe(id2)
       expect(id2).not.toBe(id3)
+    })
+  })
+
+  // --- 侧边栏 ---
+
+  describe('侧边栏管理', () => {
+    it('toggleSidebar 切换折叠状态', () => {
+      const store = useAppStore()
+      expect(store.sidebarCollapsed).toBe(false)
+
+      store.toggleSidebar()
+      expect(store.sidebarCollapsed).toBe(true)
+
+      store.toggleSidebar()
+      expect(store.sidebarCollapsed).toBe(false)
+    })
+
+    it('setSidebarCollapsed 直接设置状态', () => {
+      const store = useAppStore()
+
+      store.setSidebarCollapsed(true)
+      expect(store.sidebarCollapsed).toBe(true)
+
+      store.setSidebarCollapsed(false)
+      expect(store.sidebarCollapsed).toBe(false)
+    })
+
+    it('sidebarScrollTop 默认为 0 且可读写', () => {
+      const store = useAppStore()
+      expect(store.sidebarScrollTop).toBe(0)
+
+      store.sidebarScrollTop = 256
+      expect(store.sidebarScrollTop).toBe(256)
+
+      store.sidebarScrollTop = 0
+      expect(store.sidebarScrollTop).toBe(0)
+    })
+
+    it('toggleMobileSidebar 切换移动端状态', () => {
+      const store = useAppStore()
+      expect(store.mobileOpen).toBe(false)
+
+      store.toggleMobileSidebar()
+      expect(store.mobileOpen).toBe(true)
+
+      store.toggleMobileSidebar()
+      expect(store.mobileOpen).toBe(false)
     })
   })
 
@@ -182,14 +309,16 @@ describe('useAppStore', () => {
   // --- reset ---
 
   describe('reset', () => {
-    it('重置加载状态和通知', () => {
+    it('重置所有 UI 状态', () => {
       const store = useAppStore()
 
+      store.setSidebarCollapsed(true)
       store.setLoading(true)
       store.showSuccess('消息')
 
       store.reset()
 
+      expect(store.sidebarCollapsed).toBe(false)
       expect(store.loading).toBe(false)
       expect(store.toasts).toHaveLength(0)
     })
@@ -311,10 +440,34 @@ describe('useAppStore', () => {
     })
 
     it('fetchPublicSettings(force) 会同步更新运行时注入配置', async () => {
-      vi.mocked(getPublicSettings).mockResolvedValue(createPublicSettings({
+      vi.mocked(getPublicSettings).mockResolvedValue({
+        registration_enabled: false,
+        email_verify_enabled: false,
+        registration_email_suffix_whitelist: [],
+        promo_code_enabled: true,
+        password_reset_enabled: false,
+        invitation_code_enabled: false,
+        turnstile_enabled: false,
+        turnstile_site_key: '',
+        site_name: 'Updated Site',
+        site_logo: '',
+        site_subtitle: '',
+        api_base_url: '',
+        contact_info: '',
+        doc_url: '',
+        home_content: '',
+        compact_home_enabled: false,
+        hide_ccs_import_button: false,
+        purchase_subscription_enabled: false,
+        purchase_subscription_url: '',
         table_default_page_size: 1000,
         table_page_size_options: [20, 100, 1000],
-      }))
+        custom_menu_items: [],
+        custom_endpoints: [],
+        linuxdo_oauth_enabled: false,
+        backend_mode_enabled: false,
+        version: '1.0.0'
+      })
 
       const store = useAppStore()
       await store.fetchPublicSettings(true)

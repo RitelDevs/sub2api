@@ -1,4 +1,3 @@
-import { centralAccountEnabled } from '@/utils/accountConfig'
 /**
  * Admin Ops API endpoints (vNext)
  * - Error logs list/detail
@@ -40,11 +39,6 @@ export interface OpsDashboardOverview {
   group_id?: number | null
 
   health_score?: number
-  health_score_available?: boolean
-  health_score_version?: string
-  health_status?: 'healthy' | 'degraded' | 'unknown'
-  health_score_details?: OpsHealthScoreDetail[]
-  job_health?: OpsJobHealth[] | null
 
   system_metrics?: OpsSystemMetricsSnapshot | null
   job_heartbeats?: OpsJobHeartbeat[] | null
@@ -88,28 +82,7 @@ export interface OpsDashboardOverview {
   ttft: OpsPercentiles
 }
 
-export type OpsPercentileMethod = 'raw_exact' | 'legacy_subwindow_approx' | 'partial_raw' | 'unavailable'
-
-export interface OpsHealthScoreDetail {
-  component: string
-  score: number
-  weight: number
-  reason: string
-}
-
-export type OpsJobState = 'healthy' | 'late' | 'failed' | 'pending' | 'disabled' | 'unknown'
-
-export interface OpsJobHealth {
-  job_name: string
-  state: OpsJobState
-  reason: string
-  deadline_at?: string | null
-  evaluated_at: string
-}
-
 export interface OpsPercentiles {
-  sample_count: number | null
-  percentile_method: OpsPercentileMethod
   p50_ms?: number | null
   p90_ms?: number | null
   p95_ms?: number | null
@@ -636,16 +609,15 @@ export function subscribeQPS(onMessage: (data: any) => void, options: SubscribeQ
 
     isConnecting = true
     setStatus(hasConnectedOnce ? 'reconnecting' : 'connecting')
-    const wsBaseUrl = centralAccountEnabled ? undefined : options.wsBaseUrl || import.meta.env.VITE_WS_BASE_URL
+    const wsBaseUrl = options.wsBaseUrl || import.meta.env.VITE_WS_BASE_URL
     const wsURL = wsBaseUrl
       ? new URL(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${wsBaseUrl}/api/v1/admin/ops/ws/qps`)
       : new URL(buildGatewayUrl('/api/v1/admin/ops/ws/qps').replace(/^http/, 'ws'))
 
-    // Central mode uses only the base protocol: BFF verifies cookies and injects JWT.
     // Do NOT put admin JWT in the URL query string (it can leak via access logs, proxies, etc).
     // Browsers cannot set Authorization headers for WebSockets, so we pass the token via
     // Sec-WebSocket-Protocol (subprotocol list): ["sub2api-admin", "jwt.<token>"].
-    const rawToken = centralAccountEnabled ? '' : String(options.token ?? localStorage.getItem('auth_token') ?? '').trim()
+    const rawToken = String(options.token ?? localStorage.getItem('auth_token') ?? '').trim()
     const protocols: string[] = [OPS_WS_BASE_PROTOCOL]
     if (rawToken) protocols.push(`jwt.${rawToken}`)
 
@@ -1204,8 +1176,8 @@ export type OpsErrorListQueryParams = {
 }
 
 // Legacy unified endpoints
-export async function listErrorLogs(params: OpsErrorListQueryParams, options: OpsRequestOptions = {}): Promise<OpsErrorLogsResponse> {
-  const { data } = await apiClient.get<OpsErrorLogsResponse>('/admin/ops/errors', { params, signal: options.signal })
+export async function listErrorLogs(params: OpsErrorListQueryParams): Promise<OpsErrorLogsResponse> {
+  const { data } = await apiClient.get<OpsErrorLogsResponse>('/admin/ops/errors', { params })
   return data
 }
 

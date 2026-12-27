@@ -2,43 +2,9 @@ import ipRisk from './ipRisk'
 
 export default {
     settings: {
-      siteTheme: {
-        title: '站点主题',
-        description: '自定义站点外观',
-        preview: '预览',
-        previewText: '适合日常运维的清晰工作区。',
-        previewButton: '主要操作',
-        previewBadge: '新功能',
-        modeHint: '默认模式会应用给新访客。',
-        reset: '重置',
-        retry: '重试',
-        saved: '主题已保存'
-      },
       ipRisk,
       title: '系统设置',
       description: '管理注册、邮箱验证、默认值和 SMTP 设置',
-      jumpTo: '跳转到设置项',
-      fastPolicyUnavailable: '未收到 Fast / Flex 规则。请刷新页面后重试，其他设置仍可保存。',
-      taskGroups: {
-        keys: { title: '密钥与路由', hint: '多分组、质量评分与会话黏性' },
-        protocols: { title: '协议与图片', hint: 'Excel BPS、Prism 浏览器桥与图片限额' },
-        records: { title: '请求与风控', hint: '请求捕获、风险拦截与错误记录' },
-        visibility: { title: '渠道与模型', hint: '渠道监控、公开状态与模型广场' },
-        services: { title: '站点与计费', hint: '运维菜单、插件、工单与计费方式' },
-        rewards: { title: '推广与返利', hint: '注册奖励、充值返利与用户专属费率' },
-        identity: { title: '注册与账号保护', hint: '邮箱验证、登录限制、双重验证与通行密钥' },
-        network: { title: '访问控制', hint: '来源 IP、请求速率与人机验证' },
-        signin: { title: '第三方登录', hint: 'GitHub、Google、微信、钉钉、QQ、LinuxDo 和 OIDC' },
-        admin: { title: '管理密钥', hint: '管理员 API 访问权限与旧密钥轮换' },
-        route: { title: '流量调度', hint: '账号选择、调度权重与 Serverless 路由' },
-        limits: { title: '冷却与超时', hint: '429 和 529 冷却、流式请求与首包超时' },
-        policy: { title: '请求策略', hint: '请求修复、Beta 功能与 Fast / Flex 规则' },
-        probes: { title: '上游用量与性能', hint: '倍率探测、用量刷新与性能统计' },
-        clients: { title: '客户端与结算', hint: '余额合并、Claude Code、Codex 与指纹校验' },
-        forward: { title: '请求转发', hint: '模型映射、提示词、缓存与客户端版本' },
-        bridge: { title: '搜索与浏览器', hint: '搜索提供商、配额与 Prism 浏览器桥' },
-        usage: { title: '用量记录', hint: '错误请求、缓存率与上游模型的可见范围' },
-      },
       tabs: {
         general: '通用设置',
         appearance: '外观',
@@ -58,7 +24,6 @@ export default {
           enabled: '允许 API Key 同时使用多个分组',
         },
 
-        groupFailover: { title: '跨分组故障转移（实验性）' },
         smartOpsSidebar: {
           title: '侧边栏管理',
           description: '保存后对全站生效。隐藏入口会同时移除功能搜索中的页面，不会修改访问权限或停止后台任务。',
@@ -263,13 +228,6 @@ export default {
           adminRechargeRebateHint: '开启后，通过“用户管理 > 充值”增加的余额会产生邀请返利；设置余额和扣款不参与返利。',
           rebateRate: '全局返利比例',
           rebateRateHint: '充值后返给邀请人的默认比例（0-100%，例如填写 10 表示返利 10%）。',
-          signupBonus: '邀请注册赠送站内余额',
-          signupBonusHint: '通过有效邀请码注册的新用户可一次性获赠站内余额，赠送额度不产生充值返利。0 = 不赠送，最高 1000 站内额度。',
-          firstRechargeBonus: '邀请人首充奖励（站内余额）',
-          firstRechargeBonusHint: '受邀用户首笔余额充值达标后，向邀请人余额一次性赠送，在原有比例返佣之外额外发放。0 = 关闭；最高 1,000。赠金不计返佣，既有充值不补发。',
-          firstRechargeMinAmount: '首充最低金额（充值本金）',
-          firstRechargeMinAmountHint: '首笔在线余额充值或余额兑换码面额须达到此金额，不计充值赠送额度。多笔不累计，首笔不足则后续不补。管理员加余额、订阅购买不计入。0 = 任意正额首充。',
-          firstRechargeAmountInvalid: '首充奖励和最低金额必须为有效的非负金额。',
           freezeHours: '返利冻结期（小时）',
           freezeHoursDesc: '新产生的返利将在冻结期内无法提现。0 = 不冻结。',
           durationDays: '返利有效期（天）',
@@ -710,7 +668,7 @@ export default {
       },
       gatewayForwarding: {
         omitEncryptedHistory409: '409 省略加密内容',
-        omitEncryptedHistory409Hint: '默认关闭。HTTP Responses 和已确认当前轮尚未发送的 WebSocket 可基于现存可读任务及已完成工具结果，自动选择合格账号并在需要时建立新的上游会话；旧不可读历史可能丢失，无需确认或重开客户端会话。发送前已知原账号受 429 限流时，可保留可读任务继续恢复，无需等待原账号限流解除。启用后，成功交付的任务可在内部共享存储保留最多 30 分钟的可读上下文，每个用户/API Key 最多八条、合计 512 KiB，仅供同一任务恢复，不写正文日志。无可读线索、交付未确认、存储故障及 503 拒绝仍不恢复。不会自动重放已发送的生成或已完成工具，不能保证上游接受。',
+        omitEncryptedHistory409Hint: '默认关闭。HTTP Responses 和已确认当前轮尚未发送的 WebSocket 可基于现存可读任务及已完成工具结果，自动选择合格账号并在需要时建立新的上游会话；旧不可读历史可能丢失，无需确认或重开客户端会话。启用后，成功交付的任务可在内部共享存储保留最多 30 分钟的可读上下文，每个用户/API Key 最多八条、合计 512 KiB，仅供同一任务恢复，不写正文日志。无可读线索、交付未确认和存储故障仍受保护。不会自动重放已发送的生成或已完成工具，不能保证上游接受。',
         sameUserContinuation: '同一用户跨 Key、跨分组续聊',
         sameUserContinuationHint: '默认关闭，需同时开启「409 省略加密内容」。同一用户在同一会话中切换 Key 或分组后，HTTP Responses 可核验客户端带回的同模型、同任务工具搜索记录。仅对开启后建立且仍有效的记录生效，索引最长保留 30 分钟。权限和计费按新 Key 和分组执行，部分加密上下文可能丢失。',
         omitEncryptedHistory400: '400 加密历史有损恢复',
@@ -788,7 +746,7 @@ export default {
         claudeCodeVersionSyncedValue: '当前同步到：{version}',
         codexHardeningTitle: 'Codex 设置',
         requestTimezoneEnabled: '请求时区绑定',
-        requestTimezoneEnabledDesc: '未配置时保持关闭，保留已有账号手动时区；按请求出口 IP 自动识别需单独选择。开启后替换已有环境上下文、网页搜索时区及受支持的时区请求头。保留日期和普通对话；关闭后不改写。此功能不保证改善模型表现。',
+        requestTimezoneEnabledDesc: '默认开启并跟随出口 IP；可选手动账号时区或按请求出口 IP 自动识别，替换已有环境上下文、网页搜索时区及受支持的时区请求头。保留日期和普通对话；关闭后不改写。此功能不保证改善模型表现。',
         requestTimezoneMode: '时区来源',
         requestTimezoneManual: '手动：使用账号配置',
         requestTimezoneAuto: '自动：跟随出口 IP',
@@ -849,13 +807,6 @@ export default {
         codexAddRow: '添加一条',
         codexRemoveRow: '删除',
       },
-      reasoningEffortFallback: {
-        title: '推理强度回退',
-        enabled: '自动调整推理强度',
-        hint: 'OpenAI 上游因推理强度返回 400 时，网关会在输出前尝试调整档位，最多重试一次。',
-        level: '默认推理强度',
-        defaultHint: '请求未指定强度且需要回退时使用。网关会按账号和模型记住支持的档位 30 分钟，并遵守分组上限。'
-      },
       webSearchEmulation: {
         title: 'Web Search 模拟',
         description: '为不原生支持搜索的 Anthropic API Key 账号注入 web search 能力',
@@ -894,7 +845,7 @@ export default {
       site: {
         title: '站点设置',
         description: '自定义站点品牌',
-        backendMode: '仅管理员登录',
+        backendMode: 'Backend 模式',
         backendModeDescription:
           '禁用用户注册、公开页面和自助服务功能。仅管理员可以登录和管理平台。',
         siteName: '站点名称',
@@ -941,9 +892,12 @@ export default {
         logoTypeError: '请选择图片文件',
         logoReadError: '读取图片文件失败',
         homeContent: '首页内容',
-        homeContentPlaceholder: '输入 Markdown、HTML 或网页链接',
-        homeContentHint: '自定义内容会替换首页状态信息。',
-        homeContentIframeWarning: '如果网页无法显示，请确认该网站允许嵌入。',
+        homeContentPlaceholder:
+          '在此输入首页内容，支持 Markdown & HTML 代码。如果输入的是一个链接，则会使用该链接作为 iframe 的 src 属性。',
+        homeContentHint:
+          '自定义首页内容，支持 Markdown/HTML。如果输入的是链接（以 http:// 或 https:// 开头），则会使用该链接作为 iframe 的 src 属性，这允许你设置任意网页作为首页。设置后首页的状态信息将不再显示。',
+        homeContentIframeWarning:
+          '⚠️ iframe 模式提示：部分网站设置了 X-Frame-Options 或 CSP 安全策略，禁止被嵌入到 iframe 中。如果页面显示空白或报错，请确认目标网站允许被嵌入，或考虑使用 HTML 模式自行构建页面内容。',
         compactHome: '简洁首页',
         compactHomeHint: '未设置自定义首页内容时，展示简洁的站点信息页面。',
         hideCcsImportButton: '隐藏 CCS 导入按钮',
@@ -994,13 +948,12 @@ export default {
         description: '配置支付系统选项',
         configGuide: '支付配置指南',
         enabled: '启用支付',
-        enabledHint: '控制公众支付；已获服务器授权的商户联调账户可在关闭时测试',
+        enabledHint: '启用或禁用支付系统',
         catfkEnabled: '启用卡网充值',
         catfkShop: '云猫店铺 URL',
         catfkHint: '开启并填写有效的云猫店铺 URL 后，侧边栏才会显示卡网充值，并隐藏同地址的自定义菜单。',
         enabledPaymentTypes: '启用的服务商',
-        enabledPaymentTypesHint: '保存后，停用的服务商及其对应实例将停止收款。',
-        pendingDisables: '待停用实例：{names}',
+        enabledPaymentTypesHint: '禁用服务商将同时禁用对应的实例。',
         findProvider: '正在寻找合适的易支付服务商？',
         minAmount: '最低金额',
         maxAmount: '最高金额',

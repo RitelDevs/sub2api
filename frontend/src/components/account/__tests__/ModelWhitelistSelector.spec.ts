@@ -92,20 +92,6 @@ function syncButton(wrapper: ReturnType<typeof mountSelector>) {
   return wrapper.get('[data-testid="sync-upstream-models"]')
 }
 
-function hasSyncButton(wrapper: ReturnType<typeof mountSelector>) {
-  return wrapper.find('[data-testid="sync-upstream-models"]').exists()
-}
-
-async function clickSync(wrapper: ReturnType<typeof mountSelector>) {
-  await syncButton(wrapper).trigger('click')
-  await flushPromises()
-}
-
-async function addModel(wrapper: ReturnType<typeof mountSelector>, model: string) {
-  await wrapper.get('input[placeholder="admin.accounts.enterCustomModelName"]').setValue(model)
-  await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.addModel')!.trigger('click')
-}
-
 function findModelRow(wrapper: ReturnType<typeof mountSelector>, modelId: string) {
   const row = wrapper
     .findAll('[data-testid="model-option"]')
@@ -125,7 +111,8 @@ describe('ModelWhitelistSelector', () => {
       account_id: 46, api_key: '', base_url: 'https://draft.example', proxy_id: 7 }
     const wrapper = mountSelector({ platform: 'gateway', modelValue: ['old'],
       modelMappings: [{ from: 'public', to: 'live' }], syncCredentials: credentials })
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
     expect(syncUpstreamModelsPreview).toHaveBeenCalledWith(credentials)
     expect(syncUpstreamModels).not.toHaveBeenCalled()
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([['live', 'new']])
@@ -154,7 +141,7 @@ describe('ModelWhitelistSelector', () => {
         mountSelector({ platform, syncCredentials: { platform, type: 'apikey', api_key: 'test-key' } })
       ]
       for (const wrapper of wrappers) {
-        expect(hasSyncButton(wrapper)).toBe(true)
+        expect(wrapper.findAll('button').some(button => button.text() === 'admin.accounts.syncUpstreamModels')).toBe(true)
         wrapper.unmount()
       }
     }
@@ -168,7 +155,7 @@ describe('ModelWhitelistSelector', () => {
         mountSelector({ platform, syncCredentials: { platform, type: 'apikey', api_key: 'test-key' } })
       ]
       for (const wrapper of wrappers) {
-        expect(hasSyncButton(wrapper)).toBe(false)
+        expect(wrapper.findAll('button').some(button => button.text() === 'admin.accounts.syncUpstreamModels')).toBe(false)
         wrapper.unmount()
       }
       expect(syncUpstreamModels).not.toHaveBeenCalled()
@@ -184,7 +171,7 @@ describe('ModelWhitelistSelector', () => {
     ]
     setPlatformCatalog({ ...BUILTIN_PLATFORM_CATALOG, platforms })
     await flushPromises()
-    expect(hasSyncButton(wrapper)).toBe(false)
+    expect(wrapper.findAll('button').some(button => button.text() === 'admin.accounts.syncUpstreamModels')).toBe(false)
 
     setPlatformCatalog({
       ...BUILTIN_PLATFORM_CATALOG,
@@ -193,7 +180,7 @@ describe('ModelWhitelistSelector', () => {
         : spec)
     })
     await flushPromises()
-    expect(hasSyncButton(wrapper)).toBe(true)
+    expect(wrapper.findAll('button').some(button => button.text() === 'admin.accounts.syncUpstreamModels')).toBe(true)
     wrapper.unmount()
   })
 
@@ -201,7 +188,8 @@ describe('ModelWhitelistSelector', () => {
     'rejects wildcard whitelist entry %s without clearing the input', async (model) => {
       const wrapper = mountSelector({ modelValue: ['gpt-5'] })
       const input = wrapper.get('input[placeholder="admin.accounts.enterCustomModelName"]')
-      await addModel(wrapper, model)
+      await input.setValue(model)
+      await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.addModel')!.trigger('click')
 
       expect(wrapper.emitted('update:modelValue')).toBeUndefined()
       expect(showInfo).toHaveBeenCalledWith('admin.accounts.modelWildcardNotSupported')
@@ -225,7 +213,8 @@ describe('ModelWhitelistSelector', () => {
 
   it('rejects a custom whitelist model that is already mapped to a different target', async () => {
     const wrapper = mountSelector({ modelMappings: [{ from: 'gpt-latest', to: 'deepseek-chat' }] })
-    await addModel(wrapper, ' gpt-latest ')
+    await wrapper.get('input[placeholder="admin.accounts.enterCustomModelName"]').setValue(' gpt-latest ')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.addModel')!.trigger('click')
 
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(showInfo).toHaveBeenCalledWith(expect.stringContaining('gpt-latest → deepseek-chat'))
@@ -233,18 +222,24 @@ describe('ModelWhitelistSelector', () => {
 
   it('keeps the existing duplicate identity warning before checking mappings', async () => {
     const wrapper = mountSelector({ modelValue: ['gpt-latest'], modelMappings: [{ from: 'gpt-latest', to: 'deepseek-chat' }] })
-    await addModel(wrapper, 'gpt-latest')
+    await wrapper.get('input[placeholder="admin.accounts.enterCustomModelName"]').setValue('gpt-latest')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.addModel')!.trigger('click')
     expect(showInfo).toHaveBeenCalledWith('admin.accounts.modelExists')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
-  it.each([
-    ['with a matching identity mapping', [{ from: 'gpt-latest', to: 'gpt-latest' }], 'gpt-latest'],
-    ['without a mapping prop', undefined, 'custom-model']
-  ])('adds a custom whitelist model %s', async (_case, modelMappings, model) => {
-    const wrapper = mountSelector({ modelMappings })
-    await addModel(wrapper, model)
-    expect(wrapper.emitted('update:modelValue')).toEqual([[[model]]])
+  it('allows matching identity mapping as a whitelist model', async () => {
+    const wrapper = mountSelector({ modelMappings: [{ from: 'gpt-latest', to: 'gpt-latest' }] })
+    await wrapper.get('input[placeholder="admin.accounts.enterCustomModelName"]').setValue('gpt-latest')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.addModel')!.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['gpt-latest']]])
+  })
+
+  it('still allows custom models without a mapping prop', async () => {
+    const wrapper = mountSelector()
+    await wrapper.get('input[placeholder="admin.accounts.enterCustomModelName"]').setValue('custom-model')
+    await wrapper.findAll('button').find(button => button.text() === 'admin.accounts.addModel')!.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['custom-model']]])
   })
 
   it('copies a model ID without selecting the model', async () => {
@@ -290,7 +285,8 @@ describe('ModelWhitelistSelector', () => {
       modelMappings: mappings
     })
 
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(syncUpstreamModels).toHaveBeenCalledWith(46)
     expect(wrapper.emitted('update:modelValue')).toEqual([[['gpt-image-2', 'new-image']]])
@@ -313,7 +309,8 @@ describe('ModelWhitelistSelector', () => {
       syncCredentials: { platform: 'openai', type: 'apikey', api_key: 'test-key' }
     })
 
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(wrapper.emitted('update:modelValue')).toEqual([[['target']]])
     expect(wrapper.emitted('update:modelMappings')).toEqual([[[{ from: 'public-alias', to: 'target' }]]])
@@ -330,7 +327,8 @@ describe('ModelWhitelistSelector', () => {
       modelMappings: [{ from: 'public-model', to: 'target' }]
     })
 
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(wrapper.emitted('update:modelValue')).toEqual([[['target']]])
     expect(wrapper.emitted('update:modelMappings')).toEqual([[[{ from: 'public-model', to: 'target' }]]])
@@ -340,7 +338,8 @@ describe('ModelWhitelistSelector', () => {
     syncUpstreamModels.mockResolvedValue({ models: ['live-model'], discovery_source: 'upstream' })
     const wrapper = mountSelector({ accountId: 46, modelValue: ['live-model', 'removed-model'] })
 
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(wrapper.emitted('update:modelValue')).toEqual([[['live-model']]])
     expect(showSuccess).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsSuccess')
@@ -354,7 +353,8 @@ describe('ModelWhitelistSelector', () => {
       modelMappings: [{ from: 'retired-alias', to: 'retired-target' }]
     })
 
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(wrapper.emitted('update:modelMappings')).toEqual([[[]]])
     expect(showSuccess).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsSuccess')
@@ -368,7 +368,8 @@ describe('ModelWhitelistSelector', () => {
       modelMappings: [{ from: 'alias', to: 'first' }]
     })
 
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
 
     expect(showInfo).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsNoChanges')
     expect(showSuccess).not.toHaveBeenCalled()
@@ -383,7 +384,8 @@ describe('ModelWhitelistSelector', () => {
         modelMappings: [{ from: 'alias', to: 'existing-model' }]
       })
 
-      await clickSync(wrapper)
+      await syncButton(wrapper).trigger('click')
+      await flushPromises()
 
       expect(wrapper.emitted('update:modelValue')).toBeUndefined()
       expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
@@ -392,22 +394,60 @@ describe('ModelWhitelistSelector', () => {
     }
   )
 
-  it('shows the backend message when upstream sync is rejected and reports completion', async () => {
+  it('warns when model IDs sync but capability metadata is incomplete', async () => {
+    syncUpstreamModels.mockResolvedValue({
+      models: ['x-preview-f-free'],
+      discovery_source: 'upstream',
+      warnings: [
+        {
+          code: 'upstream_model_metadata_incomplete',
+          message: 'Model IDs were synced, but capability metadata could not be updated.'
+        }
+      ]
+    })
+    const wrapper = mount(ModelWhitelistSelector, {
+      props: {
+        modelValue: [],
+        platform: 'openai',
+        accountId: 46
+      },
+      global: {
+        stubs: {
+          ModelIcon: true
+        }
+      }
+    })
+
+    const syncButton = wrapper
+      .findAll('button')
+      .find(button => button.text() === 'admin.accounts.syncUpstreamModels')
+    expect(syncButton).toBeDefined()
+    await syncButton!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['x-preview-f-free']]])
+    expect(showWarning).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsMetadataIncomplete')
+    expect(showSuccess).not.toHaveBeenCalled()
+  })
+
+  it('shows the backend message when upstream sync is rejected', async () => {
     syncUpstreamModels.mockRejectedValue({
       status: 400,
       code: 'BAD_REQUEST',
       message: 'Vertex API key accounts do not support upstream model listing'
     })
-    const wrapper = mountSelector({ platform: 'gemini', accountId: 174, modelValue: ['gemini-pro'] })
-    await clickSync(wrapper)
+    const wrapper = mountSelector({ platform: 'gemini', accountId: 174 })
+
+    const syncButton = wrapper
+      .findAll('button')
+      .find(button => button.text() === 'admin.accounts.syncUpstreamModels')
+    expect(syncButton).toBeDefined()
+    await syncButton!.trigger('click')
+    await flushPromises()
 
     expect(showError).toHaveBeenCalledWith(
       'Sync failed: Vertex API key accounts do not support upstream model listing'
     )
-    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
-    expect(showSuccess).not.toHaveBeenCalled()
-    expect(wrapper.emitted('upstream-sync-finished')).toHaveLength(1)
   })
 
   it('shows success and a partial warning when some capabilities were saved', async () => {
@@ -421,28 +461,62 @@ describe('ModelWhitelistSelector', () => {
         }
       ]
     })
-    const wrapper = mountSelector({ accountId: 46 })
-    await clickSync(wrapper)
+    const wrapper = mount(ModelWhitelistSelector, {
+      props: {
+        modelValue: [],
+        platform: 'openai',
+        accountId: 46
+      },
+      global: {
+        stubs: {
+          ModelIcon: true
+        }
+      }
+    })
+
+    const syncButton = wrapper
+      .findAll('button')
+      .find(button => button.text() === 'admin.accounts.syncUpstreamModels')
+    expect(syncButton).toBeDefined()
+    await syncButton!.trigger('click')
+    await flushPromises()
 
     expect(wrapper.emitted('update:modelValue')).toEqual([[['gpt-6-astra', 'gpt-image-2']]])
     expect(showSuccess).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsSuccess')
     expect(showWarning).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsMetadataPartial')
   })
 
-  it.each([
-    [{ api_protocol: 'gemini' }, { api_protocol: 'chat_completions' }],
-    [{ api_protocol: 'adaptive', api_base_urls: { chat_completions: 'https://old.example' } }, { api_protocol: 'adaptive', api_base_urls: { chat_completions: 'https://new.example' } }]
-  ])('ignores a Gemini catalog returned after switching protocol or endpoint', async (before, after) => {
-    const pending = deferred<{ models: string[]; discovery_source: string }>()
-    syncUpstreamModelsPreview.mockReturnValueOnce(pending.promise)
-    const credentials = { platform: 'gemini', type: 'apikey', api_key: 'test-key' }
-    const wrapper = mountSelector({ platform: 'gemini', syncCredentials: { ...credentials, ...before } })
-    await syncButton(wrapper).trigger('click')
-    await wrapper.setProps({ syncCredentials: { ...credentials, ...after } })
-    pending.resolve({ discovery_source: 'upstream', models: ['old-model'] })
+  it('reports a successful preview so account creation can persist metadata', async () => {
+    syncUpstreamModelsPreview.mockResolvedValue({
+      models: ['x-preview-f-free'],
+      discovery_source: 'upstream',
+      metadata: {
+        'x-preview-f-free': {
+          id: 'x-preview-f-free',
+          reasoning: true,
+          supported_reasoning_levels: ['low', 'high', 'max'],
+        },
+      },
+    })
+    const wrapper = mountSelector({
+      syncCredentials: {
+        platform: 'openai',
+        type: 'apikey',
+        base_url: 'https://opencode.ai/zen/v1',
+        api_key: 'test-key',
+      },
+    })
+    const syncButton = wrapper
+      .findAll('button')
+      .find(button => button.text() === 'admin.accounts.syncUpstreamModels')
+
+    expect(syncButton).toBeDefined()
+    await syncButton?.trigger('click')
     await flushPromises()
-    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    expect(wrapper.emitted('upstream-synced')).toBeUndefined()
+
+    expect(syncUpstreamModelsPreview).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('upstream-synced')).toEqual([[]])
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['x-preview-f-free']]])
   })
 
   it('shows structured API errors and retries with the latest unsaved credentials', async () => {
@@ -453,16 +527,19 @@ describe('ModelWhitelistSelector', () => {
     const wrapper = mountSelector({
       syncCredentials: { platform: 'openai', type: 'apikey', base_url: 'https://first.example/v1', api_key: 'first-test-key' },
     })
-    await clickSync(wrapper)
+    const syncButton = wrapper.findAll('button').find(button => button.text() === 'admin.accounts.syncUpstreamModels')!
+    await syncButton.trigger('click')
+    await flushPromises()
 
     expect(showError).toHaveBeenCalledWith('Sync failed: Upstream model list request failed with HTTP 401')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.emitted('upstream-synced')).toBeUndefined()
-    expect(syncButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(syncButton.attributes('disabled')).toBeUndefined()
 
     const editedCredentials = { platform: 'openai', type: 'apikey', base_url: 'https://second.example/v1', api_key: 'second-test-key', proxy_id: 7 }
     await wrapper.setProps({ syncCredentials: editedCredentials })
-    await clickSync(wrapper)
+    await syncButton.trigger('click')
+    await flushPromises()
 
     expect(syncUpstreamModelsPreview).toHaveBeenLastCalledWith(editedCredentials)
     expect(syncUpstreamModels).not.toHaveBeenCalled()
@@ -470,22 +547,21 @@ describe('ModelWhitelistSelector', () => {
     expect(wrapper.emitted('upstream-synced')).toEqual([[]])
   })
 
-  it.each([true, false])('does not append configured fallback IDs (showSyncButton=%s)', async (showSyncButton) => {
+  it('does not append configured fallback IDs', async () => {
     syncUpstreamModels.mockResolvedValue({
       models: ['composer-2.5'],
       discovery_source: 'configured_fallback',
       warnings: [{ code: 'grok_model_catalog_configured_fallback', message: 'fallback' }]
     })
-    const wrapper = mountSelector({ platform: 'grok', accountId: 46, modelValue: ['grok-4.7'], showSyncButton })
-    expect(hasSyncButton(wrapper)).toBe(showSyncButton)
-    if (showSyncButton) await syncButton(wrapper).trigger('click')
-    else await wrapper.vm.syncUpstreamModels()
+    const wrapper = mountSelector({ platform: 'grok', accountId: 46, modelValue: ['grok-4.7'] })
+    const button = wrapper.findAll('button').find(b => b.text() === 'admin.accounts.syncUpstreamModels')!
+    await button.trigger('click')
     await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
     expect(showWarning).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.configuredFallback')
     expect(showSuccess).not.toHaveBeenCalled()
-    expect(wrapper.emitted('upstream-sync-finished')).toEqual([[]])
+    expect(wrapper.emitted('upstream-sync-finished')).toHaveLength(1)
   })
 
   it('replaces stale model IDs even when capability metadata is incomplete', async () => {
@@ -495,7 +571,9 @@ describe('ModelWhitelistSelector', () => {
       warnings: [{ code: 'upstream_model_metadata_incomplete', message: 'incomplete' }]
     })
     const wrapper = mountSelector({ platform: 'grok', accountId: 46, modelValue: ['grok-4'] })
-    await clickSync(wrapper)
+    const button = wrapper.findAll('button').find(b => b.text() === 'admin.accounts.syncUpstreamModels')!
+    await button.trigger('click')
+    await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toEqual([[['grok-4.7']]])
     expect(showWarning).toHaveBeenCalledWith('admin.accounts.syncUpstreamModelsMetadataIncomplete')
     expect(showSuccess).not.toHaveBeenCalled()
@@ -509,7 +587,8 @@ describe('ModelWhitelistSelector', () => {
       platform: 'openai', accountId: 46, modelValue: ['gpt-5.6-sol'],
       modelMappings: [{ from: 'latest', to: 'gpt-5.6-sol' }]
     })
-    await clickSync(wrapper)
+    await syncButton(wrapper).trigger('click')
+    await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
     expect(showSuccess).not.toHaveBeenCalled()
@@ -530,7 +609,9 @@ describe('ModelWhitelistSelector', () => {
         api_key: 'xai-test'
       }
     })
-    await clickSync(wrapper)
+    const button = wrapper.findAll('button').find(b => b.text() === 'admin.accounts.syncUpstreamModels')!
+    await button.trigger('click')
+    await flushPromises()
     expect(syncUpstreamModels).not.toHaveBeenCalled()
     expect(wrapper.emitted('upstream-synced')).toEqual([[]])
     expect(wrapper.emitted('upstream-sync-finished')).toBeUndefined()
@@ -550,12 +631,48 @@ describe('ModelWhitelistSelector', () => {
         api_key: 'xai-test'
       }
     })
-    await clickSync(wrapper)
+    const button = wrapper.findAll('button').find(b => b.text() === 'admin.accounts.syncUpstreamModels')!
+    await button.trigger('click')
+    await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.emitted('upstream-synced')).toBeUndefined()
     expect(wrapper.emitted('upstream-sync-finished')).toBeUndefined()
     expect(showWarning).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.configuredFallback')
     expect(showSuccess).not.toHaveBeenCalled()
+  })
+
+  it('emits completion when a saved account sync fails so the last attempt can refresh', async () => {
+    syncUpstreamModels.mockRejectedValue({
+      status: 502,
+      message: 'upstream unavailable'
+    })
+    const wrapper = mountSelector({ platform: 'grok', accountId: 46, modelValue: ['grok-4.7'] })
+    const button = wrapper.findAll('button').find(b => b.text() === 'admin.accounts.syncUpstreamModels')!
+    await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
+    expect(showError).toHaveBeenCalled()
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(wrapper.emitted('upstream-sync-finished')).toHaveLength(1)
+  })
+
+  it('shows the upstream sync button for OpenCode Go create-account credentials', () => {
+    const wrapper = mountSelector({
+      platform: 'opencode_go',
+      syncCredentials: {
+        platform: 'opencode_go',
+        type: 'apikey',
+        base_url: 'https://opencode.ai/zen/go/v1',
+        api_key: 'sk-test',
+      },
+    })
+    const syncButton = wrapper
+      .findAll('button')
+      .find(button => button.text() === 'admin.accounts.syncUpstreamModels')
+
+    expect(syncButton).toBeDefined()
+    expect(syncButton?.exists()).toBe(true)
   })
 
   it('can hide only the built-in trigger while retaining its public sync action', async () => {
@@ -583,6 +700,40 @@ describe('ModelWhitelistSelector', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
     expect(wrapper.vm.isSyncingUpstream).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the public busy flag on the newer sync when an older account sync settles', async () => {
+    const first = deferred<any>()
+    const second = deferred<any>()
+    syncUpstreamModels.mockImplementation((id: number) => (id === 1 ? first.promise : second.promise))
+    const wrapper = mountSelector({ platform: 'grok', accountId: 1, modelValue: ['a-local'], showSyncButton: false })
+
+    const firstSync = wrapper.vm.syncUpstreamModels()
+    expect(wrapper.vm.isSyncingUpstream).toBe(true)
+
+    await wrapper.setProps({ accountId: 2, modelValue: ['b-local'] })
+    expect(wrapper.vm.isSyncingUpstream).toBe(false)
+    const secondSync = wrapper.vm.syncUpstreamModels()
+    expect(wrapper.vm.isSyncingUpstream).toBe(true)
+
+    first.resolve({ models: ['a-private-catalog'], discovery_source: 'upstream' })
+    await firstSync
+    await flushPromises()
+    expect(wrapper.vm.isSyncingUpstream).toBe(true)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('upstream-sync-finished')).toBeUndefined()
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(showWarning).not.toHaveBeenCalled()
+    expect(showError).not.toHaveBeenCalled()
+
+    second.resolve({ models: ['b-catalog'], discovery_source: 'upstream' })
+    await secondSync
+    await flushPromises()
+    expect(wrapper.vm.isSyncingUpstream).toBe(false)
+    expect(wrapper.emitted('update:modelValue')).toEqual([[['b-catalog']]])
+    expect(wrapper.emitted('upstream-sync-finished')).toEqual([[]])
+    expect(showSuccess).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -648,6 +799,24 @@ describe('ModelWhitelistSelector', () => {
     wrapper.unmount()
   })
 
+  it('still withholds configured fallback ids when the built-in trigger is hidden', async () => {
+    syncUpstreamModels.mockResolvedValue({
+      models: ['composer-2.5'],
+      discovery_source: 'configured_fallback',
+      warnings: [{ code: 'grok_model_catalog_configured_fallback', message: 'fallback' }]
+    })
+    const wrapper = mountSelector({ platform: 'grok', accountId: 46, modelValue: ['grok-4.7'], showSyncButton: false })
+    await wrapper.vm.syncUpstreamModels()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sync-upstream-models"]').exists()).toBe(false)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('update:modelMappings')).toBeUndefined()
+    expect(showWarning).toHaveBeenCalledWith('admin.accounts.grokModelDiagnostics.configuredFallback')
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(wrapper.emitted('upstream-sync-finished')).toEqual([[]])
+    wrapper.unmount()
+  })
+
   it('does not apply an older account sync to the current draft or clear its loading', async () => {
     const first = deferred<any>()
     const second = deferred<any>()
@@ -658,9 +827,7 @@ describe('ModelWhitelistSelector', () => {
 
     await wrapper.setProps({ accountId: 2, modelValue: ['b-local'] })
     expect((syncButton(wrapper).element as HTMLButtonElement).disabled).toBe(false)
-    expect(wrapper.vm.isSyncingUpstream).toBe(false)
     await syncButton(wrapper).trigger('click')
-    expect(wrapper.vm.isSyncingUpstream).toBe(true)
     expect(syncUpstreamModels).toHaveBeenNthCalledWith(1, 1)
     expect(syncUpstreamModels).toHaveBeenNthCalledWith(2, 2)
     expect((syncButton(wrapper).element as HTMLButtonElement).disabled).toBe(true)
@@ -673,15 +840,13 @@ describe('ModelWhitelistSelector', () => {
     expect(showError).not.toHaveBeenCalled()
     expect(wrapper.emitted('upstream-sync-finished')).toBeUndefined()
     expect((syncButton(wrapper).element as HTMLButtonElement).disabled).toBe(true)
-    expect(wrapper.vm.isSyncingUpstream).toBe(true)
 
     second.resolve({ models: ['b-catalog'], discovery_source: 'upstream' })
     await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toEqual([[['b-catalog']]])
     expect(showSuccess).toHaveBeenCalledTimes(1)
-    expect(wrapper.emitted('upstream-sync-finished')).toEqual([[]])
+    expect(wrapper.emitted('upstream-sync-finished')).toHaveLength(1)
     expect((syncButton(wrapper).element as HTMLButtonElement).disabled).toBe(false)
-    expect(wrapper.vm.isSyncingUpstream).toBe(false)
   })
 
   it('does not toast or finish an older account sync that fails during a newer sync', async () => {

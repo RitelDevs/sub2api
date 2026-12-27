@@ -29,13 +29,13 @@ describe('AccountTodayStatsCell upstream errors', () => {
     const row = mountCell({ ...baseStats, upstream_errors: 12 }).get('[data-testid="today-upstream-errors"]')
     expect(row.text()).toContain('admin.accounts.stats.upstreamErrors')
     expect(row.text()).toContain('12')
-    expect(row.html().includes('--ritel-danger')).toBe(true)
+    expect(row.find('.text-red-600').exists()).toBe(true)
   })
 
   it('shows zero without highlighting', () => {
     const row = mountCell({ ...baseStats, upstream_errors: 0 }).get('[data-testid="today-upstream-errors"]')
     expect(row.text()).toContain('0')
-    expect(row.html().includes('--ritel-danger')).toBe(false)
+    expect(row.find('.text-red-600').exists()).toBe(false)
   })
 
   it('hides the row when the backend omits the count', () => {
@@ -48,15 +48,16 @@ describe('AccountTodayStatsCell upstream errors', () => {
 
 // These exact response payloads are checked against WindowStats.MarshalJSON by Go.
 describe('AccountTodayStatsCell lifetime wire contract', () => {
-  it.each(lifetimeWire)('$name retains known zero tokens and original observation time without inferring API-equivalent costs', ({ wire }) => {
+  it.each(lifetimeWire)('$name retains known zero and original observation time', ({ wire }) => {
     const wrapper = mountCell(wire as WindowStats)
     const row = (key: string) => wrapper.findAll('span').find(span => span.text() === key + ':')!.element.parentElement!.textContent!
     if (wire.lifetime_status === 'unavailable') {
       expect(row('admin.accounts.stats.lifetimeTokens')).toContain('—')
-      expect(row('admin.accounts.stats.lifetimeAPIEquivalentCost')).toContain('—')
+      expect(row('admin.accounts.stats.lifetimeCost')).toContain('—')
     } else {
       expect(row('admin.accounts.stats.lifetimeTokens')).toContain(wire.lifetime_tokens === 5000 ? '5.0K' : '0')
-      expect(row('admin.accounts.stats.lifetimeAPIEquivalentCost')).toContain('—')
+      expect(row('admin.accounts.stats.lifetimeCost')).toContain('$0.00')
+      expect(row('admin.accounts.stats.lifetimeCost')).not.toContain('—')
       if (wire.lifetime_status === 'stale') expect(wrapper.get('p[title]').attributes('title')).toBe(wire.lifetime_updated_at)
     }
   })

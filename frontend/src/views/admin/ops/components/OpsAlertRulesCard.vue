@@ -1,14 +1,9 @@
 <script setup lang="ts">
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import AppHeading from '@/components/common/AppHeading.vue'
-import { computed, onMounted, ref, watch, useId } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import { useConfirmedAction } from '@/composables/useConfirmation'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { adminAPI } from '@/api'
@@ -18,9 +13,10 @@ import type { OpsSeverity } from '@/api/admin/ops'
 import { formatDateTime } from '../utils/opsFormatters'
 
 const { t } = useI18n()
-const groupHintId = `alert-rule-group-${useId()}`
 const appStore = useAppStore()
 
+// 与 DataTable 一致：< 768px 切换为卡片视图，避免宽表在移动端被截断。
+const isDesktopViewport = useMediaQuery('(min-width: 768px)')
 
 const loading = ref(false)
 const rules = ref<AlertRule[]>([])
@@ -46,15 +42,6 @@ onMounted(() => {
 const sortedRules = computed(() => {
   return [...rules.value].sort((a, b) => (b.id || 0) - (a.id || 0))
 })
-
-const tableToolbarTarget = ref<HTMLElement | null>(null)
-const columns = computed(() => [
-  { key: 'name', label: t('admin.ops.alertRules.table.name'), primary: true },
-  { key: 'metric_type', label: t('admin.ops.alertRules.table.metric'), primary: true },
-  { key: 'severity', label: t('admin.ops.alertRules.table.severity'), primary: true },
-  { key: 'enabled', label: t('admin.ops.alertRules.table.enabled'), primary: true },
-  { key: 'actions', label: t('admin.ops.alertRules.table.actions'), primary: true }
-])
 
 const showEditor = ref(false)
 const saving = ref(false)
@@ -383,47 +370,35 @@ function requestDelete(rule: AlertRule) {
   showDeleteConfirm.value = true
 }
 
-function confirmDelete() {
-  return confirmDeleteAction.run(async (isCurrent) => {
-    const targetId = pendingDelete.value?.id
-    if (targetId == null) return
-
-    if (!pendingDelete.value?.id) return
-    try {
-      await opsAPI.deleteAlertRule(targetId)
-      if (!isCurrent()) return
-      await load()
-      if (!isCurrent()) return
-      appStore.showSuccess(t('admin.ops.alertRules.deleteSuccess'))
-      showDeleteConfirm.value = false
-      pendingDelete.value = null
-    } catch (err: any) {
-      if (!isCurrent()) return
-      console.error('[OpsAlertRulesCard] Failed to delete rule', err)
-      appStore.showError(err?.response?.data?.detail || t('admin.ops.alertRules.deleteFailed'))
-    }
-  })
+async function confirmDelete() {
+  if (!pendingDelete.value?.id) return
+  try {
+    await opsAPI.deleteAlertRule(pendingDelete.value.id)
+    showDeleteConfirm.value = false
+    pendingDelete.value = null
+    await load()
+    appStore.showSuccess(t('admin.ops.alertRules.deleteSuccess'))
+  } catch (err: any) {
+    console.error('[OpsAlertRulesCard] Failed to delete rule', err)
+    appStore.showError(err?.response?.data?.detail || t('admin.ops.alertRules.deleteFailed'))
+  }
 }
 
 function cancelDelete() {
   showDeleteConfirm.value = false
   pendingDelete.value = null
 }
-
-// Direct confirmations share one execution and stale-context contract.
-const confirmDeleteAction = useConfirmedAction(() => ({ active: showDeleteConfirm.value, identity: pendingDelete.value?.id }))
-watch(() => ({ active: showDeleteConfirm.value, identity: JSON.stringify(pendingDelete.value?.id) }), (next, previous) => { if (previous.active && next.active && next.identity !== previous.identity) { showDeleteConfirm.value = false } }, { flush: 'sync' })
 </script>
 
 <template>
-  <div class="open-section">
+  <div class="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3 sm:gap-4">
       <div>
-        <AppHeading variant="subsection" as="h3" class="text-gray-900 dark:text-white">{{ t('admin.ops.alertRules.title') }}</AppHeading>
+        <h3 class="text-sm font-bold text-gray-900 dark:text-white">{{ t('admin.ops.alertRules.title') }}</h3>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.alertRules.description') }}</p>
       </div>
 
-      <div class="flex items-center gap-2"><div ref="tableToolbarTarget" />
+      <div class="flex items-center gap-2">
         <button class="btn btn-sm btn-primary" :disabled="loading" @click="openCreate">
           {{ t('admin.ops.alertRules.create') }}
         </button>
@@ -440,15 +415,96 @@ watch(() => ({ active: showDeleteConfirm.value, identity: JSON.stringify(pending
       </div>
     </div>
 
-    <div :aria-busy="loading" data-testid="ops-alert-rules-table">
-      <DataTable :columns="columns" :data="sortedRules" row-key="id" column-order-key="admin-ops-alert-rules" :toolbar-target="tableToolbarTarget" :loading="loading && !sortedRules.length">
-        <template #cell-name="{ row }"><div class="font-medium">{{ row.name }}</div><div v-if="row.description" class="mt-0.5 whitespace-normal break-words text-xs text-gray-500 dark:text-gray-400">{{ row.description }}</div><div v-if="row.updated_at" class="mt-1 text-xs text-gray-400">{{ formatDateTime(row.updated_at) }}</div></template>
-        <template #cell-metric_type="{ row }"><span class="font-mono">{{ row.metric_type }}</span><span class="mx-1 text-gray-400">{{ row.operator }}</span><span class="font-mono">{{ row.threshold }}</span></template>
-        <template #cell-severity="{ row }">{{ row.severity }}</template>
-        <template #cell-enabled="{ row }">{{ row.enabled ? t('common.enabled') : t('common.disabled') }}</template>
-        <template #cell-actions="{ row }"><button class="btn btn-sm btn-secondary" @click.stop="openEdit(row)">{{ t('common.edit') }}</button><button class="ml-2 btn btn-sm btn-danger" @click.stop="requestDelete(row)">{{ t('common.delete') }}</button></template>
-        <template #empty>{{ t('admin.ops.alertRules.empty') }}</template>
-      </DataTable>
+    <div v-if="loading" class="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+      {{ t('admin.ops.alertRules.loading') }}
+    </div>
+
+    <div v-else-if="sortedRules.length === 0" class="rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
+      {{ t('admin.ops.alertRules.empty') }}
+    </div>
+
+    <div v-else class="max-h-[520px] overflow-hidden rounded-xl border border-gray-200 dark:border-dark-700">
+      <div class="max-h-[520px] overflow-y-auto">
+        <div v-if="!isDesktopViewport" class="divide-y divide-gray-100 dark:divide-dark-800">
+          <div v-for="row in sortedRules" :key="row.id" class="space-y-2 p-4">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-gray-900 dark:text-white">{{ row.name }}</div>
+                <div v-if="row.description" class="mt-0.5 line-clamp-2 text-[11px] text-gray-500 dark:text-gray-400">
+                  {{ row.description }}
+                </div>
+              </div>
+              <span class="shrink-0 text-xs font-bold text-gray-700 dark:text-gray-200">{{ row.severity }}</span>
+            </div>
+            <div class="text-xs text-gray-700 dark:text-gray-200">
+              <span class="font-mono">{{ row.metric_type }}</span>
+              <span class="mx-1 text-gray-400">{{ row.operator }}</span>
+              <span class="font-mono">{{ row.threshold }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs text-gray-700 dark:text-gray-200">
+                {{ row.enabled ? t('common.enabled') : t('common.disabled') }}
+              </span>
+              <div class="flex items-center gap-2">
+                <button class="btn btn-sm btn-secondary" @click="openEdit(row)">{{ t('common.edit') }}</button>
+                <button class="btn btn-sm btn-danger" @click="requestDelete(row)">{{ t('common.delete') }}</button>
+              </div>
+            </div>
+            <div v-if="row.updated_at" class="text-[10px] text-gray-400">
+              {{ formatDateTime(row.updated_at) }}
+            </div>
+          </div>
+        </div>
+        <table v-else class="min-w-full divide-y divide-gray-200 dark:divide-dark-700">
+          <thead class="sticky top-0 z-10 bg-gray-50 dark:bg-dark-900">
+            <tr>
+              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                {{ t('admin.ops.alertRules.table.name') }}
+              </th>
+              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                {{ t('admin.ops.alertRules.table.metric') }}
+              </th>
+              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                {{ t('admin.ops.alertRules.table.severity') }}
+              </th>
+              <th class="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                {{ t('admin.ops.alertRules.table.enabled') }}
+              </th>
+              <th class="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                {{ t('admin.ops.alertRules.table.actions') }}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-800">
+            <tr v-for="row in sortedRules" :key="row.id" class="hover:bg-gray-50 dark:hover:bg-dark-700/50">
+              <td class="px-4 py-3">
+                <div class="text-xs font-bold text-gray-900 dark:text-white">{{ row.name }}</div>
+                <div v-if="row.description" class="mt-0.5 line-clamp-2 text-[11px] text-gray-500 dark:text-gray-400">
+                  {{ row.description }}
+                </div>
+                <div v-if="row.updated_at" class="mt-1 text-[10px] text-gray-400">
+                  {{ formatDateTime(row.updated_at) }}
+                </div>
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-700 dark:text-gray-200">
+                <span class="font-mono">{{ row.metric_type }}</span>
+                <span class="mx-1 text-gray-400">{{ row.operator }}</span>
+                <span class="font-mono">{{ row.threshold }}</span>
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-xs font-bold text-gray-700 dark:text-gray-200">
+                {{ row.severity }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-xs text-gray-700 dark:text-gray-200">
+                {{ row.enabled ? t('common.enabled') : t('common.disabled') }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-right text-xs">
+                <button class="btn btn-sm btn-secondary" @click="openEdit(row)">{{ t('common.edit') }}</button>
+                <button class="ml-2 btn btn-sm btn-danger" @click="requestDelete(row)">{{ t('common.delete') }}</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <BaseDialog
@@ -467,18 +523,18 @@ watch(() => ({ active: showDeleteConfirm.value, identity: JSON.stringify(pending
 
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div class="md:col-span-2">
-            <label :id="'field-' + fieldLabelScope + '-1'" class="input-label">{{ t('admin.ops.alertRules.form.name') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-1'" v-model="draft!.name" class="input" type="text" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.name') }}</label>
+            <input v-model="draft!.name" class="input" type="text" />
           </div>
 
           <div class="md:col-span-2">
             <label class="input-label">{{ t('admin.ops.alertRules.form.description') }}</label>
-            <label class="block min-w-0 "><span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('consoleFields.description') }}</span><input v-model="draft!.description" class="input" type="text" /></label>
+            <input v-model="draft!.description" class="input" type="text" />
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.ops.alertRules.form.metric') }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-2'" :aria-label="t('admin.ops.alertRules.form.metric')" v-model="draft!.metric_type" :options="metricOptions" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.metric') }}</label>
+            <Select v-model="draft!.metric_type" :options="metricOptions" />
             <div v-if="selectedMetricDefinition" class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
               <p>{{ selectedMetricDefinition.description }}</p>
               <p>
@@ -494,62 +550,61 @@ watch(() => ({ active: showDeleteConfirm.value, identity: JSON.stringify(pending
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-3'" class="input-label">{{ t('admin.ops.alertRules.form.operator') }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-3'" :aria-label="t('admin.ops.alertRules.form.operator')" v-model="draft!.operator" :options="operatorOptions" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.operator') }}</label>
+            <Select v-model="draft!.operator" :options="operatorOptions" />
           </div>
 
           <div class="md:col-span-2">
-            <label :id="'field-' + fieldLabelScope + '-4'" class="input-label">
+            <label class="input-label">
               {{ t('admin.ops.alertRules.form.groupId') }}
               <span v-if="isGroupMetricSelected" class="ml-1 text-red-500">*</span>
             </label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-4'" :aria-label="t('admin.ops.alertRules.form.groupId')"
+            <Select
               v-model="draftGroupId"
               :options="groupOptions"
               searchable
               :placeholder="t('admin.ops.alertRules.form.groupPlaceholder')"
               :error="isGroupMetricSelected && !draftGroupId"
-              :aria-describedby="groupHintId"
             />
-            <p :id="groupHintId" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ isGroupMetricSelected ? t('admin.ops.alertRules.hints.groupRequired') : t('admin.ops.alertRules.hints.groupOptional') }}
             </p>
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-5'" class="input-label">{{ t('admin.ops.alertRules.form.threshold') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-5'" v-model.number="draft!.threshold" class="input" type="number" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.threshold') }}</label>
+            <input v-model.number="draft!.threshold" class="input" type="number" />
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-6'" class="input-label">{{ t('admin.ops.alertRules.form.severity') }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-6'" :aria-label="t('admin.ops.alertRules.form.severity')" v-model="draft!.severity" :options="severityOptions" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.severity') }}</label>
+            <Select v-model="draft!.severity" :options="severityOptions" />
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-7'" class="input-label">{{ t('admin.ops.alertRules.form.window') }}</label>
-            <Select :aria-labelledby="'field-' + fieldLabelScope + '-7'" :aria-label="t('admin.ops.alertRules.form.window')" v-model="draft!.window_minutes" :options="windowOptions" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.window') }}</label>
+            <Select v-model="draft!.window_minutes" :options="windowOptions" />
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-8'" class="input-label">{{ t('admin.ops.alertRules.form.sustained') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-8'" v-model.number="draft!.sustained_minutes" class="input" type="number" min="1" max="1440" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.sustained') }}</label>
+            <input v-model.number="draft!.sustained_minutes" class="input" type="number" min="1" max="1440" />
           </div>
 
           <div>
-            <label :id="'field-' + fieldLabelScope + '-9'" class="input-label">{{ t('admin.ops.alertRules.form.cooldown') }}</label>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-9'" v-model.number="draft!.cooldown_minutes" class="input" type="number" min="0" max="1440" />
+            <label class="input-label">{{ t('admin.ops.alertRules.form.cooldown') }}</label>
+            <input v-model.number="draft!.cooldown_minutes" class="input" type="number" min="0" max="1440" />
           </div>
 
-          <label class="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-3 md:col-span-2">
-            <span :id="'field-' + fieldLabelScope + '-10'" class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.enabled') }}</span>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-10'" v-model="draft!.enabled" type="checkbox" />
-          </label>
+          <div class="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800/50 md:col-span-2">
+            <span class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.enabled') }}</span>
+            <input v-model="draft!.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+          </div>
 
-          <label class="flex items-center justify-between rounded-xl bg-surface-2 px-4 py-3 md:col-span-2">
-            <span :id="'field-' + fieldLabelScope + '-11'" class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.notifyEmail') }}</span>
-            <input :aria-labelledby="'field-' + fieldLabelScope + '-11'" v-model="draft!.notify_email" type="checkbox" />
-          </label>
+          <div class="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800/50 md:col-span-2">
+            <span class="text-xs font-bold text-gray-700 dark:text-gray-200">{{ t('admin.ops.alertRules.form.notifyEmail') }}</span>
+            <input v-model="draft!.notify_email" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+          </div>
         </div>
       </div>
 
@@ -565,9 +620,8 @@ watch(() => ({ active: showDeleteConfirm.value, identity: JSON.stringify(pending
       </template>
     </BaseDialog>
 
-    <ConfirmDialog :busy="confirmDeleteAction.busy.value"
+    <ConfirmDialog
       :show="showDeleteConfirm"
-      danger
       :title="t('admin.ops.alertRules.deleteConfirmTitle')"
       :message="t('admin.ops.alertRules.deleteConfirmMessage')"
       :confirmText="t('common.delete')"

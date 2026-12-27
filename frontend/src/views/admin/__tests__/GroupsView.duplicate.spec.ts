@@ -6,15 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminGroup } from '@/types'
 import GroupsView from '@/views/admin/GroupsView.vue'
 import { adminAPI } from '@/api/admin'
-import DataTable from '@/components/common/DataTable.vue'
-import ColumnSettings from '@/components/common/ColumnSettings.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
-import ModelAllowlistEditor from '@/components/admin/group/ModelAllowlistEditor.vue'
-import CodexManifestAccountsField from '@/components/admin/group/CodexManifestAccountsField.vue'
 
 const {
-  listCompositeRoutes,
   listGroups,
   duplicateGroup,
   updateGroup,
@@ -25,7 +19,6 @@ const {
   showSuccess,
   showError
 } = vi.hoisted(() => ({
-  listCompositeRoutes: vi.fn(),
   listGroups: vi.fn(),
   duplicateGroup: vi.fn(),
   updateGroup: vi.fn(),
@@ -39,18 +32,10 @@ const {
 
 const authState = vi.hoisted(() => ({ isSimpleMode: false }))
 
-vi.mock('vue-router', async () => ({
-  ...await vi.importActual<typeof import('vue-router')>('vue-router'),
-  useRoute: () => ({ query: {} }),
-}))
-
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     groups: {
       list: listGroups,
-      listCompositeRoutes,
-      updateCompositeRoute: vi.fn(),
-      deleteCompositeRoute: vi.fn(),
       duplicate: duplicateGroup,
       getModelAllowlistCandidates,
       getUsageSummary,
@@ -77,6 +62,12 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => authState
 }))
 
+vi.mock('@/stores/onboarding', () => ({
+  useOnboardingStore: () => ({
+    isCurrentStep: vi.fn(() => false),
+    nextStep: vi.fn()
+  })
+}))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -141,11 +132,11 @@ const sourceGroup: AdminGroup = {
 }
 
 const AppLayoutStub = defineComponent({
-  template: '<main><slot name="actions" /><slot /></main>'
+  template: '<main><slot /></main>'
 })
 
 const TablePageLayoutStub = defineComponent({
-  template: '<section><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
+  template: '<section><slot name="filters" /><slot name="table" /><slot name="pagination" /></section>'
 })
 
 const DataTableStub = defineComponent({
@@ -164,13 +155,13 @@ const BaseDialogStub = defineComponent({
   template: '<div v-if="show"><slot /><slot name="footer" /></div>'
 })
 
-function mountView(realTables = false) {
+function mountView() {
   return mount(GroupsView, {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
-        DataTable: realTables ? false : DataTableStub,
+        DataTable: DataTableStub,
         Pagination: true,
         BaseDialog: BaseDialogStub,
         ConfirmDialog: true,
@@ -194,10 +185,8 @@ describe('GroupsView duplicate action', () => {
     localStorage.clear()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     for (const fn of [
-      listCompositeRoutes,
       listGroups,
       duplicateGroup,
-      vi.mocked(adminAPI.groups.create),
       updateGroup,
       getModelAllowlistCandidates,
       getUsageSummary,
@@ -230,125 +219,6 @@ describe('GroupsView duplicate action', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-  })
-
-  it.each(['success', 'error'])('ignores an old composite route load after switching groups: %s', async (outcome) => {
-    let finishA!: (value: unknown) => void
-    let failA!: (value: unknown) => void
-    let finishB!: (value: unknown) => void
-    listCompositeRoutes.mockImplementationOnce(() => new Promise((resolve, reject) => { finishA = resolve; failA = reject }))
-      .mockImplementationOnce(() => new Promise(resolve => { finishB = resolve }))
-    const wrapper = mountView()
-    await flushPromises()
-    const vm = wrapper.vm as any
-    const loadingA = vm.handleCompositeRoutes(sourceGroup)
-    const loadingB = vm.handleCompositeRoutes({ ...sourceGroup, id: 43 })
-    if (outcome === 'success') finishA([{ id: 1, priority: 1 }])
-    else failA(new Error('stale A error'))
-    await loadingA
-    await flushPromises()
-    expect(vm.compositeRoutes).toEqual([])
-    expect(vm.compositeRoutesLoading).toBe(true)
-    expect(showError).not.toHaveBeenCalled()
-    finishB([{ id: 2, priority: 1 }])
-    await loadingB
-    expect(vm.compositeRoutes).toEqual([{ id: 2, priority: 1 }])
-    expect(vm.compositeRoutesLoading).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('rejects an old route load after close and reopen of the same group', async () => {
-    let finishOld!: (value: unknown) => void
-    listCompositeRoutes.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
-      .mockResolvedValueOnce([{ id: 3, priority: 1 }])
-    const wrapper = mountView()
-    await flushPromises()
-    const vm = wrapper.vm as any
-    const oldLoad = vm.handleCompositeRoutes(sourceGroup)
-    vm.closeCompositeRoutesModal()
-    await vm.handleCompositeRoutes(sourceGroup)
-    finishOld([{ id: 1, priority: 1 }])
-    await oldLoad
-    expect(vm.compositeRoutes).toEqual([{ id: 3, priority: 1 }])
-    wrapper.unmount()
-  })
-
-  it('restores composite detail fields and retains exact update/delete targets in the final main column', async () => {
-    const route = { id: 77, public_model: 'model-77', match_type: 'exact', target_platform: 'openai', upstream_model: 'upstream-77', endpoint: 'any', priority: 7, enabled: false, notes: 'notes-77' }
-    listCompositeRoutes.mockResolvedValue([route])
-    vi.mocked(adminAPI.groups.updateCompositeRoute).mockResolvedValue(route as any)
-    vi.mocked(adminAPI.groups.deleteCompositeRoute).mockResolvedValue(undefined)
-    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    const wrapper = mountView(true)
-    await flushPromises()
-    await (wrapper.vm as any).handleCompositeRoutes({ ...sourceGroup, platform: 'composite' })
-    await flushPromises()
-    const table = wrapper.findAllComponents(DataTable).find(table => table.props('columnOrderKey') === 'admin-group-composite-routes')!
-    expect(table.props('columns').every(column => column.primary === true)).toBe(true)
-    table.getComponent(ColumnSettings).vm.$emit('toggle', 'target')
-    table.getComponent(ColumnSettings).vm.$emit('toggle', 'scope')
-    table.getComponent(ColumnSettings).vm.$emit('toggle', 'actions')
-    await flushPromises()
-    wrapper.unmount()
-    const restored = mountView(true)
-    try {
-      await flushPromises()
-      await (restored.vm as any).handleCompositeRoutes({ ...sourceGroup, platform: 'composite' })
-      await flushPromises()
-      const records = restored.findAllComponents(DataTable).find(table => table.props('columnOrderKey') === 'admin-group-composite-routes')!
-      expect(records.find('th[data-column-key="target"]').exists()).toBe(false)
-      expect(records.findAll('tr[data-index="0"] td[data-column-key]').at(-1)?.attributes('data-column-key')).toBe('actions')
-      await records.get('[data-test="toggle-details"]').trigger('click')
-      let detail = records.get('.table-detail-row')
-      expect(detail.text()).toContain('upstream-77')
-      expect(detail.text()).toContain('admin.groups.compositeRoutes.priority')
-      expect(detail.text()).toContain('7')
-      expect(detail.find('button[title="common.edit"]').exists()).toBe(false)
-      await records.get('tr[data-index="0"] td[data-column-key="actions"] button[title="common.edit"]').trigger('click')
-      expect((restored.vm as any).compositeRouteForm.public_model).toBe('model-77')
-      expect((restored.vm as any).compositeRouteEditingId).toBe(77)
-      await restored.findAll('form').find(form => form.text().includes('admin.groups.compositeRoutes.editRoute'))!.trigger('submit')
-      await flushPromises()
-      expect(adminAPI.groups.updateCompositeRoute).toHaveBeenCalledWith(42, 77, expect.objectContaining({ public_model: 'model-77', upstream_model: 'upstream-77', priority: 7, enabled: false, notes: 'notes-77' }))
-      if (!records.find('.table-detail-row').exists()) await records.get('[data-test="toggle-details"]').trigger('click')
-      detail = records.get('.table-detail-row')
-      await records.get('tr[data-index="0"] td[data-column-key="actions"] button[title="common.delete"]').trigger('click')
-      const confirmation = restored.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!
-      expect(confirmation.props('message')).toBe('admin.groups.compositeRoutes.deleteConfirm')
-      expect(adminAPI.groups.deleteCompositeRoute).not.toHaveBeenCalled()
-      confirmation.vm.$emit('confirm'); await flushPromises()
-      expect(adminAPI.groups.deleteCompositeRoute).toHaveBeenCalledWith(42, 77)
-      expect(localStorage.getItem('admin-group-composite-routes')).toBeTruthy()
-      expect(localStorage.getItem('table-columns:groups:v1')).toBeNull()
-    } finally { restored.unmount() }
-  })
-
-  it('windows 140 mobile composite routes in the original priority and ID order with every field', async () => {
-    vi.stubGlobal('innerWidth', 390)
-    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    vi.stubGlobal('innerHeight', 240)
-    const routes = Array.from({ length: 140 }, (_, index) => ({ id: 140 - index, public_model: `model-${140 - index}`, match_type: 'exact', target_platform: 'openai', upstream_model: `upstream-${140 - index}`, endpoint: 'responses', priority: (140 - index) % 3, enabled: false, notes: '' }))
-    listCompositeRoutes.mockResolvedValue(routes)
-    const wrapper = mountView(true)
-    try {
-      await flushPromises()
-      await (wrapper.vm as any).handleCompositeRoutes({ ...sourceGroup, platform: 'composite' })
-      await flushPromises()
-      const table = wrapper.findAllComponents(DataTable).find(table => table.props('columnOrderKey') === 'admin-group-composite-routes')!
-      expect(table.props('data')).toHaveLength(140)
-      expect(table.props('data').map(route => route.id)).toEqual([...routes].sort((a, b) => a.priority - b.priority || a.id - b.id).map(route => route.id))
-      expect(table.props('rowKey')).toBe('id')
-      expect(table.findAll('.table-record').length).toBeGreaterThan(0)
-      expect(table.findAll('.table-record').length).toBeLessThan(40)
-      const first = table.findAll('.table-record')[0]
-      expect(first.findAll('[data-field]').map(field => field.attributes('data-field'))).toEqual(['public_model', 'target', 'scope', 'actions'])
-      expect(first.text()).toContain('model-3')
-      expect(first.text()).toContain('upstream-3')
-      expect(first.text()).toContain('admin.accounts.status.inactive')
-      expect(first.get('button[title="common.edit"]').exists()).toBe(true)
-      expect(first.get('button[title="common.delete"]').exists()).toBe(true)
-    } finally { wrapper.unmount() }
   })
 
   it('duplicates the selected group, reports success, and refreshes the list', async () => {
@@ -462,8 +332,8 @@ describe('GroupsView duplicate action', () => {
   async function openCreate() {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-testid="groups-create-btn"]').trigger('click')
-    return { wrapper, form: wrapper.get('#create-group-form'), platform: wrapper.getComponent('[data-testid="create-group-platform"]') }
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
+    return { wrapper, form: wrapper.get('#create-group-form'), platform: wrapper.getComponent('[data-tour="group-form-platform"]') }
   }
 
   async function openEdit(group: object) {
@@ -475,162 +345,52 @@ describe('GroupsView duplicate action', () => {
     return { wrapper, form: wrapper.get('#edit-group-form') }
   }
 
-  it.each(['create', 'edit'])('validates and saves the displayed model allowlist on %s', async mode => {
+  it('creates a group using only the selected rules and blocks an empty enabled list', async () => {
     const create = vi.mocked(adminAPI.groups.create)
-    getModelAllowlistCandidates.mockResolvedValue(['first', 'second'])
-    const { wrapper, form } = mode === 'create' ? await openCreate() : await openEdit({
-      ...sourceGroup, model_allowlist: { enabled: true, models: ['first'] },
-    })
+    create.mockClear()
+    getModelAllowlistCandidates.mockResolvedValue(['astra', 'luna-chat', 'luna-next'])
+    const { wrapper, form } = await openCreate()
     try {
       await flushPromises()
-      const editor = wrapper.getComponent(ModelAllowlistEditor)
-      if (mode === 'create') {
-        await form.get('[data-testid="group-form-name"]').setValue('Allowlist')
-        await editor.get('[role="switch"]').trigger('click')
-      }
-      const boxes = editor.findAll<HTMLInputElement>('label > input[type="checkbox"]')
-      expect(boxes.map(box => box.element.checked)).toEqual([true, mode === 'create'])
-      for (const box of boxes) await box.setValue(false)
-      await form.trigger('submit')
-      expect(showError).toHaveBeenCalledWith('admin.groups.modelAllowlist.emptySelectionError')
-      expect(create).not.toHaveBeenCalled()
-      expect(updateGroup).not.toHaveBeenCalled()
-
-      await boxes[1].setValue(true)
-      const input = editor.get('input[type="text"]')
-      await input.setValue('  gpt-*-codex  ')
-      await input.trigger('keydown.enter')
-      await editor.findAll('[aria-label="admin.groups.modelAllowlist.moveUp"]')[2].trigger('click')
+      await form.get('[data-tour="group-form-name"]').setValue('Public models')
+      await form.get('[aria-label="admin.groups.modelAllowlist.title"]').trigger('click')
+      await form.findAll('button').find(button => button.text() === 'admin.groups.modelAllowlist.clearAll')!.trigger('click')
       await form.trigger('submit')
       await flushPromises()
-      const payload = expect.objectContaining({ model_allowlist: { enabled: true, models: ['gpt-*-codex', 'second'] } })
-      if (mode === 'create') expect(create).toHaveBeenCalledWith(payload)
-      else expect(updateGroup).toHaveBeenCalledWith(sourceGroup.id, payload)
+      expect(create).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledWith('admin.groups.modelAllowlist.emptySelectionError')
+      const entry = form.get('[aria-label="admin.groups.modelAllowlist.customPlaceholder"]')
+      await entry.setValue('luna-*')
+      await entry.trigger('keydown.enter')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.lastCall![0].model_allowlist).toEqual({ enabled: true, models: ['luna-*'] })
     } finally {
       wrapper.unmount()
     }
   })
 
-  it('blocks an empty publication policy and creates only the wildcard rule, without expanding its matches', async () => {
-    getModelAllowlistCandidates.mockResolvedValue(['astra', 'luna-chat', 'luna-next'])
-    const { wrapper, form } = await openCreate()
-    try {
-      await flushPromises()
-      await form.get('[data-testid="group-form-name"]').setValue('Public models')
-      const editor = wrapper.getComponent(ModelAllowlistEditor)
-      await editor.get('[aria-label="admin.groups.modelAllowlist.title"]').trigger('click')
-      await editor.findAll('fieldset button').find(button => button.text() === 'admin.groups.modelAllowlist.clearAll')!.trigger('click')
-      await form.trigger('submit')
-      await flushPromises()
-      expect(adminAPI.groups.create).not.toHaveBeenCalled()
-      expect(showError).toHaveBeenCalledWith('admin.groups.modelAllowlist.emptySelectionError')
-      expect(form.get<HTMLDetailsElement>('[data-section="models"]').element.open).toBe(true)
-      const entry = editor.get('[aria-label="admin.groups.modelAllowlist.customPlaceholder"]')
-      await entry.setValue('luna-*')
-      await entry.trigger('keydown.enter')
-      await form.trigger('submit')
-      await flushPromises()
-      expect(adminAPI.groups.create).toHaveBeenCalledTimes(1)
-      expect(adminAPI.groups.create).toHaveBeenCalledWith(expect.objectContaining({
-        model_allowlist: { enabled: true, models: ['luna-*'] },
-      }))
-    } finally { wrapper.unmount() }
-  })
-
-  it('can search, clear and save a subset of the saved rules without candidates', async () => {
+  it('preserves and edits the saved policy when group candidates fail to load', async () => {
     getModelAllowlistCandidates.mockRejectedValue(new Error('candidate list unavailable'))
     const { wrapper, form } = await openEdit({
       ...sourceGroup, model_allowlist: { enabled: true, models: ['astra', 'luna-*'] },
     })
     try {
-      const editor = wrapper.getComponent(ModelAllowlistEditor)
-      expect(editor.text()).toContain('admin.groups.modelAllowlist.unavailable')
-      const search = editor.get('[aria-label="admin.groups.modelAllowlist.search"]')
+      expect(form.text()).toContain('admin.groups.modelAllowlist.unavailable')
+      const search = form.get('[aria-label="admin.groups.modelAllowlist.search"]')
       await search.setValue('LUNA')
       const enter = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' })
       expect(search.element.dispatchEvent(enter)).toBe(false)
-      await editor.findAll('fieldset button').find(button => button.text() === 'admin.groups.modelAllowlist.clearAll')!.trigger('click')
+      await form.findAll('button').find(button => button.text() === 'admin.groups.modelAllowlist.clearAll')!.trigger('click')
       await form.trigger('submit')
       await flushPromises()
       expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
         model_allowlist: { enabled: true, models: ['astra'] },
       }))
-    } finally { wrapper.unmount() }
-  })
-
-  it('retries the same group without undoing edits made during the request', async () => {
-    let finish!: (models: string[]) => void
-    getModelAllowlistCandidates.mockRejectedValueOnce(new Error('offline'))
-      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const { wrapper, form } = await openEdit({
-      ...sourceGroup, model_allowlist: { enabled: true, models: ['astra', 'luna-*'] },
-    })
-    try {
-      const editor = wrapper.getComponent(ModelAllowlistEditor)
-      await editor.get('[role="status"] + button').trigger('click')
-      expect(getModelAllowlistCandidates).toHaveBeenCalledTimes(2)
-      expect(getModelAllowlistCandidates).toHaveBeenLastCalledWith(42, 'openai')
-      expect(editor.get('[role="status"]').text()).toBe('admin.groups.modelAllowlist.loading')
-      await editor.get('input[type=checkbox]').setValue(false)
-      finish(['ASTRA', 'luna-chat', 'luna-next'])
-      await flushPromises()
-      expect(editor.find('[role="status"]').exists()).toBe(false)
-      expect(editor.findAll('input[type=checkbox]')).toHaveLength(4)
-      await form.trigger('submit')
-      await flushPromises()
-      expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
-        model_allowlist: { enabled: true, models: ['luna-*'] },
-      }))
-    } finally { wrapper.unmount() }
-  })
-
-  it('creates an 8K price, previews the multiplier and starts the next group without a price', async () => {
-    const { wrapper, form, platform } = await openCreate()
-    try {
-      await form.get('[data-testid="group-form-name"]').setValue('Images')
-      platform.vm.$emit('update:modelValue', 'gemini')
-      await flushPromises()
-      const price = form.get<HTMLInputElement>('[name="image_price_8k"]')
-      expect(price.element.value).toBe('')
-      expect(price.element.placeholder).toBe('')
-      const preview = form.get('[data-section="media"] dl')
-      expect(preview.text()).not.toContain('8K')
-      await form.get('[data-testid="group-form-multiplier"]').setValue('2')
-      await price.setValue('0.45')
-      expect(preview.text()).toContain('8K$0.9')
-      await form.trigger('submit')
-      await flushPromises()
-      expect(adminAPI.groups.create).toHaveBeenCalledWith(expect.objectContaining({ image_price_8k: 0.45 }))
-      await wrapper.get('[data-testid="groups-create-btn"]').trigger('click')
-      wrapper.getComponent('[data-testid="create-group-platform"]').vm.$emit('update:modelValue', 'gemini')
-      await flushPromises()
-      expect(wrapper.get<HTMLInputElement>('[name="image_price_8k"]').element.value).toBe('')
-    } finally { wrapper.unmount() }
-  })
-
-  it.each([['', -1], ['0', 0]] as const)('edits a saved 8K price to "%s" without changing 4K', async (input, saved) => {
-    const { wrapper, form } = await openEdit({ ...sourceGroup, image_price_4k: 0.2, image_price_8k: 0.4 })
-    try {
-      const price = form.get<HTMLInputElement>('[name="image_price_8k"]')
-      expect(price.element.value).toBe('0.4')
-      await price.setValue(input)
-      const preview = form.get('[data-section="media"] dl')
-      expect(preview.text().includes('8K')).toBe(input === '0')
-      await form.trigger('submit')
-      await flushPromises()
-      expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ image_price_4k: 0.2, image_price_8k: saved }))
-    } finally { wrapper.unmount() }
-  })
-
-  it('keeps the model allowlist out of both simple mode dialogs', async () => {
-    authState.isSimpleMode = true
-    const create = await openCreate()
-    expect(create.wrapper.findComponent(ModelAllowlistEditor).exists()).toBe(false)
-    create.wrapper.unmount()
-    const edit = await openEdit(sourceGroup)
-    expect(edit.wrapper.findComponent(ModelAllowlistEditor).exists()).toBe(false)
-    edit.wrapper.unmount()
-    expect(getModelAllowlistCandidates).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('creates DeepSeek tool overrides in billing units only for the selected platform', async () => {
@@ -641,7 +401,7 @@ describe('GroupsView duplicate action', () => {
     await flushPromises()
     expect(toolInputs().map(input => input.attributes('placeholder'))).toEqual(['0.75', '0.75', '0.225', '0.45', '0.116'])
     expect(toolInputs().every(input => input.element.value === '')).toBe(true)
-    await form.get('[data-testid="group-form-name"]').setValue('Tools')
+    await form.get('[data-tour="group-form-name"]').setValue('Tools')
     await toolInputs()[0].setValue('2')
     await toolInputs()[1].setValue('0')
     expect(wrapper.findAllComponents(PricingEntryCard)).toHaveLength(0)
@@ -693,7 +453,7 @@ describe('GroupsView duplicate action', () => {
 
   it('saves only the active pricing rule after switching platforms during creation', async () => {
     const { wrapper, form, platform } = await openCreate()
-    await form.get('[data-testid="group-form-name"]').setValue('Switch')
+    await form.get('[data-tour="group-form-name"]').setValue('Switch')
     platform.vm.$emit('update:modelValue', 'deepseek')
     await flushPromises()
     await form.get('[name="deepseek-tools-tts"]').setValue('3')
@@ -720,7 +480,7 @@ describe('GroupsView duplicate action', () => {
     ]
     const group = { ...sourceGroup, platform: 'composite', model_pricing: rows }
     const { wrapper, form } = await openEdit(group)
-    await form.get('[data-testid="edit-group-form-name"]').setValue('Renamed composite')
+    await form.get('[data-tour="edit-group-form-name"]').setValue('Renamed composite')
     await form.findAll('button').find(button => button.text() === 'admin.groups.modelPricing.add')!.trigger('click')
     const card = wrapper.findAllComponents(PricingEntryCard)[2]
     card.vm.$emit('update', { ...card.props('entry'), models: ['deepseek-tools-tts'], billing_mode: 'per_request', per_request_price: 0.004 })
@@ -737,7 +497,7 @@ describe('GroupsView duplicate action', () => {
 
   it('removes DeepSeek-only wildcard models on submission after switching to OpenAI', async () => {
     const { wrapper, form, platform } = await openCreate()
-    await form.get('[data-testid="group-form-name"]').setValue('Switched')
+    await form.get('[data-tour="group-form-name"]').setValue('Switched')
     platform.vm.$emit('update:modelValue', 'deepseek')
     await flushPromises()
     await form.findAll('button').find(button => button.text() === 'admin.groups.modelPricing.add')!.trigger('click')
@@ -825,10 +585,6 @@ describe('GroupsView duplicate action', () => {
       await editButton.trigger('click')
       await flushPromises()
 
-      const manifest = wrapper.getComponent(CodexManifestAccountsField)
-      expect(manifest.props('modelValue')).toEqual({
-        enabled: false, account_ids: [], fallback_to_scheduler: false, keep_hidden_auto_modes: false,
-      })
       const toggle = wrapper.get('[data-testid="codex-manifest-toggle"]')
       await toggle.trigger('click')
       expect(toggle.attributes('aria-checked')).toBe('true')
@@ -841,9 +597,6 @@ describe('GroupsView duplicate action', () => {
       )
       await wrapper.get('[data-testid="codex-manifest-dropdown"] button').trigger('click')
       expect(wrapper.get('[data-testid="codex-manifest-selected-tags"]').text()).toContain('Manifest account')
-      expect(manifest.props('modelValue')).toEqual({
-        enabled: true, account_ids: [5], fallback_to_scheduler: false, keep_hidden_auto_modes: false,
-      })
 
       await wrapper.get('[aria-label="remove account 5"]').trigger('click')
       expect(wrapper.find('[data-testid="codex-manifest-selected-tags"]').exists()).toBe(false)

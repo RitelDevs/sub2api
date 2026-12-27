@@ -1,33 +1,32 @@
-import { mount } from "@vue/test-utils";
-import { reactive } from "vue";
-import { describe, expect, it, vi } from "vitest";
-import GroupModelPublication from "../GroupModelPublication.vue";
-import { hydrateModelAllowlistState } from "../groupModelAllowlist";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 
-vi.mock("vue-i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+import { describe, expect, it } from "vitest";
+
+const currentDir = dirname(fileURLToPath(import.meta.url));
+const groupsViewSource = readFileSync(
+  resolve(currentDir, "../GroupsView.vue"),
+  "utf8",
+);
+
+const publicationSource = readFileSync(
+  resolve(currentDir, "../GroupModelPublication.vue"),
+  "utf8",
+);
 
 describe("groups model allowlist layout", () => {
-  it("keeps search and bulk actions outside the scrolling candidates across filtering", async () => {
-    const state = reactive(hydrateModelAllowlistState(
-      { enabled: true, models: [] },
-      Array.from({ length: 40 }, (_, index) => 'model-' + index),
-    ));
-    const wrapper = mount(GroupModelPublication, {
-      props: { state, loading: false, unavailable: false },
-      global: { stubs: { Icon: true } },
-    });
-    const search = wrapper.get('input[type="search"]');
-    const bulk = wrapper.get("fieldset");
-    const list = wrapper.get('input[type="checkbox"]').element.closest(".overflow-y-auto");
-    expect(list).not.toBeNull();
-    expect(list?.contains(search.element)).toBe(false);
-    expect(list?.contains(bulk.element)).toBe(false);
+  it("keeps the toolbar outside of the scrolling list content", () => {
+    expect(groupsViewSource.match(/<GroupModelPublication\b/g)).toHaveLength(2);
+    expect(publicationSource).toContain("overflow-hidden rounded-lg border");
+    expect(publicationSource).toContain("max-h-64 space-y-2 overflow-y-auto p-2");
+    expect(publicationSource).not.toContain("sticky top-0");
+  });
 
-    await search.setValue("absent");
-    expect(bulk.attributes("disabled")).toBeDefined();
-    await search.setValue("model-39");
-    expect(bulk.attributes("disabled")).toBeUndefined();
-    expect(list?.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
-    wrapper.unmount();
+  it("uses a wide dialog and keeps model pricing controls responsive", () => {
+    expect(groupsViewSource).toContain('width="wide"');
+    expect(groupsViewSource).toContain(
+      "btn btn-secondary shrink-0 whitespace-nowrap",
+    );
   });
 });

@@ -7,7 +7,6 @@ const getPublicSettingsMock = vi.fn()
 const forgotPasswordMock = vi.fn()
 const verifyActionMock = vi.fn()
 const captchaResetMock = vi.fn()
-const reportFailureMock = vi.fn()
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -38,8 +37,7 @@ const CaptchaChallengeStub = defineComponent({
   setup(_, { expose }) {
     expose({
       verifyAction: verifyActionMock,
-      reset: captchaResetMock,
-      reportFailure: reportFailureMock
+      reset: captchaResetMock
     })
     return () => h('div', { 'data-testid': 'captcha-challenge' })
   }
@@ -64,7 +62,6 @@ describe('忘记密码腾讯验证码门禁', () => {
     forgotPasswordMock.mockReset()
     verifyActionMock.mockReset()
     captchaResetMock.mockReset()
-    reportFailureMock.mockReset()
     getPublicSettingsMock.mockResolvedValue({
       turnstile_enabled: false,
       turnstile_site_key: '',
@@ -75,42 +72,6 @@ describe('忘记密码腾讯验证码门禁', () => {
     })
     verifyActionMock.mockResolvedValue({ token: 'ticket-value', randstr: '@rand-value' })
     forgotPasswordMock.mockResolvedValue({ message: 'ok' })
-  })
-
-  it('forwards captcha API failures without losing the reset', async () => {
-    const error = { response: { data: { reason: 'TENCENT_CAPTCHA_VERIFY_FAILED' } } }
-    forgotPasswordMock.mockRejectedValueOnce(error)
-    const wrapper = mountForgotPassword()
-    await flushPromises()
-    await wrapper.get('#email').setValue('user@example.com')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(reportFailureMock).toHaveBeenCalledOnce()
-
-    expect(reportFailureMock).toHaveBeenCalledWith(error)
-    expect(captchaResetMock).toHaveBeenCalledOnce()
-    wrapper.unmount()
-  })
-
-  it('lets a visitor correct the recipient and completes a fresh challenge when resending', async () => {
-    const wrapper = mountForgotPassword()
-    await flushPromises()
-    await wrapper.get('#email').setValue('first@example.test')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.get('[role="status"]').text()).toContain('authEntry.checkEmail')
-    await wrapper.get('.outcome button').trigger('click')
-    expect(wrapper.get<HTMLInputElement>('#email').element.value).toBe('first@example.test')
-    await wrapper.get('#email').setValue('second@example.test')
-    verifyActionMock.mockResolvedValueOnce({ token: 'new-ticket', randstr: 'new-randstr' })
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(verifyActionMock).toHaveBeenCalledTimes(2)
-    expect(forgotPasswordMock).toHaveBeenLastCalledWith({
-      email: 'second@example.test', tencent_captcha_ticket: 'new-ticket', tencent_captcha_randstr: 'new-randstr'
-    })
-    wrapper.unmount()
   })
 
   it('把公开设置中的站点传给验证码组件', async () => {

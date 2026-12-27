@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import type { SubscriptionBulkAction, SubscriptionBulkActionResult } from '@/api/admin/subscriptions'
 import type { UserSubscription } from '@/types'
 import BulkSubscriptionActionDialog from '../BulkSubscriptionActionDialog.vue'
@@ -33,7 +33,7 @@ const successResult: SubscriptionBulkActionResult = {
 }
 
 function mountDialog(action: SubscriptionBulkAction = 'extend', subscriptions = [subscription(1), subscription(2)]) {
-  return mount(BulkSubscriptionActionDialog, {
+  const wrapper = mount(BulkSubscriptionActionDialog, {
     props: { show: true, action, subscriptions },
     global: {
       stubs: {
@@ -46,9 +46,11 @@ function mountDialog(action: SubscriptionBulkAction = 'extend', subscriptions = 
       }
     }
   })
+  wrappers.push(wrapper)
+  return wrapper
 }
 
-enableAutoUnmount(afterEach)
+const wrappers: ReturnType<typeof mountDialog>[] = []
 let adminId = 100
 
 beforeEach(() => {
@@ -56,6 +58,10 @@ beforeEach(() => {
   bulkAction.mockResolvedValue(successResult)
   localStorage.setItem('auth_user', JSON.stringify({ id: ++adminId }))
   sessionStorage.clear()
+})
+
+afterEach(() => {
+  wrappers.splice(0).forEach(wrapper => wrapper.unmount())
 })
 
 describe('BulkSubscriptionActionDialog', () => {

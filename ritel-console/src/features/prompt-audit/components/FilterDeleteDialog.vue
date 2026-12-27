@@ -1,0 +1,195 @@
+<template>
+  <BaseDialog :show="show" :title="t('admin.promptAudit.events.filterDeleteDialogTitle')" width="wide" :close-on-escape="!deleting" :show-close-button="!deleting" @close="requestClose">
+    <fieldset :disabled="deleting" class="space-y-5 text-sm">
+      <p class="text-ink-muted">{{ t('admin.promptAudit.events.filterDeleteDialogDesc') }}</p>
+
+      <fieldset>
+        <legend class="text-xs font-medium text-ink-muted">{{ t('admin.promptAudit.events.filterTimeRange') }}</legend>
+        <div class="mt-2 flex flex-wrap gap-2" role="radiogroup" :aria-label="t('admin.promptAudit.events.filterTimeRange')">
+          <label
+            v-for="option in DELETE_RANGE_PRESETS"
+            :key="option.id"
+            class="cursor-pointer"
+          >
+            <input v-model="preset" type="radio" name="prompt-delete-range" :value="option.id" class="peer sr-only" :data-test="`range-preset-${option.id}`" @change="criteriaChanged" />
+            <span class="inline-flex items-center rounded-full px-3 py-1.5 text-xs font-medium text-ink-muted transition-colors min-h-11 bg-surface-2 peer-checked:bg-[var(--ritel-rose-container)] peer-checked:text-[var(--ritel-on-rose-container)] peer-focus-visible:ring-2 peer-focus-visible:ring-red-500/30">
+              {{ t(`admin.promptAudit.events.timePresets.${option.id}`) }}
+            </span>
+          </label>
+        </div>
+        <p class="mt-2 text-xs text-ink-muted">{{ t('admin.promptAudit.events.filterTimeRangeHint') }}</p>
+        <div v-if="preset === 'custom'" class="mt-3 grid gap-3 sm:grid-cols-2" data-test="custom-range">
+          <label class="text-xs text-ink-muted">
+            <span>{{ t('admin.promptAudit.events.startAt') }}</span>
+            <input v-model="local.start_at" type="datetime-local" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.startAt')" @change="criteriaChanged" />
+          </label>
+          <label class="text-xs text-ink-muted">
+            <span>{{ t('admin.promptAudit.events.endAt') }}</span>
+            <input v-model="local.end_at" type="datetime-local" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.endAt')" @change="criteriaChanged" />
+          </label>
+          <p v-if="!canPreview" class="text-xs text-[var(--ritel-rose-deep)] sm:col-span-2">{{ t('admin.promptAudit.events.customRangeInvalid') }}</p>
+        </div>
+      </fieldset>
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="text-xs text-ink-muted">
+          <span>{{ t('admin.promptAudit.events.decision') }}</span>
+          <select v-model="local.decision" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.decision')" data-test="delete-decision" @change="criteriaChanged">
+            <option value="">{{ t('common.all') }}</option>
+            <option value="pass">{{ t('admin.promptAudit.decisions.pass') }}</option>
+            <option value="flag">{{ t('admin.promptAudit.decisions.flag') }}</option>
+            <option value="critical">{{ t('admin.promptAudit.decisions.critical') }}</option>
+          </select>
+        </label>
+        <label class="text-xs text-ink-muted">
+          <span>{{ t('admin.promptAudit.events.risk') }}</span>
+          <select v-model="local.risk_level" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.risk')" data-test="delete-risk" @change="criteriaChanged">
+            <option value="">{{ t('common.all') }}</option>
+            <option value="low">{{ t('admin.promptAudit.riskLevels.low') }}</option>
+            <option value="medium">{{ t('admin.promptAudit.riskLevels.medium') }}</option>
+            <option value="high">{{ t('admin.promptAudit.riskLevels.high') }}</option>
+            <option value="critical">{{ t('admin.promptAudit.riskLevels.critical') }}</option>
+          </select>
+        </label>
+      </div>
+
+      <details class="rounded-[22px] px-4 py-3 bg-surface-2" data-test="more-conditions">
+        <summary class="select-none text-xs font-medium text-ink-muted">{{ t('admin.promptAudit.events.moreConditions') }}</summary>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <label class="text-xs text-ink-muted">
+            <span>{{ t('admin.promptAudit.events.endpoint') }}</span>
+            <input v-model="local.endpoint" type="text" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.endpoint')" @input="criteriaChanged" />
+          </label>
+          <label class="text-xs text-ink-muted">
+            <span>{{ t('admin.promptAudit.events.keyword') }}</span>
+            <input v-model="local.keyword" type="text" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.keyword')" @input="criteriaChanged" />
+          </label>
+          <label class="text-xs text-ink-muted">
+            <span>{{ t('admin.promptAudit.events.groupId') }}</span>
+            <input v-model="local.group_id" type="number" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.groupId')" @input="criteriaChanged" />
+          </label>
+          <label class="text-xs text-ink-muted">
+            <span>{{ t('admin.promptAudit.events.userId') }}</span>
+            <input v-model="local.user_id" type="number" class="input mt-1 w-full" :aria-label="t('admin.promptAudit.events.userId')" @input="criteriaChanged" />
+          </label>
+        </div>
+      </details>
+
+      <div v-if="preview" class="rounded-[22px] bg-[var(--ritel-rose-container)] px-4 py-3" data-test="delete-preview-result">
+        <p class="text-sm font-semibold text-[var(--ritel-rose-deep)]">{{ t('admin.promptAudit.events.filterDeleteCount', { count: preview.matched_count }) }}</p>
+        <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-ink-muted">
+          <dt>{{ t('admin.promptAudit.events.snapshotMax') }}</dt>
+          <dd>{{ preview.snapshot_max_id }}</dd>
+          <dt>Filter SHA-256</dt>
+          <dd class="break-all font-mono">{{ preview.filter_hash }}</dd>
+          <dt>{{ t('admin.promptAudit.events.expiresAt') }}</dt>
+          <dd>{{ formatDate(preview.expires_at) }}</dd>
+        </dl>
+        <p class="mt-2 rounded-[18px] bg-[var(--ritel-gold-container)] px-3 py-2 text-xs text-[var(--ritel-orange-deep)]">{{ t('admin.promptAudit.events.filterDeleteWarning') }}</p>
+      </div>
+      <p v-else class="rounded-[22px] bg-surface-2 px-4 py-3 text-xs text-ink-muted" data-test="delete-preview-empty">
+        {{ t('admin.promptAudit.events.filterDeleteNeedPreview') }}
+      </p>
+    </fieldset>
+
+    <template #footer>
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <p v-if="confirmDisabledReason" class="mr-auto text-xs text-ink-muted" data-test="confirm-disabled-reason">
+          {{ t(confirmDisabledReason) }}
+        </p>
+        <button type="button" class="btn btn-secondary" @click="requestClose" :disabled="deleting">{{ t('common.cancel') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="!canPreview || previewing || deleting" data-test="run-delete-preview" @click="requestPreview">
+          {{ previewing ? t('admin.promptAudit.events.filterDeletePreviewing') : t('admin.promptAudit.events.filterDeletePreviewAction') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          :disabled="confirmDisabled"
+          :title="confirmDisabledReason ? t(confirmDisabledReason) : undefined"
+          data-test="confirm-filter-delete"
+          @click="requestConfirm"
+        >
+          {{ deleting ? t('common.submitting') : t('admin.promptAudit.events.confirmFilterDelete') }}
+        </button>
+      </div>
+    </template>
+  </BaseDialog>
+</template>
+
+<script setup lang="ts">
+import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
+
+import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import type { PromptDeletePreview, PromptEventFilters } from '../types'
+import {
+  DELETE_RANGE_PRESETS,
+  cloneData,
+  emptyEventFilters,
+  hasExplicitDeleteRange,
+  resolveDeleteRangeFilters,
+  type DeleteRangePreset,
+} from '../viewModel'
+
+const props = defineProps<{
+  show: boolean
+  initialFilters: PromptEventFilters
+  preview: PromptDeletePreview | null
+  previewing: boolean
+  deleting: boolean
+}>()
+const emit = defineEmits<{
+  (event: 'close'): void
+  (event: 'preview', value: PromptEventFilters): void
+  (event: 'confirm', value: PromptEventFilters): void
+  (event: 'criteria-change'): void
+}>()
+const { t } = useI18n()
+function requestClose() { if (!props.deleting) emit('close') }
+
+const preset = ref<DeleteRangePreset>('7d')
+const local = reactive<PromptEventFilters>(emptyEventFilters())
+
+watch(
+  () => props.show,
+  (visible) => {
+    if (!visible) return
+    const initial = cloneData(props.initialFilters)
+    // Only inherit an explicit list-filter range; otherwise default to the
+    // seven-day preset so a careless click can never target everything.
+    preset.value = hasExplicitDeleteRange(initial) ? 'custom' : '7d'
+    Object.assign(local, initial)
+  },
+  { immediate: true },
+)
+
+const canPreview = computed(() => preset.value !== 'custom' || hasExplicitDeleteRange(local))
+
+// One-click flow: a valid criteria selection is enough to confirm — the parent
+// mints the server-side confirmation token on the fly. The button stays
+// disabled only when the range is invalid, work is in flight, or a fresh
+// preview already proved there is nothing to delete.
+const confirmDisabled = computed(
+  () => !canPreview.value || props.previewing || props.deleting || (props.preview !== null && props.preview.matched_count === 0),
+)
+const confirmDisabledReason = computed(() => {
+  if (props.previewing || props.deleting) return ''
+  if (!canPreview.value) return 'admin.promptAudit.events.filterDeleteConfirmInvalidRange'
+  if (props.preview && props.preview.matched_count === 0) return 'admin.promptAudit.events.filterDeleteConfirmNoMatches'
+  return ''
+})
+
+function criteriaChanged() {
+  emit('criteria-change')
+}
+function requestPreview() {
+  if (!canPreview.value) return
+  emit('preview', resolveDeleteRangeFilters(local, preset.value))
+}
+function requestConfirm() {
+  if (confirmDisabled.value) return
+  emit('confirm', resolveDeleteRangeFilters(local, preset.value))
+}
+function formatDate(value: string): string { return displayTimestamp(value) }
+</script>

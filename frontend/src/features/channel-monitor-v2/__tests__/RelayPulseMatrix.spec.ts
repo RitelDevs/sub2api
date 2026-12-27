@@ -114,8 +114,7 @@ describe('RelayPulseMatrix', () => {
     const cells = wrapper.findAll('.pulse-cell')
     expect(cells).toHaveLength(3)
     // Hover tooltip content (privacy-safe: no absolute request/error counts)
-    await cells[0].trigger('mouseenter')
-    const tip = document.body.querySelector('[role="tooltip"]')?.textContent ?? ''
+    const tip = cells[0].text()
     expect(tip).toContain('成功率')
     expect(tip).toContain('90.0%')
     expect(tip).toContain('首 Token')

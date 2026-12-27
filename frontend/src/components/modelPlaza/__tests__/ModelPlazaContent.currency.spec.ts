@@ -21,7 +21,7 @@ const response: ModelPlazaResponse = {
 function render(data = response, locale = 'zh') {
   return mount(ModelPlazaContent, { props: { response: data, loading: false }, global: {
     plugins: [createI18n({ legacy: false, locale, messages: { zh, en } })],
-    stubs: { RouterLink: true, PlazaGroupSection: true, PlazaFilterBar: true, Icon: true }
+    stubs: { PlazaGroupSection: true, PlazaFilterBar: true, Icon: true }
   } })
 }
 

@@ -36,30 +36,12 @@ vi.mock('vue-i18n', async () => ({
 }))
 
 import EditAccountModal from '../EditAccountModal.vue'
-import { independentEditorStubs } from './accountFormStubs'
 
 const BaseDialogStub = defineComponent({
   props: { show: { type: Boolean, default: false } },
   template: '<div v-if="show"><slot /><slot name="footer" /></div>'
 })
-const policies = [
-  {
-    policy: 'unclassified 403',
-    selector: '[data-testid="grok-skip-forbidden-pause-toggle"]',
-    key: 'grok_skip_forbidden_pause',
-    i18nPrefix: 'admin.accounts.grokSkipForbiddenPause',
-    otherSelector: '[data-testid="grok-skip-server-error-pause-toggle"]',
-    otherKey: 'grok_skip_server_error_pause'
-  },
-  {
-    policy: 'upstream 5xx',
-    selector: '[data-testid="grok-skip-server-error-pause-toggle"]',
-    key: 'grok_skip_server_error_pause',
-    i18nPrefix: 'admin.accounts.grokSkipServerErrorPause',
-    otherSelector: '[data-testid="grok-skip-forbidden-pause-toggle"]',
-    otherKey: 'grok_skip_forbidden_pause'
-  }
-] as const
+const toggleSelector = '[data-testid="grok-skip-forbidden-pause-toggle"]'
 
 function buildAccount(
   extra: Record<string, unknown> = {},
@@ -97,7 +79,6 @@ function mountModal(account = buildAccount()) {
     global: {
       plugins: [pinia],
       stubs: {
-        ...independentEditorStubs,
         BaseDialog: BaseDialogStub,
         Select: true,
         Icon: true,
@@ -109,7 +90,7 @@ function mountModal(account = buildAccount()) {
   })
 }
 
-describe.each(policies)('EditAccountModal Grok $policy policy', ({ selector, key, i18nPrefix, otherSelector, otherKey }) => {
+describe('EditAccountModal Grok unclassified 403 policy', () => {
   beforeEach(() => {
     updateAccountMock.mockReset()
     updateAccountMock.mockImplementation(async (_id, payload) => ({ ...buildAccount(), ...payload }))
@@ -118,17 +99,17 @@ describe.each(policies)('EditAccountModal Grok $policy policy', ({ selector, key
   it.each(['oauth', 'apikey'] as const)('defaults off for %s and saves explicit false', async (type) => {
     const account = buildAccount({ custom_setting: 'keep-me' }, type)
     const wrapper = mountModal(account)
-    const toggle = wrapper.get(selector)
+    const toggle = wrapper.get(toggleSelector)
     expect(toggle.attributes('role')).toBe('switch')
     expect(toggle.attributes('aria-checked')).toBe('false')
-    expect(toggle.attributes('aria-label')).toBe(`${i18nPrefix}.title`)
+    expect(toggle.attributes('aria-label')).toBe('admin.accounts.grokSkipForbiddenPause.title')
     expect(wrapper.get(`#${toggle.attributes('aria-describedby')}`).text())
-      .toBe(`${i18nPrefix}.hint`)
+      .toBe('admin.accounts.grokSkipForbiddenPause.hint')
 
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
     expect(updateAccountMock.mock.calls[0]?.[1].extra).toMatchObject({
-      custom_setting: 'keep-me', [key]: false, [otherKey]: false
+      custom_setting: 'keep-me', grok_skip_forbidden_pause: false
     })
     expect(account.extra).toEqual({ custom_setting: 'keep-me' })
   })
@@ -138,65 +119,62 @@ describe.each(policies)('EditAccountModal Grok $policy policy', ({ selector, key
     { type: 'oauth', initial: true },
     { type: 'apikey', initial: false },
     { type: 'apikey', initial: true }
-  ] as const)('saves toggled $initial for $type independently of the other switch without removing unrelated extra', async ({ type, initial }) => {
+  ] as const)('saves toggled $initial for $type without removing unrelated extra', async ({ type, initial }) => {
     const extra = {
-      [key]: initial,
-      [otherKey]: true,
+      grok_skip_forbidden_pause: initial,
       grok_client_tool_cache_enabled: false,
       grok_media_eligible: false,
       custom_setting: { nested: 'keep-me' }
     }
     const wrapper = mountModal(buildAccount(extra, type))
-    expect(wrapper.get(selector).attributes('aria-checked')).toBe(String(initial))
-    expect(wrapper.get(otherSelector).attributes('aria-checked')).toBe('true')
-    await wrapper.get(selector).trigger('click')
-    expect(wrapper.get(selector).attributes('aria-checked')).toBe(String(!initial))
-    expect(wrapper.get(otherSelector).attributes('aria-checked')).toBe('true')
+    expect(wrapper.get(toggleSelector).attributes('aria-checked')).toBe(String(initial))
+    await wrapper.get(toggleSelector).trigger('click')
+    expect(wrapper.get(toggleSelector).attributes('aria-checked')).toBe(String(!initial))
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
     const savedExtra = updateAccountMock.mock.calls[0]?.[1].extra
-    expect(savedExtra).toMatchObject({ ...extra, [key]: !initial, [otherKey]: true })
-    expect(extra[key]).toBe(initial)
+    expect(savedExtra).toMatchObject({ ...extra, grok_skip_forbidden_pause: !initial })
+    expect(extra.grok_skip_forbidden_pause).toBe(initial)
 
     const reopened = mountModal(buildAccount(savedExtra, type))
-    expect(reopened.get(selector).attributes('aria-checked')).toBe(String(!initial))
+    expect(reopened.get(toggleSelector).attributes('aria-checked')).toBe(String(!initial))
   })
 
   it('preserves an enabled deployed setting on an untouched save', async () => {
-    const wrapper = mountModal(buildAccount({ [key]: true }))
+    const wrapper = mountModal(buildAccount({ grok_skip_forbidden_pause: true }))
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
-    expect(updateAccountMock.mock.calls[0]?.[1].extra[key]).toBe(true)
+    expect(updateAccountMock.mock.calls[0]?.[1].extra.grok_skip_forbidden_pause).toBe(true)
   })
 
   it.each(['true', 1, null])('does not enable malformed stored value %s', (value) => {
-    const wrapper = mountModal(buildAccount({ [key]: value }))
-    expect(wrapper.get(selector).attributes('aria-checked')).toBe('false')
+    const wrapper = mountModal(buildAccount({ grok_skip_forbidden_pause: value }))
+    expect(wrapper.get(toggleSelector).attributes('aria-checked')).toBe('false')
   })
 
   it('resets the switch when changing accounts and hides it for non-Grok', async () => {
-    const wrapper = mountModal(buildAccount({ [key]: true }))
-    expect(wrapper.get(selector).attributes('aria-checked')).toBe('true')
+    const wrapper = mountModal(buildAccount({ grok_skip_forbidden_pause: true }))
+    expect(wrapper.get(toggleSelector).attributes('aria-checked')).toBe('true')
     await wrapper.setProps({ account: { ...buildAccount(), id: 52 } })
-    expect(wrapper.get(selector).attributes('aria-checked')).toBe('false')
+    expect(wrapper.get(toggleSelector).attributes('aria-checked')).toBe('false')
     await wrapper.setProps({ account: buildAccount({}, 'oauth', 'openai') })
-    expect(wrapper.find(selector).exists()).toBe(false)
+    expect(wrapper.find(toggleSelector).exists()).toBe(false)
   })
 
   it.each([undefined, true])('does not add or overwrite the hidden non-Grok setting %s', async (value) => {
     const extra = value === undefined
       ? { custom_setting: 'keep-me' }
-      : { custom_setting: 'keep-me', [key]: value }
+      : { custom_setting: 'keep-me', grok_skip_forbidden_pause: value }
     const wrapper = mountModal(buildAccount(extra, 'oauth', 'openai'))
-    expect(wrapper.find(selector).exists()).toBe(false)
+    expect(wrapper.find(toggleSelector).exists()).toBe(false)
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
     const savedExtra = updateAccountMock.mock.calls[0]?.[1].extra
     expect(savedExtra.custom_setting).toBe('keep-me')
     if (value === undefined) {
-      expect(savedExtra).not.toHaveProperty(key)
+      expect(savedExtra).not.toHaveProperty('grok_skip_forbidden_pause')
     } else {
-      expect(savedExtra[key]).toBe(value)
+      expect(savedExtra.grok_skip_forbidden_pause).toBe(value)
     }
   })
 })

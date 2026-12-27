@@ -4,7 +4,6 @@
  */
 
 import { apiClient } from '../client'
-import type { AxiosRequestConfig } from 'axios'
 import { listPlatformIds } from '@/constants/platformCatalog'
 import type { AccountPlatform, AdminUser, UserDisplaySnapshot, UpdateUserRequest, PaginatedResponse, ApiKey } from '@/types'
 
@@ -156,31 +155,6 @@ export async function update(id: number, updates: UpdateUserRequest): Promise<Ad
   return data
 }
 
-export interface ResetAccountSecurityRequest {
-  confirmed: true
-  verification_note: string
-}
-
-export interface ResetAccountSecurityResponse {
-  applied: boolean
-}
-
-/** Manual recovery after identity verification; never replay this destructive POST. */
-export async function resetAccountSecurity(
-  id: number,
-  request: ResetAccountSecurityRequest
-): Promise<ResetAccountSecurityResponse> {
-  // The shared client's 401 interceptor checks _retry before refreshing/replaying.
-  // Keep its normal native bearer injection and error handling; no auth conversion.
-  const config: AxiosRequestConfig & { _retry: boolean } = { _retry: true }
-  const { data } = await apiClient.post<ResetAccountSecurityResponse>(
-    `/admin/users/${id}/account-security/reset`,
-    { confirmed: request.confirmed, verification_note: request.verification_note },
-    config
-  )
-  return data
-}
-
 /**
  * Delete user
  * @param id - User ID
@@ -197,7 +171,7 @@ export async function deleteUser(id: number): Promise<{ message: string }> {
  * @param balance - New balance
  * @param operation - Operation type ('set', 'add', 'subtract')
  * @param notes - Optional notes for the balance adjustment
- * @param reverseAffiliateRebate - Refunds only. The server defaults to reversing the rebate.
+ * @param reverseAffiliateRebate - For 'subtract' only: also take back the inviter's rebate (server default: true)
  * @returns Updated user
  */
 export async function updateBalance(
@@ -211,9 +185,7 @@ export async function updateBalance(
     balance,
     operation,
     notes: notes || '',
-    ...(operation === 'subtract' && reverseAffiliateRebate !== undefined
-      ? { reverse_affiliate_rebate: reverseAffiliateRebate }
-      : {})
+    ...(reverseAffiliateRebate === undefined ? {} : { reverse_affiliate_rebate: reverseAffiliateRebate })
   })
   return data
 }
@@ -323,21 +295,20 @@ export interface BalanceHistoryResponse extends PaginatedResponse<BalanceHistory
  * @param id - User ID
  * @param page - Page number
  * @param pageSize - Items per page
- * @param type - Optional type filter (balance, affiliate_balance, affiliate_signup_bonus, affiliate_first_recharge_bonus, admin_balance, concurrency, admin_concurrency, subscription)
+ * @param type - Optional type filter (balance, affiliate_balance, admin_balance, concurrency, admin_concurrency, subscription)
  * @returns Paginated balance history with total_recharged
  */
 export async function getUserBalanceHistory(
   id: number,
   page: number = 1,
   pageSize: number = 20,
-  type?: string,
-  options?: { signal?: AbortSignal }
+  type?: string
 ): Promise<BalanceHistoryResponse> {
   const params: Record<string, any> = { page, page_size: pageSize }
   if (type) params.type = type
   const { data } = await apiClient.get<BalanceHistoryResponse>(
     `/admin/users/${id}/balance-history`,
-    { params, signal: options?.signal }
+    { params }
   )
   return data
 }
@@ -462,7 +433,6 @@ export const usersAPI = {
   create,
   update,
   delete: deleteUser,
-  resetAccountSecurity,
   updateBalance,
   updateConcurrency,
   batchUpdateLimits,

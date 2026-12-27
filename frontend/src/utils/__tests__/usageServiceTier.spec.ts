@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
 import { formatUsageServiceTier, getUsageServiceTierLabel, normalizeUsageServiceTier } from '@/utils/usageServiceTier'
@@ -29,19 +28,12 @@ describe('usageServiceTier utils', () => {
   it('maps tiers to translated labels', () => {
     const translate = (key: string) => ({
       'usage.serviceTierPriority': 'Fast',
-      'usage.serviceTierFreeFast': 'Free Fast',
-      'usage.serviceTierFreeUltrafast': 'Free Ultrafast',
       'usage.serviceTierUltrafast': 'Ultrafast',
       'usage.serviceTierFlex': 'Flex',
       'usage.serviceTierStandard': 'Standard',
     })[key] ?? key
 
     expect(getUsageServiceTierLabel('fast', translate)).toBe('Fast')
-    expect(getUsageServiceTierLabel('priority', translate, true)).toBe('Free Fast')
-    expect(getUsageServiceTierLabel('ultrafast', translate, true, { free_fast: false, free_ultrafast: true })).toBe('Free Ultrafast')
-    expect(getUsageServiceTierLabel('ultrafast', translate, true, { free_fast: true })).toBe('Ultrafast · Free Fast')
-    expect(getUsageServiceTierLabel('priority', translate, true, { free_fast: false, free_ultrafast: true })).toBe('Fast · Free Ultrafast')
-    expect(getUsageServiceTierLabel('ultrafast', translate, true, { free_fast: true, free_ultrafast: true })).toBe('Free Fast · Free Ultrafast')
     expect(getUsageServiceTierLabel('ultrafast', translate)).toBe('Ultrafast')
     expect(getUsageServiceTierLabel('flex', translate)).toBe('Flex')
     expect(getUsageServiceTierLabel(undefined, translate)).toBe('Standard')

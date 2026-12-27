@@ -1,11 +1,9 @@
 import { createPinia, setActivePinia } from "pinia"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { routeLocationKey } from 'vue-router'
 
 import type { AdminGroup } from '@/types'
 import GroupsView from '../GroupsView.vue'
-import DataTable from '@/components/common/DataTable.vue'
 
 const {
   listGroups,
@@ -17,6 +15,8 @@ const {
   listAccounts,
   showError,
   showSuccess,
+  isCurrentStep,
+  nextStep,
   authState,
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
@@ -28,12 +28,13 @@ const {
   listAccounts: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
+  isCurrentStep: vi.fn(),
+  nextStep: vi.fn(),
   authState: { isSimpleMode: false },
 }))
 
 const messages: Record<string, string> = {
-  'common.columnSettings': 'Column Settings',
-  'common.resetColumns': 'Reset columns',
+  'admin.groups.columnSettings': 'Column Settings',
   'admin.groups.columns.name': 'Name',
   'admin.groups.columns.id': 'ID',
   'admin.groups.columns.platform': 'Platform',
@@ -81,6 +82,12 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => authState,
 }))
 
+vi.mock('@/stores/onboarding', () => ({
+  useOnboardingStore: () => ({
+    isCurrentStep,
+    nextStep,
+  }),
+}))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -135,13 +142,13 @@ const createGroup = (overrides: Partial<AdminGroup> = {}): AdminGroup => ({
 })
 
 const AppLayoutStub = {
-  template: '<div><slot name="actions" /><slot /></div>',
+  template: '<div><slot /></div>',
 }
 
 const TablePageLayoutStub = {
   template: `
     <div>
-      <slot name="actions" /><slot name="filters" />
+      <slot name="filters" />
       <slot name="table" />
       <slot name="pagination" />
     </div>
@@ -150,7 +157,7 @@ const TablePageLayoutStub = {
 
 const DataTableStub = {
   props: ['columns', 'data'],
-  emits: ['sort', 'column-reorder'],
+  emits: ['sort'],
   template: `
     <div>
       <div data-test="columns">{{ columns.map((col) => col.key).join(',') }}</div>
@@ -187,12 +194,9 @@ const IconStub = {
   template: '<span data-test="icon">{{ name }}</span>',
 }
 
-const wrappers: ReturnType<typeof mount>[] = []
-
 const mountView = async () => {
   const wrapper = mount(GroupsView, {
     global: {
-      provide: { [routeLocationKey]: { query: {} } },
       stubs: {
         AppLayout: AppLayoutStub,
         TablePageLayout: TablePageLayoutStub,
@@ -207,12 +211,10 @@ const mountView = async () => {
         GroupCapacityBadge: true,
         GroupRateMultipliersModal: true,
         GroupRPMOverridesModal: true,
-        Teleport: true,
         VueDraggable: { template: '<div><slot /></div>' },
       },
     },
   })
-  wrappers.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -220,30 +222,17 @@ const mountView = async () => {
 const columnKeys = (wrapper: ReturnType<typeof mount>) =>
   wrapper.get('[data-test="columns"]').text().split(',').filter(Boolean)
 
-const primaryKeys = (wrapper: ReturnType<typeof mount>) =>
-  wrapper.findComponent(DataTable).props('columns').filter((column: { primary?: boolean }) => column.primary !== false).map((column: { key: string }) => column.key)
-
 const openColumnSettings = async (wrapper: ReturnType<typeof mount>) => {
   await wrapper.get('button[title="Column Settings"]').trigger('click')
 }
 
 const clickColumnToggle = async (wrapper: ReturnType<typeof mount>, label: string) => {
-  const checkbox = wrapper
-    .findAll('label')
-    .find((item) => item.text() === label)
-    ?.find('input[type="checkbox"]')
-  expect(checkbox?.exists(), `column toggle ${label}`).toBe(true)
-  await checkbox!.trigger('change')
+  const button = wrapper
+    .findAll('button')
+    .find((item) => item.text().includes(label))
+  expect(button, `column toggle ${label}`).toBeTruthy()
+  await button!.trigger('click')
   await flushPromises()
-}
-
-const defaultColumns = [
-  'name', 'status', 'platform', 'account_count', 'capacity', 'usage',
-  'billing_type', 'rate_multiplier', 'is_exclusive', 'id', 'actions',
-]
-const storageKey = 'table-columns:groups:v1'
-const saveColumns = (hidden: string[], order: string[] = []) => {
-  localStorage.setItem(storageKey, JSON.stringify({ version: 2, primary: Object.fromEntries(hidden.map(key => [key, false])), order }))
 }
 
 describe('admin GroupsView column settings', () => {
@@ -260,6 +249,8 @@ describe('admin GroupsView column settings', () => {
     listAccounts.mockReset()
     showError.mockReset()
     showSuccess.mockReset()
+    isCurrentStep.mockReset()
+    nextStep.mockReset()
     authState.isSimpleMode = false
 
     listGroups.mockResolvedValue({
@@ -275,209 +266,172 @@ describe('admin GroupsView column settings', () => {
     getCapacitySummary.mockResolvedValue([])
     getLiveCapability.mockResolvedValue({ supported: false })
     listAccounts.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
+    isCurrentStep.mockReturnValue(false)
   })
 
-  afterEach(() => {
-    wrappers.splice(0).forEach(wrapper => wrapper.unmount())
-    vi.useRealTimers()
-    localStorage.clear()
-  })
-
-  it('keeps all simple mode columns and skips advanced group APIs and exclusive filter', async () => {
+  it('does not call advanced group APIs or expose the exclusive filter in simple mode', async () => {
     authState.isSimpleMode = true
     const wrapper = await mountView()
 
-    expect(columnKeys(wrapper)).toEqual(['name', 'status', 'platform', 'account_count', 'id', 'actions'])
     expect(getLiveCapability).not.toHaveBeenCalled()
     expect(getModelAllowlistCandidates).not.toHaveBeenCalled()
     expect(getUsageSummary).not.toHaveBeenCalled()
     expect(getCapacitySummary).not.toHaveBeenCalled()
     expect(listGroups).toHaveBeenCalledWith(
-      expect.any(Number), expect.any(Number),
-      expect.objectContaining({ is_exclusive: undefined }), expect.anything(),
+      expect.any(Number),
+      expect.any(Number),
+      expect.objectContaining({ is_exclusive: undefined }),
+      expect.anything(),
     )
     expect(wrapper.find('select').text()).not.toContain('admin.groups.allGroups')
   })
 
-  it('shows every column in the new default order and ignores legacy hidden defaults', async () => {
-    localStorage.setItem('group-hidden-columns', JSON.stringify(['id', 'usage']))
-    localStorage.setItem('group-column-settings-version', '2')
+  afterEach(() => {
+    localStorage.clear()
+  })
+
+  it('hides the id column by default while keeping other group columns visible', async () => {
     const wrapper = await mountView()
 
-    expect(columnKeys(wrapper)).toEqual(defaultColumns)
-    expect(getUsageSummary).toHaveBeenCalledTimes(1)
-    expect(getCapacitySummary).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem(storageKey)).toBeNull()
-    expect(listGroups).toHaveBeenCalledWith(
-      1, 50, expect.objectContaining({ sort_by: 'sort_order', sort_order: 'asc' }), expect.any(Object),
+    expect(columnKeys(wrapper)).toEqual([
+      'name',
+      'platform',
+      'billing_type',
+      'rate_multiplier',
+      'is_exclusive',
+      'account_count',
+      'capacity',
+      'usage',
+      'status',
+      'actions',
+    ])
+    expect(localStorage.getItem('group-hidden-columns')).toBe(JSON.stringify(['id']))
+    expect(localStorage.getItem('group-column-settings-version')).toBe('2')
+  })
+
+  it('applies saved hidden columns on mount and ignores unknown keys', async () => {
+    localStorage.setItem(
+      'group-hidden-columns',
+      JSON.stringify(['usage', 'capacity', 'removed_column', 'name', 'actions']),
     )
-  })
+    localStorage.setItem('group-column-settings-version', '2')
 
-  it('applies new saved order and visibility while keeping required columns and ignoring unknown keys', async () => {
-    saveColumns(['usage', 'capacity', 'removed_column', 'name', 'actions'], ['id', 'actions', 'removed_column'])
     const wrapper = await mountView()
 
-    expect(columnKeys(wrapper)).toEqual(['id', ...defaultColumns.filter(key => !['id', 'actions'].includes(key)), 'actions'])
-    expect(primaryKeys(wrapper)).toEqual(['name', 'status', 'platform', 'account_count', 'rate_multiplier', 'actions'])
+    expect(columnKeys(wrapper)).toEqual([
+      'name',
+      'id',
+      'platform',
+      'billing_type',
+      'rate_multiplier',
+      'is_exclusive',
+      'account_count',
+      'status',
+      'actions',
+    ])
   })
 
-  it('promotes a default detail field through settings and persists main-row placement', async () => {
+  it('auto-hides id for existing saved column prefs after version bump', async () => {
+    localStorage.setItem('group-hidden-columns', JSON.stringify(['usage']))
+    // No version key → treated as version 1, migrate to 2 and hide id.
+
     const wrapper = await mountView()
-    expect(primaryKeys(wrapper)).not.toContain('usage')
+
+    expect(columnKeys(wrapper)).toEqual([
+      'name',
+      'platform',
+      'billing_type',
+      'rate_multiplier',
+      'is_exclusive',
+      'account_count',
+      'capacity',
+      'status',
+      'actions',
+    ])
+    expect(JSON.parse(localStorage.getItem('group-hidden-columns')!)).toEqual(
+      expect.arrayContaining(['usage', 'id']),
+    )
+    expect(localStorage.getItem('group-column-settings-version')).toBe('2')
+  })
+
+  it('toggles a column and persists hidden column keys', async () => {
+    const wrapper = await mountView()
+
     await openColumnSettings(wrapper)
     await clickColumnToggle(wrapper, 'Usage')
 
-    expect(columnKeys(wrapper)).toEqual(defaultColumns)
-    expect(primaryKeys(wrapper)).toContain('usage')
-    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({ version: 2, order: [], primary: { usage: true } })
+    expect(columnKeys(wrapper)).toEqual([
+      'name',
+      'platform',
+      'billing_type',
+      'rate_multiplier',
+      'is_exclusive',
+      'account_count',
+      'capacity',
+      'status',
+      'actions',
+    ])
+    expect(JSON.parse(localStorage.getItem('group-hidden-columns')!)).toEqual(
+      expect.arrayContaining(['id', 'usage']),
+    )
   })
 
-  it('can promote and demote ID while keeping required identity and action checkboxes disabled', async () => {
+  it('can show the id column from column settings', async () => {
     const wrapper = await mountView()
+
     await openColumnSettings(wrapper)
-    for (const label of ['Name', 'Actions']) {
-      const input = wrapper.findAll('label').find(item => item.text() === label)!.get('input')
-      expect(input.attributes('disabled')).toBeDefined()
-    }
     await clickColumnToggle(wrapper, 'ID')
-    expect(columnKeys(wrapper)).toContain('id')
-    expect(primaryKeys(wrapper)).toContain('id')
-    await clickColumnToggle(wrapper, 'ID')
-    expect(columnKeys(wrapper)).toEqual(defaultColumns)
-    expect(primaryKeys(wrapper)).not.toContain('id')
-    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({ version: 2, order: [], primary: { id: false } })
+
+    expect(columnKeys(wrapper)).toEqual([
+      'name',
+      'id',
+      'platform',
+      'billing_type',
+      'rate_multiplier',
+      'is_exclusive',
+      'account_count',
+      'capacity',
+      'usage',
+      'status',
+      'actions',
+    ])
+    expect(localStorage.getItem('group-hidden-columns')).toBe(JSON.stringify([]))
   })
 
-  it('loads detail summaries even when their columns are unchecked and avoids refetching for main-row changes', async () => {
-    saveColumns(['billing_type', 'usage', 'capacity'])
+  it('skips usage and capacity fetches until consuming columns are shown', async () => {
+    localStorage.setItem(
+      'group-hidden-columns',
+      JSON.stringify(['billing_type', 'usage', 'capacity']),
+    )
+
     const wrapper = await mountView()
-    expect(getUsageSummary).toHaveBeenCalledTimes(1)
-    expect(getCapacitySummary).toHaveBeenCalledTimes(1)
+
+    expect(getUsageSummary).not.toHaveBeenCalled()
+    expect(getCapacitySummary).not.toHaveBeenCalled()
 
     await openColumnSettings(wrapper)
     await clickColumnToggle(wrapper, 'Usage')
     expect(getUsageSummary).toHaveBeenCalledTimes(1)
     expect(getUsageSummary).toHaveBeenCalledWith()
-    expect(getCapacitySummary).toHaveBeenCalledTimes(1)
+    expect(getCapacitySummary).not.toHaveBeenCalled()
 
     await clickColumnToggle(wrapper, 'Capacity')
     expect(getUsageSummary).toHaveBeenCalledTimes(1)
     expect(getCapacitySummary).toHaveBeenCalledTimes(1)
-    await clickColumnToggle(wrapper, 'Billing Type')
-    expect(getUsageSummary).toHaveBeenCalledTimes(1)
-  })
-
-  it('restores default order and main-row choices without discarding already loaded detail summaries', async () => {
-    saveColumns(['billing_type', 'usage', 'capacity'], ['actions', 'id'])
-    const wrapper = await mountView()
-    expect(getUsageSummary).toHaveBeenCalledTimes(1)
-    expect(getCapacitySummary).toHaveBeenCalledTimes(1)
-
-    await openColumnSettings(wrapper)
-    const reset = wrapper.findAll('button').find(button => button.text() === 'Reset columns')!
-    await reset.trigger('click')
-    await flushPromises()
-    expect(columnKeys(wrapper)).toEqual(defaultColumns)
-    expect(getUsageSummary).toHaveBeenCalledTimes(1)
-    expect(getCapacitySummary).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({ version: 2, order: [], primary: {} })
-  })
-
-  it('persists both header and keyboard settings reordering across remounts', async () => {
-    const wrapper = await mountView()
-    const headerOrder = ['platform', ...defaultColumns.filter(key => !['platform', 'actions'].includes(key)), 'actions']
-    const attemptedOrder = ['actions', ...headerOrder.filter(key => key !== 'actions')]
-    wrapper.findComponent(DataTable).vm.$emit('column-reorder', attemptedOrder)
-    await flushPromises()
-    expect(columnKeys(wrapper)).toEqual(headerOrder)
-
-    await openColumnSettings(wrapper)
-    await wrapper.get('[data-column-key="id"]').trigger('keydown', { key: 'Home' })
-    await flushPromises()
-    const finalOrder = ['id', ...headerOrder.filter(key => key !== 'id')]
-    expect(columnKeys(wrapper)).toEqual(finalOrder)
-    expect(JSON.parse(localStorage.getItem(storageKey)!).order).toEqual(finalOrder)
-    expect(columnKeys(await mountView())).toEqual(finalOrder)
   })
 
   it('renders yesterday usage between today and total', async () => {
     getUsageSummary.mockResolvedValue([
       { group_id: 1, today_cost: 1.25, yesterday_cost: 2.5, total_cost: 9.75 },
     ])
+
     const wrapper = await mountView()
     const text = wrapper.get('[data-test="usage-cell"]').text()
+
     expect(text).toContain('Today$1.25')
     expect(text).toContain('Yesterday$2.50')
     expect(text).toContain('Total$9.75')
     expect(text.indexOf('Today')).toBeLessThan(text.indexOf('Yesterday'))
     expect(text.indexOf('Yesterday')).toBeLessThan(text.indexOf('Total'))
   })
-
-  it('appends groups without losing earlier rows, deduplicates overlap, and resets after changing sort', async () => {
-    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 1, name: 'First' })], total: 3, pages: 2 })
-    const wrapper = await mountView()
-    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 1, name: 'Updated' }), createGroup({ id: 2, name: 'Second' }), createGroup({ id: 3, name: 'Third' })], total: 3, pages: 2 })
-    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
-    await flushPromises()
-    expect(listGroups.mock.lastCall?.[0]).toBe(2)
-    expect(wrapper.get('[data-test="rows"]').text()).toBe('Updated,Second,Third')
-    expect(wrapper.getComponent({ name: 'InfiniteListSentinel' }).props('hasMore')).toBe(false)
-    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 3, name: 'Third' })], total: 1, pages: 1 })
-    wrapper.getComponent(DataTable).vm.$emit('sort', 'name', 'desc')
-    await flushPromises()
-    expect(listGroups.mock.lastCall?.[0]).toBe(1)
-    expect(wrapper.get('[data-test="rows"]').text()).toBe('Third')
-  })
-
-  it('appends with the Enter search until the debounced group search replaces the first page', async () => {
-    vi.useFakeTimers()
-    const wrapper = await mountView()
-    const input = wrapper.get('input[type="search"]')
-    listGroups.mockResolvedValueOnce({ items: [createGroup()], pages: 2 })
-    await input.setValue('  Core  ')
-    await input.trigger('keydown', { key: 'Enter' })
-    await flushPromises()
-
-    await input.setValue('Studio')
-    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 2, name: 'Core Pro' })], pages: 2 })
-    await wrapper.getComponent({ name: 'InfiniteListSentinel' }).get('button').trigger('click')
-    await flushPromises()
-    expect(listGroups.mock.lastCall).toMatchObject([2, 50, { search: 'Core' }, expect.anything()])
-    expect(wrapper.get('[data-test="rows"]').text()).toBe('Core Anthropic,Core Pro')
-
-    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 3, name: 'Studio' })], pages: 1 })
-    await vi.advanceTimersByTimeAsync(300)
-    expect(listGroups.mock.lastCall).toMatchObject([1, 50, { search: 'Studio' }, expect.anything()])
-    expect(wrapper.get('[data-test="rows"]').text()).toBe('Studio')
-  })
-
-  it('sorts and refreshes the current groups without consuming a pending search', async () => {
-    vi.useFakeTimers()
-    const wrapper = await mountView()
-    await wrapper.get('input[type="search"]').setValue('Studio')
-    wrapper.getComponent(DataTable).vm.$emit('sort', 'name', 'desc')
-    await flushPromises()
-    expect(listGroups.mock.lastCall?.[2]).toMatchObject({ sort_by: 'name', sort_order: 'desc', search: undefined })
-    await wrapper.get('[aria-label="common.refresh"]').trigger('click')
-    await flushPromises()
-    expect(listGroups.mock.lastCall?.[2].search).toBeUndefined()
-    await vi.advanceTimersByTimeAsync(300)
-    expect(listGroups.mock.lastCall?.[2]).toMatchObject({ sort_by: 'name', sort_order: 'desc', search: 'Studio' })
-  })
-
-  it('keeps already loaded groups on append failure and retries the same batch', async () => {
-    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 1, name: 'First' })], total: 2, pages: 2 })
-    const wrapper = await mountView()
-    listGroups.mockRejectedValueOnce(new Error('temporary failure'))
-    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
-    await flushPromises()
-    expect(wrapper.get('[data-test="rows"]').text()).toBe('First')
-    expect(wrapper.getComponent({ name: 'InfiniteListSentinel' }).props('error')).toBeTruthy()
-    listGroups.mockResolvedValueOnce({ items: [createGroup({ id: 2, name: 'Second' })], total: 2, pages: 2 })
-    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('retry')
-    await flushPromises()
-    expect(listGroups.mock.calls.slice(-2).map(call => call[0])).toEqual([2, 2])
-    expect(wrapper.get('[data-test="rows"]').text()).toBe('First,Second')
-  })
-
 })

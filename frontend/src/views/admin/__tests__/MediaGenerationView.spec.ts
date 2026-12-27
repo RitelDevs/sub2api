@@ -2,7 +2,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
 import MediaGenerationView from '../MediaGenerationView.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import type { AccountListItem, AdminGroup } from '@/types'
 import type { ChannelModelPricing } from '@/api/admin/channels'
 
@@ -10,12 +14,12 @@ const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), getById: vi.fn() },
   groups: { getAllIncludingInactive: vi.fn(), getById: vi.fn(), update: vi.fn() },
   channels: { list: vi.fn(), getById: vi.fn(), update: vi.fn() },
-  proxies: { getAllWithCount: vi.fn() }
+  proxies: { getAll: vi.fn(), getAllWithCount: vi.fn() }
 }))
 vi.mock('@/api/admin', () => ({ adminAPI: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7 } }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions" /><slot /></main>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/components/account/CreateAccountModal.vue', () => ({ default: { props: ['show', 'mediaKind'], template: '<div v-if="show" data-testid="create-account" :data-kind="mediaKind" />' } }))
 vi.mock('@/components/account/EditAccountModal.vue', () => ({ default: { props: ['show'], template: '<div v-if="show" data-testid="edit-account" />' } }))
 vi.mock('@/components/common/BaseDialog.vue', () => ({ default: { props: ['show'], template: '<div v-if="show"><slot /></div>' } }))
@@ -31,7 +35,7 @@ async function render(query = '') {
   setActivePinia(pinia)
   const wrapper = mount(MediaGenerationView, { global: { plugins: [pinia, router] } })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, pinia }
 }
 
 beforeEach(() => {
@@ -41,6 +45,7 @@ beforeEach(() => {
   api.groups.getAllIncludingInactive.mockResolvedValue([fixtureGroup])
   api.groups.getById.mockImplementation(async () => JSON.parse(JSON.stringify(fixtureGroup)))
   api.channels.list.mockResolvedValue({ items: [], total: 0 })
+  api.proxies.getAll.mockResolvedValue([])
   api.proxies.getAllWithCount.mockResolvedValue([])
 })
 
@@ -65,16 +70,6 @@ describe('media workspace', () => {
     expect(api.proxies.getAllWithCount).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
-  it('loads exit assignment counts on demand for the account editor', async () => {
-    api.accounts.getById.mockResolvedValueOnce(videoAccount)
-    const { wrapper } = await render()
-    expect(api.proxies.getAllWithCount).not.toHaveBeenCalled()
-    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
-    await flushPromises()
-    expect(wrapper.get('[data-testid="edit-account"]').exists()).toBe(true)
-    expect(api.proxies.getAllWithCount).toHaveBeenCalledOnce()
-    wrapper.unmount()
-  })
   it('preserves the selected section in navigation and exposes group editing links', async () => {
     const { wrapper, router } = await render('?panel=groups')
     expect(wrapper.find('a[href="/admin/groups?edit=1"]').exists()).toBe(true)
@@ -82,14 +77,6 @@ describe('media workspace', () => {
     await flushPromises()
     expect(router.currentRoute.value.query.panel).toBe('pricing')
     expect(wrapper.text()).toContain('mediaGeneration.modes.video')
-    wrapper.unmount()
-  })
-  it('restores the account panel when navigation clears the panel query', async () => {
-    const { wrapper, router } = await render('?panel=pricing')
-    await router.replace('/admin/media-generation')
-    await flushPromises()
-    expect(wrapper.text()).toContain('Fixture video')
-    expect(router.currentRoute.value.query.panel).toBeUndefined()
     wrapper.unmount()
   })
   it('shows a failed inventory read instead of an empty successful snapshot', async () => {
@@ -107,33 +94,12 @@ describe('media workspace', () => {
     await edit!.trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="media-price-input"]').setValue('0.4')
-    await wrapper.get('[data-testid="media-price-form"]').trigger('submit')
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(api.groups.update).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('mediaGeneration.writeUncertain')
-    await wrapper.get('[data-testid="media-price-form"]').trigger('submit')
+    await wrapper.get('form').trigger('submit')
     expect(api.groups.update).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-  })
-  it('preserves a text sale and sends the channel revision with a media edit', async () => {
-    const sale = { platform: 'openai', models: ['gpt-6.3-astra'], billing_mode: 'token',
-      input_price: 4.8e-6, sale_discount: { input_price: 8e-6, multiplier: .6 }, intervals: [] }
-    const channel = { id: 3, name: 'Mixed', updated_at: '2026-12-23T14:00:00.012345Z', model_pricing: [sale, pricing] }
-    api.groups.getAllIncludingInactive.mockResolvedValue([])
-    api.channels.list.mockResolvedValue({ items: [channel], total: 1 })
-    api.channels.getById.mockResolvedValue(channel)
-    api.channels.update.mockRejectedValueOnce({ status: 409, reason: 'CHANNEL_REVISION_CONFLICT' })
-    const { wrapper } = await render('?panel=pricing')
-    await wrapper.findAll('button').find(b => b.text() === 'common.edit')!.trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-testid="media-price-input"]').setValue('0.4')
-    await wrapper.get('[data-testid="media-price-form"]').trigger('submit')
-    await flushPromises()
-    expect(api.channels.update).toHaveBeenCalledWith(3, {
-      expected_updated_at: channel.updated_at, model_pricing: [sale, { ...pricing, per_request_price: 0.4 }]
-    })
-    expect(wrapper.text()).toContain('mediaGeneration.priceChanged')
-    expect(wrapper.text()).not.toContain('mediaGeneration.writeUncertain')
     wrapper.unmount()
   })
   it('refuses a price update if configuration changed after opening the editor', async () => {
@@ -142,10 +108,33 @@ describe('media workspace', () => {
     await flushPromises()
     api.groups.getById.mockResolvedValueOnce({ ...fixtureGroup, updated_at: '2026-01-02' })
     await wrapper.get('[data-testid="media-price-input"]').setValue('0.4')
-    await wrapper.get('[data-testid="media-price-form"]').trigger('submit')
+    await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(api.groups.update).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('mediaGeneration.priceChanged')
     wrapper.unmount()
+  })
+})
+
+describe('media feature notice', () => {
+  it('shares dismissal across entries, persists it, and leaves other notice IDs independent', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useNewFeatureNoticeStore()
+    store.loadUser(7)
+    store.dismiss(7, 'fixture-old-feature')
+    const Pair = defineComponent({
+      components: { NewFeatureBadge },
+      setup: () => ({ id: NEW_FEATURE_NOTICES.mediaGeneration }),
+      template: '<div><NewFeatureBadge notice-id="fixture-old-feature" :user-id="7" /><NewFeatureBadge :notice-id="id" :user-id="7" /><NewFeatureBadge :notice-id="id" :user-id="7" /><NewFeatureBadge notice-id="fixture-future-feature" :user-id="7" /></div>'
+    })
+    const wrapper = mount(Pair, { global: { plugins: [pinia] } })
+    expect(wrapper.findAll('[data-testid="new-feature-badge"]')).toHaveLength(3)
+    await wrapper.get('[data-testid="new-feature-badge"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
+    wrapper.unmount()
+    const reloaded = mount(Pair, { global: { plugins: [createPinia()] } })
+    expect(reloaded.findAll('[data-testid="new-feature-badge"]')).toHaveLength(1)
+    reloaded.unmount()
   })
 })

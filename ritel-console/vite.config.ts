@@ -1,0 +1,212 @@
+import { defineConfig, loadEnv, Plugin } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import checker from 'vite-plugin-checker'
+import { resolve } from 'path'
+import { readFileSync } from 'node:fs'
+
+import { browserModulePath, resolveConsoleOrigin, validateAccountOrigin } from './src/utils/accountOrigin'
+
+import { injectBranding } from './build/firstPaintBranding'
+import { adminSettingsSearch } from './vite.adminSettingsSearch'
+
+/** 字体、颜色和形状先于应用样式到达，首屏不会先闪一次系统字体。
+ * 中文字体按字分片，浏览器只下载用到的部分。 */
+function brandStylesheet(): Plugin {
+  const entry = '/ritel-brand.css'
+  return {
+    name: 'ritel-brand',
+    resolveId(id) {
+      if (id.split('?', 1)[0] === entry) return id
+    },
+    load(id) {
+      if (id.split('?', 1)[0] !== entry) return
+      return ['fonts.css', 'shapes.css', 'tokens.css'].map((name) => {
+        const file = resolve(__dirname, 'src/brand', name)
+        this.addWatchFile(file)
+        return readFileSync(file, 'utf8')
+      }).join('\n')
+    },
+  }
+}
+
+/**
+ * Vite 插件：开发模式下注入公开配置到 index.html
+ * 与生产模式的后端注入行为保持一致，消除闪烁
+ */
+function injectPublicSettings(backendUrl: string): Plugin {
+  return {
+    name: 'inject-public-settings',
+    apply: 'serve',
+    transformIndexHtml: {
+      order: 'pre',
+      async handler(html) {
+        try {
+          const response = await fetch(`${backendUrl}/api/v1/settings/public`, {
+            signal: AbortSignal.timeout(2000)
+          })
+          if (response.ok) {
+            const data = await response.json()
+            if (data.code === 0 && data.data) {
+              const script = `<script>window.__APP_CONFIG__=${JSON.stringify(data.data)};</script>`
+              return injectBranding(html, data.data).replace('</head>', `${script}\n</head>`)
+            }
+          }
+        } catch (e) {
+          console.warn('[vite] 无法获取公开配置，将回退到 API 调用:', (e as Error).message)
+        }
+        return html
+      }
+    }
+  }
+}
+
+export default defineConfig(({ mode }) => {
+  // 加载环境变量
+  const env = loadEnv(mode, process.cwd(), '')
+  const accountOrigin = validateAccountOrigin(env.VITE_RITEL_ACCOUNT_ORIGIN)
+  const backendUrl = env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080'
+  const devPort = Number(env.VITE_DEV_PORT || 3000)
+
+  return {
+    plugins: [
+      adminSettingsSearch(),
+      vue(),
+      accountOrigin && {
+        name: 'ritel-account-module',
+        apply: 'build',
+        transformIndexHtml() {
+          // One static import graph lets WebKit share the no-store dependencies.
+          // Only centralAccount starts a session and handles retries.
+          const origin = resolveConsoleOrigin(env.VITE_RITEL_CONSOLE_ORIGIN)
+          const imports = [browserModulePath, '/auth/oidc-browser.mjs', '/auth/activity-browser.mjs']
+            .map(path => `import ${JSON.stringify(path)}`).join('; ')
+          return [{
+            tag: 'script',
+            attrs: { nonce: '__CSP_NONCE_VALUE__' },
+            children: `if (location.origin === ${JSON.stringify(origin)}) {
+              const script = document.createElement('script')
+              script.type = 'module'
+              script.nonce = document.currentScript.nonce
+              script.textContent = ${JSON.stringify(imports)}
+              document.head.append(script)
+            }`,
+            injectTo: 'head-prepend',
+          }]
+        },
+      },
+      {
+        // Keep Vite 5's generated dependency lists and replace only its runtime
+        // cache, which treats pending and rejected downloads as already loaded.
+        name: 'ritel-resumable-preload',
+        apply: 'build',
+        enforce: 'pre',
+        resolveId(id) {
+          if (id === '\0vite/preload-helper.js') return resolve(__dirname, 'src/utils/preload.ts')
+        },
+      },
+      brandStylesheet(),
+      env.VITE_DISABLE_CHECKER !== '1' && checker({
+        vueTsc: true,
+        // build and verify:release run vue-tsc before bundling; keep live dev checks.
+        enableBuild: false
+      }),
+      injectPublicSettings(backendUrl)
+    ],
+  resolve: {
+    alias: {
+      '@': resolve(__dirname, 'src'),
+      // 使用 vue-i18n 运行时版本，避免 CSP unsafe-eval 问题
+      'vue-i18n': 'vue-i18n/dist/vue-i18n.runtime.esm-bundler.js'
+    }
+  },
+  define: {
+    // 启用 vue-i18n JIT 编译，在 CSP 环境下处理消息插值
+    // JIT 编译器生成 AST 对象而非 JS 代码，无需 unsafe-eval
+    __INTLIFY_JIT_COMPILATION__: true
+  },
+  build: {
+    outDir: accountOrigin ? 'dist' : '../backend/internal/web/dist',
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        /**
+         * 手动分包配置
+         * 分离第三方库并按功能合并应用代码，避免循环依赖
+         */
+        manualChunks(id: string) {
+          // Keep the CommonJS interop used by FileSaver out of the QR encoder.
+          if (id === '\0commonjsHelpers.js') return 'vendor-vue'
+          if (id.includes('node_modules')) {
+            // Vue 核心库
+            if (
+              id.includes('/vue/') ||
+              id.includes('/vue-router/') ||
+              id.includes('/pinia/') ||
+              id.includes('/@vue/')
+            ) {
+              return 'vendor-vue'
+            }
+
+            // UI 工具库（较大，单独分离）
+            if (id.includes('/xlsx/')) return 'vendor-xlsx'
+            if (id.includes('/@vueuse/')) {
+              return 'vendor-ui'
+            }
+
+            // 图表库
+            if (id.includes('/chart.js/') || id.includes('/vue-chartjs/')) {
+              return 'vendor-chart'
+            }
+
+            // 国际化
+            if (id.includes('/vue-i18n/') || id.includes('/@intlify/')) {
+              return 'vendor-i18n'
+            }
+
+            // Stripe 仅在支付流程中按需加载，避免进入首页公共依赖。
+            if (id.includes('/@stripe/stripe-js/')) {
+              return 'vendor-stripe'
+            }
+
+            // SDK 模块初始化会加载外部脚本；仅在 Airwallex 支付页按需导入。
+            if (id.includes('/@airwallex/components-sdk/')) {
+              return 'vendor-airwallex'
+            }
+
+            // Only result tables / sortable lists and QR-code screens use these packages.
+            if (id.includes('/vue-draggable-plus/')) return 'vendor-draggable'
+            if (id.includes('/qrcode/') || id.includes('/dijkstrajs/')) return 'vendor-qrcode'
+
+            // Leave route-only dependencies with their importing routes. A catch-all
+            // vendor chunk would preload QR/export/editor code on public pages.
+            return undefined
+          }
+
+          // 应用代码：按入口点自动分包，不手动干预
+          // 这样可以避免循环依赖，同时保持合理的 chunk 数量
+        }
+      }
+    }
+  },
+    server: {
+      host: '0.0.0.0',
+      port: devPort,
+      hmr: process.env.VITE_DISABLE_CHECKER === '1' ? { overlay: false } : undefined,
+      proxy: {
+        ...(accountOrigin ? { '/auth': { target: backendUrl, changeOrigin: true } } : {}),
+        '/api': {
+          target: backendUrl,
+          changeOrigin: true
+        },
+        '/v1': {
+          target: backendUrl,
+          changeOrigin: true
+        },
+        '/setup/': {
+          target: backendUrl,
+          changeOrigin: true
+        }
+      }
+    }
+  }
+})

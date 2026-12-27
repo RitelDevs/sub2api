@@ -1,6 +1,6 @@
 /**
  * Application State Store
- * Manages global UI state including navigation drawer, loading indicators, and toast notifications
+ * Manages global UI state including sidebar, loading indicators, and toast notifications
  */
 
 import { defineStore } from 'pinia'
@@ -17,11 +17,15 @@ import { getPublicSettings as fetchPublicSettingsAPI } from '@/api/auth'
 export const useAppStore = defineStore('app', () => {
   // ==================== State ====================
 
+  const sidebarCollapsed = ref<boolean>(false)
   const mobileOpen = ref<boolean>(false)
+  const sidebarScrollTop = ref<number>(0)
   const loading = ref<boolean>(false)
   const toasts = ref<Toast[]>([])
 
   // Public settings cache state
+  const publicSettingsLoaded = ref<boolean>(false)
+  const publicSettingsLoading = ref<boolean>(false)
   const siteName = ref<string>('Sub2API')
   const siteLogo = ref<string>('')
   const siteVersion = ref<string>('')
@@ -29,7 +33,6 @@ export const useAppStore = defineStore('app', () => {
   const apiBaseUrl = ref<string>('')
   const docUrl = ref<string>('')
   const cachedPublicSettings = ref<PublicSettings | null>(null)
-  const publicSettingsLoaded = computed(() => cachedPublicSettings.value !== null)
   let publicSettingsRequest: Promise<PublicSettings | null> | null = null
 
   // Version cache state
@@ -52,6 +55,21 @@ export const useAppStore = defineStore('app', () => {
   const loadingCount = ref<number>(0)
 
   // ==================== Actions ====================
+
+  /**
+   * Toggle sidebar collapsed state
+   */
+  function toggleSidebar(): void {
+    sidebarCollapsed.value = !sidebarCollapsed.value
+  }
+
+  /**
+   * Set sidebar collapsed state explicitly
+   * @param collapsed - Whether sidebar should be collapsed
+   */
+  function setSidebarCollapsed(collapsed: boolean): void {
+    sidebarCollapsed.value = collapsed
+  }
 
   /**
    * Toggle mobile sidebar open state
@@ -210,6 +228,7 @@ export const useAppStore = defineStore('app', () => {
    * Useful for cleanup or testing
    */
   function reset(): void {
+    sidebarCollapsed.value = false
     loading.value = false
     loadingCount.value = 0
     toasts.value = []
@@ -281,6 +300,7 @@ export const useAppStore = defineStore('app', () => {
     contactInfo.value = config.contact_info || ''
     apiBaseUrl.value = config.api_base_url || ''
     docUrl.value = config.doc_url || ''
+    publicSettingsLoaded.value = true
   }
 
   /**
@@ -294,21 +314,93 @@ export const useAppStore = defineStore('app', () => {
       return publicSettingsRequest
     }
 
-    if (!force) {
+    // Check for injected config from server (eliminates flash)
+    if (!publicSettingsLoaded.value && !force && window.__APP_CONFIG__) {
+      applySettings(window.__APP_CONFIG__)
+      return Promise.resolve(window.__APP_CONFIG__)
+    }
+
+    // Return cached data if available and not forcing refresh
+    if (publicSettingsLoaded.value && !force) {
       if (cachedPublicSettings.value) {
         return Promise.resolve({ ...cachedPublicSettings.value })
       }
-      if (window.__APP_CONFIG__) {
-        applySettings(window.__APP_CONFIG__)
-        return Promise.resolve(window.__APP_CONFIG__)
-      }
+      return Promise.resolve({
+        registration_enabled: false,
+        email_verify_enabled: false,
+        force_email_on_third_party_signup: false,
+        registration_email_suffix_whitelist: [],
+        promo_code_enabled: true,
+        password_reset_enabled: false,
+        invitation_code_enabled: false,
+        turnstile_enabled: false,
+        turnstile_site_key: '',
+        aliyun_captcha_enabled: false,
+        aliyun_captcha_scene_id: '',
+        aliyun_captcha_prefix: '',
+        aliyun_captcha_region: 'cn',
+        site_name: siteName.value,
+        site_logo: siteLogo.value,
+        site_subtitle: '',
+        api_base_url: apiBaseUrl.value,
+        contact_info: contactInfo.value,
+        doc_url: docUrl.value,
+        home_content: '',
+        compact_home_enabled: false,
+        hide_ccs_import_button: false,
+        payment_enabled: false,
+        table_default_page_size: 20,
+        table_page_size_options: [10, 20, 50, 100],
+        custom_menu_items: [],
+        custom_endpoints: [],
+        linuxdo_oauth_enabled: false,
+        wechat_oauth_enabled: false,
+        wechat_oauth_open_enabled: false,
+        wechat_oauth_mp_enabled: false,
+        wechat_oauth_mobile_enabled: false,
+        oidc_oauth_enabled: false,
+        oidc_oauth_provider_name: 'OIDC',
+        github_oauth_enabled: false,
+        google_oauth_enabled: false,
+        backend_mode_enabled: false,
+        passkey_enabled: false,
+        version: siteVersion.value,
+        balance_low_notify_enabled: false,
+        account_quota_notify_enabled: false,
+        balance_low_notify_threshold: 0,
+        channel_monitor_enabled: true,
+        channel_monitor_default_interval_seconds: 60,
+        available_channels_enabled: false,
+        subscription_enabled: true,
+        payment_balance_disabled: false,
+        public_transit_enabled: false,
+        public_transit_page_enabled: false,
+        model_plaza_enabled: false,
+        model_plaza_mode: 'v1',
+        model_plaza_require_auth: false,
+        plugin_management_enabled: false,
+        support_ticket_enabled: false,
+        lottery_enabled: false,
+        risk_control_enabled: false,
+        service_quota_enabled: false,
+        affiliate_enabled: false,
+        agent_reseller_enabled: false,
+        allow_user_view_error_requests: false,
+        usage_show_long_context_badge: true,
+        usage_show_cache_rate: true,
+        usage_show_cache_rate_to_users: false,
+        usage_show_upstream_response_model_to_users: false,
+        mcp_enabled: false,
+      })
     }
 
+    publicSettingsLoading.value = true
     let apiRequest: Promise<PublicSettings>
     try {
       apiRequest = fetchPublicSettingsAPI()
     } catch (error) {
       console.error('Failed to fetch public settings:', error)
+      publicSettingsLoading.value = false
       return Promise.resolve(null)
     }
 
@@ -324,6 +416,7 @@ export const useAppStore = defineStore('app', () => {
       .finally(() => {
         if (publicSettingsRequest === request) {
           publicSettingsRequest = null
+          publicSettingsLoading.value = false
         }
       })
 
@@ -335,6 +428,7 @@ export const useAppStore = defineStore('app', () => {
    * Clear public settings cache
    */
   function clearPublicSettingsCache(): void {
+    publicSettingsLoaded.value = false
     cachedPublicSettings.value = null
   }
 
@@ -355,7 +449,9 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     // State
+    sidebarCollapsed,
     mobileOpen,
+    sidebarScrollTop,
     loading,
     toasts,
 
@@ -383,6 +479,8 @@ export const useAppStore = defineStore('app', () => {
     backendModeEnabled,
 
     // Actions
+    toggleSidebar,
+    setSidebarCollapsed,
     toggleMobileSidebar,
     setMobileOpen,
     setLoading,

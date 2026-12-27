@@ -1,0 +1,111 @@
+<template>
+  <section aria-labelledby="prompt-policy-title" class="open-section">
+    <div>
+      <AppHeading as="h2" variant="section" id="prompt-policy-title" class="text-ink">{{ t('admin.promptAudit.policy.title') }}</AppHeading>
+    </div>
+
+    <div class="mt-6 grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
+      <div class="min-w-0">
+        <fieldset>
+          <legend class="text-sm font-medium text-ink">{{ t('admin.promptAudit.policy.scope') }}</legend>
+          <div class="mt-3 flex flex-wrap gap-5 text-sm text-ink">
+            <label class="flex items-center gap-2">
+              <input type="radio" name="prompt-audit-scope" :checked="draft.all_groups" @change="patch({ all_groups: true, group_ids: [] })" />
+              {{ t('admin.promptAudit.policy.allGroups') }}
+            </label>
+            <label class="flex items-center gap-2">
+              <input type="radio" name="prompt-audit-scope" :checked="!draft.all_groups" @change="patch({ all_groups: false })" />
+              {{ t('admin.promptAudit.policy.selectedGroups') }}
+            </label>
+          </div>
+        </fieldset>
+
+        <div v-if="!draft.all_groups" class="mt-4">
+          <label class="block text-sm text-ink">
+            <span>{{ t('admin.promptAudit.policy.searchGroups') }}</span>
+            <input v-model="groupSearch" type="search" class="input mt-1.5 w-full" :aria-label="t('admin.promptAudit.policy.searchGroups')" />
+          </label>
+          <div class="mt-3 max-h-52 overflow-y-auto rounded-[18px] p-2 bg-surface-2">
+            <label v-for="group in filteredGroups" :key="group.id" class="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 text-sm hover:bg-surface-3">
+              <span class="flex items-center gap-2 text-ink">
+                <input type="checkbox" :checked="draft.group_ids.includes(group.id)" @change="toggleGroup(group.id)" />
+                {{ group.name }}
+              </span>
+              <span class="text-xs text-ink-muted">{{ group.platform }} · {{ group.status }}</span>
+            </label>
+            <p v-if="filteredGroups.length === 0" class="px-2 py-4 text-center text-sm text-ink-muted">{{ t('admin.promptAudit.policy.noGroups') }}</p>
+          </div>
+          <div v-if="missingGroupIds.length" class="mt-3 rounded-[18px] bg-[var(--ritel-gold-container)] px-3 py-2 text-sm text-[var(--ritel-orange-deep)]">
+            {{ t('admin.promptAudit.policy.missingGroups') }}: {{ missingGroupIds.join(', ') }}
+          </div>
+          <p class="mt-2 text-xs text-ink-muted">{{ t('admin.promptAudit.policy.selectedCount', { count: draft.group_ids.length }) }}</p>
+        </div>
+
+        <fieldset class="mt-5 pt-5">
+          <legend class="text-sm font-medium text-ink">{{ t('admin.promptAudit.policy.scanners') }}</legend>
+          <div class="mt-3 grid gap-2 sm:grid-cols-2">
+            <label v-for="scanner in SCANNER_CATALOG" :key="scanner.id" class="flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-ink hover:bg-surface-3">
+              <input type="checkbox" :checked="draft.scanners.includes(scanner.id)" :aria-label="scannerLabel(scanner.id)" @change="toggleScanner(scanner.id)" />
+              <span>{{ scannerLabel(scanner.id) }}</span>
+            </label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="min-w-0 space-y-6 pt-6  lg:pt-0">
+        <label class="block text-sm text-ink">
+          <span>{{ t('admin.promptAudit.policy.workerCount') }}</span>
+          <input :value="draft.worker_count" type="number" min="1" max="32" class="input mt-1.5 w-full" :aria-label="t('admin.promptAudit.policy.workerCount')" @input="patch({ worker_count: Number(($event.target as HTMLInputElement).value) })" />
+        </label>
+        <label class="block text-sm text-ink">
+          <span>{{ t('admin.promptAudit.policy.queueCapacity') }}</span>
+          <input :value="draft.queue_capacity" type="number" min="1" max="100000" class="input mt-1.5 w-full" :aria-label="t('admin.promptAudit.policy.queueCapacity')" @input="patch({ queue_capacity: Number(($event.target as HTMLInputElement).value) })" />
+        </label>
+        <div class="pt-5 text-sm text-ink-muted">
+          <p class="font-medium text-ink">{{ t('admin.promptAudit.policy.strategy') }}</p>
+          <p class="mt-1">priority · {{ t('admin.promptAudit.policy.strategyHint') }}</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import type { PromptAuditDraft, PromptAuditGroup } from '../types'
+import { cloneData, SCANNER_CATALOG } from '../viewModel'
+
+const props = defineProps<{ draft: PromptAuditDraft; groups: PromptAuditGroup[] }>()
+const emit = defineEmits<{ (event: 'update:draft', value: PromptAuditDraft): void }>()
+const { t } = useI18n()
+const groupSearch = ref('')
+
+const filteredGroups = computed(() => {
+  const query = groupSearch.value.trim().toLowerCase()
+  if (!query) return props.groups
+  return props.groups.filter((group) => `${group.name} ${group.id} ${group.platform}`.toLowerCase().includes(query))
+})
+const knownGroupIds = computed(() => new Set(props.groups.map((group) => group.id)))
+const missingGroupIds = computed(() => props.draft.group_ids.filter((id) => !knownGroupIds.value.has(id)))
+
+function patch(value: Partial<PromptAuditDraft>) {
+  emit('update:draft', { ...cloneData(props.draft), ...value })
+}
+function toggleGroup(id: number) {
+  const selected = new Set(props.draft.group_ids)
+  if (selected.has(id)) selected.delete(id)
+  else selected.add(id)
+  patch({ group_ids: [...selected].sort((a, b) => a - b) })
+}
+function toggleScanner(id: string) {
+  const selected = new Set(props.draft.scanners)
+  if (selected.has(id)) selected.delete(id)
+  else selected.add(id)
+  patch({ scanners: SCANNER_CATALOG.map((item) => item.id).filter((item) => selected.has(item)) })
+}
+function scannerLabel(id: string): string {
+  return t(`admin.promptAudit.scanners.${id}`)
+}
+</script>

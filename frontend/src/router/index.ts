@@ -1,16 +1,12 @@
-import { accountPageURL, accountSection, centralAccountEnabled } from '@/utils/accountConfig'
-import { resolveAffiliateReferralCode } from '@/utils/oauthAffiliate'
-import { centralLogin, consoleReturnPath, type RegistrationEntryField } from '@/utils/centralAccount'
-import { finishRouteLocale, prepareRouteLocale } from '@/i18n'
+import { loadLocaleScopes } from '@/i18n'
 import { resolveRouteLocaleScopes } from '@/i18n/scopes'
-import { supplierSection } from '@/navigation/supplierNavigation'
 import { settingsLocation } from '@/utils/settingsSearch'
 /**
  * Vue Router configuration for Sub2API frontend
  * Defines all application routes with lazy loading and navigation guards
  */
 
-import { createRouter, createWebHistory, isNavigationFailure, NavigationFailureType, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
@@ -18,13 +14,9 @@ import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
-import { paymentAPI } from '@/api/payment'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
-import { BRAND_NAME } from '@/utils/branding'
 import { resolveRouteDocumentTitle } from './title'
-import { clearRouteLoadFailure, isChunkLoadFailure, reportRouteLoadFailure } from '@/utils/routeLoadRecovery'
 import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
-import { isUsageDetailChange } from './usageNavigation'
 
 /**
  * Route definitions with lazy loading
@@ -37,7 +29,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/setup/SetupWizardView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Setup', titleKey: 'setup.title'
+      title: 'Setup'
     }
   },
 
@@ -48,7 +40,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/HomeView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Home', titleKey: 'home.title'
+      title: 'Home'
     }
   },
   {
@@ -77,7 +69,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/EmailVerifyView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Verify Email', titleKey: 'auth.verifyYourEmail'
+      title: 'Verify Email'
     }
   },
   {
@@ -147,7 +139,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/DingTalkEmailCompletionView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'DingTalk Email Completion', titleKey: 'auth.dingtalk.completeRegistration'
+      title: 'DingTalk Email Completion'
     }
   },
   {
@@ -176,7 +168,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/auth/ResetPasswordView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Reset Password', titleKey: 'auth.resetPasswordTitle'
+      title: 'Reset Password'
     }
   },
   {
@@ -185,7 +177,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/KeyUsageView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Key Usage', titleKey: 'keyUsage.title',
+      title: 'Key Usage',
     }
   },
   {
@@ -194,7 +186,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/public/LegalDocumentView.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Legal Document', titleKey: 'legal.title'
+      title: 'Legal Document'
     }
   },
   {
@@ -231,21 +223,31 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'dashboard.welcomeMessage'
     }
   },
-  {
-    path: '/supplier/:section?',
-    name: 'SupplierPortal',
-    component: () => import('@/views/supplier/SupplierView.vue'),
-    meta: { requiresAuth: true, title: 'Supplier portal', titleKey: 'supplierPortal.title' }
-  },
+  { path: '/supplier/:section?', name: 'SupplierPortal', component: () => import('@/views/supplier/SupplierView.vue'), meta: { requiresAuth: true, title: 'Supplier portal', titleKey: 'supplierPortal.title' } },
   {
     path: '/connect',
     name: 'ConnectHub',
     component: () => import('@/views/user/ConnectHubView.vue'),
     meta: { requiresAuth: true, requiresAdmin: false, title: 'Connection Hub', titleKey: 'connectHub.title' }
   },
-  {path:'/my-sites',name:'SubsiteConsole',component:()=>import('@/views/user/SubsiteConsoleView.vue'),meta:{requiresAuth:true,title:'Subsites',titleKey:'companySites.title'}},
-  { path: '/my-sites/pricing', name: 'SubsitePricing', component: () => import('@/views/user/SubsitePricingView.vue'), meta: { requiresAuth: true, title: 'Channel pricing', titleKey: 'companySites.groups' } },
-  { path: '/my-sites/customers', name: 'SubsiteCustomers', component: () => import('@/views/user/SubsiteCustomersView.vue'), meta: { requiresAuth: true, title: 'Customers and settlements', titleKey: 'companySites.customerLedger' } },
+  {
+    path: '/my-sites',
+    name: 'SubsiteConsole',
+    component: () => import('@/views/user/SubsiteConsoleView.vue'),
+    meta: { requiresAuth: true, title: 'Subsites', titleKey: 'companySites.settings' }
+  },
+  {
+    path: '/my-sites/pricing',
+    name: 'SubsitePricing',
+    component: () => import('@/views/user/SubsitePricingView.vue'),
+    meta: { requiresAuth: true, title: 'Channel pricing', titleKey: 'companySites.groups' }
+  },
+  {
+    path: '/my-sites/customers',
+    name: 'SubsiteCustomers',
+    component: () => import('@/views/user/SubsiteCustomersView.vue'),
+    meta: { requiresAuth: true, title: 'Customers and settlements', titleKey: 'companySites.customerLedger' }
+  },
   {path:'/teams',name:'Teams',component:()=>import('@/views/user/TeamsView.vue'),meta:{requiresAuth:true,title:'Teams',titleKey:'teams.title'}},
   {path:'/teams/invite/:token',name:'TeamInviteAccept',component:()=>import('@/views/user/TeamInviteAcceptView.vue'),meta:{requiresAuth:false,title:'Team invitation',titleKey:'teams.invitePage.title'}},
   {path:'/teams/:id',name:'TeamWorkspace',component:()=>import('@/views/user/TeamWorkspaceView.vue'),meta:{requiresAuth:true,title:'Team',titleKey:'teams.workspace.title'}},
@@ -366,7 +368,8 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: false,
       title: 'Available Channels',
-      titleKey: 'availableChannels.title'
+      titleKey: 'availableChannels.title',
+      descriptionKey: 'availableChannels.description'
     }
   },
   {
@@ -540,7 +543,6 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: false,
       requiresAdmin: false,
       title: 'Payment',
-      titleKey: 'payment.stripePay',
       requiresPayment: false
     }
   },
@@ -742,7 +744,6 @@ const routes: RouteRecordRaw[] = [
   { path: '/admin/usage-discount', name: 'AdminUsageDiscountPreview', component: () => import('@/views/admin/UsageDiscountPreview.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'usageDiscount.title' } },
   { path: '/admin/controlled-experiments', name: 'AdminControlledExperiments', component: () => import('@/views/admin/ControlledExperimentsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Controlled experiments', titleKey: 'controlledExperiments.title', descriptionKey: 'controlledExperiments.description' } },
   { path: '/admin/pelican-tests', name: 'AdminPelicanTests', component: () => import('@/views/admin/PelicanTestsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Pelican Showcase', titleKey: 'pelicanTests.title', descriptionKey: 'pelicanTests.description' } },
-  { path: '/admin/token-guard', name: 'AdminTokenGuard', redirect: { name: 'AdminTokenGuardV2' } },
   { path: '/admin/token-guard-v2', name: 'AdminTokenGuardV2', component: () => import('@/views/admin/ops/TokenGuardV2View.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Credential Operations', titleKey: 'tokenGuardV2.title', descriptionKey: 'tokenGuardV2.description' } },
   { path: '/admin/account-ops', redirect: to => ({ path: '/admin/channel-config', query: { ...to.query, panel: 'accounts' }, hash: to.hash }), meta: { requiresAuth: true, requiresAdmin: true } },
   {
@@ -763,12 +764,7 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.accounts.description'
     }
   },
-  {
-    path: '/admin/suppliers',
-    name: 'AdminSuppliers',
-    component: () => import('@/views/admin/SuppliersView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true, title: 'Suppliers', titleKey: 'supplierPortal.adminTitle' }
-  },
+  { path: '/admin/suppliers', name: 'AdminSuppliers', component: () => import('@/views/admin/SuppliersView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: 'Suppliers', titleKey: 'supplierPortal.adminTitle' } },
   {
     path: '/admin/plugins',
     name: 'AdminPlugins',
@@ -1021,8 +1017,7 @@ const routes: RouteRecordRaw[] = [
     name: 'NotFound',
     component: () => import('@/views/NotFoundView.vue'),
     meta: {
-      requiresAuth: false,
-      title: '404 Not Found', titleKey: 'errors.pageNotFound'
+      title: '404 Not Found'
     }
   }
 ]
@@ -1033,14 +1028,13 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior(to, from, savedPosition) {
+  scrollBehavior(to, _from, savedPosition) {
     // SettingsView waits for its async form and reveals the target tab first.
     if (to.path === '/admin/settings' && settingsLocation(to.query.tab, to.hash).linked) return false
     // Scroll to saved position when using browser back/forward
     if (savedPosition) {
       return savedPosition
     }
-    if (to.name === 'Usage' && from.name === 'Usage' && isUsageDetailChange(to.query, from.query)) return false
     // Scroll to top for new routes
     return { top: 0 }
   }
@@ -1053,9 +1047,6 @@ let authInitialized = false
 
 // 初始化导航加载状态和预加载
 const navigationLoading = useNavigationLoadingState()
-// A superseded import can still settle after the user chooses another tab.
-// Vue Router passes the same destination object to the guards and error hook.
-let pendingNavigation: RouteLocationNormalized | undefined
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
 const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal', '/public/transit']
@@ -1087,94 +1078,16 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
   return false
 }
 
-function isCentralAuthRoute(path: string): boolean {
-  return path.startsWith('/auth/') || ['/login', '/register', '/forgot-password', '/reset-password', '/email-verify'].includes(path)
-}
-
 router.beforeEach(async (to, _from, next) => {
   // 开始导航加载状态
-  pendingNavigation = to
   navigationLoading.startNavigation()
 
   const authStore = useAuthStore()
 
-  // Guard redirects share the original destination. Later navigations get fresh metadata.
-  const entry = to.redirectedFrom ?? to
+  // Restore auth state from localStorage on first navigation (page refresh)
   if (!authInitialized) {
-    if (centralAccountEnabled) {
-      if (authStore.isAuthenticated || authStore.isSessionPending) {
-        // Anonymous shell hint restored; verify central session in parallel without exposing cached PII/balance.
-        const pendingCentral = authStore.initializeCentralAuth().then(() => {})
-        pendingCentral.catch(() => {})
-        entry.meta.initialProfile = pendingCentral
-      } else {
-        await authStore.initializeCentralAuth()
-        if (authStore.isAuthenticated) entry.meta.initialProfile = 'loaded'
-      }
-    } else {
-      entry.meta.initialProfile = authStore.checkAuth()?.initialProfile
-    }
+    authStore.checkAuth()
     authInitialized = true
-  }
-  if (to.redirectedFrom) to.meta.initialProfile = entry.meta.initialProfile
-
-  const portal = to.name === 'SupplierPortal'
-  const appStore = useAppStore()
-  if (portal && centralAccountEnabled && authStore.isSessionPending) await authStore.initializeCentralAuth()
-  if (authStore.isAuthenticated && authStore.user?.supplier_id) {
-    // Backend-only mode also blocks supplier logins. Never bounce between login and the portal.
-    if (appStore.backendModeEnabled) {
-      if (to.name === 'Login') return next()
-      if (to.meta.requiresAuth !== false || to.name === 'Register') return next('/login')
-    } else if (to.name === 'Login' || to.name === 'Register') {
-      const target = typeof to.query.redirect === 'string' ? consoleReturnPath(to.query.redirect) : '/'
-      return next(router.resolve(target).name === 'SupplierPortal' ? target : '/supplier')
-    } else if (to.meta.requiresAuth !== false && !portal) return next('/supplier')
-  }
-
-  if (centralAccountEnabled) {
-    if (isCentralAuthRoute(to.path)) {
-      const defaultPath = authStore.isAdmin ? '/admin/dashboard' : authStore.isObserver ? '/admin/accounts' : '/dashboard'
-      const redirect = typeof to.query.redirect === 'string' ? to.query.redirect : undefined
-      // A register continuation returns here after central auth. Never redirect
-      // an authenticated visitor back through login and lose their referral link.
-      if (authStore.isAuthenticated) {
-        const returnPath = consoleReturnPath(redirect ?? '/')
-        // Match canonical records too: Vue Router accepts /LOGIN and /login/.
-        const returnsToAuth = router.resolve(returnPath).matched.some(route => isCentralAuthRoute(route.path))
-        next(returnPath === '/' || returnsToAuth ? defaultPath : returnPath)
-        return
-      }
-      if (to.path === '/register') {
-        const firstString = (value: unknown): string => {
-          const first = Array.isArray(value) ? value[0] : value
-          return typeof first === 'string' ? first : ''
-        }
-        const fields: Partial<Record<RegistrationEntryField, string>> = {
-          promo: firstString(to.query.promo),
-          aff: resolveAffiliateReferralCode(to.query.aff, to.query.aff_code),
-          invite: firstString(to.query.invite) || firstString(to.query.invitation_code),
-        }
-        centralLogin(consoleReturnPath(redirect ?? '/dashboard'), { mode: 'register', fields })
-      } else if (to.path === '/forgot-password' || to.path === '/reset-password') {
-        centralLogin(redirect ?? '/', { mode: 'forgot' })
-      } else {
-        centralLogin(redirect ?? (to.path.startsWith('/auth/') ? '/' : _from.fullPath))
-      }
-      next(false)
-      return
-    }
-    const section = accountSection(to.path, to.hash)
-    if (section) {
-      location.assign(accountPageURL(section))
-      next(false)
-      return
-    }
-    if (to.meta.requiresAuth !== false && !authStore.isAuthenticated && !authStore.isSessionPending) {
-      centralLogin(to.fullPath)
-      next(false)
-      return
-    }
   }
 
   // Old IP tabs are now a separate page. Normalize before auth/feature checks
@@ -1195,8 +1108,16 @@ router.beforeEach(async (to, _from, next) => {
 
   // Load translations before titles or component setup; console shared labels also
   // cover public payment/model pages. Existing chunk-error handling owns failures.
-  if (to !== pendingNavigation) return next(false)
-  await prepareRouteLocale(resolveRouteLocaleScopes(to.path, authStore.isAuthenticated, authStore.isAdmin || authStore.isObserver))
+  await loadLocaleScopes(resolveRouteLocaleScopes(to.path, authStore.isAuthenticated, authStore.isAdmin || authStore.isObserver))
+
+  // Set page title
+  const appStore = useAppStore()
+  const adminSettingsStore = useAdminSettingsStore()
+  const customMenuItems = [
+    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
+    ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
+  ]
+  document.title = resolveRouteDocumentTitle(to, appStore.siteName, customMenuItems)
 
   // Check if route requires authentication
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
@@ -1218,6 +1139,7 @@ router.beforeEach(async (to, _from, next) => {
   if (!requiresAuth) {
     // If already authenticated and trying to access login/register, redirect to appropriate dashboard
     if (authStore.isAuthenticated && (to.path === '/login' || to.path === '/register')) {
+      if (authStore.user?.supplier_id) { next('/supplier'); return }
       // In backend mode, non-admin users should NOT be redirected away from login
       // (they are blocked from all protected routes, so redirecting would cause a loop)
       if (appStore.backendModeEnabled && !authStore.isAdmin) {
@@ -1233,7 +1155,7 @@ router.beforeEach(async (to, _from, next) => {
       return
     }
     // Model Plaza:公开路由但受「启用开关 + 可选强制登录」双重控制(后端同口径 fail-closed)
-    if (to.name === 'ModelPlaza') {
+    if (to.path === '/model-plaza') {
       if (!appStore.publicSettingsLoaded) {
         try {
           await appStore.fetchPublicSettings()
@@ -1267,7 +1189,7 @@ router.beforeEach(async (to, _from, next) => {
     // configurable. Administrators can still open the public route while
     // tuning it; anonymous and regular users are redirected when the page is
     // explicitly disabled.
-    if (to.name === 'PublicTransit' && !authStore.isAdmin) {
+    if (to.path === '/public/transit' && !authStore.isAdmin) {
       if (!appStore.publicSettingsLoaded) {
         try {
           await appStore.fetchPublicSettings()
@@ -1294,10 +1216,6 @@ router.beforeEach(async (to, _from, next) => {
 
   // Route requires authentication
   if (!authStore.isAuthenticated) {
-    if (centralAccountEnabled && authStore.isSessionPending && !portal && !requiresAdmin && !to.meta.requiresAccountManagement) {
-      next()
-      return
-    }
     // Not authenticated, redirect to login
     next({
       path: '/login',
@@ -1306,9 +1224,13 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  if (portal) {
-    if (!authStore.user?.supplier_id) return next('/dashboard')
-    if (to.params.section && supplierSection(to.params.section) !== to.params.section) return next('/supplier')
+  if (authStore.user?.supplier_id && !to.path.startsWith('/supplier')) {
+    next('/supplier')
+    return
+  }
+  if (!authStore.user?.supplier_id && to.path.startsWith('/supplier')) {
+    next('/dashboard')
+    return
   }
 
   if (to.meta.requiresAccountManagement && !authStore.canManageAccounts) {
@@ -1324,7 +1246,6 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (requiresAdmin && authStore.isAdmin && to.meta.requiresRequestCapture) {
-    const adminSettingsStore = useAdminSettingsStore()
     await adminSettingsStore.fetch(true)
     if (!adminSettingsStore.requestCaptureEnabled) { next('/admin/settings'); return }
   }
@@ -1367,20 +1288,8 @@ router.beforeEach(async (to, _from, next) => {
     appStore.publicSettingsLoaded &&
     appStore.cachedPublicSettings?.payment_enabled === false
   ) {
-    // A globally closed payment system may still authorize a specific merchant
-    // test account. Read its current protected scope instead of trusting role,
-    // client-side IDs, or a cached payment configuration.
-    let merchantTestAccess = false
-    try {
-      const response = await paymentAPI.getConfig()
-      merchantTestAccess = response.data?.merchant_test_access === true && response.data?.enabled === true
-    } catch {
-      // Authentication failures, timeouts, and malformed responses stay closed.
-    }
-    if (!merchantTestAccess) {
-      next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
-      return
-    }
+    next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+    return
   }
 
   if (
@@ -1447,23 +1356,9 @@ router.beforeEach(async (to, _from, next) => {
 /**
  * Navigation guard: End loading and trigger prefetch
  */
-router.afterEach((to, _from, failure) => {
-  // A duplicate push cancels the pending navigation without running beforeEach.
-  const duplicate = isNavigationFailure(failure, NavigationFailureType.duplicated)
-  if (to !== pendingNavigation && !duplicate) return
-  pendingNavigation = undefined
-  finishRouteLocale(!failure)
+router.afterEach((to) => {
+  // 结束导航加载状态
   navigationLoading.endNavigation()
-  if (!failure || duplicate) clearRouteLoadFailure()
-  if (failure) return
-
-  // Keep the current page's title while the next page is pending or fails.
-  const appStore = useAppStore()
-  const customMenuItems = [
-    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
-    ...(useAuthStore().isAdmin ? useAdminSettingsStore().customMenuItems : []),
-  ]
-  document.title = resolveRouteDocumentTitle(to, BRAND_NAME, customMenuItems, { observer: useAuthStore().isObserver })
 
   // 懒初始化预加载（首次导航时创建，传入 router 实例）
   if (!routePrefetch) {
@@ -1477,13 +1372,31 @@ router.afterEach((to, _from, failure) => {
  * Navigation guard: Error handling
  * Handles dynamic import failures caused by deployment updates
  */
-router.onError((error, to) => {
-  if (!isChunkLoadFailure(error)) console.error('Router error:', error)
-  if (to !== pendingNavigation) return
-  pendingNavigation = undefined
-  finishRouteLocale(false)
-  navigationLoading.endNavigation()
-  void reportRouteLoadFailure(error, to.fullPath)
+router.onError((error) => {
+  console.error('Router error:', error)
+
+  // Check if this is a dynamic import failure (chunk loading error)
+  const isChunkLoadError =
+    error.message?.includes('Failed to fetch dynamically imported module') ||
+    error.message?.includes('Loading chunk') ||
+    error.message?.includes('Loading CSS chunk') ||
+    error.name === 'ChunkLoadError'
+
+  if (isChunkLoadError) {
+    // Avoid infinite reload loop by checking sessionStorage
+    const reloadKey = 'chunk_reload_attempted'
+    const lastReload = sessionStorage.getItem(reloadKey)
+    const now = Date.now()
+
+    // Allow reload if never attempted or more than 10 seconds ago
+    if (!lastReload || now - parseInt(lastReload) > 10000) {
+      sessionStorage.setItem(reloadKey, now.toString())
+      console.warn('Chunk load error detected, reloading page to fetch latest version...')
+      window.location.reload()
+    } else {
+      console.error('Chunk load error persists after reload. Please clear browser cache.')
+    }
+  }
 })
 
 export default router

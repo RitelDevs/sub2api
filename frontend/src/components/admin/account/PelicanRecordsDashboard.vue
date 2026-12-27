@@ -1,78 +1,73 @@
 <template>
-  <BaseDialog :show="true" :title="t('admin.accounts.pelicanTest.history')" :width="scopedAccount ? 'wide' : 'full'" :fullscreen="!scopedAccount" :z-index="60" @close="closeTop">
-    <div ref="root" tabindex="-1" class="mx-auto max-w-[1800px] outline-none" data-testid="records-panel" @keydown.esc.stop="closeTop">
+  <div ref="root" tabindex="-1" :class="scopedAccount ? 'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-2 outline-none backdrop-blur-sm sm:p-4' : 'fixed inset-0 z-[60] overflow-y-auto bg-[#f6f8f7] p-4 outline-none dark:bg-dark-950 sm:p-6'" role="dialog" aria-modal="true" :aria-label="t('admin.accounts.pelicanTest.history')" @keydown.esc.stop="closeTop">
+    <div :class="scopedAccount ? 'max-h-[95vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-gray-200 bg-[#f6f8f7] p-4 shadow-2xl dark:border-dark-700 dark:bg-dark-950 sm:max-h-[90vh] sm:p-6' : 'mx-auto max-w-[1800px]'" data-testid="records-panel">
       <header class="mb-4 flex gap-4" :class="scopedAccount ? 'flex-col sm:flex-row sm:items-start sm:justify-between' : 'items-center justify-between'">
         <div class="min-w-0">
-          <p v-if="scopedAccount" class="mt-0.5 break-all text-sm font-medium text-ink" data-testid="records-account">{{ scopedAccount.name }}</p>
-          <p class="text-sm text-ink-muted">{{ t('admin.accounts.pelicanTest.dashboardHint') }}</p>
-          <p class="text-xs text-ink-muted" data-testid="record-count">{{ t('admin.accounts.pelicanTest.recordCount', { count: cards.length }) }}</p>
+          <h2 class="text-xl font-semibold">{{ t('admin.accounts.pelicanTest.history') }}</h2>
+          <p v-if="scopedAccount" class="mt-0.5 break-all text-sm font-medium text-gray-700 dark:text-gray-200" data-testid="records-account">{{ scopedAccount.name }}</p>
+          <p class="text-sm text-gray-500">{{ t('admin.accounts.pelicanTest.dashboardHint') }}</p>
+          <p class="text-xs text-gray-500" data-testid="record-count">{{ t('admin.accounts.pelicanTest.recordCount', { count: cards.length }) }}</p>
         </div>
         <div class="flex shrink-0 flex-wrap gap-2">
           <button v-if="scopedAccount" type="button" class="btn btn-secondary" data-testid="show-all-records" @click="$emit('showAll')">{{ t('admin.accounts.pelicanTest.allAccountsHistory') }}</button>
-          <RefreshButton :label="t('common.refresh')" :disabled="refreshing" @click="refresh" />
+          <button type="button" class="btn btn-secondary" :disabled="refreshing" @click="refresh">{{ t('common.refresh') }}</button>
           <button type="button" class="btn btn-secondary" @click="$emit('close')">{{ t('common.close') }}</button>
         </div>
       </header>
-      <p v-if="loadError" role="alert" class="mb-4 text-sm text-[var(--ritel-danger)]">{{ loadError }}</p>
-      <div v-if="loading" class="py-20 text-center text-sm text-ink-muted">{{ t('common.loading') }}...</div>
+      <p v-if="loadError" role="alert" class="mb-4 text-sm text-red-600">{{ loadError }}</p>
+      <div v-if="loading" class="py-20 text-center text-sm text-gray-500">{{ t('common.loading') }}...</div>
       <div v-else-if="cards.length" class="grid grid-cols-1 gap-4" :class="scopedAccount ? 'sm:grid-cols-2 lg:grid-cols-3' : 'md:grid-cols-2 xl:grid-cols-4'">
-        <article v-for="card in visibleCards" :key="card.key" class="relative min-w-0 border-t" data-testid="pelican-record-card">
-          <div class="py-4">
+        <article v-for="card in visibleCards" :key="card.key" class="relative overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:border-primary-300 hover:shadow-md dark:border-dark-700 dark:bg-dark-800" data-testid="pelican-record-card">
+          <div class="p-4">
             <!-- The account window names its one account in the header. -->
             <template v-if="!scopedAccount">
-              <AppHeading as="h3" variant="subsection">{{ card.account.name }}</AppHeading>
-              <p class="mt-1 text-xs text-ink-muted">#{{ card.account.id }}<span v-if="card.resultId"> · {{ t('admin.accounts.pelicanTest.recordId') }} #{{ card.resultId }}</span></p>
+              <h3 class="font-semibold">{{ card.account.name }}</h3>
+              <p class="mt-1 text-xs text-gray-500">#{{ card.account.id }}<span v-if="card.resultId"> · {{ t('admin.accounts.pelicanTest.recordId') }} #{{ card.resultId }}</span></p>
             </template>
             <div class="flex justify-between gap-2 text-xs" :class="scopedAccount ? '' : 'mt-3'">
               <span :class="statusClass(card.record)" data-testid="record-status">{{ statusLabel(card.record) }}</span>
-              <span class="text-ink-muted">{{ duration(card.record.durationMs) }} · {{ sourceLabel(card.record.source) }}</span>
+              <span class="text-gray-500">{{ duration(card.record.durationMs) }} · {{ sourceLabel(card.record.source) }}</span>
             </div>
-            <div class="mt-2 space-y-1 text-xs text-ink-muted">
+            <div class="mt-2 space-y-1 text-xs text-gray-500">
               <p>{{ card.record.modelId || '—' }} / {{ card.record.reasoningEffort || '—' }}</p>
               <p>{{ t('admin.accounts.pelicanTest.generatedAt') }}：{{ formatDate(card.record.startedAt) }}</p>
             </div>
-            <div class="mt-3 aspect-[4/3] overflow-hidden rounded-[14px] bg-surface-2">
+            <div class="mt-3 aspect-[4/3] overflow-hidden rounded-xl bg-gray-50">
               <iframe v-if="card.record.html" :srcdoc="card.record.html" class="pointer-events-none h-full w-full border-0" tabindex="-1" sandbox="allow-scripts" referrerpolicy="no-referrer" :title="card.account.name" />
-              <p v-else-if="!card.loaded && !card.loadError" class="p-4 text-sm text-ink-muted">{{ t('common.loading') }}...</p>
-              <pre v-else-if="card.record.output && !card.record.html" class="whitespace-pre-wrap break-words p-4 text-sm text-ink">{{ card.record.output }}</pre>
-              <p v-else class="p-4 text-sm text-[var(--ritel-danger)]">{{ card.loadError || card.record.error || t('admin.accounts.pelicanTest.invalidHtml') }}</p>
+              <p v-else-if="!card.loaded && !card.loadError" class="p-4 text-sm text-gray-500">{{ t('common.loading') }}...</p>
+              <pre v-else-if="card.record.output && !card.record.html" class="whitespace-pre-wrap break-words p-4 text-sm text-gray-800">{{ card.record.output }}</pre>
+              <p v-else class="p-4 text-sm text-red-500">{{ card.loadError || card.record.error || t('admin.accounts.pelicanTest.invalidHtml') }}</p>
             </div>
-            <p v-if="card.record.error && !card.record.verdict" class="mt-2 line-clamp-2 break-words text-xs text-[var(--ritel-danger)]">{{ card.record.error }}</p>
+            <p v-if="card.record.error && !card.record.verdict" class="mt-2 line-clamp-2 break-words text-xs text-red-500">{{ card.record.error }}</p>
           </div>
-          <div class="border-t py-3 text-sm text-[var(--ritel-primary)]">{{ t('admin.accounts.pelicanTest.preview') }}</div>
-          <button type="button" class="absolute inset-0 z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500" :aria-label="`${card.account.name} · ${t('admin.accounts.pelicanTest.preview')}`" @click="openRecord(card)" />
+          <div class="border-t border-gray-100 px-4 py-3 text-sm text-primary-600 dark:border-dark-700">{{ t('admin.accounts.pelicanTest.preview') }}</div>
+          <button type="button" class="absolute inset-0 z-10 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500" :aria-label="`${card.account.name} · ${t('admin.accounts.pelicanTest.preview')}`" @click="openRecord(card)" />
         </article>
       </div>
-      <div v-else class="border-t py-20 text-center text-sm text-ink-muted">{{ t('admin.accounts.pelicanTest.noHistory') }}</div>
+      <div v-else class="rounded-xl border border-dashed border-gray-300 bg-white py-20 text-center text-sm text-gray-500 dark:bg-dark-800">{{ t('admin.accounts.pelicanTest.noHistory') }}</div>
       <button v-if="cards.length > visibleLimit" type="button" class="btn btn-secondary mt-4" data-testid="load-more" @click="showMore">{{ t('admin.accounts.pelicanTest.moreRecords') }}</button>
     </div>
-    <BaseDialog :show="!!selected" :title="selected?.account.name || t('admin.accounts.pelicanTest.preview')" width="full" :z-index="70" body-class="flex min-h-0 flex-col" :close-on-click-outside="true" @close="selected = null">
-      <template v-if="selected">
-        <div class="mb-3 text-sm text-ink-muted">
-          <p>{{ sourceLabel(selected.record.source) }} · {{ selected.record.modelId || '—' }} / {{ selected.record.reasoningEffort || '—' }} · {{ duration(selected.record.durationMs) }}</p>
-          <p class="text-xs">{{ formatDate(selected.record.startedAt) }}</p>
-        </div>
+    <div v-if="selected" class="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4" data-testid="record-detail" @click.self="selected = null">
+      <div class="flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white dark:bg-dark-800">
+        <header class="flex items-center justify-between gap-3 border-b px-4 py-3">
+          <div class="text-sm">
+            <strong>{{ selected.account.name }}</strong>
+            <p>{{ sourceLabel(selected.record.source) }} · {{ selected.record.modelId || '—' }} / {{ selected.record.reasoningEffort || '—' }} · {{ duration(selected.record.durationMs) }}</p>
+            <p class="text-xs text-gray-500">{{ formatDate(selected.record.startedAt) }}</p>
+          </div>
+          <button type="button" class="btn btn-secondary" @click="selected = null">{{ t('common.close') }}</button>
+        </header>
         <PelicanQuestionSnapshot :question="selected.record.pelicanQuestion" :actual-prompt="selected.record.actualPrompt" />
-        <div data-testid="record-detail" class="flex min-h-0 flex-1 flex-col">
-          <iframe v-if="selected.record.html" :srcdoc="selected.record.html" class="h-[70vh] w-full border-0" sandbox="allow-scripts" referrerpolicy="no-referrer" :title="selected.account.name" />
-          <p v-else-if="!selected.loaded && !selected.loadError" class="py-4">{{ t('common.loading') }}...</p>
-          <pre v-else class="overflow-auto whitespace-pre-wrap text-sm">{{ detailText(selected) }}</pre>
-        </div>
-      </template>
-      <template #footer><button type="button" class="btn btn-secondary" @click="selected = null">{{ t('common.close') }}</button></template>
-    </BaseDialog>
-  </BaseDialog>
+        <iframe v-if="selected.record.html" :srcdoc="selected.record.html" class="min-h-0 w-full flex-1 border-0" sandbox="allow-scripts" referrerpolicy="no-referrer" :title="selected.account.name" />
+        <p v-else-if="!selected.loaded && !selected.loadError" class="p-4">{{ t('common.loading') }}...</p>
+        <pre v-else class="overflow-auto whitespace-pre-wrap p-4 text-sm">{{ detailText(selected) }}</pre>
+      </div>
+    </div>
+  </div>
 </template>
 <script setup lang="ts">
-import RefreshButton from '@/components/common/RefreshButton.vue'
-import { formatTimestamp as displayTimestamp } from '@/utils/consoleDisplay'
-
-import { centralAccountEnabled } from '@/utils/accountConfig'
-import { centralSessionUID } from '@/utils/centralAccount'
-import AppHeading from '@/components/common/AppHeading.vue'
 import PelicanQuestionSnapshot from './PelicanQuestionSnapshot.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useI18n } from 'vue-i18n'
 import { scheduledTestsAPI } from '@/api/admin/scheduledTests'
 import type { PelicanHistoryResult } from '@/api/admin/scheduledTests'
@@ -144,16 +139,19 @@ let alive = true
 let timer: ReturnType<typeof setTimeout> | undefined
 const inFlight = new Map<string, Promise<void>>()
 function sourceLabel(source: DisplayRecord['source']) { return t(`admin.accounts.pelicanTest.${source === 'manual' ? 'sourceManual' : 'sourceScheduled'}`) }
-function formatDate(value?: string) { return displayTimestamp(value) }
+function formatDate(value?: string) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '—'
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'medium' }).format(new Date(value))
+}
 const verdictKeys: Record<StateProbeVerdict, string> = { healthy: 'verdictHealthy', degraded: 'verdictDegraded', inconclusive: 'verdictInconclusive' }
 function statusLabel(record: DisplayRecord) {
   if (record.verdict) return t(`admin.accounts.pelicanTest.probe.${verdictKeys[record.verdict]}`)
   return t(record.status === 'success' ? 'admin.accounts.pelicanTest.success' : 'admin.accounts.pelicanTest.failed')
 }
 function statusClass(record: DisplayRecord) {
-  if (record.verdict === 'inconclusive') return 'text-ink-muted'
-  if (record.verdict) return record.verdict === 'healthy' ? 'text-[var(--ritel-leaf-deep)]' : 'text-[var(--ritel-danger)]'
-  return record.status === 'success' ? 'text-[var(--ritel-leaf-deep)]' : 'text-[var(--ritel-danger)]'
+  if (record.verdict === 'inconclusive') return 'text-gray-500'
+  if (record.verdict) return record.verdict === 'healthy' ? 'text-emerald-600' : 'text-red-500'
+  return record.status === 'success' ? 'text-emerald-600' : 'text-red-500'
 }
 function detailText(card: Card) {
   if (card.loadError) return card.loadError
@@ -172,10 +170,7 @@ function manualCards(server: PelicanHistoryResult[]): Card[] {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)
-      const match = centralAccountEnabled
-        ? key?.match(/^sub2api-pelican-test:(\d+):owner:(sub2api:[1-9]\d*)$/)
-        : key?.match(/^sub2api-pelican-test:(\d+)$/)
-      if (centralAccountEnabled && match?.[2] !== centralSessionUID()) continue
+      const match = key?.match(/^sub2api-pelican-test:(\d+)$/)
       if (!match || !key || (scopeId !== undefined && Number(match[1]) !== scopeId)) continue
       try {
         const records = JSON.parse(localStorage.getItem(key) || '[]')

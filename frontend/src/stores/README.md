@@ -27,11 +27,11 @@ Manages user authentication state, login/logout, and token persistence.
 
 ### 2. App Store (`app.ts`)
 
-Manages global UI state including the navigation drawer, loading indicators, and toast notifications.
+Manages global UI state including sidebar, loading indicators, and toast notifications.
 
 **State:**
 
-- `mobileOpen: boolean` - Navigation drawer open state
+- `sidebarCollapsed: boolean` - Sidebar collapsed state
 - `loading: boolean` - Global loading state
 - `toasts: Toast[]` - Active toast notifications
 
@@ -41,8 +41,8 @@ Manages global UI state including the navigation drawer, loading indicators, and
 
 **Actions:**
 
-- `toggleMobileSidebar()` - Toggle the navigation drawer
-- `setMobileOpen(open)` - Set the navigation drawer open state
+- `toggleSidebar()` - Toggle sidebar state
+- `setSidebarCollapsed(collapsed)` - Set sidebar state explicitly
 - `setLoading(isLoading)` - Set loading state
 - `showToast(type, message, duration?)` - Show toast notification
 - `showSuccess(message, duration?)` - Show success toast
@@ -53,7 +53,7 @@ Manages global UI state including the navigation drawer, loading indicators, and
 - `clearAllToasts()` - Clear all toasts
 - `withLoading(operation)` - Execute async operation with loading state
 - `withLoadingAndError(operation, errorMessage?)` - Execute with loading and error handling
-- `reset()` - Clear loading state and toast notifications
+- `reset()` - Reset store to defaults
 
 ## Usage Examples
 
@@ -93,9 +93,9 @@ import { useAppStore } from '@/stores'
 // In component setup
 const appStore = useAppStore()
 
-// Navigation drawer
-appStore.toggleMobileSidebar()
-appStore.setMobileOpen(false)
+// Sidebar control
+appStore.toggleSidebar()
+appStore.setSidebarCollapsed(true)
 
 // Loading state
 appStore.setLoading(true)
@@ -154,7 +154,7 @@ async function handleLogout() {
 
 <template>
   <div>
-    <button @click="appStore.toggleMobileSidebar">Open navigation</button>
+    <button @click="appStore.toggleSidebar">Toggle Sidebar</button>
 
     <div v-if="appStore.loading">Loading...</div>
 
@@ -193,5 +193,5 @@ Stores can be reset to initial state:
 authStore.logout() // Clears all auth state
 
 // App store
-appStore.reset() // Clears loading state and toast notifications
+appStore.reset() // Resets to defaults
 ```

@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
-import type { PaymentOrder, RetailQuote } from '@/types/payment'
-import AdminRetailOrderAmounts from '../AdminRetailOrderAmounts.vue'
+import { describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import type { PaymentOrder } from '@/types/payment'
+import AdminOrderDetail from '../AdminOrderDetail.vue'
+import AdminOrderTable from '../AdminOrderTable.vue'
 import AdminRefundDialog from '../AdminRefundDialog.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
-
-enableAutoUnmount(afterEach)
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -53,6 +52,27 @@ function orderFactory(overrides: Partial<PaymentOrder> = {}): PaymentOrder {
 }
 
 describe('admin order currency display', () => {
+  it('uses order currency for paid/base/fee amounts and USD for credited/refund amounts', () => {
+    const wrapper = mount(AdminOrderDetail, {
+      props: {
+        show: true,
+        order: orderFactory({ currency: 'CNY' }),
+      },
+      global: {
+        stubs: {
+          BaseDialog: BaseDialogStub,
+        },
+      },
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('¥100.00')
+    expect(text).toContain('¥8.00')
+    expect(text).toContain('¥108.00')
+    expect(text).toContain('$100.00')
+    expect(text).toContain('$25.00')
+  })
+
   it('uses order currency for pay_amount and USD for refundable balance amounts', () => {
     const wrapper = mount(AdminRefundDialog, {
       props: {
@@ -100,77 +120,34 @@ describe('admin order currency display', () => {
     const text = wrapper.text()
     expect(text).toContain('$108.00')
     expect(text).toContain('¥108.00')
-    expect(text).not.toContain('$100.00')
-    expect(text).toContain('payment.orders.actualCredited: —')
+    expect(text).toContain('$100.00')
   })
 
-})
-
-const retailQuote: RetailQuote = {
-  credited_amount_usd: 10,
-  base_amount_gbp: 7.47,
-  included_cost_gbp: 0.41,
-  total_amount_gbp: 7.88,
-  pay_amount: 75.65,
-  currency: 'CNY',
-  fx: { GBP: 1, USD: 1.34, CNY: 9.6 },
-  fx_source: 'manual',
-  fx_asof: '2026-09-30T00:00:00Z',
-  issued_at: '2026-09-30T00:00:00Z',
-  expires_at: '2026-09-30T00:15:00Z',
-  checkout_reference: 'RXT-TEST',
-}
-
-describe('admin immutable retail order amounts', () => {
-  const order = orderFactory({
-    amount: 10,
-    pay_amount: 75.65,
-    currency: 'CNY',
-    fee_rate: 88,
-    order_type: 'balance',
-    refund_amount: 0,
-    retail_quote: retailQuote,
-  })
-
-  it('shows the stored USD credit, GBP total, included cost, and gateway amount without legacy fee inference', () => {
-    const wrapper = mount(AdminRetailOrderAmounts, { props: { quote: order.retail_quote!, order } })
-    const text = wrapper.text()
-    expect(text).toContain('$10.00')
-    expect(text).toContain('£7.88')
-    expect(text).toContain('£0.41')
-    expect(text).toContain('¥75.65')
-    expect(text).not.toContain('payment.orders.baseAmount')
-    expect(text).not.toContain('88%')
-    expect(text).not.toContain('payment.orders.fee')
-  })
-
-  it('labels new CNY-based site credit separately from cash principal and gateway currency', () => {
-    const quote = { ...retailQuote, pricing_basis_currency: 'CNY' as const, base_amount_cny: 10, base_amount_gbp: 1.05, total_amount_gbp: 1.36, included_cost_gbp: 0.31, pay_amount: 13.06 }
-    const wrapper = mount(AdminRetailOrderAmounts, { props: { quote, order: { ...order, pay_amount: 13.06, retail_quote: quote } } })
-    const text = wrapper.text()
-    expect(text).toContain('squarespaceProvider.order.creditedSite')
-    expect(text).toContain('squarespaceProvider.order.principalCNY')
-    expect(text).toContain('$10.00')
-    expect(text).not.toContain('$10.00 USD')
-    expect(text).toContain('¥10.00')
-    expect(text).toContain('£1.36')
-    expect(text).toContain('¥13.06')
-  })
-
-  it('shows only actual credit and payment in the shared user order table', () => {
-    const wrapper = mount(OrderTable, {
-      props: { orders: [{ ...order, currency: 'GBP', pay_amount: 1.36, retail_quote: { ...retailQuote, pricing_basis_currency: 'CNY', base_amount_cny: 10, base_amount_gbp: 1.05, total_amount_gbp: 1.36, included_cost_gbp: 0.31, pay_amount: 1.36, currency: 'GBP' } }], loading: false },
-      global: { stubs: { DataTable: DataTableStub, OrderStatusBadge: true } },
+  it('renders payment currency consistently in the admin order table', () => {
+    const wrapper = mount(AdminOrderTable, {
+      props: {
+        orders: [
+          orderFactory({ id: 1, currency: 'USD', amount: 100, pay_amount: 108 }),
+          orderFactory({ id: 2, currency: 'CNY', amount: 100, pay_amount: 108 }),
+        ],
+        loading: false,
+        page: 1,
+        pageSize: 20,
+        total: 2,
+      },
+      global: {
+        stubs: {
+          DataTable: DataTableStub,
+          Icon: true,
+          Pagination: true,
+          Select: true,
+        },
+      },
     })
+
     const text = wrapper.text()
-    expect(text).toContain('payment.orders.actualCredited')
-    expect(text).not.toContain('paymentRetail.principalCNY')
-    expect(text).toContain('$10.00')
-    expect(text).not.toContain('$10.00 USD')
-    expect(text).not.toContain('¥10.00')
-    expect(text).toContain('£1.36')
+    expect(text).toContain('$108.00')
+    expect(text).toContain('¥108.00')
+    expect(text).toContain('$100.00')
   })
-
 })
-
-vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClipboard: vi.fn() }) }))

@@ -1,19 +1,11 @@
 /** Channel Monitor V2 (user + admin passive monitor UI) */
 export default {
-  userChannelStatus: {
-    search: 'Search models or channels', noMatch: 'No matching models or channels', empty: 'No status data yet',
-    state: {
-      operational: 'Available', slow: 'Available · Slow', degraded: 'Unstable', down: 'Unavailable',
-      disruption: 'Frequent errors', failed: 'Invalid response', error: 'Check failed', unknown: 'No data',
-    },
-  },
   channelMonitorV2: {
-    recent: 'Last 90 min', history: 'More time ranges', channels: 'Channels',
     "cards": {
         "bucketDetails": "Samples in this time window",
         "sampleDetails": "{time} · Availability {availability} · Cache {cache} · TTFT P50 {ttft}",
-        "showCards": "Model status",
-        "showAnalytics": "Analytics",
+        "showCards": "Cards",
+        "showAnalytics": "Detailed data",
         "passive": "V2 passive traffic · cache and availability",
         "groupRate": "Group rate {value}x",
         "cache": "Cache rate",
@@ -27,6 +19,7 @@ export default {
             "windows": "Time windows",
             "samples": "Latest 18 samples"
         },
+        "refreshIn": "Refresh in {seconds}s",
         "trafficHistory": "Observed request health timeline",
         "health": {
             "healthy": "Healthy",
@@ -39,7 +32,7 @@ export default {
         "historyCount": "{count}/{limit} checks recorded; gray means no check",
         "notChecked": "Not checked",
         "disabled": "Checks disabled",
-        "disabledHint": "Intelligence checks are currently unavailable for this service.",
+        "disabledHint": "Intelligence checks are not enabled for this group. An administrator can configure them in Channel Monitor.",
         "invalid": 'Enter a model and an integer interval from 1 to 1440 minutes.',
         "historyLimit": "Recent checks to show",
         "historyLimitHint": "How many recent checks each model shows on a card. 15–100, default 100. Missing checks stay gray.",

@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import RedeemView from '../RedeemView.vue'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+const { refreshLottery } = vi.hoisted(() => ({ refreshLottery: vi.fn() }))
+vi.mock('@/components/user/UserAutoCredit.vue', () => ({ default: { template: '<div data-testid="auto-credit-stub" />' } }))
+
+vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ enabled: true, pools: [], refresh: refreshLottery }) }))
+
+const { redeem, getHistory, refreshUser, fetchActiveSubscriptions, showError, showWarning, showSuccess } = vi.hoisted(() => ({
+  redeem: vi.fn(),
+  getHistory: vi.fn(),
+  refreshUser: vi.fn(),
+  fetchActiveSubscriptions: vi.fn(),
+  showError: vi.fn(),
+  showWarning: vi.fn(),
+  showSuccess: vi.fn(),
+}))
+
+vi.mock('@/api', () => ({
+  redeemAPI: { redeem, getHistory },
+  authAPI: { getPublicSettings: vi.fn().mockResolvedValue({}) },
+}))
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({ user: { balance: 10, concurrency: 2 }, refreshUser }),
+}))
+vi.mock('@/stores/subscriptions', () => ({
+  useSubscriptionStore: () => ({ fetchActiveSubscriptions }),
+}))
+vi.mock('@/stores/app', () => ({
+  useAppStore: () => ({ showError, showWarning, showSuccess }),
+}))
+vi.mock('vue-i18n', async () => {
+  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
+  return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
+})
+
+function mountView() {
+  return mount(RedeemView, {
+    global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true, RouterLink: true } },
+  })
+}
+
+async function submitCode() {
+  const wrapper = mountView()
+  await flushPromises()
+  await wrapper.get('input#code').setValue(' REDEEM-CODE ')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  return wrapper
+}
+
+enableAutoUnmount(afterEach)
+
+describe('RedeemView refresh after redemption', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    redeem.mockResolvedValue({ type: 'balance', value: 20, message: 'Code applied' })
+    getHistory.mockResolvedValue({ items: [], total: 0 })
+    refreshUser.mockResolvedValue({ balance: 30, concurrency: 2 })
+    fetchActiveSubscriptions.mockResolvedValue([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('submits an embedded redemption only once while waiting for confirmation', async () => {
+    let done!: (data: unknown) => void
+    redeem.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+    const wrapper = mount(RedeemView, { props: { embedded: true }, global: { stubs: { RouterLink: true } } })
+    await wrapper.get('#code').setValue('CODE')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit')
+    expect(redeem).toHaveBeenCalledOnce()
+    done({ type: 'balance', value: 5, message: 'OK' })
+    await flushPromises()
+    expect(refreshUser).toHaveBeenCalledOnce()
+  })
+
+  it.each(['balance', 'concurrency', 'subscription'])(
+    'keeps a successful %s redemption when profile refresh fails', async (type) => {
+      redeem.mockResolvedValue({ type, value: 20, message: 'Code applied' })
+      refreshUser.mockRejectedValue({ status: 503, message: 'Service unavailable' })
+      getHistory.mockResolvedValueOnce({ items: [], total: 0 }).mockResolvedValueOnce({ total: 1, items: [{
+        id: 1, code: 'REDEEM-CODE', type, value: 20, used_at: '2026-03-08T00:00:00Z',
+      }] })
+
+      const wrapper = await submitCode()
+
+      expect(redeem).toHaveBeenCalledWith('REDEEM-CODE')
+      expect(showError).not.toHaveBeenCalled()
+      expect(showWarning).toHaveBeenCalledWith('redeem.userRefreshFailed')
+      expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
+      expect(wrapper.text()).toContain('Code applied')
+      expect(wrapper.text()).not.toContain('redeem.failedToRedeem')
+      expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe('')
+      expect((wrapper.get('input#code').element as HTMLInputElement).disabled).toBe(false)
+      expect(getHistory).toHaveBeenCalledTimes(2)
+      expect(wrapper.text()).toContain('REDEEM-C...')
+      if (type === 'subscription') {
+        expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true, { afterWrite: true })
+      } else {
+        expect(fetchActiveSubscriptions).not.toHaveBeenCalled()
+      }
+      expect(refreshLottery).toHaveBeenCalledTimes(type === 'balance' ? 2 : 1)
+      if (type === 'balance') expect(refreshLottery).toHaveBeenLastCalledWith(true)
+    }
+  )
+
+  it('appends history and refreshes the loaded extent after redeeming', async () => {
+    getHistory.mockImplementation((page: number) => Promise.resolve({ items: [{
+      id: page, code: `ROW-${page}`, type: 'balance', value: 20, used_at: '2026-03-08T00:00:00Z',
+    }], total: 2 }))
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await flushPromises()
+    expect(getHistory).toHaveBeenLastCalledWith(2, 50)
+    expect(wrapper.text()).toContain('ROW-1')
+    expect(wrapper.text()).toContain('ROW-2')
+    expect(wrapper.getComponent(InfiniteListSentinel).props('hasMore')).toBe(false)
+    expect(wrapper.find('select').exists()).toBe(false)
+    await wrapper.get('input#code').setValue('NEW-CODE')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(getHistory.mock.calls.slice(-2)).toEqual([[1, 50], [2, 50]])
+    expect(wrapper.text()).toContain('ROW-1')
+    expect(wrapper.text()).toContain('ROW-2')
+  })
+
+  it('keeps history after append failure and retries only explicitly', async () => {
+    const first = { id: 1, code: 'OLD-ROWS', type: 'balance', value: 20, used_at: '2026-03-08T00:00:00Z' }
+    getHistory.mockResolvedValueOnce({ items: [first], total: 2 })
+    const wrapper = mountView()
+    await flushPromises()
+    getHistory.mockRejectedValueOnce(new Error('Network error'))
+    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await flushPromises()
+    expect(wrapper.text()).toContain('OLD-ROWS')
+    expect(showError).toHaveBeenCalledWith('redeem.historyLoadFailed')
+    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await flushPromises()
+    expect(getHistory).toHaveBeenCalledTimes(2)
+    getHistory.mockResolvedValueOnce({ items: [{ ...first, id: 2, code: 'NEW-ROWS' }], total: 2 })
+    wrapper.getComponent(InfiniteListSentinel).vm.$emit('retry')
+    await flushPromises()
+    expect(getHistory).toHaveBeenLastCalledWith(2, 50)
+    expect(wrapper.text()).toContain('NEW-ROWS')
+  })
+
+  it.each(['success', 'failure'])('ignores a stale history %s after a redemption refresh', async outcome => {
+    let resolveOld!: (value: unknown) => void
+    let rejectOld!: (error: Error) => void
+    getHistory.mockReturnValueOnce(new Promise((resolve, reject) => { resolveOld = resolve; rejectOld = reject }))
+    const wrapper = mountView()
+    await flushPromises()
+    getHistory.mockResolvedValueOnce({ items: [{ id: 2, code: 'NEW-ROWS', type: 'balance', value: 30, used_at: '2026-03-08T00:00:00Z' }], total: 1 })
+    await wrapper.get('input#code').setValue('NEW-CODE')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    if (outcome === 'success') resolveOld({ items: [], total: 0 })
+    else rejectOld(new Error('Stale error'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('NEW-ROWS')
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('finishes normally without a warning when profile refresh succeeds', async () => {
+    redeem.mockResolvedValue({ type: 'balance', value: 20, new_balance: 30, message: 'Code applied' })
+    const wrapper = await submitCode()
+
+    expect(wrapper.findAll('.redeem-form [role=status] dd').map(row => row.text())).toEqual(['$20.00', '$30.00'])
+    expect(refreshUser).toHaveBeenCalledOnce()
+    expect(showWarning).not.toHaveBeenCalled()
+    expect(showError).not.toHaveBeenCalled()
+    expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
+    expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('preserves the existing subscription refresh warning after successful redemption', async () => {
+    redeem.mockResolvedValue({ type: 'subscription', value: 20, message: 'Code applied' })
+    fetchActiveSubscriptions.mockRejectedValue(new Error('Network Error'))
+    await submitCode()
+
+    expect(showWarning).toHaveBeenCalledWith('redeem.subscriptionRefreshFailed')
+    expect(showError).not.toHaveBeenCalled()
+    expect(showSuccess).toHaveBeenCalledWith('redeem.codeRedeemSuccess')
+    expect(getHistory).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the code and reports failure when the redemption request itself fails', async () => {
+    redeem.mockRejectedValue({ response: { data: { detail: 'Invalid code' } } })
+    const wrapper = await submitCode()
+
+    expect(showError).toHaveBeenCalledWith('redeem.redeemFailed')
+    expect(wrapper.text()).toContain('Invalid code')
+    expect(wrapper.text()).not.toContain('Code applied')
+    expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe(' REDEEM-CODE ')
+    expect(refreshUser).not.toHaveBeenCalled()
+    expect(fetchActiveSubscriptions).not.toHaveBeenCalled()
+    expect(getHistory).toHaveBeenCalledOnce()
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(showWarning).not.toHaveBeenCalled()
+  })
+})

@@ -4,7 +4,6 @@
  */
 
 import { apiClient } from './client'
-import { keyAccessRevision } from './batchImageKeys'
 import type { ApiKey, ApiKeyConcurrencySnapshot, CreateApiKeyRequest, UpdateApiKeyRequest, PaginatedResponse } from '@/types'
 
 /**
@@ -44,8 +43,8 @@ export async function list(
  * @param id - API key ID
  * @returns API key details
  */
-export async function getById(id: number, options?: { signal?: AbortSignal }): Promise<ApiKey> {
-  const { data } = await apiClient.get<ApiKey>(`/keys/${id}`, options)
+export async function getById(id: number): Promise<ApiKey> {
+  const { data } = await apiClient.get<ApiKey>(`/keys/${id}`)
   return data
 }
 
@@ -57,7 +56,7 @@ export async function getById(id: number, options?: { signal?: AbortSignal }): P
  * @param ipWhitelist - Optional IP whitelist
  * @param ipBlacklist - Optional IP blacklist
  * @param quota - Optional quota limit in USD (0 = unlimited)
- * @param expiration - Absolute RFC3339 timestamp or legacy number of days until expiry
+ * @param expiresInDays - Optional days until expiry (undefined = never expires)
  * @param rateLimitData - Optional rate limit fields
  * @param concurrencyLimit - Concurrent request limit (0 = no additional key limit)
  * @returns Created API key
@@ -69,15 +68,13 @@ export async function create(
   ipWhitelist?: string[],
   ipBlacklist?: string[],
   quota?: number,
-  expiration?: string | number,
+  expiresInDays?: number,
   rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
   concurrencyLimit: number = 0,
-  groupIds?: number[],
-  forceOpenAIFast?: boolean
+  groupIds?: number[]
 ): Promise<ApiKey> {
   const payload: CreateApiKeyRequest = { name, concurrency_limit: concurrencyLimit }
   if (groupIds !== undefined) payload.group_ids = groupIds
-  if (forceOpenAIFast !== undefined) payload.force_openai_fast = forceOpenAIFast
   if (groupId !== undefined) {
     payload.group_id = groupId
   }
@@ -93,10 +90,8 @@ export async function create(
   if (quota !== undefined && quota > 0) {
     payload.quota = quota
   }
-  if (typeof expiration === 'string') {
-    payload.expires_at = expiration
-  } else if (expiration !== undefined && expiration > 0) {
-    payload.expires_in_days = expiration
+  if (expiresInDays !== undefined && expiresInDays > 0) {
+    payload.expires_in_days = expiresInDays
   }
   if (rateLimitData?.rate_limit_5h && rateLimitData.rate_limit_5h > 0) {
     payload.rate_limit_5h = rateLimitData.rate_limit_5h
@@ -109,7 +104,6 @@ export async function create(
   }
 
   const { data } = await apiClient.post<ApiKey>('/keys', payload)
-  keyAccessRevision.value++
   return data
 }
 
@@ -121,10 +115,6 @@ export async function create(
  */
 export async function update(id: number, updates: UpdateApiKeyRequest): Promise<ApiKey> {
   const { data } = await apiClient.put<ApiKey>(`/keys/${id}`, updates)
-  if (updates.status !== undefined || updates.group_id !== undefined || updates.group_ids !== undefined ||
-      updates.quota !== undefined || updates.reset_quota || updates.expires_at !== undefined) {
-    keyAccessRevision.value++
-  }
   return data
 }
 
@@ -161,7 +151,6 @@ export async function bulkUpdate(
  */
 export async function deleteKey(id: number): Promise<{ message: string }> {
   const { data } = await apiClient.delete<{ message: string }>(`/keys/${id}`)
-  keyAccessRevision.value++
   return data
 }
 

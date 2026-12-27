@@ -1,0 +1,125 @@
+<template>
+  <section class="card space-y-4 p-6">
+    <p class="text-sm text-ink-muted">{{ t('qqbot.bindingsHelp') }}</p>
+    <form class="flex flex-wrap gap-2" @submit.prevent="searchBindings">
+      <input v-model="search" class="input min-w-0 flex-1 basis-44" :aria-label="t('qqbot.bindingsSearch')" :placeholder="t('qqbot.bindingsSearch')" maxlength="254" />
+      <button class="btn btn-primary" :disabled="loading || unbinding">{{ t('common.search') }}</button>
+      <RefreshButton :label="t('common.refresh')" :disabled="loading || unbinding" @click="load" />
+    </form>
+    <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+    <p v-if="notice" role="status" class="text-sm text-[var(--ritel-leaf-deep)]">{{ notice }}</p>
+    <p v-if="loading" role="status" class="text-sm text-ink-muted">{{ t('common.loading') }}</p>
+    <div class="segmented md:hidden">
+      <article v-for="binding in data.items" :key="`${binding.app_id}:${binding.member_id}:${binding.created_at}`" class="space-y-3 rounded-[20px] p-4 text-sm bg-surface-2">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0"><p class="break-all font-medium">{{ binding.email }}</p><p class="mt-1 text-xs text-ink-muted">ID: {{ binding.user_id }} · {{ binding.user_deleted ? t('qqbot.accountDeleted') : accountStatus(binding.user_status) }}</p></div>
+          <button type="button" class="btn btn-ghost btn-sm shrink-0 text-sm text-[var(--ritel-danger)]" :disabled="loading || unbinding" @click="selected = binding; dialogError = ''">{{ t('qqbot.unbind') }}</button>
+        </div>
+        <dl class="space-y-2 text-xs">
+          <div><dt class="text-ink-muted">{{ t('qqbot.emailMember') }} · {{ binding.nickname || 'QQ' }}</dt><dd class="mt-1 break-all font-mono">{{ binding.member_id }}</dd></div>
+          <div><dt class="text-ink-muted">{{ t('qqbot.group') }}</dt><dd class="mt-1 break-all font-mono">{{ binding.group_id }}</dd></div>
+          <div><dt class="text-ink-muted">{{ t('qqbot.boundAt') }}</dt><dd class="mt-1">{{ formatDate(binding.created_at) }}</dd></div>
+        </dl>
+      </article>
+    </div>
+    <div class="hidden overflow-x-auto md:block">
+      <table class="w-full min-w-[740px] text-left text-sm">
+        <thead><tr><th class="pb-2 pr-4">{{ t('qqbot.websiteAccount') }}</th><th class="pb-2 pr-4">{{ t('qqbot.emailMember') }}</th><th class="pb-2 pr-4">{{ t('qqbot.group') }}</th><th class="pb-2 pr-4">{{ t('qqbot.boundAt') }}</th><th class="pb-2">{{ t('common.actions') }}</th></tr></thead>
+        <tbody>
+          <tr v-for="binding in data.items" :key="`${binding.app_id}:${binding.member_id}:${binding.created_at}`" >
+            <td class="py-3 pr-4"><p class="max-w-64 break-all">{{ binding.email }}</p><p class="text-xs text-ink-muted">ID: {{ binding.user_id }} · {{ binding.user_deleted ? t('qqbot.accountDeleted') : accountStatus(binding.user_status) }}</p></td>
+            <td class="py-3 pr-4"><p class="max-w-48 break-all">{{ binding.nickname || 'QQ' }}</p><code class="block max-w-48 break-all text-xs">{{ binding.member_id }}</code></td>
+            <td class="py-3 pr-4"><code class="block max-w-48 break-all text-xs">{{ binding.group_id }}</code></td>
+            <td class="whitespace-nowrap py-3 pr-4 text-xs">{{ formatDate(binding.created_at) }}</td>
+            <td class="py-3"><button type="button" class="btn btn-secondary whitespace-nowrap text-[var(--ritel-danger)]" :disabled="loading || unbinding" @click="selected = binding; dialogError = ''">{{ t('qqbot.unbind') }}</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-if="!loading && !error && !data.items.length" class="py-4 text-ink-muted">{{ t('common.noData') }}</p>
+    <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
+      <span>{{ t('qqbot.bindingPage', { total: data.total, page: data.page, pages: totalPages }) }}</span>
+      <div class="flex gap-2">
+        <button type="button" class="btn btn-secondary" :disabled="loading || unbinding || data.page <= 1" @click="changePage(-1)">{{ t('qqbot.previousPage') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="loading || unbinding || data.page >= totalPages" @click="changePage(1)">{{ t('qqbot.nextPage') }}</button>
+      </div>
+    </div>
+    <BaseDialog :show="!!selected" :title="t('qqbot.unbindTitle')" width="narrow" :close-on-escape="!unbinding" :show-close-button="!unbinding" @close="closeDialog">
+      <div v-if="selected" class="space-y-3">
+        <p class="text-sm text-ink-muted">{{ t('qqbot.unbindHelp') }}</p>
+        <div class="space-y-2 rounded-[20px] bg-surface-2 p-3 text-sm">
+          <p class="break-all">{{ selected.email }} · ID: {{ selected.user_id }}</p>
+          <p class="break-all">{{ selected.nickname || 'QQ' }} · {{ selected.member_id }}</p>
+          <p class="break-all text-xs">{{ t('qqbot.group') }}：{{ selected.group_id }}</p>
+        </div>
+        <p v-if="dialogError" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ dialogError }}</p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-3">
+          <button type="button" class="btn btn-secondary" :disabled="unbinding" @click="closeDialog">{{ t('common.cancel') }}</button>
+          <button type="button" class="btn btn-danger" :disabled="unbinding" @click="confirmUnbind">{{ unbinding ? t('common.loading') : t('qqbot.confirmUnbind') }}</button>
+        </div>
+      </template>
+    </BaseDialog>
+  </section>
+</template>
+
+<script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import { qqbotAPI, type QQAdminBinding, type QQAdminBindingsPage } from '@/api/qqbot'
+
+const { t } = useI18n()
+const emit = defineEmits<{ changed: [] }>()
+const data = ref<QQAdminBindingsPage>({ items: [], total: 0, page: 1, page_size: 20 })
+const search = ref('')
+const activeSearch = ref('')
+const loading = ref(false)
+const unbinding = ref(false)
+const error = ref('')
+const notice = ref('')
+const selected = ref<QQAdminBinding | null>(null)
+const dialogError = ref('')
+const totalPages = computed(() => Math.max(1, Math.ceil(data.value.total / data.value.page_size)))
+function accountStatus(status: string) {
+  if (status === 'active') return t('common.active')
+  if (status === 'disabled' || status === 'inactive') return t('common.disabled')
+  return status
+}
+function message(e: unknown) { return (e as { message?: string })?.message || t('common.error') }
+function formatDate(value: string) { return formatTimestamp(value) }
+async function load() {
+  if (loading.value) return
+  loading.value = true; error.value = ''
+  try {
+    data.value = await qqbotAPI.bindings(activeSearch.value, data.value.page)
+    if (data.value.page > totalPages.value) data.value = await qqbotAPI.bindings(activeSearch.value, totalPages.value)
+  } catch (e) { error.value = message(e) } finally { loading.value = false }
+}
+async function searchBindings() {
+  if (loading.value || unbinding.value) return
+  activeSearch.value = search.value.trim(); data.value.page = 1
+  await load()
+}
+async function changePage(delta: number) {
+  if (loading.value || unbinding.value) return
+  data.value.page += delta
+  await load()
+}
+function closeDialog() { if (!unbinding.value) selected.value = null }
+async function confirmUnbind() {
+  if (!selected.value || unbinding.value) return
+  unbinding.value = true; dialogError.value = ''; notice.value = ''
+  try {
+    await qqbotAPI.unbind(selected.value)
+    selected.value = null
+    notice.value = t('qqbot.unbound')
+    emit('changed')
+    await load()
+  } catch (e) { dialogError.value = message(e) } finally { unbinding.value = false }
+}
+onMounted(load)
+</script>

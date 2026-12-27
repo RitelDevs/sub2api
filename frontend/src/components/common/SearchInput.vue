@@ -1,30 +1,27 @@
 <template>
-  <label class="block w-full" data-field-role="filter">
-    <span class="sr-only">{{ labelText }}</span>
-    <div class="customer-search relative">
-      <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-        <Icon name="search" size="md" class="text-gray-400" />
-      </div>
-      <input
-        ref="inputRef"
-        v-model="searchValue"
-        type="text"
-        class="input workspace-search-input pl-10 pr-12"
-        :aria-label="labelText"
-        :placeholder="placeholderText"
-        @keydown="handleKeydown"
-      />
-      <button
-        v-if="modelValue"
-        type="button"
-        class="search-clear absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:text-dark-300"
-        :aria-label="t('common.clear')"
-        @click="clearSearch"
-      >
-        <Icon name="x" size="md" />
-      </button>
+  <div class="customer-search relative w-full">
+    <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+      <Icon name="search" size="md" class="text-gray-400" />
     </div>
-  </label>
+    <input
+      ref="inputRef"
+      v-model="searchValue"
+      type="text"
+      class="input pl-10 pr-12"
+      :aria-label="placeholder"
+      @keydown="handleKeydown"
+      :placeholder="placeholder"
+    />
+    <button
+      v-if="modelValue"
+      type="button"
+      class="search-clear absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:text-dark-300"
+      :aria-label="t('common.clear')"
+      @click="clearSearch"
+    >
+      <Icon name="x" size="md" />
+    </button>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -35,22 +32,19 @@ import Icon from '@/components/icons/Icon.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string
-  label?: string
   placeholder?: string
   debounceMs?: number
 }>(), {
+  placeholder: 'Search...',
   debounceMs: 300
 })
-
-const { t } = useI18n()
-const labelText = computed(() => props.label || t('common.search'))
-const placeholderText = computed(() => props.placeholder ?? t('common.searchPlaceholder'))
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void
   (e: 'search', value: string): void
 }>()
 
+const { t } = useI18n()
 const inputRef = ref<HTMLInputElement | null>(null)
 let searchRevision = 0
 const debouncedEmitSearch = useDebounceFn((value: string, revision: number) => {

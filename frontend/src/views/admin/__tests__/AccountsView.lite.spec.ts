@@ -1,17 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 
 import * as accountApi from '@/api/admin/accounts'
 import AccountsView from '../AccountsView.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
-import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
-import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 
 const {
-  getBorrowRuntime,
   listAccounts,
   listWithEtag,
   getById,
@@ -24,14 +20,12 @@ const {
   probeUpstreamBilling,
   getAllProxies,
   getAllGroups,
-  deleteAccount,
   refreshCredentials,
   previewUpstreamGroup,
   updateAccount,
   showError,
   showWarning
 } = vi.hoisted(() => ({
-  getBorrowRuntime: vi.fn(),
   listAccounts: vi.fn(),
   listWithEtag: vi.fn(),
   getById: vi.fn(),
@@ -44,7 +38,6 @@ const {
   probeUpstreamBilling: vi.fn(),
   getAllProxies: vi.fn(),
   getAllGroups: vi.fn(),
-  deleteAccount: vi.fn(),
   refreshCredentials: vi.fn(),
   previewUpstreamGroup: vi.fn(),
   updateAccount: vi.fn(),
@@ -65,7 +58,7 @@ vi.mock('@/api/admin', () => ({
       getUpstreamBillingProbeSettings,
       getUpstreamBillingRatesWithEtag,
       probeUpstreamBilling,
-      delete: deleteAccount,
+      delete: vi.fn(),
       batchClearError: vi.fn(),
       batchRefresh: vi.fn(),
       toggleSchedulable: vi.fn(),
@@ -77,8 +70,6 @@ vi.mock('@/api/admin', () => ({
     groups: { getAll: getAllGroups }
   }
 }))
-
-vi.mock('@/api/admin/astraGateway', () => ({ getAstraGatewayRuntime: getBorrowRuntime }))
 
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({ showError, showWarning, showSuccess: vi.fn(), showInfo: vi.fn() })
@@ -96,20 +87,16 @@ vi.mock('vue-i18n', async () => {
 const DataTableStub = defineComponent({
   props: { data: { type: Array, default: () => [] }, loading: Boolean, columns: { type: Array, default: () => [] } },
   emits: ['sort'],
-  data: () => ({ expandedIds: new Set<number>() }),
   template: `
     <div>
       <template v-if="!loading"><div v-for="row in data" :key="row.id" :data-account-name="row.name">
         <slot name="cell-name" :row="row" :value="row.name" />
         <slot name="cell-groups" :row="row" />
-        <slot name="cell-status" :row="row" />
         <slot name="cell-capacity" :row="row" />
+        <slot name="cell-status" :row="row" />
         <slot name="cell-schedulable" :row="row" />
         <slot name="cell-performance" :row="row" />
         <slot name="cell-upstream_billing_rate" :row="row" />
-        <div data-test="main-actions"><slot name="cell-actions" :row="row" /></div>
-        <button data-test="expand-row" @click="expandedIds.has(row.id) ? expandedIds.delete(row.id) : expandedIds.add(row.id)">Expand</button>
-        <slot v-if="expandedIds.has(row.id)" name="row-details" :row="row" :columns="[]" :render-cell="() => []" />
         <slot name="cell-usage" :row="row" />
         <slot name="cell-actions" :row="row" />
       </div></template>
@@ -120,12 +107,6 @@ const DataTableStub = defineComponent({
 const AccountGroupsCellStub = defineComponent({
   props: { groups: { type: Array, default: () => [] } },
   template: '<span data-test="account-groups">{{ groups.map(group => group.name).join(",") }}</span>'
-})
-
-const CreateAccountModalStub = defineComponent({
-  name: 'CreateAccountModal',
-  props: { show: Boolean, proxies: Array },
-  template: '<div data-test="create-account" />'
 })
 
 const EditAccountModalStub = defineComponent({
@@ -148,9 +129,8 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
     attachTo: document.body,
     global: {
       stubs: {
-        OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
-        TablePageLayout: { template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
+        AppLayout: { template: '<div><slot /></div>' },
+        TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
         DataTable: DataTableStub,
         AccountTableActions: { template: `<div><button data-test="manual-refresh" @click="$emit('refresh')">refresh</button><button data-test="open-create" @click="$emit('create')">create</button><slot name="after" /></div>` },
         AccountTableFilters: true,
@@ -167,34 +147,23 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
         TempUnschedStatusModal: true,
         ErrorPassthroughRulesModal: true,
         TLSFingerprintProfilesModal: true,
-        CreateAccountModal: CreateAccountModalStub,
+        CreateAccountModal: true,
         EditAccountModal: EditAccountModalStub,
         BulkEditAccountModal: true,
         PlatformTypeBadge: true,
         AccountCapacityCell: false,
         AccountPerformanceCell: true,
-        // Even a false stub shadows AccountStatusIndicator's recursive details component.
-        ...(realUsageCell ? {} : {
-          AccountStatusIndicator: true,
-          AccountUsageCell: true,
-          OpenAIQuotaResetCell: true,
-          HelpTooltip: true
-        }),
+        AccountStatusIndicator: !realUsageCell,
         AccountTodayStatsCell: true,
         AccountGroupsCell: AccountGroupsCellStub,
+        AccountUsageCell: !realUsageCell,
         UpstreamBillingRateCell: true,
+        HelpTooltip: true,
         Icon: true,
         Teleport: stubActionMenu
       }
     }
   })
-}
-
-async function openEditor(wrapper: ReturnType<typeof mountView>, kind: 'create' | 'edit') {
-  await wrapper.get(kind === 'create' ? '[data-test="open-create"]' : 'button[aria-label="common.edit"]').trigger('click')
-  await flushPromises()
-  await vi.dynamicImportSettled()
-  await flushPromises()
 }
 
 const listRow = {
@@ -222,7 +191,6 @@ const fullAccount = {
 describe('admin AccountsView lite account list', () => {
   beforeEach(() => {
     localStorage.clear()
-    getBorrowRuntime.mockReset().mockResolvedValue({ targets: [] })
     listAccounts.mockReset().mockResolvedValue({ items: [listRow], total: 1, page: 1, page_size: 20, pages: 1 })
     listWithEtag.mockReset().mockResolvedValue({ notModified: true, etag: 'compact-etag', data: null })
     getById.mockReset().mockResolvedValue(fullAccount)
@@ -235,7 +203,6 @@ describe('admin AccountsView lite account list', () => {
     getAllGroups.mockReset().mockResolvedValue([{ id: 7, name: 'codex', platform: 'openai' }])
     getUpstreamBillingRatesWithEtag.mockReset().mockResolvedValue({ notModified: true, data: null })
     probeUpstreamBilling.mockReset()
-    deleteAccount.mockReset().mockResolvedValue(undefined)
     previewUpstreamGroup.mockReset()
     updateAccount.mockReset()
     refreshCredentials.mockReset()
@@ -248,77 +215,13 @@ describe('admin AccountsView lite account list', () => {
     vi.restoreAllMocks()
   })
 
-  it('appends pages without replacing rows and refreshes every loaded page atomically', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
-    const second = { ...listRow, id: 43, name: 'second row' }
-    listAccounts.mockImplementation(async (page: number) => ({
-      items: page === 1 ? [listRow] : [second], total: 2, page, page_size: 20, pages: 2
-    }))
-    const wrapper = mountView()
-    await flushPromises()
-    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more')
-    await flushPromises()
-    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
-      .toEqual(['compact row', 'second row'])
-    expect(getBatchTodayStats).toHaveBeenLastCalledWith([42, 43], { signal: expect.any(AbortSignal) })
-
-    let rejectSecond!: (reason: Error) => void
-    listWithEtag
-      .mockResolvedValueOnce({ notModified: false, etag: 'page-one', data: {
-        items: [{ ...listRow, name: 'updated row', updated_at: '2026-10-20T00:00:00Z' }],
-        total: 2, page: 1, page_size: 20, pages: 2
-      } })
-      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSecond = reject }))
-    await vi.advanceTimersByTimeAsync(6000)
-    expect(listWithEtag.mock.calls.map(call => call[0])).toEqual([1, 2])
-    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
-      .toEqual(['compact row', 'second row'])
-    rejectSecond(new Error('second page unavailable'))
-    await flushPromises()
-    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
-      .toEqual(['compact row', 'second row'])
-    expect(wrapper.findComponent(InfiniteListSentinel).props('error')).toBeTruthy()
-    wrapper.unmount()
-  })
-
-  it('cancels an appended page when sorting changes and ignores its late response', async () => {
-    let finishAppend!: (value: unknown) => void
-    listAccounts
-      .mockResolvedValueOnce({ items: [listRow], total: 2, page: 1, page_size: 20, pages: 2 })
-      .mockImplementationOnce(() => new Promise(resolve => { finishAppend = resolve }))
-      .mockResolvedValueOnce({
-        items: [{ ...listRow, id: 44, name: 'new order' }], total: 1, page: 1, page_size: 20, pages: 1
-      })
-    const wrapper = mountView()
-    await flushPromises()
-    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more')
-    await flushPromises()
-    const signal = listAccounts.mock.calls[1][3].signal as AbortSignal
-    wrapper.findComponent(DataTableStub).vm.$emit('sort', 'name', 'desc')
-    await flushPromises()
-    expect(signal.aborted).toBe(true)
-    finishAppend({ items: [{ ...listRow, id: 43, name: 'stale append' }], total: 2, page: 2, page_size: 20, pages: 2 })
-    await flushPromises()
-    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
-      .toEqual(['new order'])
-    expect(listAccounts).toHaveBeenLastCalledWith(1, 20,
-      expect.objectContaining({ sort_by: 'name', sort_order: 'desc' }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }))
-    wrapper.unmount()
-  })
-
   it.each([
-    { query: 'count', previousState: {} },
-    { query: 'count', previousState: { rate_limit_reset_at: '2099-01-01T00:00:00Z' } },
-    { query: 'count', previousState: { overload_until: '2099-01-01T00:00:00Z' } },
-    { query: 'count', previousState: { temp_unschedulable_until: '2099-01-01T00:00:00Z' } },
-    { query: 'count without usage', previousState: {} },
-    { query: 'points', previousState: {} }
-  ])('shows the error and disables scheduling immediately on $query revocation $previousState', async ({ query, previousState }) => {
+    {},
+    { rate_limit_reset_at: '2099-01-01T00:00:00Z' },
+    { overload_until: '2099-01-01T00:00:00Z' },
+    { temp_unschedulable_until: '2099-01-01T00:00:00Z' }
+  ])('shows the error and disables scheduling immediately on count query revocation %j', async (previousState) => {
     vi.useFakeTimers()
-    if (query === 'count without usage') getBatchUsage.mockResolvedValue({ usage: {}, errors: {} })
     listAccounts.mockResolvedValue({ items: [{ ...listRow, ...previousState }], total: 1, page: 1, page_size: 20, pages: 1 })
     const message = 'Token revoked (401)'
     const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
@@ -329,12 +232,7 @@ describe('admin AccountsView lite account list', () => {
     await vi.advanceTimersByTimeAsync(1)
     await flushPromises()
     expect(wrapper.find('button[title="admin.accounts.schedulableEnabled"]').exists()).toBe(true)
-    if (query === 'points') {
-      await wrapper.get('[data-test="expand-row"]').trigger('click')
-      await wrapper.get('[data-testid="codex-credits"]').trigger('click')
-    } else {
-      await wrapper.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
-    }
+    await wrapper.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
     await flushPromises()
 
     expect(refresh).toHaveBeenCalledTimes(1)
@@ -343,36 +241,10 @@ describe('admin AccountsView lite account list', () => {
       id: 42, status: 'error', schedulable: false, error_message: message
     })
     expect(wrapper.text()).toContain('admin.accounts.needsReauth')
-    const summary = wrapper.get('[data-testid="compact-account-status"]')
-    expect(summary.get('.account-status-primary').text()).toBe('admin.accounts.status.error')
-    await summary.trigger('click')
-    expect(wrapper.get('[data-testid="account-status-details"] .badge-danger').text()).toBe('admin.accounts.status.error')
+    expect(wrapper.get('.badge-danger').text()).toBe('admin.accounts.status.error')
     expect(wrapper.find('button[title="admin.accounts.schedulableDisabled"]').exists()).toBe(true)
     expect(listAccounts).toHaveBeenCalledTimes(1)
     expect(getById).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-
-  it('removes only the confirmed credential owner from the active filter when a shadow query fails', async () => {
-    vi.useFakeTimers()
-    localStorage.setItem('account-filter-values', JSON.stringify({ status: 'active' }))
-    const shadow = { ...listRow, id: 43, name: 'shadow', parent_account_id: 42 }
-    listAccounts.mockResolvedValue({ items: [{ ...listRow }, shadow], total: 2, page: 1, pages: 1 })
-    const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
-      reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message: 'Token revoked', metadata: { account_error_id: '42' }
-    })
-    const wrapper = mountView(true, true)
-    await flushPromises()
-    await vi.advanceTimersByTimeAsync(1)
-    const row = wrapper.get('[data-account-name="shadow"]')
-    await row.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
-    await flushPromises()
-    expect(refresh).toHaveBeenCalledWith(43)
-    expect(wrapper.find('[data-account-name="compact row"]').exists()).toBe(false)
-    expect(row.get('button[title="admin.accounts.schedulableEnabled"]').attributes('aria-checked')).toBe('true')
-    expect(row.text()).toContain('admin.accounts.needsReauth')
-    expect(wrapper.get('.result-tools strong').text()).toBe('1')
-    expect(listAccounts).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -417,29 +289,22 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
 
     expect(getAllProxies).toHaveBeenCalledTimes(1)
-    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).exists()).toBe(false)
-    expect(wrapper.findComponent(EditAccountModalStub).exists()).toBe(false)
-    await openEditor(wrapper, 'create')
-    expect(wrapper.getComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
-    await openEditor(wrapper, 'edit')
-    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).exists()).toBe(false)
-    expect(wrapper.getComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
+    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
+    expect(wrapper.findComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
     wrapper.unmount()
   })
 
   it('reloads proxy account counts each time the create dialog opens and keeps them on failure', async () => {
     const initial = [{ id: 2, name: 'Shared proxy', account_count: 7 }]
     const refreshed = [{ id: 2, name: 'Shared proxy', account_count: 8 }]
-    let finish!: (value: typeof refreshed) => void
-    getAllProxies.mockResolvedValueOnce(initial).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-      .mockRejectedValueOnce(new Error('offline'))
+    getAllProxies.mockResolvedValueOnce(initial).mockResolvedValueOnce(refreshed).mockRejectedValueOnce(new Error('offline'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const wrapper = mountView()
     await flushPromises()
     const createModal = () => wrapper.findComponent({ name: 'CreateAccountModal' })
-    await openEditor(wrapper, 'create')
     expect(createModal().props('proxies')).toEqual(initial)
-    finish(refreshed)
+
+    await wrapper.get('[data-test="open-create"]').trigger('click')
     await flushPromises()
     expect(getAllProxies).toHaveBeenCalledTimes(2)
     expect(createModal().props('proxies')).toEqual(refreshed)
@@ -448,7 +313,8 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
     expect(getAllProxies).toHaveBeenCalledTimes(2)
 
-    await openEditor(wrapper, 'create')
+    await wrapper.get('[data-test="open-create"]').trigger('click')
+    await flushPromises()
     expect(getAllProxies).toHaveBeenCalledTimes(3)
     expect(createModal().props('proxies')).toEqual(refreshed)
     wrapper.unmount()
@@ -471,7 +337,7 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockReturnValueOnce(mountLoad.promise).mockReturnValueOnce(openLoad.promise)
     let wrapper = mountView()
     await flushPromises()
-    await openEditor(wrapper, 'create')
+    await wrapper.get('[data-test="open-create"]').trigger('click')
     openLoad.reject(new Error('offline'))
     await flushPromises()
     mountLoad.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
@@ -485,7 +351,7 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockReset().mockReturnValueOnce(slowMount.promise).mockReturnValueOnce(fastOpen.promise)
     wrapper = mountView()
     await flushPromises()
-    await openEditor(wrapper, 'create')
+    await wrapper.get('[data-test="open-create"]').trigger('click')
     fastOpen.resolve([{ id: 1, name: 'Shared proxy', account_count: 4 }])
     await flushPromises()
     slowMount.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
@@ -500,7 +366,8 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockResolvedValueOnce(before).mockResolvedValueOnce(before).mockResolvedValueOnce(after)
     const wrapper = mountView()
     await flushPromises()
-    await openEditor(wrapper, 'create')
+    await wrapper.get('[data-test="open-create"]').trigger('click')
+    await flushPromises()
     const createModal = wrapper.findComponent({ name: 'CreateAccountModal' })
     expect(createModal.props('proxies')).toEqual(before)
 
@@ -536,7 +403,6 @@ describe('admin AccountsView lite account list', () => {
     listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
     const wrapper = mountView()
     await flushPromises()
-    await openEditor(wrapper, 'edit')
     const displayed = () => wrapper.findComponent(UpstreamBillingRateCell).props('account').current_concurrency
     wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', { ...account, current_concurrency: undefined })
     await flushPromises()
@@ -572,7 +438,6 @@ describe('admin AccountsView lite account list', () => {
     const wrapper = mountView()
     await flushPromises()
     await wrapper.get('button[aria-label="admin.accounts.upstreamBilling.saveGroup"]').trigger('click')
-    await openEditor(wrapper, 'edit')
     // The real view's editor event replaces the list row, reproducing the stale reference.
     wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', current)
     await flushPromises()
@@ -656,6 +521,19 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it('keeps lite=1 on the initial list request', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(listAccounts).toHaveBeenCalledWith(
+      1,
+      20,
+      expect.objectContaining({ lite: '1' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    )
+    wrapper.unmount()
+  })
+
   it('sorts capacity by current concurrency and resets the page while retaining filters', async () => {
     localStorage.setItem('account-filter-values', JSON.stringify({ platform: 'openai', status: 'active' }))
     listAccounts.mockResolvedValue({ items: [listRow], total: 60, page: 1, page_size: 20, pages: 3 })
@@ -664,7 +542,7 @@ describe('admin AccountsView lite account list', () => {
     const table = wrapper.getComponent(DataTableStub)
     expect(table.props('columns')).toContainEqual(expect.objectContaining({ key: 'capacity', sortable: true }))
 
-    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
+    wrapper.getComponent({ name: 'Pagination' }).vm.$emit('update:page', 2)
     await flushPromises()
     expect(listAccounts.mock.lastCall?.[0]).toBe(2)
     table.vm.$emit('sort', 'capacity', 'desc')
@@ -791,25 +669,6 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
-  it('shares one model-specific borrowing snapshot across all account status rows', async () => {
-    const policy = { openai_gateway_borrow_models: ['gpt-6-astra', 'gpt-6.1-sol'] }
-    listAccounts.mockResolvedValue({ items: [{ ...listRow, extra: policy }, { ...listRow, id: 109, extra: policy }], total: 2, page: 1, page_size: 20, pages: 1 })
-    getBorrowRuntime.mockResolvedValue({ targets: [
-      { account_id: 42, model: 'gpt-6-astra', state: 'ready', expires_at: '2099-01-01T00:00:00Z' },
-      { account_id: 42, model: 'gpt-6.1-sol', state: 'failed', reason: 'target_quality_failed' },
-      { account_id: 109, model: 'gpt-6-astra', state: 'waiting' }
-    ] })
-    const wrapper = mountView(); await flushPromises()
-    expect(getBorrowRuntime).toHaveBeenCalledTimes(1)
-    const indicators = wrapper.findAllComponents(AccountStatusIndicator)
-    expect(indicators).toHaveLength(2)
-    expect(indicators[0].props('borrowRoutes')).toHaveLength(2)
-    expect(indicators[0].props('borrowRuntimeLoaded')).toBe(true)
-    expect(indicators[1].props('borrowRoutes')).toEqual([expect.objectContaining({ account_id: 109, model: 'gpt-6-astra', state: 'waiting' })])
-
-    wrapper.unmount()
-  })
-
   it('keeps existing rows mounted and busy while a manual list refresh is pending', async () => {
     const wrapper = mountView()
     await flushPromises()
@@ -847,154 +706,57 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
-  it('focuses the requested end of the row menu and returns to its own trigger', async () => {
+  it('keeps the action menu open during internal scrolling but closes it on table scrolling', async () => {
     const wrapper = mountView(false)
     await flushPromises()
-    const trigger = wrapper.get('[data-testid="account-row-more"]')
-    await trigger.trigger('keydown', { key: 'ArrowUp' })
+
+    const trigger = wrapper.findAll('button').find(button => button.text() === 'common.more')!
+    await trigger.trigger('click')
+    const menu = new DOMWrapper(document.body.querySelector('.action-menu-content')!)
+    menu.element.dispatchEvent(new Event('scroll'))
     await flushPromises()
-    expect(document.activeElement?.textContent?.trim()).toBe('common.delete')
-    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
-    expect(document.activeElement?.textContent?.trim()).toBe('admin.accounts.testConnection')
-    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(true)
+
+    menu.get('button').element.dispatchEvent(new Event('scroll'))
     await flushPromises()
-    expect(document.activeElement).toBe(trigger.element)
-    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(true)
+
+    wrapper.getComponent(DataTableStub).element.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(wrapper.findComponent(AccountActionMenu).props('show')).toBe(false)
     wrapper.unmount()
   })
 
-  it('ignores superseded details and lazy-mounts only the requested dialog', async () => {
-    let finish!: (result: unknown) => void
-    getById.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const wrapper = mountView()
-    await flushPromises()
-    expect(wrapper.find('[data-test="stats-account"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="test-account"]').exists()).toBe(false)
-    await wrapper.get('button[aria-label="common.edit"]').trigger('click')
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
-    wrapper.getComponent(AccountActionMenu).vm.$emit('stats', listRow)
-    await flushPromises()
-    expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
-    finish({ ...fullAccount, name: 'stale edit' })
-    await flushPromises()
-    expect(wrapper.find('[data-test="edit-account"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="test-account"]').exists()).toBe(false)
-    wrapper.getComponent(AccountStatsModalStub).vm.$emit('close')
-    await flushPromises()
-    expect(wrapper.find('[data-test="stats-account"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('opens row operations without expanding details or bubbling into row disclosure', async () => {
-    const wrapper = mountView(false)
-    await flushPromises()
-    const row = wrapper.get('[data-account-name="compact row"]')
-    const bubbled = vi.fn()
-    row.element.addEventListener('click', bubbled)
-    await row.get('[data-testid="account-row-more"]').trigger('click')
-    await flushPromises()
-    expect(bubbled).not.toHaveBeenCalled()
-    expect(wrapper.findComponent({ name: 'AccountRowDetails' }).exists()).toBe(false)
-    const menu = wrapper.getComponent(AccountActionMenu)
-    expect(menu.props('inline')).toBe(false)
-    expect(menu.props('account').id).toBe(42)
-    expect(row.get('[data-testid="account-row-more"]').attributes('aria-expanded')).toBe('true')
-    const stats = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.action-menu-content button')).find(button => button.textContent?.includes('admin.accounts.viewStats'))!
-    stats.click()
-    await flushPromises()
-    expect(getById).toHaveBeenCalledWith(42)
-    expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
-    expect(wrapper.findComponent({ name: 'AccountRowDetails' }).exists()).toBe(false)
-    expect(document.body.querySelector('.action-menu-content')).toBeNull()
-    wrapper.unmount()
-  })
-
-  it('keeps icon operations in the main row and routes expanded delete through confirmation', async () => {
-    const wrapper = mountView(false)
-    await flushPromises()
-    const row = wrapper.get('[data-account-name="compact row"]')
-    expect(row.findAll('[data-test="main-actions"] button').map(button => button.attributes('aria-label'))).toEqual(['common.edit', 'admin.accounts.moreActions'])
-    expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
-    expect(wrapper.find('button[aria-label="common.more"]').exists()).toBe(false)
-    await row.get('[data-test="expand-row"]').trigger('click')
-    const menu = wrapper.getComponent(AccountActionMenu)
-    expect(menu.props('inline')).toBe(true)
-    expect(menu.props('account').id).toBe(42)
-    expect(menu.findAll('button').map(button => button.text())).toEqual([
-      'admin.accounts.testConnection', 'admin.accounts.viewStats', 'admin.scheduledTests.schedule',
-      'admin.accounts.pelicanTest.menu', 'admin.accounts.reAuthorize', 'admin.accounts.refreshToken',
-      'admin.accounts.createSparkShadow', 'admin.accounts.setPrivacy', 'common.delete',
-    ])
-    expect(document.body.querySelector('.action-menu-content')).toBeNull()
-    const deleteButton = menu.get('.account-delete-action')
-    await deleteButton.trigger('click')
-    expect(deleteAccount).not.toHaveBeenCalled()
-    let dialog = wrapper.findAllComponents(ConfirmDialog).find(item => item.props('show'))!
-    expect(dialog.props('danger')).toBe(true)
-    dialog.vm.$emit('cancel')
-    await flushPromises()
-    expect(deleteAccount).not.toHaveBeenCalled()
-    expect(dialog.props('show')).toBe(false)
-    await deleteButton.trigger('click')
-    dialog = wrapper.findAllComponents(ConfirmDialog).find(item => item.props('show'))!
-    dialog.vm.$emit('confirm')
-    await flushPromises()
-    expect(deleteAccount).toHaveBeenCalledTimes(1)
-    expect(deleteAccount).toHaveBeenCalledWith(42)
-    expect(dialog.props('show')).toBe(false)
-    wrapper.unmount()
-  })
-
-  it.each([
-    { openai_excel_bps: false },
-    { openai_excel_bps_rate_limit_reset_at: '2026-10-04T03:00:00Z' },
-    { openai_excel_bps_rate_limit_reason: 'quota_exhausted' },
-    { openai_excel_bps_rate_limit_reset_at: null }
-  ])('refreshes a BPS-only Extra change without other account changes: %j', async (changedExtra) => {
+  it('keeps lite=1 on automatic ETag refreshes', async () => {
     vi.useFakeTimers()
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
-    const initial = {
-      ...listRow,
-      updated_at: '2026-09-27T03:00:00Z',
-      extra: {
-        openai_excel_bps: true,
-        openai_excel_bps_rate_limit_reset_at: '2026-10-03T03:00:00Z',
-        openai_excel_bps_rate_limit_reason: 'rate_limited'
-      }
-    }
-    const next = { ...initial, extra: { ...initial.extra, ...changedExtra } }
-    listAccounts.mockResolvedValue({ items: [initial], total: 1, page: 1, page_size: 20, pages: 1 })
-    listWithEtag.mockResolvedValueOnce({
-      notModified: false, etag: 'bps-cooldown-etag',
-      data: { items: [next], total: 1, page: 1, page_size: 20, pages: 1 }
-    })
     const wrapper = mountView()
-    try {
-      await flushPromises()
-      expect(wrapper.getComponent(AccountStatusIndicator).props('account').extra).toEqual(initial.extra)
-      await vi.advanceTimersByTimeAsync(6000)
-      await flushPromises()
-      expect(wrapper.getComponent(AccountStatusIndicator).props('account').extra).toEqual(next.extra)
-      expect(wrapper.getComponent(AccountStatusIndicator).props('account').schedulable).toBe(true)
-    } finally {
-      wrapper.unmount()
-    }
+    await flushPromises()
+
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+
+    expect(listWithEtag).toHaveBeenCalledWith(
+      1,
+      20,
+      expect.objectContaining({ lite: '1' }),
+      expect.objectContaining({ etag: null })
+    )
+    wrapper.unmount()
   })
 
   it('loads the full account by id before opening edit, test, and stats actions', async () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const editButton = wrapper.get('[data-account-name="compact row"] button[aria-label="common.edit"]')
+    const editButton = wrapper.findAll('button').find(button => button.text().includes('common.edit'))
     expect(editButton).toBeTruthy()
     await editButton!.trigger('click')
     await flushPromises()
     expect(getById).toHaveBeenCalledWith(42)
-    await vi.dynamicImportSettled()
     expect(wrapper.get('[data-test="edit-account"]').text()).toBe('compact row')
 
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
     const menu = wrapper.findComponent(AccountActionMenu)
     menu.vm.$emit('test', listRow)
     await flushPromises()
@@ -1017,7 +779,6 @@ describe('admin AccountsView lite account list', () => {
     const wrapper = mountView(false)
     await flushPromises()
 
-    await wrapper.get('[data-test="expand-row"]').trigger('click')
     wrapper.findComponent(AccountActionMenu).vm.$emit('refresh-token', listRow)
     await flushPromises()
 
@@ -1033,12 +794,12 @@ describe('admin AccountsView lite account list', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const editButton = wrapper.get('[data-account-name="compact row"] button[aria-label="common.edit"]')
+    const editButton = wrapper.findAll('button').find(button => button.text().includes('common.edit'))
     await editButton!.trigger('click')
     await flushPromises()
 
     expect(showError).toHaveBeenCalledWith('detail failed')
-    expect(wrapper.find('[data-test="edit-account"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="edit-account"]').text()).toBe('')
     consoleError.mockRestore()
     wrapper.unmount()
   })

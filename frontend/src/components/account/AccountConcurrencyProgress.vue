@@ -1,5 +1,5 @@
 <template>
-  <div v-if="progress" class="mt-1 max-w-64 text-xs text-ink-muted" :title="t('autoConfig.history')">
+  <div v-if="progress" class="mt-1 max-w-64 text-xs text-gray-500" :title="t('autoConfig.history')">
     <div>{{ t('autoConfig.tier', { current: account.concurrency, max: progress.maximum }) }}</div>
     <progress
       class="concurrency-progress"
@@ -28,8 +28,7 @@ const progress = computed(() => {
 
 <style scoped>
 .concurrency-progress {
-  @apply my-1 block h-1.5 w-full overflow-hidden rounded-full border-0 text-[#00bc7c];
-  background-color: var(--theme-surface-raised);
+  @apply my-1 block h-1.5 w-full overflow-hidden rounded-full border-0 bg-[#e9edf1] text-[#00bc7c] dark:bg-dark-700;
   appearance: none;
   -webkit-appearance: none;
 }

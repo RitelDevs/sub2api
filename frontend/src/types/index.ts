@@ -2,9 +2,6 @@
  * Core Type Definitions for Sub2API Frontend
  */
 
-import type { CcsImportConfig } from './ccswitch'
-export type { CcsImportApp, CcsImportConfig, CcsImportParameterValue, CcsImportPlatform, CcsImportProfile } from './ccswitch'
-
 // ==================== Common Types ====================
 
 export interface SelectOption {
@@ -185,8 +182,6 @@ export interface UserAffiliateDetail {
   aff_history_quota: number
   /** 当前用户作为邀请人时实际生效的返利比例（专属覆盖全局）。0-100。 */
   effective_rebate_rate_percent: number
-  first_recharge_bonus?: number
-  first_recharge_min_amount?: number
   is_agent?: boolean
   invitees: AffiliateInvitee[]
 }
@@ -281,8 +276,6 @@ export interface PublicSettings {
   home_content: string
   compact_home_enabled: boolean
   hide_ccs_import_button: boolean
-  ccs_import_config?: CcsImportConfig
-  quick_key_default_groups?: Record<string, number>
   payment_enabled: boolean
   risk_control_enabled: boolean
   table_default_page_size: number
@@ -341,9 +334,6 @@ export interface PublicSettings {
   lottery_enabled?: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean
-  affiliate_signup_bonus?: number
-  affiliate_first_recharge_bonus?: number
-  affiliate_first_recharge_min_amount?: number
   agent_reseller_enabled?: boolean
   allow_user_view_error_requests?: boolean
   /** Usage 表中长上下文计费 x2 徽标的展示开关（后端默认开启，缺失时按开启处理） */
@@ -583,6 +573,7 @@ export interface Toast {
 }
 
 export interface AppState {
+  sidebarCollapsed: boolean
   loading: boolean
   toasts: Toast[]
 }
@@ -661,7 +652,6 @@ export interface Group {
   is_exclusive: boolean
   status: 'active' | 'inactive'
   subscription_type: SubscriptionType
-  subscription_fallback_group_id?: number | null
   daily_limit_usd: number | null
   weekly_limit_usd: number | null
   monthly_limit_usd: number | null
@@ -865,7 +855,6 @@ export interface ApiKey {
   group_ids?: number[]
   model_mapping?: Record<string, string>
   reasoning_effort?: string
-  force_openai_fast?: boolean
   allow_long_context?: boolean
   context_token_limit?: number
   allowed_account_ids?: number[]
@@ -885,15 +874,13 @@ export interface ApiKeyConcurrencySnapshot {
 
 export interface CreateApiKeyRequest {
   name: string
-  force_openai_fast?: boolean
   concurrency_limit?: number // 0 = no additional key limit
   group_id?: number | null
   custom_key?: string // Optional custom API Key
   ip_whitelist?: string[]
   ip_blacklist?: string[]
   quota?: number // Quota limit in USD (0 = unlimited)
-  expires_at?: string // Absolute RFC3339 timestamp, mutually exclusive with expires_in_days
-  expires_in_days?: number // Legacy days until expiry
+  expires_in_days?: number // Days until expiry (null = never expires)
   rate_limit_5h?: number
   rate_limit_1d?: number
   rate_limit_7d?: number
@@ -902,7 +889,6 @@ export interface CreateApiKeyRequest {
 
 export interface UpdateApiKeyRequest {
   name?: string
-  force_openai_fast?: boolean
   concurrency_limit?: number // Omitted = no change, 0 = no additional key limit
   group_id?: number | null
   status?: 'active' | 'inactive'
@@ -927,7 +913,6 @@ export interface CreateGroupRequest {
   rate_multiplier?: number
   is_exclusive?: boolean
   subscription_type?: SubscriptionType
-  subscription_fallback_group_id?: number | null
   daily_limit_usd?: number | null
   weekly_limit_usd?: number | null
   monthly_limit_usd?: number | null
@@ -1004,7 +989,6 @@ export interface UpdateGroupRequest {
   is_exclusive?: boolean
   status?: 'active' | 'inactive'
   subscription_type?: SubscriptionType
-  subscription_fallback_group_id?: number | null
   daily_limit_usd?: number | null
   weekly_limit_usd?: number | null
   monthly_limit_usd?: number | null
@@ -1729,16 +1713,7 @@ export interface WindowStats {
   requests: number
   tokens: number
   cost: number // Account cost (account multiplier)
-  api_equivalent_cost?: number | null // API list-price equivalent; codex-auto-review uses its recorded internal price
-  api_equivalent_unpriced_requests?: number // Requests excluded because pricing or usage is unavailable
-  api_equivalent_internal_priced_requests?: number // codex-auto-review requests priced at the internal rate
-  lifetime_api_equivalent_cost?: number | null
-  lifetime_api_equivalent_unpriced_requests?: number
-  lifetime_api_equivalent_internal_priced_requests?: number
   standard_cost?: number
-  reference_cost?: number | null // OpenAI window only. Absent on older servers, null if unpriced.
-  reference_unpriced_requests?: number
-  reference_excluded_requests?: number
   user_cost?: number
   lifetime_tokens?: number // All-time totals (no time filter)
   lifetime_cost?: number
@@ -1746,14 +1721,11 @@ export interface WindowStats {
 }
 
 export interface UsageProgress {
-  window_minutes?: number
   utilization: number // Percentage (0-100+, 100 = 100%)
   utilization_unknown?: boolean
   resets_at: string | null
   remaining_seconds: number
   window_stats?: WindowStats | null // 窗口期统计（从窗口开始到当前的使用量）
-  window_starts_at?: string | null
-  window_stats_until?: string | null
   used_requests?: number
   limit_requests?: number
 }
@@ -1821,7 +1793,6 @@ export interface GrokBillingSummary {
 }
 
 export interface AccountUsageInfo {
-  long_window_only?: boolean // Upstream has no short window, even if a placeholder is present
   source?: 'passive' | 'active'
   updated_at: string | null
   five_hour: UsageProgress | null
@@ -2168,7 +2139,7 @@ export type UsageRequestType = 'unknown' | 'sync' | 'stream' | 'ws_v2' | 'cyber'
 export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
-// Immutable evidence from the customer quote that set actual_cost.
+// Immutable display evidence from the Standard calculation that set actual_cost.
 export type CustomerCacheCostKind = 'read' | 'read_image' | 'write' | 'write_5m' | 'write_1h' | 'write_30m' | 'write_12h'
 export interface CustomerCacheCostDetail {
   kind: CustomerCacheCostKind
@@ -2176,17 +2147,7 @@ export interface CustomerCacheCostDetail {
   unit_price: number
 }
 
-/** Quoted for a single submission, before the customer multiplier. */
-export interface CustomerModelSale {
-  multiplier: number
-  original_cost: number
-  discount_amount: number
-  sale_cost: number
-  submissions: number
-}
-
 export interface CustomerCostDetails {
-  model_sale?: CustomerModelSale
   cache_cost_details?: CustomerCacheCostDetail[]
   image_minimum_charge?: number
   image_minimum_charge_adjustment?: number
@@ -2218,8 +2179,6 @@ export interface UsageLog {
   /** Final response model; only present for user rows when the channel enables expose_response_model. */
   response_model?: string | null
   service_tier?: string | null
-  // Request-time pricing snapshot; null/absent for historical records.
-  free_fast_applied?: boolean | null
   reasoning_effort?: string | null
   inbound_endpoint?: string | null
   upstream_endpoint?: string | null
@@ -2449,8 +2408,6 @@ export interface DashboardStats {
 }
 
 export interface UsageStatsResponse {
-  start_time?: string
-  end_time?: string
   period?: string
   total_requests: number
   total_input_tokens: number

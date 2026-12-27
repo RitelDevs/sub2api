@@ -1,4 +1,3 @@
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
@@ -49,7 +48,7 @@ vi.mock('@/api/admin', () => ({
       batchDelete
     },
     proxies: {
-      getAllWithCount: getAllProxies
+      getAll: getAllProxies
     },
     groups: {
       getAll: getAllGroups
@@ -83,12 +82,11 @@ vi.mock('vue-i18n', async () => {
 
 // Render selection and scheduling controls so tests exercise the actual click handlers.
 const DataTableStub = {
-  props: ['columns', 'data', 'selectedKeys'],
-  emits: ['update:selectedKeys'],
+  props: ['columns', 'data'],
   template: `
     <div data-test="data-table">
       <div v-for="row in data" :key="row.id" :data-test="'scheduling-' + row.id">
-        <input type="checkbox" :checked="selectedKeys.includes(row.id)" @change="$emit('update:selectedKeys', selectedKeys.includes(row.id) ? selectedKeys.filter(id => id !== row.id) : [...selectedKeys, row.id])" />
+        <slot name="cell-select" :row="row" />
         <slot name="cell-schedulable" :row="row" />
       </div>
     </div>
@@ -100,8 +98,7 @@ function mountView() {
     global: {
       plugins: [createPinia()],
       stubs: {
-        OpenAIWeeklyQuotaSummary: true,
-        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+        AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: {
           template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>'
         },
@@ -137,7 +134,7 @@ function mountView() {
         AccountTodayStatsCell: true,
         AccountGroupsCell: true,
         AccountUsageCell: true,
-        Icon: true, Teleport: true
+        Icon: true
       }
     }
   })
@@ -199,17 +196,18 @@ function schedulingButton(id: number) {
 }
 
 function selectedIds() {
-  return (wrapper.vm as any).selIds
+  return wrapper.findComponent({ name: 'AccountBulkActionsBar' }).props('selectedIds')
 }
 
 describe('account immediate scheduling switch and timer control', () => {
-  it('gives the timer control the account state and keeps its own scheduling switch', async () => {
+  it('keeps the timer control above an independent scheduling switch', async () => {
     wrapper = mountView()
     await flushPromises()
     const control = wrapper.findComponent({ name: 'SchedulableTimerControl' })
     expect(control.props()).toMatchObject({ accountId: 7, schedulable: true, canManageTimers: true, switching: false })
     const toggle = schedulingButton(7)
     expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(toggle.element.previousElementSibling).toBe(control.element)
   })
   it.each([true, false])('directly switches schedulable=%s through the original API and refreshes plans', async (schedulable) => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -386,50 +384,14 @@ describe('account immediate scheduling switch and timer control', () => {
     expect(wrapper.findComponent({ name: 'SchedulableTimerControl' }).props('refreshKey')).toBe(0)
   })
 
-  it('does not double-submit a batch switch or overwrite a new selection after a partial result', async () => {
-    let finish!: (result: object) => void
-    bulkUpdate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    await mountWithSelection()
-    const bar = wrapper.getComponent({ name: 'AccountBulkActionsBar' })
-    bar.vm.$emit('toggle-schedulable', false)
-    bar.vm.$emit('toggle-schedulable', false)
-    await flushPromises()
-    expect(bulkUpdate).toHaveBeenCalledTimes(1)
-    expect(schedulingButton(7).attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-test="scheduling-9"] input').setValue(true)
-    finish({ success: 1, failed: 1, success_ids: [7], failed_ids: [11] })
-    await flushPromises()
-    expect(selectedIds()).toEqual([7, 11, 9])
-    expect(schedulingButton(7).attributes('aria-checked')).toBe('false')
-    expect(schedulingButton(9).attributes('aria-checked')).toBe('true')
-    expect(schedulingButton(7).attributes('disabled')).toBeUndefined()
-  })
-
-  it('marks batch deletion dangerous and invalidates a changed selection', async () => {
-    await mountWithSelection()
-    await bulkButton('delete').trigger('click')
-    await flushPromises()
-    const confirmation = wrapper.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!
-    expect(confirmation.props('danger')).toBe(true)
-    expect(confirmation.props('confirmText')).toBe('common.delete')
-    await wrapper.get('[data-test="scheduling-7"] input').setValue(false)
-    await flushPromises()
-    confirmation.vm.$emit('confirm')
-    await flushPromises()
-    expect(batchDelete).not.toHaveBeenCalled()
-  })
-
   it('still requires confirmation for deleting accounts', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     await mountWithSelection()
     await bulkButton('delete').trigger('click')
     await flushPromises()
 
-    expect(confirm).not.toHaveBeenCalled()
-    const confirmation = wrapper.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!
-    expect(confirmation.props('message')).toBe('admin.accounts.bulkActions.confirmDelete')
-    confirmation.vm.$emit('cancel')
-    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledWith('admin.accounts.bulkActions.confirmDelete')
     expect(batchDelete).not.toHaveBeenCalled()
     expect(selectedIds()).toEqual([7, 11])
   })

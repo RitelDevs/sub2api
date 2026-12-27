@@ -14,7 +14,7 @@ async function openSelector() {
     props: { modelValue: null, proxies: [1, 2].map(id => ({
       id, name: `Proxy ${id}`, host: 'localhost', port: 8080, protocol: 'http'
     } as Proxy)) },
-    global: { stubs: { Icon: true, Teleport: true } }
+    global: { stubs: { Icon: true } }
   })
   await wrapper.get('.select-trigger').trigger('click')
   return wrapper
@@ -63,7 +63,7 @@ describe('proxy connection tests', () => {
           { id: 2, name: 'US West', host: 'Proxy.Example.COM', port: 1080, protocol: 'socks5' } as Proxy
         ]
       },
-      global: { stubs: { Icon: true, Teleport: true } }
+      global: { stubs: { Icon: true } }
     })
     await wrapper.get('.select-trigger').trigger('click')
 
@@ -86,37 +86,4 @@ describe('proxy connection tests', () => {
     await searchInput.setValue('   ')
     expect(wrapper.findAll('.select-option')).toHaveLength(3)
   })
-})
-
-
-it('associates the visible caller caption with the proxy trigger', () => {
-  const wrapper = mount(ProxySelector, {
-    props: { modelValue: null, proxies: [] },
-    attrs: { 'aria-labelledby': 'account-proxy-caption' },
-    global: { stubs: { Icon: true, Teleport: true } }
-  })
-  expect(wrapper.get('button.select-trigger').attributes('aria-labelledby')).toBe('account-proxy-caption')
-  expect(wrapper.attributes('aria-labelledby')).toBeUndefined()
-  expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-})
-
-it('opens a real portal, moves from search to options and returns focus on Escape', async () => {
-  const wrapper = mount(ProxySelector, {
-    attachTo: document.body,
-    props: { modelValue: null, proxies: [], autoAssignIpv6: true },
-    global: { stubs: { Icon: true } },
-  })
-  const trigger = wrapper.get('.select-trigger')
-  await trigger.trigger('keydown', { key: 'ArrowDown' })
-  await flushPromises()
-  const panel = document.getElementById(trigger.attributes('aria-controls'))!
-  expect(panel.parentElement).toBe(document.body)
-  expect(document.activeElement).toBe(panel.querySelector('input'))
-  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
-  expect(document.activeElement).toBe(panel.querySelector('.select-option'))
-  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  await flushPromises()
-  expect(document.activeElement).toBe(trigger.element)
-  expect(trigger.attributes('aria-expanded')).toBe('false')
-  expect(wrapper.emitted('update:modelValue')).toBeUndefined()
 })

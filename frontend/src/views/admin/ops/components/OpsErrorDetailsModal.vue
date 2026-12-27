@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useInfiniteList } from '@/composables/useInfiniteList'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -28,15 +27,11 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 
-let errorQuery: Record<string, any> = {}
-const list = useInfiniteList<OpsErrorLog>({
-  pageSize: 50,
-  keyOf: row => row.id,
-  fetchPage: page => props.errorType === 'upstream'
-    ? opsAPI.listUpstreamErrors({ ...errorQuery, page, page_size: 50 })
-    : opsAPI.listRequestErrors({ ...errorQuery, page, page_size: 50 })
-})
-const { items: rows, total, loading, loadingMore, error, hasMore } = list
+const loading = ref(false)
+const rows = ref<OpsErrorLog[]>([])
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(10)
 
 const q = ref('')
 const statusCode = ref<number | 'other' | null>(null)
@@ -100,78 +95,97 @@ const sortOrder = ref<'asc' | 'desc'>('desc')
 function onSort(nextSortBy: string, nextSortOrder: 'asc' | 'desc') {
   sortBy.value = nextSortBy
   sortOrder.value = nextSortOrder
+  page.value = 1
   void fetchErrorLogs()
 }
 
 async function fetchErrorLogs() {
   if (!props.show) return
-  const params: Record<string, any> = {
-    view: viewMode.value,
-    sort_by: sortBy.value,
-    sort_order: sortOrder.value
-  }
-  Object.assign(params, buildOpsErrorTimeParams(props.timeRange, props.customStartTime, props.customEndTime))
 
-  if (props.timeRange === 'custom') {
-    if (props.customStartTime && props.customEndTime) {
-      params.start_time = props.customStartTime
-      params.end_time = props.customEndTime
-      delete params.time_range
-    } else {
-      // Safety fallback: avoid sending time_range=custom (backend doesn't support it)
-      params.time_range = '1h'
+  loading.value = true
+  try {
+    const params: Record<string, any> = {
+      page: page.value,
+      page_size: pageSize.value,
+      view: viewMode.value,
+      sort_by: sortBy.value,
+      sort_order: sortOrder.value
     }
+    Object.assign(params, buildOpsErrorTimeParams(props.timeRange, props.customStartTime, props.customEndTime))
+
+    if (props.timeRange === 'custom') {
+      if (props.customStartTime && props.customEndTime) {
+        params.start_time = props.customStartTime
+        params.end_time = props.customEndTime
+        delete params.time_range
+      } else {
+        // Safety fallback: avoid sending time_range=custom (backend doesn't support it)
+        params.time_range = '1h'
+      }
+    }
+
+    const platform = String(props.platform || '').trim()
+    if (platform) params.platform = platform
+    if (typeof props.groupId === 'number' && props.groupId > 0) params.group_id = props.groupId
+
+    if (q.value.trim()) params.q = q.value.trim()
+    if (statusCode.value === 'other') params.status_codes_other = '1'
+    else if (typeof statusCode.value === 'number') params.status_codes = String(statusCode.value)
+
+    const phaseVal = String(phase.value || '').trim()
+    if (phaseVal) params.phase = phaseVal
+
+    const ownerVal = String(errorOwner.value || '').trim()
+    if (ownerVal) params.error_owner = ownerVal
+
+
+    const res = props.errorType === 'upstream'
+      ? await opsAPI.listUpstreamErrors(params)
+      : await opsAPI.listRequestErrors(params)
+    rows.value = res.items || []
+    total.value = res.total || 0
+  } catch (err) {
+    console.error('[OpsErrorDetailsModal] Failed to fetch error logs', err)
+    rows.value = []
+    total.value = 0
+  } finally {
+    loading.value = false
   }
-
-  const platform = String(props.platform || '').trim()
-  if (platform) params.platform = platform
-  if (typeof props.groupId === 'number' && props.groupId > 0) params.group_id = props.groupId
-
-  if (q.value.trim()) params.q = q.value.trim()
-  if (statusCode.value === 'other') params.status_codes_other = '1'
-  else if (typeof statusCode.value === 'number') params.status_codes = String(statusCode.value)
-
-  const phaseVal = String(phase.value || '').trim()
-  if (phaseVal) params.phase = phaseVal
-
-  const ownerVal = String(errorOwner.value || '').trim()
-  if (ownerVal) params.error_owner = ownerVal
-
-
-  const duration = /^(\d+)(m|h|d)$/.exec(String(params.time_range))
-  if (duration && !params.start_time && !params.end_time) {
-    const end = Date.now()
-    const unit = duration[2] === 'd' ? 86400000 : duration[2] === 'h' ? 3600000 : 60000
-    params.start_time = new Date(end - Number(duration[1]) * unit).toISOString()
-    params.end_time = new Date(end).toISOString()
-    delete params.time_range
-  }
-  errorQuery = params
-  await list.reset()
 }
 
-function resetFilters() {
-  q.value = ''
-  statusCode.value = null
-  phase.value = props.errorType === 'upstream' ? 'upstream' : ''
-  errorOwner.value = ''
-  viewMode.value = 'errors'
-  void fetchErrorLogs()
-}
+  function resetFilters() {
+    q.value = ''
+    statusCode.value = null
+    phase.value = props.errorType === 'upstream' ? 'upstream' : ''
+    errorOwner.value = ''
+    viewMode.value = 'errors'
+    page.value = 1
+    fetchErrorLogs()
+  }
 
 
 watch(
   () => props.show,
   (open) => {
-    if (!open) { list.cancel(); return }
-    if (props.resumeState) { void list.refresh(); return }
+    if (!open) return
+    if (props.resumeState) return
+    page.value = 1
+    pageSize.value = 10
     resetFilters()
-  },
-  { immediate: true }
+  }
 )
 
 watch(
   () => [props.timeRange, props.customStartTime, props.customEndTime, props.platform, props.groupId] as const,
+  () => {
+    if (!props.show) return
+    page.value = 1
+    fetchErrorLogs()
+  }
+)
+
+watch(
+  () => [page.value, pageSize.value] as const,
   () => {
     if (!props.show) return
     fetchErrorLogs()
@@ -185,7 +199,8 @@ watch(
     if (!props.show) return
     if (searchTimeout) window.clearTimeout(searchTimeout)
     searchTimeout = window.setTimeout(() => {
-      void fetchErrorLogs()
+      page.value = 1
+      fetchErrorLogs()
     }, 350)
   }
 )
@@ -194,15 +209,15 @@ watch(
   () => [statusCode.value, phase.value, errorOwner.value, viewMode.value] as const,
   () => {
     if (!props.show) return
+    page.value = 1
     fetchErrorLogs()
   }
 )
-onBeforeUnmount(() => { if (searchTimeout) window.clearTimeout(searchTimeout) })
 </script>
 
 <template>
   <BaseDialog :show="show" :title="modalTitle" width="full" @close="close">
-    <div class="min-w-0">
+    <div class="flex h-full min-h-0 flex-col">
       <!-- Filters -->
       <div class="mb-4 flex-shrink-0 border-b border-gray-200 pb-4 dark:border-dark-700">
         <div class="grid grid-cols-2 gap-2 md:grid-cols-8">
@@ -210,7 +225,7 @@ onBeforeUnmount(() => { if (searchTimeout) window.clearTimeout(searchTimeout) })
             <div class="relative group">
               <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                 <svg
-                  class="h-3.5 w-3.5 text-gray-400 transition-colors group-focus-within:text-primary-400 dark:group-focus-within:text-primary-400"
+                  class="h-3.5 w-3.5 text-gray-400 transition-colors group-focus-within:text-blue-500"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -218,46 +233,31 @@ onBeforeUnmount(() => { if (searchTimeout) window.clearTimeout(searchTimeout) })
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
               </div>
-              <label data-field-role="filter" class="block min-w-0 w-full">
-                <span class="sr-only">{{ t('admin.ops.errorDetails.searchPlaceholder') }}</span>
-                <input
+              <input
                 v-model="q"
                 type="text"
-                class="w-full rounded-lg border-gray-200 bg-gray-50/50 py-1.5 pl-9 pr-3 text-xs font-medium text-gray-700 transition-all focus:border-primary-400 focus:bg-white focus:ring-2 focus:ring-primary-400/10 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:focus:bg-dark-800"
+                class="w-full rounded-lg border-gray-200 bg-gray-50/50 py-1.5 pl-9 pr-3 text-xs font-medium text-gray-700 transition-all focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/10 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300 dark:focus:bg-dark-800"
                 :placeholder="t('admin.ops.errorDetails.searchPlaceholder')"
               />
-              </label>
             </div>
           </div>
 
           <div class="compact-select">
-            <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.ops.errorLog.status') }}</span>
-              <Select :aria-label="t('admin.ops.errorLog.status')" :model-value="statusCode" :options="statusCodeSelectOptions" @update:model-value="statusCode = $event as any" />
-            </label>
+            <Select :model-value="statusCode" :options="statusCodeSelectOptions" @update:model-value="statusCode = $event as any" />
           </div>
 
           <div class="compact-select">
-            <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('admin.ops.errorLog.type') }}</span>
-              <Select :aria-label="t('admin.ops.errorLog.type')" :model-value="phase" :options="phaseSelectOptions" @update:model-value="phase = String($event ?? '')" />
-            </label>
+            <Select :model-value="phase" :options="phaseSelectOptions" @update:model-value="phase = String($event ?? '')" />
           </div>
 
           <div class="compact-select">
-            <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('common.errorOwner') }}</span>
-              <Select :aria-label="t('common.errorOwner')" :model-value="errorOwner" :options="ownerSelectOptions" @update:model-value="errorOwner = String($event ?? '')" />
-            </label>
+            <Select :model-value="errorOwner" :options="ownerSelectOptions" @update:model-value="errorOwner = String($event ?? '')" />
           </div>
 
 
 
           <div class="compact-select">
-            <label class="block min-w-0">
-              <span class="mb-1 block text-2xs text-gray-600 dark:text-gray-300">{{ t('common.viewMode') }}</span>
-              <Select :aria-label="t('common.viewMode')" :model-value="viewMode" :options="viewModeSelectOptions" @update:model-value="viewMode = $event as any" />
-            </label>
+            <Select :model-value="viewMode" :options="viewModeSelectOptions" @update:model-value="viewMode = $event as any" />
           </div>
 
           <div class="flex items-center justify-end">
@@ -269,25 +269,24 @@ onBeforeUnmount(() => { if (searchTimeout) window.clearTimeout(searchTimeout) })
       </div>
 
       <!-- Body -->
-      <div class="min-w-0">
+      <div class="flex min-h-0 flex-1 flex-col">
         <div class="mb-2 flex-shrink-0 text-xs text-gray-500 dark:text-gray-400">
           {{ t('admin.ops.errorDetails.total') }} {{ total }}
         </div>
 
           <OpsErrorLogTable
-            class="min-w-0"
+            class="min-h-0 flex-1"
             summary-first
             :rows="rows"
-            :total="total ?? 0"
+            :total="total"
             :loading="loading"
-            :loading-more="loadingMore"
-            :error="error"
-            :has-more="hasMore"
+            :page="page"
+            :page-size="pageSize"
             @openErrorDetail="emit('openErrorDetail', $event)"
             @sort="onSort"
 
-            @load-more="list.loadMore"
-            @retry="list.retry"
+            @update:page="page = $event"
+            @update:pageSize="pageSize = $event"
           />
 
       </div>
@@ -297,6 +296,6 @@ onBeforeUnmount(() => { if (searchTimeout) window.clearTimeout(searchTimeout) })
 
 <style>
 .compact-select .select-trigger {
-  @apply py-1.5 px-1 text-xs;
+  @apply py-1.5 px-3 text-xs rounded-lg;
 }
 </style>

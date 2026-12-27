@@ -66,53 +66,6 @@ beforeEach(() => {
   vi.mocked(resetOpenAIQuota).mockReset()
 })
 
-describe('OpenAIQuotaResetCell split action modes', () => {
-  it('keeps primary reset confirmation and cached count without points or extra buttons', async () => {
-    const account = makeAccount({ extra: { codex_reset_credit_snapshot: {
-      available_count: 2,
-      credits: [{ expires_at: FUTURE_EXPIRY_EARLY }, { expires_at: FUTURE_EXPIRY_LATE }]
-    } } })
-    const wrapper = mount(OpenAIQuotaResetCell, {
-      props: { account, mode: 'primary' },
-      slots: { 'pre-actions': '<button>Query</button>' }
-    })
-    expect(wrapper.findAll('button').map(button => button.text())).toEqual([
-      'Query', 'admin.accounts.openaiQuotaReset.count2', 'admin.accounts.openaiQuotaReset.reset'
-    ])
-    expect(wrapper.find('[data-testid="codex-credits"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="reset-credit-expiry-toggle"]').exists()).toBe(false)
-    expect(wrapper.findAll('button')[1].attributes('title')).toContain('2099')
-    expect(refreshOpenAIQuota).not.toHaveBeenCalled()
-    await wrapper.findAll('button')[2].trigger('click')
-    expect(wrapper.getComponent(ConfirmDialog).props('show')).toBe(true)
-    expect(resetOpenAIQuota).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-
-  it('mounts supplementary points and referrals without an automatic upstream request', async () => {
-    const wrapper = mount(OpenAIQuotaResetCell, {
-      props: { account: makeAccount({}), mode: 'supplementary' },
-      slots: { 'pre-actions': '<button>Query</button>' }
-    })
-    expect(wrapper.findAll('button').map(button => button.text())).toEqual([
-      'admin.accounts.openaiQuotaReset.points —',
-      'admin.accounts.openaiReferral.available —',
-      'admin.accounts.openaiReferral.invite'
-    ])
-    expect(refreshOpenAIQuota).not.toHaveBeenCalled()
-    vi.mocked(refreshOpenAIQuota).mockResolvedValue({
-      credits: { has_credits: true, unlimited: false, balance: '12.5' },
-      fetched_at: 1770000000, cache_persisted: true, credits_cache_persisted: true
-    })
-    await wrapper.get('[data-testid="codex-credits"]').trigger('click')
-    await flushPromises()
-    expect(refreshOpenAIQuota).toHaveBeenCalledWith(1)
-    expect(wrapper.get('[data-testid="codex-credits"]').text()).toContain('12.5')
-    expect(resetOpenAIQuota).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-})
-
 describe('OpenAIQuotaResetCell — 额度查询认证错误', () => {
   const revoked = {
     status: 401, reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message: 'Token revoked (401)'
@@ -233,6 +186,16 @@ describe('OpenAIQuotaResetCell — 外审 F6:影子禁用重置', () => {
     const btn = resetButton(wrapper)
     expect(btn.attributes('disabled')).toBeDefined()
     expect(btn.attributes('title')).toBe('admin.accounts.openaiQuotaReset.resetTooltipShadow')
+    wrapper.unmount()
+  })
+
+  it('普通账号(无 parent_account_id)未查询时禁用原因是「需先查询」而非影子提示', () => {
+    const account = makeAccount({ parent_account_id: null })
+    const wrapper = mount(OpenAIQuotaResetCell, { props: { account } })
+
+    const btn = resetButton(wrapper)
+    // 未加载数据时本就 disabled(无次数),但提示语必须是 needQuery,不得是 shadow 提示。
+    expect(btn.attributes('title')).toBe('admin.accounts.openaiQuotaReset.resetTooltipNeedQuery')
     wrapper.unmount()
   })
 
@@ -536,45 +499,6 @@ describe('OpenAIQuotaResetCell 自动用卡运行态', () => {
     })
     const wrapper = mount(OpenAIQuotaResetCell, { props: { account } })
     expect(wrapper.find('[data-testid="auto-reset-credit-state"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-})
-
-
-describe('reset confirmation ownership', () => {
-  const cachedAccount = (id: number) => makeAccount({ id, extra: { codex_reset_credit_snapshot: {
-    available_count: 1, credits: [{ expires_at: FUTURE_EXPIRY_EARLY }]
-  } } })
-  it('rejects an old confirmation after switching account identity', async () => {
-    const wrapper = mount(OpenAIQuotaResetCell, { props: { account: cachedAccount(1) } })
-    await resetButton(wrapper).trigger('click')
-    await wrapper.setProps({ account: cachedAccount(2) })
-    wrapper.getComponent(ConfirmDialog).vm.$emit('confirm')
-    await flushPromises()
-    expect(resetOpenAIQuota).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-  it.each(['success', 'failure'])('locks duplicate reset and ignores late %s after A to B to A', async outcome => {
-    let finish!: (value: unknown) => void
-    let fail!: (error: Error) => void
-    vi.mocked(resetOpenAIQuota).mockImplementationOnce(() => new Promise((resolve, reject) => { finish = resolve as any; fail = reject }))
-    const wrapper = mount(OpenAIQuotaResetCell, { props: { account: cachedAccount(1) } })
-    await resetButton(wrapper).trigger('click')
-    const dialog = wrapper.getComponent(ConfirmDialog)
-    dialog.vm.$emit('confirm')
-    dialog.vm.$emit('confirm')
-    await flushPromises()
-    expect(resetOpenAIQuota).toHaveBeenCalledTimes(1)
-    expect(dialog.props('busy')).toBe(true)
-    await wrapper.setProps({ account: cachedAccount(2) })
-    await wrapper.setProps({ account: cachedAccount(1) })
-    if (outcome === 'success') finish({ account: cachedAccount(1), windows_reset: 1, cache_refreshed: false })
-    else fail(new Error('old reset failed'))
-    await flushPromises()
-    expect(wrapper.emitted('account-updated')).toBeUndefined()
-    expect(wrapper.text()).not.toContain('old reset failed')
-    expect(wrapper.text()).not.toContain('admin.accounts.openaiQuotaReset.resetSuccess')
-    expect(dialog.props('show')).toBe(false)
     wrapper.unmount()
   })
 })

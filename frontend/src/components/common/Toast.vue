@@ -1,38 +1,52 @@
 <template>
   <Teleport to="body">
     <div
-      ref="stack"
-      popover="manual"
-      class="console-toast-stack pointer-events-none fixed inset-0 z-[9999] overflow-y-auto space-y-3"
+      class="pointer-events-none fixed right-4 top-4 z-[9999] space-y-3"
       aria-live="polite"
       aria-atomic="true"
     >
       <TransitionGroup
-        enter-active-class="toast-enter"
-        enter-from-class="opacity-0 -translate-y-6 scale-95"
-        enter-to-class="opacity-100"
+        enter-active-class="transition ease-out duration-300"
+        enter-from-class="opacity-0 translate-x-full"
+        enter-to-class="opacity-100 translate-x-0"
         leave-active-class="transition ease-in duration-200"
-        leave-from-class="opacity-100"
-        leave-to-class="opacity-0 -translate-y-2"
+        leave-from-class="opacity-100 translate-x-0"
+        leave-to-class="opacity-0 translate-x-full"
       >
         <div
           v-for="toast in toasts"
           :key="toast.id"
-          class="console-toast-card pointer-events-auto ml-auto w-full max-w-md min-w-0 overflow-hidden"
-          :data-type="toast.type"
+          :class="[
+            'pointer-events-auto min-w-[320px] max-w-md overflow-hidden rounded-lg shadow-lg',
+            'bg-white dark:bg-dark-800',
+            'border-l-4',
+            getBorderColor(toast.type)
+          ]"
         >
           <div class="p-4">
-            <div class="flex items-start gap-2 sm:gap-3">
+            <div class="flex items-start gap-3">
               <!-- Icon -->
-              <BrandShape class="toast-mark" :shape="markShape(toast.type)" :size="40"><Icon :name="getToastIconName(toast.type)" size="md" :stroke-width="2" aria-hidden="true" /></BrandShape>
+              <div class="mt-0.5 flex-shrink-0">
+                <Icon
+                  :name="getToastIconName(toast.type)"
+                  size="md"
+                  :class="getIconColor(toast.type)"
+                  aria-hidden="true"
+                />
+              </div>
 
               <!-- Content -->
-              <div class="min-w-0 flex-1 self-center text-pretty max-sm:text-[15px] max-h-[calc(100dvh-8rem)] overflow-y-auto [overflow-wrap:anywhere]">
-                <p v-if="toast.title" class="font-semibold">
+              <div class="min-w-0 flex-1">
+                <p v-if="toast.title" class="text-sm font-semibold text-gray-900 dark:text-white">
                   {{ toast.title }}
                 </p>
                 <p
-                  :class="toast.title && 'mt-0.5 opacity-90'"
+                  :class="[
+                    'text-sm leading-relaxed',
+                    toast.title
+                      ? 'mt-1 text-gray-600 dark:text-gray-300'
+                      : 'text-gray-900 dark:text-white'
+                  ]"
                 >
                   {{ toast.message }}
                 </p>
@@ -41,9 +55,8 @@
               <!-- Close button -->
               <button
                 @click="removeToast(toast.id)"
-                type="button"
-                class="-my-0.5 -mr-1 inline-grid h-11 w-11 shrink-0 place-items-center rounded-full opacity-70 transition-opacity hover:opacity-100"
-                :aria-label="t('common.close')"
+                class="-m-1 flex-shrink-0 rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-dark-700 dark:hover:text-gray-300"
+                aria-label="Close notification"
               >
                 <Icon name="x" size="sm" />
               </button>
@@ -51,9 +64,9 @@
           </div>
 
           <!-- Progress bar -->
-          <div v-if="toast.duration" class="mx-6 mb-2 h-1">
+          <div v-if="toast.duration" class="h-1 bg-gray-100 dark:bg-dark-700">
             <div
-              class="toast-progress h-full rounded-full bg-current opacity-30"
+              :class="['h-full toast-progress', getProgressBarColor(toast.type)]"
               :style="{ animationDuration: `${toast.duration}ms` }"
             ></div>
           </div>
@@ -64,25 +77,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { computed } from 'vue'
 import Icon from '@/components/icons/Icon.vue'
-import BrandShape from '@/components/brand/BrandShape.vue'
-import type { BrandShapeName } from '@/brand/shapes'
 import { useAppStore } from '@/stores/app'
 
 const appStore = useAppStore()
-const { t } = useI18n()
 
 const toasts = computed(() => appStore.toasts)
-const stack = ref<HTMLElement | null>(null)
-
-// Keep the live region above teleported menus without competing with their z-index.
-// Older browsers retain the fixed, body-mounted stack.
-onMounted(() => {
-  // Tests and embedded hosts can mount the app before attaching its root.
-  if (stack.value?.isConnected) stack.value.showPopover?.()
-})
 
 const getToastIconName = (type: string): 'checkCircle' | 'xCircle' | 'exclamationTriangle' | 'infoCircle' => {
   switch (type) {
@@ -98,8 +99,35 @@ const getToastIconName = (type: string): 'checkCircle' | 'xCircle' | 'exclamatio
   }
 }
 
-const markShape = (type: string): BrandShapeName =>
-  type === 'success' ? 'clover' : type === 'error' ? 'gem' : type === 'warning' ? 'sunny' : 'cookie9'
+const getIconColor = (type: string): string => {
+  const colors: Record<string, string> = {
+    success: 'text-green-500',
+    error: 'text-red-500',
+    warning: 'text-yellow-500',
+    info: 'text-blue-500'
+  }
+  return colors[type] || colors.info
+}
+
+const getBorderColor = (type: string): string => {
+  const colors: Record<string, string> = {
+    success: 'border-green-500',
+    error: 'border-red-500',
+    warning: 'border-yellow-500',
+    info: 'border-blue-500'
+  }
+  return colors[type] || colors.info
+}
+
+const getProgressBarColor = (type: string): string => {
+  const colors: Record<string, string> = {
+    success: 'bg-green-500',
+    error: 'bg-red-500',
+    warning: 'bg-yellow-500',
+    info: 'bg-blue-500'
+  }
+  return colors[type] || colors.info
+}
 
 const removeToast = (id: string) => {
   appStore.hideToast(id)
@@ -107,24 +135,6 @@ const removeToast = (id: string) => {
 </script>
 
 <style scoped>
-.toast-enter { transition: transform var(--ritel-move-def), opacity var(--ritel-duration-fx); }
-.console-toast-card { --mark: var(--ritel-blue-mid); border-radius: 28px; background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); box-shadow: var(--ritel-lift); }
-.console-toast-card[data-type='success'] { --mark: var(--ritel-leaf-mid); background: var(--ritel-leaf-container); color: var(--ritel-on-leaf-container); }
-.console-toast-card[data-type='warning'] { --mark: var(--ritel-gold-mid); background: var(--ritel-gold-container); color: var(--ritel-on-gold-container); }
-.console-toast-card[data-type='error'] { --mark: rgb(var(--ritel-red-200)); background: rgb(var(--ritel-red-100)); color: rgb(var(--ritel-red-900)); }
-.dark .console-toast-card[data-type='error'] { --mark: rgb(var(--ritel-red-700)); background: rgb(var(--ritel-red-900)); color: rgb(var(--ritel-red-100)); }
-.toast-mark { background: var(--mark); color: inherit; }
-.console-toast-stack {
-  /* Scroll at the viewport edge so only the viewport can clip a card's shadow. */
-  width: auto;
-  height: 100dvh;
-  margin: 0;
-  border: 0;
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  background: transparent;
-  overscroll-behavior: contain;
-}
 .toast-progress {
   width: 100%;
   animation-name: toast-progress-shrink;

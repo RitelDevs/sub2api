@@ -1,0 +1,32 @@
+<template>
+  <div class="flex flex-wrap gap-2">
+    <button
+      v-for="preset in GROK_BASE_URL_PRESETS"
+      :key="preset.url"
+      type="button"
+      data-testid="grok-base-url-preset"
+      class="rounded-[14px] bg-surface-3 px-3 py-1 text-xs text-ink transition-colors hover:bg-surface-3 hover:text-[var(--ritel-primary)]"
+      @click="emit('select', preset.url)"
+    >
+      {{ presetLabel(preset) }} ({{ displayUrl(preset.url) }})
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+import { GROK_BASE_URL_PRESETS, type GrokBaseUrlPreset } from './credentialsBuilder'
+
+// Grok 快捷端点：点击把预设地址填入调用方的输入框。
+// 仅是快速填充，不限制可填值——输入框仍接受任意第三方转发地址。
+const emit = defineEmits<{
+  (e: 'select', url: string): void
+}>()
+
+const { t } = useI18n()
+
+const presetLabel = (preset: GrokBaseUrlPreset) =>
+  preset.label ?? t(`admin.accounts.grokCustomBaseUrl.presets.${preset.labelKey}`)
+
+const displayUrl = (url: string) => url.replace(/^https?:\/\//i, '')
+</script>

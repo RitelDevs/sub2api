@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { Component } from 'vue'
 
 import LinuxDoCallbackView from '../LinuxDoCallbackView.vue'
 import QQCallbackView from '../QQCallbackView.vue'
@@ -76,24 +75,21 @@ vi.mock('@/api/auth', async () => {
   }
 })
 
-async function mountView(view: Component = LinuxDoCallbackView) {
-  const wrapper = mount(view, {
-    global: {
-      stubs: {
-        AuthLayout: { template: '<div><slot /></div>' },
-        Icon: true,
-        RouterLink: { template: '<a><slot /></a>' },
-        transition: false
-      }
-    }
-  })
-  await flushPromises()
-  return wrapper
-}
-
 describe('OAuth identity callbacks', () => {
   beforeEach(() => {
-    vi.resetAllMocks()
+    replace.mockReset()
+    showSuccess.mockReset()
+    showError.mockReset()
+    setToken.mockReset()
+    setPendingAuthSession.mockReset()
+    clearPendingAuthSession.mockReset()
+    exchangePendingOAuthCompletion.mockReset()
+    completeLinuxDoOAuthRegistration.mockReset()
+    getPublicSettings.mockReset()
+    login2FA.mockReset()
+    apiClientPost.mockReset()
+    sendVerifyCode.mockReset()
+    sendPendingOAuthVerifyCode.mockReset()
     getPublicSettings.mockResolvedValue({
       turnstile_enabled: false,
       turnstile_site_key: ''
@@ -109,7 +105,18 @@ describe('OAuth identity callbacks', () => {
       '#access_token=legacy-access-token&refresh_token=legacy-refresh-token&expires_in=3600&token_type=Bearer&redirect=%2Flegacy-dashboard'
     setToken.mockResolvedValue({})
 
-    await mountView()
+    mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(exchangePendingOAuthCompletion).not.toHaveBeenCalled()
     expect(setToken).toHaveBeenCalledWith('legacy-access-token')
@@ -119,11 +126,25 @@ describe('OAuth identity callbacks', () => {
     expect(replace).toHaveBeenCalledWith('/legacy-dashboard')
   })
 
+  function mountQQCallback() {
+    return mount(QQCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+  }
+
   it('requires the QQ pending session even when the URL contains login tokens', async () => {
     window.location.hash = '#access_token=untrusted-token&refresh_token=untrusted-refresh&expires_in=3600'
     exchangePendingOAuthCompletion.mockRejectedValue(new Error('Pending session required'))
 
-    await mountView(QQCallbackView)
+    mountQQCallback()
+    await flushPromises()
 
     expect(exchangePendingOAuthCompletion).toHaveBeenCalledTimes(1)
     expect(setToken).not.toHaveBeenCalled()
@@ -144,7 +165,8 @@ describe('OAuth identity callbacks', () => {
     })
     setToken.mockResolvedValue({})
 
-    await mountView(QQCallbackView)
+    mountQQCallback()
+    await flushPromises()
 
     expect(exchangePendingOAuthCompletion).toHaveBeenCalledTimes(1)
     expect(setToken).toHaveBeenCalledTimes(1)
@@ -161,7 +183,8 @@ describe('OAuth identity callbacks', () => {
     } else {
       window.location.hash = '#error=access_denied&error_message=QQ+authorization+was+denied'
     }
-    await mountView(QQCallbackView)
+    mountQQCallback()
+    await flushPromises()
 
     expect(showError).toHaveBeenCalledWith('QQ authorization was denied')
     expect(exchangePendingOAuthCompletion).not.toHaveBeenCalled()
@@ -174,7 +197,8 @@ describe('OAuth identity callbacks', () => {
       create_account_allowed: true,
       redirect: '/dashboard?source=qq'
     })
-    const wrapper = await mountView(QQCallbackView)
+    const wrapper = mountQQCallback()
+    await flushPromises()
 
     expect(wrapper.text()).toContain('auth.oauthFlow.chooseHowToContinue')
     expect(setPendingAuthSession).toHaveBeenCalledWith({
@@ -189,9 +213,10 @@ describe('OAuth identity callbacks', () => {
   it('returns to the profile destination when QQ binding completes without a login token', async () => {
     const redirect = '/security-records?from=qq'
     exchangePendingOAuthCompletion.mockResolvedValue({ redirect })
-    await mountView(QQCallbackView)
+    mountQQCallback()
+    await flushPromises()
 
-    expect(showSuccess).toHaveBeenCalledWith('auth.bindSuccess')
+    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
     expect(replace).toHaveBeenCalledWith(redirect)
     expect(setToken).not.toHaveBeenCalled()
   })
@@ -208,7 +233,18 @@ describe('OAuth identity callbacks', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(exchangePendingOAuthCompletion).not.toHaveBeenCalled()
     await wrapper.find('input[type="text"]').setValue('invite-code')
@@ -223,6 +259,33 @@ describe('OAuth identity callbacks', () => {
     })
     expect(setToken).toHaveBeenCalledWith('legacy-access-token')
     expect(replace).toHaveBeenCalledWith('/legacy-invite')
+  })
+
+  it('does not send adoption decisions during the initial exchange', async () => {
+    exchangePendingOAuthCompletion.mockResolvedValue({
+      access_token: 'access-token',
+      refresh_token: 'refresh-token',
+      expires_in: 3600,
+      redirect: '/dashboard',
+      adoption_required: true
+    })
+    setToken.mockResolvedValue({})
+
+    mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
+
+    expect(exchangePendingOAuthCompletion).toHaveBeenCalledTimes(1)
+    expect(exchangePendingOAuthCompletion).toHaveBeenCalledWith()
   })
 
   it('waits for explicit adoption confirmation before finishing a non-invitation login', async () => {
@@ -241,7 +304,18 @@ describe('OAuth identity callbacks', () => {
       })
     setToken.mockResolvedValue({})
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(wrapper.text()).toContain('LinuxDo Nick')
     expect(setToken).not.toHaveBeenCalled()
@@ -268,10 +342,21 @@ describe('OAuth identity callbacks', () => {
   it('treats a completion without token as bind success and returns to profile', async () => {
     exchangePendingOAuthCompletion.mockResolvedValue({})
 
-    await mountView()
+    mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(setToken).not.toHaveBeenCalled()
-    expect(showSuccess).toHaveBeenCalledWith('auth.bindSuccess')
+    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
     expect(replace).toHaveBeenCalledWith('/profile')
   })
 
@@ -287,7 +372,18 @@ describe('OAuth identity callbacks', () => {
         redirect: '/profile/security'
       })
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     await wrapper.findAll('button')[0].trigger('click')
     await flushPromises()
@@ -297,7 +393,7 @@ describe('OAuth identity callbacks', () => {
       adoptAvatar: true
     })
     expect(setToken).not.toHaveBeenCalled()
-    expect(showSuccess).toHaveBeenCalledWith('auth.bindSuccess')
+    expect(showSuccess).toHaveBeenCalledWith('profile.authBindings.bindSuccess')
     expect(replace).toHaveBeenCalledWith('/profile/security')
   })
 
@@ -318,7 +414,18 @@ describe('OAuth identity callbacks', () => {
         suggested_avatar_url: 'https://cdn.example/linuxdo.png'
       })
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
     await wrapper.findAll('button')[0].trigger('click')
     await flushPromises()
 
@@ -336,7 +443,18 @@ describe('OAuth identity callbacks', () => {
       email: 'existing@example.com'
     })
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(showSuccess).not.toHaveBeenCalled()
     expect(replace).not.toHaveBeenCalled()
@@ -351,7 +469,18 @@ describe('OAuth identity callbacks', () => {
       redirect: '/welcome'
     })
 
-    await mountView()
+    mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(setPendingAuthSession).toHaveBeenCalledWith({
       token: '',
@@ -377,7 +506,18 @@ describe('OAuth identity callbacks', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     expect(wrapper.text()).toContain('LinuxDo Nick')
     expect(exchangePendingOAuthCompletion).toHaveBeenCalledTimes(1)
@@ -414,7 +554,18 @@ describe('OAuth identity callbacks', () => {
       adoption_required: true
     })
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
     await wrapper.find('input[type="text"]').setValue('invite-code')
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -452,7 +603,18 @@ describe('OAuth identity callbacks', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(2)
@@ -490,7 +652,18 @@ describe('OAuth identity callbacks', () => {
       }
     })
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
     await wrapper.get('[data-testid="linuxdo-create-account-email"]').setValue('existing@example.com')
     await wrapper.get('[data-testid="linuxdo-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="linuxdo-create-account-submit"]').trigger('click')
@@ -508,7 +681,18 @@ describe('OAuth identity callbacks', () => {
     })
     apiClientPost.mockRejectedValue(new Error('create failed'))
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
     await wrapper.get('[data-testid="linuxdo-create-account-email"]').setValue('new@example.com')
     await wrapper.get('[data-testid="linuxdo-create-account-password"]').setValue('secret-123')
     await wrapper.get('[data-testid="linuxdo-create-account-submit"]').trigger('click')
@@ -528,7 +712,18 @@ describe('OAuth identity callbacks', () => {
       countdown: 60
     })
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     await wrapper.get('[data-testid="linuxdo-create-account-email"]').setValue('  new@example.com  ')
     await wrapper.get('[data-testid="linuxdo-create-account-send-code"]').trigger('click')
@@ -558,7 +753,18 @@ describe('OAuth identity callbacks', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     const checkboxes = wrapper.findAll('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(2)
@@ -599,7 +805,18 @@ describe('OAuth identity callbacks', () => {
     })
     setToken.mockResolvedValue({})
 
-    const wrapper = await mountView()
+    const wrapper = mount(LinuxDoCallbackView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /></div>' },
+          Icon: true,
+          RouterLink: { template: '<a><slot /></a>' },
+          transition: false
+        }
+      }
+    })
+
+    await flushPromises()
 
     await wrapper.get('[data-testid="linuxdo-bind-login-password"]').setValue('secret-password')
     await wrapper.get('[data-testid="linuxdo-bind-login-submit"]').trigger('click')

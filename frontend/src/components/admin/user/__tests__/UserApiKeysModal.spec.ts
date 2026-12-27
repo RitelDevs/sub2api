@@ -8,8 +8,6 @@ const { getKeys } = vi.hoisted(() => ({ getKeys: vi.fn() }))
 vi.mock('@/api/admin', () => ({ adminAPI: {
   users: { getUserApiKeys: getKeys }, groups: { getAll: vi.fn().mockResolvedValue([]) },
 } }))
-vi.mock('@/api/admin/apiKeys', () => ({ updateApiKeyModelPolicy: vi.fn() }))
-vi.mock('@/api/admin/accounts', () => ({ list: vi.fn().mockResolvedValue({ items: [], pages: 1 }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn() }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAdmin: true, user: { id: 41 } }) }))
 vi.mock('@/utils/format', () => ({ formatDateTime: (value: string) => value }))
@@ -37,36 +35,20 @@ async function open() {
   await wrapper.setProps({ show: true })
   return wrapper
 }
-async function openAttached() {
-  const wrapper = mount(UserApiKeysModal, {
-    attachTo: document.body,
-    props: { show: false, user: user(1) },
-    global: { plugins: [createPinia()], stubs: { transition: true, GroupBadge: true, GroupOptionItem: true } }
-  })
-  await wrapper.setProps({ show: true }); await flushPromises()
-  return wrapper
-}
 async function switchUser(wrapper: Awaited<ReturnType<typeof open>>) {
   await wrapper.setProps({ show: false })
   await wrapper.setProps({ show: true, user: user(2) })
 }
 
 describe('user API key loading', () => {
-  it('labels app-managed keys and locks their group while keeping model settings available', async () => {
-    const ordinary = keys(17, 'ordinary').items[0]
-    getKeys.mockResolvedValueOnce({ items: [{ ...ordinary, id: 18, key: '', name: 'managed', group_id: 3 }, ordinary] })
-    const wrapper = await open()
-    await flushPromises()
-    expect(wrapper.text()).toContain('apps.managed')
-    const [managedGroup, ordinaryGroup] = wrapper.findAll('[data-test="edit-key-group"]')
-    expect(managedGroup.attributes('disabled')).toBeDefined()
-    expect(ordinaryGroup.attributes('disabled')).toBeUndefined()
-    await wrapper.get('[data-test="edit-key-model-policy"]').trigger('click')
-    expect(wrapper.getComponent({ name: 'ApiKeyModelPolicyDialog' }).props('apiKey').id).toBe(18)
-  })
   it('closes only the nested model dialog on Escape', async () => {
     getKeys.mockResolvedValueOnce(keys(17, 'selected-key'))
-    const wrapper = await openAttached()
+    const wrapper = mount(UserApiKeysModal, {
+      attachTo: document.body,
+      props: { show: false, user: user(1) },
+      global: { plugins: [createPinia()], stubs: { GroupBadge: true, GroupOptionItem: true } }
+    })
+    await wrapper.setProps({ show: true }); await flushPromises()
     const button = document.querySelector<HTMLButtonElement>('[data-test="edit-key-model-policy"]')!
     button.click(); await flushPromises()
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(2)
@@ -128,49 +110,5 @@ describe('user API key loading', () => {
     expect(getKeys).toHaveBeenLastCalledWith(2)
     expect(wrapper.text()).toContain('second-user-key')
     expect(wrapper.text()).not.toContain('first-user-key')
-  })
-})
-
-describe('user API keys owned group portal', () => {
-  it('Tabs into sibling portal and consumes Escape before parent', async () => {
-    getKeys.mockResolvedValueOnce(keys(1, 'first-user-key'))
-    const wrapper = await openAttached()
-    const trigger = document.querySelector<HTMLButtonElement>('[data-test="edit-key-group"]')!
-    trigger.click(); await flushPromises(); trigger.focus()
-    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
-    const portal = document.querySelector<HTMLElement>('[data-test="key-group-panel"]')
-    expect(portal?.contains(document.activeElement)).toBe(true)
-    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-    await flushPromises()
-    expect(document.activeElement).toBe(trigger)
-    expect(wrapper.emitted('close')).toBeUndefined()
-    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-    expect(wrapper.emitted('close')).toHaveLength(1)
-  })
-  it('keeps the group panel within a narrow viewport and updates on resize', async () => {
-    vi.stubGlobal('innerWidth', 320)
-    vi.stubGlobal('innerHeight', 240)
-    getKeys.mockResolvedValue(keys(1, 'first-user-key'))
-    const wrapper = await open(); await flushPromises()
-    const trigger = wrapper.get('[data-test="edit-key-group"]').element
-    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({ left: 290, right: 318, top: 180, bottom: 204, width: 28, height: 24 } as DOMRect)
-    trigger.click(); await flushPromises()
-    const panel = document.querySelector<HTMLElement>('[data-test="key-group-panel"]')!
-    expect(parseFloat(panel.style.left)).toBeGreaterThanOrEqual(8)
-    expect(parseFloat(panel.style.left) + parseFloat(panel.style.width)).toBeLessThanOrEqual(312)
-    expect(parseFloat(panel.style.maxHeight)).toBeLessThanOrEqual(224)
-    vi.stubGlobal('innerWidth', 240)
-    window.dispatchEvent(new Event('resize')); await flushPromises()
-    expect(parseFloat(panel.style.left) + parseFloat(panel.style.width)).toBeLessThanOrEqual(232)
-    vi.unstubAllGlobals()
-  })
-  it('dismisses group portal on hide and does not reopen it next time', async () => {
-    getKeys.mockResolvedValue(keys(1, 'first-user-key'))
-    const wrapper = await openAttached()
-    document.querySelector<HTMLButtonElement>('[data-test="edit-key-group"]')!.click(); await flushPromises()
-    await wrapper.setProps({ show: false }); await flushPromises()
-    expect(document.querySelector('[data-test="key-group-panel"]')).toBeNull()
-    await wrapper.setProps({ show: true }); await flushPromises()
-    expect(document.querySelector('[data-test="key-group-panel"]')).toBeNull()
   })
 })

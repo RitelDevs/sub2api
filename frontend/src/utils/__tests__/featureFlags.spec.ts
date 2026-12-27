@@ -12,13 +12,15 @@ vi.mock('@/api/auth', () => ({
   getPublicSettings: vi.fn(),
 }))
 
-beforeEach(() => {
-  setActivePinia(createPinia())
-  delete (window as any).__APP_CONFIG__
-})
-
 describe('FeatureFlags.subscription', () => {
-  it('is visible before settings load', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    delete (window as any).__APP_CONFIG__
+  })
+
+  it('reads subscription_enabled as an opt-out flag: visible before settings load', () => {
+    expect(FeatureFlags.subscription.key).toBe('subscription_enabled')
+    expect(FeatureFlags.subscription.mode).toBe('opt-out')
     expect(useAppStore().cachedPublicSettings).toBeNull()
     expect(isFeatureFlagEnabled(FeatureFlags.subscription)).toBe(true)
   })
@@ -45,6 +47,9 @@ describe('resolveFeatureFlag', () => {
     expect(resolveFeatureFlag({ lottery_enabled: false }, FeatureFlags.lottery)).toBe(false)
     expect(resolveFeatureFlag({ lottery_enabled: true }, FeatureFlags.lottery)).toBe(true)
   })
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
 
   it('reads an explicit boolean from the given settings object', () => {
     expect(resolveFeatureFlag({ subscription_enabled: false } as PublicSettings, FeatureFlags.subscription)).toBe(false)
@@ -58,10 +63,22 @@ describe('resolveFeatureFlag', () => {
     expect(resolveFeatureFlag({} as PublicSettings, FeatureFlags.subscription)).toBe(true)
     expect(resolveFeatureFlag({} as PublicSettings, FeatureFlags.availableChannels)).toBe(false)
   })
+
+  it('backs isFeatureFlagEnabled with the same resolution', () => {
+    useAppStore().cachedPublicSettings = { subscription_enabled: false } as PublicSettings
+    expect(isFeatureFlagEnabled(FeatureFlags.subscription)).toBe(false)
+  })
 })
 
 describe('FeatureFlags.mcp', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    delete (window as any).__APP_CONFIG__
+  })
+
   it('stays hidden unless the deployment explicitly enables MCP', () => {
+    expect(FeatureFlags.mcp.key).toBe('mcp_enabled')
+    expect(FeatureFlags.mcp.mode).toBe('opt-in')
     expect(isFeatureFlagEnabled(FeatureFlags.mcp)).toBe(false)
     expect(resolveFeatureFlag({} as PublicSettings, FeatureFlags.mcp)).toBe(false)
     expect(resolveFeatureFlag({ mcp_enabled: false } as PublicSettings, FeatureFlags.mcp)).toBe(false)

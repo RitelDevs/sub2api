@@ -85,33 +85,6 @@ export async function list(
   return data
 }
 
-export interface OpenAIWeeklyQuotaTier {
-  plan: string
-  label: string
-  weekly_limit: number
-  account_count: number
-  remaining: number
-}
-
-export interface OpenAIWeeklyQuotaSummary {
-  generated_at: string
-  total_remaining: number
-  total_weekly_limit: number
-  included_accounts: number
-  tiers: OpenAIWeeklyQuotaTier[]
-  excluded: Record<string, number>
-  oldest_snapshot_at?: string | null
-  latest_snapshot_at?: string | null
-}
-
-/** Global estimate from stored weekly quota snapshots; independent of account list filters. */
-export async function getOpenAIWeeklyQuota(options?: { signal?: AbortSignal }): Promise<OpenAIWeeklyQuotaSummary> {
-  const { data } = await apiClient.get<OpenAIWeeklyQuotaSummary>('/admin/accounts/openai-weekly-quota', {
-    signal: options?.signal
-  })
-  return data
-}
-
 export interface AccountListWithEtagResult {
   notModified: boolean
   etag: string | null
@@ -731,8 +704,6 @@ export interface SyncUpstreamPreviewParams {
   upstream_kind?: 'sub2api' | 'new_api'
   account_id?: number
   base_url?: string
-  api_protocol?: string
-  api_base_urls?: Record<string, string>
   api_key: string
   proxy_id?: number
   model_mapping?: Record<string, string>

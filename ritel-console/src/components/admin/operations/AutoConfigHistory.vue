@@ -1,0 +1,181 @@
+<template>
+  <section class="open-section" aria-labelledby="auto-config-history-title" data-testid="auto-config-history" :aria-busy="loading">
+    <header class="flex flex-wrap items-start justify-between gap-4 p-5">
+      <div class="min-w-0">
+        <AppHeading as="h2" variant="section" id="auto-config-history-title" >{{ t('autoConfig.logs.title') }}</AppHeading>
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauth429IndependentTests" :user-id="auth.user?.id" />
+        <p class="mt-1 text-sm leading-6 text-muted">{{ t('autoConfig.logs.description') }}</p>
+      </div>
+      <div class="workspace-filter-controls flex w-full flex-wrap items-center gap-3 sm:w-auto">
+        <div ref="tableToolbarTarget" class="flex items-center gap-2" />
+        <label data-field-role="filter" class="block min-w-0 min-w-0 flex-1 sm:w-40">
+          <span class="sr-only">{{ t('autoConfig.logs.filter') }}</span>
+          <select v-model="kind" class="input min-w-0 flex-1 sm:w-40" :aria-label="t('autoConfig.logs.filter')" data-testid="history-kind">
+          <option value="">{{ t('autoConfig.logs.all') }}</option>
+          <option v-for="value in kinds" :key="value" :value="value">{{ t('autoConfig.logs.kinds.' + value) }}</option>
+        </select>
+        </label>
+        <RefreshButton :label="t('autoConfig.logs.refresh')" :spinning="loading" :disabled="loading" data-testid="history-refresh" @click="historyList.refresh()" />
+      </div>
+    </header>
+    <div v-if="error" role="alert" class="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-2 p-3 text-sm text-[var(--ritel-danger)]">
+      <span>{{ error }}</span>
+      <button type="button" class="font-medium underline" :disabled="loading" data-testid="history-retry" @click="historyList.retry()">{{ t('autoConfig.retry') }}</button>
+    </div>
+    <DataTable :columns="columns" :data="events" :loading="loading && !events.length" row-key="id" column-order-key="admin-auto-config-history" :toolbar-target="tableToolbarTarget" :row-attrs="() => ({ 'data-testid': 'history-row' })">
+      <template #cell-created_at="{ row }"><time class="text-xs tabular-nums text-muted" :datetime="row.created_at">{{ formatDateTime(row.created_at) }}</time></template>
+      <template #cell-account="{ row }"><p class="break-words font-medium">{{ row.account_id ? row.account_name || '#' + row.account_id : t('autoConfig.logs.global') }}</p><p class="mt-1 text-xs text-muted">{{ row.platform }}<span v-if="row.account_id"> · #{{ row.account_id }}</span></p></template>
+      <template #cell-kind="{ row }"><span class="inline-flex rounded-full px-2.5 py-1 text-xs font-medium" :class="badgeClass(row.kind)">{{ t('autoConfig.logs.kinds.' + row.kind) }}</span></template>
+      <template #cell-detail="{ row }">
+        {{ details(row) }}
+        <p v-if="!(row.kind === 'config_saved' && nativeDefaultsFor(row.details.config)) && row.details.model_mapping && Object.keys(row.details.model_mapping).length" class="mt-1 break-words text-xs">{{ t('autoConfig.mapping.applied') }}：{{ Object.entries(row.details.model_mapping).map(([from, to]) => from + ' → ' + to).join(' / ') }}</p>
+                <details v-if="row.kind === 'config_saved' && row.details.config" class="mt-1 text-xs" @click.stop>
+                  <summary class="w-fit text-[var(--ritel-primary)]">{{ t('autoConfig.logs.snapshot') }}</summary>
+                  <div class="mt-2 space-y-1 rounded-2xl bg-surface-2 p-3">
+                    <template v-if="row.details.config.model_billing">
+                      <p>{{ t('autoConfig.modelBilling.title') }}：{{ t(row.details.config.model_billing.enabled ? 'autoConfig.logs.on' : 'autoConfig.logs.off') }}</p>
+                      <p v-for="rule in row.details.config.model_billing.rules" :key="rule.model" class="break-all">{{ rule.model }} · {{ rule.multiplier }}× · {{ rule.group_ids?.length ? t('autoConfig.modelBilling.groups') + '：' + groupIDs(rule.group_ids) : t('autoConfig.modelBilling.allGroups') }}</p>
+                    </template>
+                    <template v-if="nativeDefaultsFor(row.details.config)">
+                      <p>{{ t('autoConfig.accountDefaults.title') }}：</p>
+                      <template v-for="(template, plan) in nativeDefaultsFor(row.details.config)?.templates ?? {}" :key="plan">
+                        <p class="break-words">{{ planLabel(String(plan)) }} · {{ t('autoConfig.accountDefaults.summary', { concurrency: template.concurrency, load: template.load_factor ?? t('autoConfig.accountDefaults.preserve'), priority: template.priority }) }}</p>
+                        <p v-for="rule in template.model_mappings" :key="rule.from" class="break-words">{{ rule.from }} → {{ rule.to }}</p>
+                      </template>
+                      <p class="break-words">{{ t('autoConfig.accountDefaults.countries') }}：{{ nativeDefaultsFor(row.details.config)?.dedicated_proxy_country_codes?.join(' / ') || t('autoConfig.logs.importedProxy') }}</p>
+                    </template>
+                    <template v-else>
+                      <p v-if="row.details.config.model_mappings?.length">{{ t('autoConfig.mapping.title') }}：</p>
+                      <p v-for="rule in row.details.config.model_mappings ?? []" :key="rule.from" class="break-words">{{ rule.from }} → {{ rule.to }}</p>
+                    </template>
+                    <p>{{ t('autoConfig.groups') }}：{{ groupIDs(row.details.config.group_ids) }}</p>
+                    <p>{{ t('autoConfig.upgradeGroups') }}：{{ groupIDs(row.details.config.upgrade_group_ids) }}</p>
+                    <p>{{ t('autoConfig.logs.savedRule', { count: row.details.config.successes_per_step, step: row.details.config.upgrade_step, max: row.details.config.max_concurrency, seconds: row.details.config.cooldown_seconds }) }}</p>
+                  </div>
+                </details>
+      </template>
+      <template #empty><div v-if="!error" class="px-5 py-12 text-center" data-testid="history-empty">
+        <Icon name="clock" size="lg" class="mx-auto mb-3 text-muted" />
+        <p class="font-medium text-ink">{{ t(kind ? 'autoConfig.logs.emptyFiltered' : 'autoConfig.logs.empty') }}</p>
+        <p class="mt-2 text-sm text-muted">{{ t('autoConfig.logs.emptyHint') }}</p>
+      </div></template>
+    </DataTable>
+    <footer class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-xs text-muted">
+      <span>{{ t('autoConfig.logs.scopeHint') }}</span>
+      <InfiniteListSentinel :loading="loading" :error="historyList.error.value" :has-more="historyList.hasMore.value" :progress="events.length" @load-more="historyList.loadMore" @retry="historyList.retry" />
+    </footer>
+  </section>
+</template>
+
+<script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
+import AppHeading from '@/components/common/AppHeading.vue'
+import DataTable from '@/components/common/DataTable.vue'
+import { computed, ref, watch } from 'vue'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import { useInfiniteList } from '@/composables/useInfiniteList'
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
+import Icon from '@/components/icons/Icon.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { formatDateTime } from '@/utils/format'
+import { OPENAI_TEMPLATE_PLANS } from '@/utils/openaiAccountDefaults'
+import { getAutoConfigEvents, type AutoConfig, type AutoConfigEvent, type AutoConfigEventKind } from '@/api/admin/autoConfig'
+
+const props = defineProps<{ refreshKey: number }>()
+const { t } = useI18n()
+const auth = useAuthStore()
+const tableToolbarTarget = ref<HTMLElement | null>(null)
+const columns = computed(() => [
+  { key: 'created_at', label: t('autoConfig.logs.time') },
+  { key: 'account', label: t('autoConfig.logs.account') },
+  { key: 'kind', label: t('autoConfig.logs.event') },
+  { key: 'detail', label: t('autoConfig.logs.detail') }
+].map(column => ({ ...column, primary: true })))
+const kinds: AutoConfigEventKind[] = ['config_saved', 'initial_applied', 'concurrency_upgraded', 'failure_cooldown', 'degradation_applied', 'oauth429_review_completed']
+const kind = ref<AutoConfigEventKind | ''>('')
+// Keep the API cursor behind the shared page/refresh lifecycle.
+const cursors = new Map<number, number | undefined>([[1, undefined]])
+const historyList = useInfiniteList<AutoConfigEvent>({
+  pageSize: 20,
+  keyOf: event => event.id,
+  fetchPage: async (page, signal) => {
+    if (auth.user?.role !== 'admin') return { items: [], pages: page }
+    const result = await getAutoConfigEvents({ limit: 20, kind: kind.value, before: cursors.get(page) })
+    if (!signal.aborted) cursors.set(page + 1, result.items.at(-1)?.id)
+    return { items: result.items, pages: result.has_more ? Number.MAX_SAFE_INTEGER : page }
+  }
+})
+const events = historyList.items
+const loading = computed(() => historyList.loading.value || historyList.loadingMore.value || historyList.refreshing.value)
+const error = computed(() => historyList.error.value ? t('autoConfig.logs.loadFailed') : '')
+function resetHistory() {
+  cursors.clear()
+  cursors.set(1, undefined)
+  historyList.clear()
+  if (auth.user?.role === 'admin') void historyList.reset()
+}
+watch(() => auth.user ? auth.user.id + ':' + auth.user.role : '', resetHistory, { immediate: true, flush: 'sync' })
+watch(kind, resetHistory, { flush: 'sync' })
+watch(() => props.refreshKey, () => {
+  if (auth.user?.role === 'admin') void historyList.refresh()
+})
+
+function badgeClass(value: AutoConfigEventKind) {
+  if (value === 'failure_cooldown') return 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300'
+  if (value === 'concurrency_upgraded') return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300'
+  if (value === 'initial_applied') return 'bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300'
+  return 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300'
+}
+function details(event: AutoConfigEvent) {
+  const d = event.details
+  if (event.kind === 'oauth429_review_completed' && d.oauth429) {
+    const review = d.oauth429
+    const verdicts = review.runs.map(run => t('autoConfig.logs.oauth429Verdicts.' + run.verdict)).join(' / ')
+    const summary = t('autoConfig.logs.oauth429Detail', { model: review.model, verdicts })
+    const reason = review.reason ? t('autoConfig.logs.oauth429Reasons.' + review.reason) : ''
+    return [summary, reason, review.model_blocked ? t('autoConfig.logs.oauth429ModelBlocked') : ''].filter(Boolean).join(' · ')
+  }
+  if (event.kind === 'degradation_applied' && d.degradation) {
+    const e = d.degradation
+    const actions = []
+    if (e.limit_concurrency !== false) actions.push(t('autoConfig.degradation.concurrencyEvent', { before: d.previous_concurrency, after: d.concurrency }))
+    if (e.limit_models !== false) actions.push(t('autoConfig.degradation.modelsEvent', { models: (e.models ?? []).join(', ') || '∅' }))
+    if (e.limit_groups) actions.push(t('autoConfig.degradation.groupsEvent', { groups: groupIDs(e.group_ids), removed: groupIDs(e.removed_group_ids) }))
+    if (e.trigger_reason === 'five_consecutive_429') {
+      return [t('autoConfig.logs.oauth429Reasons.' + e.trigger_reason), ...actions].join(' · ')
+    }
+    if (e.trigger_reason === 'probe_and_candy_retests' && e.candy_review) {
+      actions.unshift(t('autoConfig.degradation.candyEvent', { model: e.candy_review.model_id, wrong: e.candy_review.incorrect, rateLimited: e.candy_review.rate_limited ?? 0 }))
+    }
+    if ((e.trigger_reason === 'upstream_429' || e.trigger_reason === 'probe_and_upstream_429') && e.upstream_error) {
+      const http = e.upstream_error
+      if (e.trigger_reason === 'probe_and_upstream_429') {
+        actions.unshift(t('autoConfig.degradation.probeEvent', { percent: e.degradation_percent, threshold: e.threshold_percent, samples: e.quality_samples }))
+      }
+      return t('autoConfig.degradation.upstream429Event', { failures: http.failures, total: http.total, rateLimited: http.rate_limited ?? 0, errorThreshold: e.upstream_error_threshold_percent ?? 80, shareThreshold: e.upstream_429_share_threshold_percent ?? 80, actions: actions.join(' · '), start: formatDateTime(e.window_start), end: formatDateTime(e.window_end) })
+    }
+    return t('autoConfig.degradation.event', { percent: e.degradation_percent, threshold: e.threshold_percent, samples: e.quality_samples, actions: actions.join(' · '), start: formatDateTime(e.window_start), end: formatDateTime(e.window_end) })
+  }
+  if (event.kind === 'config_saved' && d.config) {
+    const native = nativeDefaultsFor(d.config)
+    const switches = { initial: t(d.config.enabled ? 'autoConfig.logs.on' : 'autoConfig.logs.off'), upgrade: t(d.config.upgrade_enabled ? 'autoConfig.logs.on' : 'autoConfig.logs.off') }
+    if (native) return t('autoConfig.logs.savedPlanDetail', { ...switches, count: Object.keys(native.templates ?? {}).length })
+    return t('autoConfig.logs.savedDetail', { ...switches, priority: d.config.priority, load: d.config.load_factor, concurrency: d.config.concurrency })
+  }
+  if (event.kind === 'initial_applied') return t('autoConfig.logs.initialDetail', { priority: d.priority, load: d.load_factor, concurrency: d.concurrency, groups: groupIDs(d.group_ids) })
+  if (event.kind === 'concurrency_upgraded') return t('autoConfig.logs.upgradeDetail', { before: d.previous_concurrency, after: d.concurrency, seconds: d.cooldown_seconds })
+  if (event.kind === 'failure_cooldown') return t('autoConfig.logs.cooldownDetail', { concurrency: d.concurrency, seconds: d.cooldown_seconds })
+  return '—'
+}
+function nativeDefaultsFor(config?: AutoConfig) {
+  return config?.platform === 'openai' && config.openai_account_defaults?.enabled ? config.openai_account_defaults : null
+}
+function planLabel(plan: string) {
+  return OPENAI_TEMPLATE_PLANS.includes(plan as typeof OPENAI_TEMPLATE_PLANS[number]) ? t('autoConfig.accountDefaults.plans.' + plan) : plan
+}
+function groupIDs(ids?: number[]) {
+  return (ids ?? []).map(id => '#' + id).join(' / ') || '—'
+}
+</script>

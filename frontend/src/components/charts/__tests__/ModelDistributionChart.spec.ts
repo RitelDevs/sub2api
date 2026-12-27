@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
+import { applySiteTheme, DEFAULT_SITE_THEME, setColorModePreference, setThemePreset } from '@/composables/useSiteTheme'
+import { nextTick } from 'vue'
 
 import ModelDistributionChart from '../ModelDistributionChart.vue'
 
@@ -41,8 +43,19 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
+vi.mock('vue-chartjs', () => ({
+  Doughnut: {
+    props: ['data'],
+    template: '<div class="chart-data">{{ JSON.stringify(data) }}</div>',
+  },
+}))
 
 describe('ModelDistributionChart', () => {
+  beforeEach(() => {
+    setThemePreset(null)
+    applySiteTheme(DEFAULT_SITE_THEME)
+    setColorModePreference('light')
+  })
   const modelStats = [
     {
       model: 'model-a',
@@ -68,56 +81,84 @@ describe('ModelDistributionChart', () => {
     },
   ]
 
-  const mountChart = (props: Record<string, unknown>) =>
-    mount(ModelDistributionChart, { props: { modelStats, ...props }, global: { stubs: { LoadingSpinner: true } } })
+  it('uses total_tokens and token ordering by default', () => {
+    const wrapper = mount(ModelDistributionChart, {
+      props: {
+        modelStats,
+      },
+      global: {
+        stubs: {
+          LoadingSpinner: true,
+        },
+      },
+    })
 
-  it.each([
-    ['total_tokens by default', {}, ['model-a', 'model-b'], ['1.00K', '66.7%']],
-    ['actual_cost in actual cost mode', { metric: 'actual_cost' }, ['model-b', 'model-a'], ['$1.40', '87.5%']],
-  ])('orders rows by %s', (_mode, props, [first, second], [value, share]) => {
-    const rows = mountChart(props).findAll('tbody tr')
-    expect(rows[0].text()).toContain(first)
-    expect(rows[1].text()).toContain(second)
+    const chartData = JSON.parse(wrapper.find('.chart-data').text())
+    expect(chartData.labels).toEqual(['model-a', 'model-b'])
+    expect(chartData.datasets[0].data).toEqual([1000, 500])
 
-    expect(rows[0].text()).toContain(value)
-    expect(rows[0].text()).toContain(share)
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0].text()).toContain('model-a')
+    expect(rows[1].text()).toContain('model-b')
+
+    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
+    const label = options.plugins.tooltip.callbacks.label({
+      label: 'model-a',
+      raw: 1000,
+      dataset: { data: [1000, 500] },
+    })
+    expect(label).toBe('model-a: 1.00K (66.7%)')
   })
 
-  it('collapses long model lists without changing chart totals, and expands on demand', async () => {
-    const wrapper = mount(ModelDistributionChart, { props: { modelStats, collapsedRows: 1 } })
-    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
-    expect(wrapper.get('tbody tr').text()).toContain('66.7%')
-    const toggle = wrapper.get('[data-testid="model-list-toggle"]')
-    expect(toggle.text()).toContain('+1')
-    await toggle.trigger('click')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
-    await toggle.trigger('click')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
-  })
+  it('uses actual_cost and reorders rows in actual cost mode', () => {
+    const wrapper = mount(ModelDistributionChart, {
+      props: {
+        modelStats,
+        metric: 'actual_cost',
+      },
+      global: {
+        stubs: {
+          LoadingSpinner: true,
+        },
+      },
+    })
 
-  it('bounds dashboard spending ranking rows without changing chart totals', async () => {
-    const rankingItems = Array.from({ length: 8 }, (_, index) => ({ user_id: index + 1, email: `user${index}@example.com`, username: `user${index}`, actual_cost: 10, requests: 2, tokens: 100 }))
-    const wrapper = mount(ModelDistributionChart, { props: { modelStats: [], enableRankingView: true,
-      rankingItems, rankingTotalActualCost: 80, rankingTotalRequests: 16, rankingTotalTokens: 800, collapsedRows: 3 } })
-    await wrapper.findAll('button').find(button => button.text() === 'User Spending Ranking')!.trigger('click')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
-    expect(wrapper.get('tbody tr').text()).toContain('12.5%')
-    const toggle = wrapper.get('[data-testid="ranking-list-toggle"]')
-    await toggle.trigger('click')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(8)
-    await toggle.trigger('click')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(3)
+    const chartData = JSON.parse(wrapper.find('.chart-data').text())
+    expect(chartData.labels).toEqual(['model-b', 'model-a'])
+    expect(chartData.datasets[0].data).toEqual([1.4, 0.2])
+
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0].text()).toContain('model-b')
+    expect(rows[1].text()).toContain('model-a')
+
+    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
+    const label = options.plugins.tooltip.callbacks.label({
+      label: 'model-b',
+      raw: 1.4,
+      dataset: { data: [1.4, 0.2] },
+    })
+    expect(label).toBe('model-b: $1.40 (87.5%)')
   })
 
   it('can hide account cost for user usage stats without account_cost', () => {
-    const wrapper = mountChart({ showAccountCost: false })
+    const wrapper = mount(ModelDistributionChart, {
+      props: {
+        modelStats,
+        showAccountCost: false,
+      },
+      global: {
+        stubs: {
+          LoadingSpinner: true,
+        },
+      },
+    })
 
     expect(wrapper.text()).not.toContain('Account Cost')
     expect(wrapper.findAll('thead th')).toHaveLength(5)
     expect(wrapper.findAll('tbody tr')[0].findAll('td')).toHaveLength(5)
   })
 
-  it('uses the dashboard user label policy and shows the unlisted remainder as Others', async () => {
+  it('uses the dashboard user label policy and renders Others with a dedicated chart color', async () => {
     const wrapper = mount(ModelDistributionChart, {
       props: {
         modelStats: [],
@@ -142,6 +183,24 @@ describe('ModelDistributionChart', () => {
     expect(rankingButton).toBeTruthy()
     await rankingButton!.trigger('click')
 
+    const chartData = JSON.parse(wrapper.find('.chart-data').text())
+    expect(chartData.labels).toEqual([
+      '#1 alpha',
+      '#2 beta@example.com',
+      '#3 User #3',
+      'Others',
+    ])
+    expect(chartData.datasets[0].data).toEqual([12, 8, 0, 10])
+    expect(chartData.datasets[0].backgroundColor[0]).toBe('#14b8a6')
+    expect(chartData.datasets[0].backgroundColor[3]).toBe('#94a3b8')
+    expect(chartData.datasets[0].backgroundColor[3]).not.toBe(chartData.datasets[0].backgroundColor[0])
+    setThemePreset('orange')
+    await nextTick()
+    const updated = JSON.parse(wrapper.find('.chart-data').text())
+    expect(updated.datasets[0].backgroundColor[0]).toBe('#f97316')
+    expect(updated.datasets[0].data).toEqual([12, 8, 0, 10])
+    expect(updated.datasets[0].backgroundColor[3]).toBe('#94a3b8')
+
     const rows = wrapper.findAll('tbody tr')
     expect(rows).toHaveLength(4)
     expect(rows[0].text()).toContain('alpha')
@@ -152,29 +211,5 @@ describe('ModelDistributionChart', () => {
     expect(rows[3].text()).toContain('4')
     expect(rows[3].text()).toContain('400')
     expect(rows[3].text()).toContain('$10.00')
-    expect(rows.map(row => row.get('.distribution-share').text())).toEqual(['40.0%', '26.7%', '0.0%', '33.3%'])
   })
-})
-
-
-it('selects a ranked user through its native name button and leaves Others unselectable', async () => {
-  const user = { user_id: 1, email: 'alpha@example.com', username: 'alpha', actual_cost: 12, requests: 10, tokens: 1000 }
-  const wrapper = mount(ModelDistributionChart, { attachTo: document.body, props: {
-    modelStats: [], enableRankingView: true, rankingItems: [user], rankingTotalActualCost: 20,
-  } })
-  try {
-    await wrapper.findAll('button').find(button => button.text() === 'User Spending Ranking')!.trigger('click')
-    expect(wrapper.get('.overflow-x-auto').classes()).toContain('overflow-y-hidden')
-    const button = wrapper.get('tbody button')
-    expect(button.element.tagName).toBe('BUTTON')
-    expect(button.attributes('type')).toBe('button')
-    ;(button.element as HTMLButtonElement).focus()
-    expect(document.activeElement).toBe(button.element)
-    ;(button.element as HTMLButtonElement).click()
-    await wrapper.vm.$nextTick()
-    expect(wrapper.emitted('ranking-click')).toEqual([[user]])
-    const rows = wrapper.findAll('[data-document-row]')
-    expect(rows[1]!.text()).toContain('Others')
-    expect(rows[1]!.find('button').exists()).toBe(false)
-  } finally { wrapper.unmount() }
 })

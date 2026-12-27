@@ -7,7 +7,7 @@ export function videoAudioMode(value: unknown): VideoAudioMode {
   return value === 'auto' ? 'auto' : value === true ? 'required' : 'frames'
 }
 
-// Only auto needs a new wire value. Older gateways expect booleans for the other modes.
+// Keep the two existing modes boolean for older gateways.
 export function videoAudioSetting(mode: VideoAudioMode): boolean | 'auto' {
   return mode === 'auto' ? 'auto' : mode === 'required'
 }

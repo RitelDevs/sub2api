@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest'
+import {
+  PROVIDER_CONFIG_FIELDS,
+  getVisibleProviderConfigFields,
+  isValidSquarespacePayLink,
+  isValidSquarespaceProductId,
+  isBuiltInAlipayMethod,
+  isBuiltInWxpayMethod,
+  parseEasyPayCustomMethods,
+  serializeEasyPayCustomMethods,
+  PROVIDER_CALLBACK_PATHS,
+  getDefaultSupportedTypes,
+  providerSupportsRefunds,
+} from '@/components/payment/providerConfig'
+
+function findField(providerKey: string, key: string) {
+  return PROVIDER_CONFIG_FIELDS[providerKey]?.find(field => field.key === key)
+}
+
+describe('Qufu merchant configuration', () => {
+  it('keeps the merchant key secret without pre-filling a fictional gateway', () => {
+    expect(findField('qufu', 'merchantKey')).toMatchObject({ sensitive: true })
+    expect(findField('qufu', 'merchantKey')?.optional).toBeFalsy()
+    expect(findField('qufu', 'apiBase')?.defaultValue).toBeUndefined()
+    expect(findField('qufu', 'apiBase')?.placeholder).toBe('https://gateway.example.com/pay/gateway')
+  })
+
+  it('uses QR channels by default and the normal payment callback route', () => {
+    expect(getDefaultSupportedTypes('qufu')).toEqual(['alipay', 'wxpay'])
+    expect(findField('qufu', 'alipayChannel')?.defaultValue).toBe('10')
+    expect(findField('qufu', 'wxpayChannel')?.defaultValue).toBe('11')
+    expect(PROVIDER_CALLBACK_PATHS.qufu).toEqual({
+      notifyUrl: '/api/v1/payment/webhook/5fbao', returnUrl: '/payment/result',
+    })
+  })
+
+  it('keeps IPv6 compatibility explicit and preserves the original address by default', () => {
+    expect(findField('qufu', 'ipv6Compatibility')).toMatchObject({
+      defaultValue: 'native', sensitive: false,
+      hintKey: 'admin.settings.payment.qufuIPv6CompatibilityHint',
+      options: [{ value: 'native', label: 'IPv6' }, { value: 'pseudo_ipv4', label: 'IPv6 → IPv4' }],
+    })
+  })
+
+  it('does not offer refunds or editable partner split rules unsupported by this integration', () => {
+    expect(providerSupportsRefunds('qufu')).toBe(false)
+    expect(providerSupportsRefunds('alipay')).toBe(true)
+    expect(findField('qufu', 'shareFundList')).toBeUndefined()
+  })
+})
+
+describe('PROVIDER_CONFIG_FIELDS.wxpay', () => {
+  it('keeps admin form validation aligned with backend-required credentials', () => {
+    expect(findField('wxpay', 'publicKeyId')?.optional).toBeFalsy()
+    expect(findField('wxpay', 'certSerial')?.optional).toBeFalsy()
+  })
+})
+
+describe('EasyPay custom methods config', () => {
+  it('parses customMethods from the JSON string stored in provider config', () => {
+    expect(parseEasyPayCustomMethods(
+      '[{"type":"ldc","upstreamType":"epay","displayName":"LDC"},{"type":"usdt_trc20","upstreamType":"usdt","displayName":"USDT-TRC20"}]',
+    )).toEqual([
+      { type: 'ldc', upstreamType: 'epay', displayName: 'LDC' },
+      { type: 'usdt_trc20', upstreamType: 'usdt', displayName: 'USDT-TRC20' },
+    ])
+  })
+
+  it('serializes non-empty custom methods into the config string format', () => {
+    expect(serializeEasyPayCustomMethods([
+      { type: 'ldc', upstreamType: 'epay', displayName: 'LDC' },
+      { type: '  ', upstreamType: 'ignored', displayName: 'Ignored' },
+      { type: 'usdt_trc20', upstreamType: 'usdt', displayName: '' },
+    ])).toBe('[{"type":"ldc","upstreamType":"epay","displayName":"LDC"},{"type":"usdt_trc20","upstreamType":"usdt","displayName":""}]')
+  })
+
+  it('returns an empty string for invalid or empty custom methods', () => {
+    expect(parseEasyPayCustomMethods('not-json')).toEqual([])
+    expect(serializeEasyPayCustomMethods([{ type: '', upstreamType: 'epay', displayName: 'LDC' }])).toBe('')
+  })
+})
+
+describe('built-in payment method helpers', () => {
+  it('only treats exact built-in aliases as Alipay or WeChat Pay', () => {
+    expect(isBuiltInAlipayMethod('alipay')).toBe(true)
+    expect(isBuiltInAlipayMethod('alipay_direct')).toBe(true)
+    expect(isBuiltInAlipayMethod('card_alipay')).toBe(false)
+
+    expect(isBuiltInWxpayMethod('wxpay')).toBe(true)
+    expect(isBuiltInWxpayMethod('wxpay_direct')).toBe(true)
+    expect(isBuiltInWxpayMethod('card_wxpay')).toBe(false)
+  })
+})
+
+describe('Squarespace public provider configuration', () => {
+  it('exposes dedicated service identity without requiring a fixed product, and keeps fixed-product compatibility fields', () => {
+    const dedicated = getVisibleProviderConfigFields('squarespace', { orderScopeMode: 'dedicated_site_service' }).map(field => field.key)
+    expect(dedicated).toContain('paymentPurpose')
+    expect(dedicated).toContain('expectedServiceName')
+    expect(dedicated).not.toContain('productId')
+    const fixed = getVisibleProviderConfigFields('squarespace', { orderScopeMode: 'fixed_product' }).map(field => field.key)
+    expect(fixed).toContain('productId')
+    expect(fixed).not.toContain('paymentPurpose')
+    expect(fixed).not.toContain('expectedServiceName')
+  })
+
+  it('only requires the reference field when reference claim mode is selected', () => {
+    expect(getVisibleProviderConfigFields('squarespace', {}).map(field => field.key)).not.toContain('referenceFieldLabel')
+    expect(getVisibleProviderConfigFields('squarespace', { paymentClaimMode: 'receipt_otp' }).map(field => field.key)).not.toContain('referenceFieldLabel')
+    expect(getVisibleProviderConfigFields('squarespace', { paymentClaimMode: 'reference' }).map(field => field.key)).toContain('referenceFieldLabel')
+  })
+
+  it.each([
+    'https://merchant.squarespace.com/pay-link/123',
+    'https://ritelt.squarespace.com/pay-link/',
+    ' https://merchant.squarespace.com/pay-link/123?source=website ',
+  ])('accepts the existing hosted Pay Link %s', url => {
+    expect(isValidSquarespacePayLink(url)).toBe(true)
+  })
+
+  it.each([
+    'http://merchant.squarespace.com/pay-link/123',
+    'https://squarespace.com/pay-link/123',
+    'https://merchant.squarespace.com.evil.example/pay-link/123',
+    'https://evil.example/pay-link/123',
+    'https://merchant.squarespace.com/checkout/123',
+    'https://user:secret@merchant.squarespace.com/pay-link/123',
+    'https://merchant.squarespace.com:8443/pay-link/123',
+    'https://merchant.squarespace.com:443/pay-link/123',
+    'https://merchant.squarespace.com/pay-link/123#fragment',
+    'not-a-url',
+  ])('rejects an unsafe or unrelated Pay Link %s', url => {
+    expect(isValidSquarespacePayLink(url)).toBe(false)
+  })
+})
+
+describe('Squarespace top-up product ID validation', () => {
+  it.each(['0123456789abcdef01234567', ' 0123456789ABCDEF01234567 '])('accepts a valid product ID %s', value => {
+    expect(isValidSquarespaceProductId(value)).toBe(true)
+  })
+  it.each(['', '0123456789abcdef0123456', '0123456789abcdef012345678', '0123456789abcdef0123456z', 'another-product'])('rejects invalid product ID %s', value => {
+    expect(isValidSquarespaceProductId(value)).toBe(false)
+  })
+})

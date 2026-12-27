@@ -1,0 +1,74 @@
+<template>
+  <section class="open-section" data-testid="bps-defaults-card">
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-5">
+      <div class="flex items-center gap-3">
+        <span class="rounded-2xl bg-brand-selected px-3 py-2 text-xs font-bold tracking-wide text-[var(--ritel-primary)]">BPS</span>
+        <div><AppHeading as="h2" variant="section" >{{ t('autoConfig.bps.title') }}</AppHeading><p class="mt-1 text-xs text-muted">{{ t('autoConfig.bps.subtitle') }}</p></div>
+      </div>
+      <span class="rounded-full bg-surface-2 px-3 py-1 text-xs text-ink">ChatGPT OAuth</span>
+    </header>
+    <div class="space-y-6">
+      <p class="text-xs leading-5 text-muted">{{ t('autoConfig.bps.scopeHint') }}</p>
+      <div class="grid gap-6 lg:grid-cols-2">
+        <div class="min-w-0 space-y-3">
+          <div class="flex items-center justify-between gap-3"><AppHeading as="h3" variant="subsection" >{{ t('autoConfig.bps.models') }}</AppHeading><button type="button" class="text-xs font-medium text-[var(--ritel-primary)] hover:underline" data-testid="bps-reset-options" @click="resetOptions">{{ t('autoConfig.bps.reset') }}</button></div>
+          <label class="flex items-center gap-2 text-sm"><input v-model="draft.all_models" type="checkbox" data-testid="bps-all-models" />{{ t('admin.accounts.openai.excelBPSAllModels') }}</label>
+          <ModelWhitelistSelector v-if="!draft.all_models" v-model="draft.models" platform="openai" />
+          <p class="text-xs leading-5 text-muted">{{ t('admin.accounts.openai.excelBPSModelsHint') }}</p>
+        </div>
+        <div class="space-y-3">
+          <AppHeading as="h3" variant="subsection" >{{ t('autoConfig.bps.options') }}</AppHeading>
+          <label v-for="item in recommended" :key="item.key" class="flex cursor-pointer items-start gap-3 py-3">
+            <input v-model="draft[item.key]" type="checkbox" class="mt-0.5" :data-testid="'bps-' + item.key" />
+            <span><span class="block text-sm font-medium">{{ t('admin.accounts.openai.excelBPS' + item.label) }}</span><span class="mt-1 block text-xs leading-5 text-muted">{{ t('autoConfig.bps.' + item.key + 'Hint') }}</span></span>
+          </label>
+        </div>
+      </div>
+      <ExcelBPSSearchOptions v-model:enabled="draft.web_search" v-model:automatic="draft.web_search_auto" />
+      <details class="group" data-testid="bps-advanced">
+        <summary class="px-4 py-3 text-sm font-medium">{{ t('autoConfig.bps.advanced') }}<span class="ml-2 text-xs font-normal text-muted">{{ t('autoConfig.bps.advancedHint') }}</span></summary>
+        <div class="grid gap-5 p-4 md:grid-cols-2">
+          <div v-for="item in advanced" :key="item.key">
+            <label class="flex items-center gap-2 text-sm"><input v-model="draft[item.key]" type="checkbox" :disabled="item.key === 'auto_recover_on_403' && !draft.auto_disable_on_403" :data-testid="'bps-' + item.key" />{{ t('admin.accounts.openai.excelBPS' + item.label) }}</label>
+            <p class="mt-1 pl-6 text-xs leading-5 text-muted">{{ t('autoConfig.bps.' + item.key + 'Hint') }}</p>
+            <label v-if="item.key === 'auto_recover_on_403' && draft.auto_recover_on_403 && draft.auto_disable_on_403" class="mt-3 block pl-6 text-xs">{{ t('admin.accounts.openai.excelBPS403RecoveryInterval') }}<input v-model.number="draft.recovery_interval_minutes" class="input mt-1 w-full" type="number" min="1" :max="MAX_BPS_RECOVERY_INTERVAL_MINUTES" step="1" required data-testid="bps-recovery-interval" /></label>
+            <label v-if="item.key === 'auto_move_on_403' && draft.auto_move_on_403" class="mt-3 block pl-6 text-xs">{{ t('admin.accounts.openai.excelBPS403TargetGroup') }}<select v-model.number="draft.target_group_id" class="input mt-1 w-full" data-testid="bps-target-group"><option :value="-1" disabled>{{ t('admin.accounts.openai.excelBPS403SelectTarget') }}</option><option :value="0">{{ t('admin.accounts.openai.excelBPS403LeaveAllGroups') }}</option><option v-for="g in targetGroups" :key="g.id" :value="g.id">{{ g.name }} #{{ g.id }}</option></select></label>
+            <div v-if="item.key === 'session_proxy' && draft.session_proxy" class="mt-3 flex flex-wrap gap-4 pl-6 text-xs" role="radiogroup" :aria-label="t('admin.accounts.openai.excelBPSProxySource')"><label class="flex items-center gap-2"><input v-model="draft.proxy_source" type="radio" value="mihomo" />{{ t('admin.accounts.openai.excelBPSProxySourceMihomo') }}</label><label class="flex items-center gap-2"><input v-model="draft.proxy_source" type="radio" value="ip_pool" />{{ t('admin.accounts.openai.excelBPSProxySourceIPPool') }}</label></div>
+          </div>
+        </div>
+      </details>
+      <div class="grid gap-3 md:grid-cols-2">
+        <label v-for="item in companions" :key="item.key" class="flex cursor-pointer items-start gap-3 py-3">
+          <input v-model="draft[item.key]" type="checkbox" class="mt-0.5" :data-testid="'bps-' + item.key" />
+          <span><span class="block text-sm font-medium">{{ t('admin.accounts.openai.' + item.label) }}</span><span class="mt-1 block text-xs leading-5 text-muted">{{ t('autoConfig.bps.' + item.key + 'Hint') }}</span></span>
+        </label>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import AppHeading from '@/components/common/AppHeading.vue'
+import { computed, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import ExcelBPSSearchOptions from '@/components/account/ExcelBPSSearchOptions.vue'
+import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
+import { defaultExcelBPSDefaults, type ExcelBPSDefaults } from '@/utils/excelBPSDefaults'
+import { MAX_BPS_RECOVERY_INTERVAL_MINUTES } from '@/utils/excelBPSRecovery'
+import type { Group } from '@/types'
+const props = defineProps<{ groups: Group[] }>()
+const draft = defineModel<ExcelBPSDefaults>({ required: true })
+const { t } = useI18n()
+const companions = [{ key: 'ws_sse_acceleration', label: 'wsSseAcceleration' }, { key: 'auto_enable_on_degradation', label: 'autoBPS' }] as const
+const recommended = [{ key: 'ignore_encrypted_content', label: 'IgnoreEncryptedContent' }, { key: 'auto_disable_on_403', label: 'AutoDisableOn403' }, { key: 'cache_creation_as_input', label: 'CacheCreationAsInput' }] as const
+const advanced = [{ key: 'omit_unsupported_tools', label: 'OmitUnsupportedTools' }, { key: 'auto_recover_on_403', label: 'AutoRecoverOn403' }, { key: 'auto_move_on_403', label: 'AutoMoveOn403' }, { key: 'session_proxy', label: 'Mihomo' }] as const
+const targetGroups = computed(() => props.groups.filter(g => g.platform === 'openai' || g.platform === 'composite'))
+watch(() => draft.value.auto_disable_on_403, enabled => { if (!enabled) draft.value.auto_recover_on_403 = false })
+function resetOptions() {
+  draft.value = defaultExcelBPSDefaults()
+}
+</script>
+
+<style scoped>
+input[type=radio] { @apply h-4 w-4 shrink-0 text-[var(--ritel-primary)]; }
+</style>

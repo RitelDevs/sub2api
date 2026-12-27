@@ -23,8 +23,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', storage))
 <template>
   <template v-if="auth.user && !stale">
     <AppAuthorization v-if="route.name === 'AppOAuthAuthorize'" :key="`${auth.user.id}:${route.fullPath}`" />
-    <AppManagement v-else-if="route.name === 'AppGrants'" :key="`user:${auth.user.id}`" />
-    <AppManagement v-else-if="route.name === 'OAuthApps' && auth.isAdmin" :key="`admin:${auth.user.id}`" admin />
+    <AppManagement v-else :key="`${auth.user.id}:${route.name?.toString()}`" :admin="route.name === 'OAuthApps'" />
   </template>
   <p v-else class="p-6 text-center" role="alert">{{ $t('apps.accountChanged') }}</p>
 </template>

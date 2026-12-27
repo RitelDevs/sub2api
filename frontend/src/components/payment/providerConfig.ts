@@ -1,7 +1,6 @@
 /**
  * Shared constants and types for payment provider management.
  */
-import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 // --- Types ---
 
@@ -14,14 +13,12 @@ export interface ConfigFieldDef {
   defaultValue?: string
   placeholder?: string
   hintKey?: string
-  labelKey?: string
   options?: TypeOption[]
 }
 
 export interface TypeOption {
   value: string
   label: string
-  labelKey?: string
   [key: string]: unknown
 }
 
@@ -35,21 +32,6 @@ export interface EasyPayCustomMethod {
 export interface CallbackPaths {
   notifyUrl?: string
   returnUrl?: string
-}
-
-/** Instance labels and notices shared by the provider list and editor. */
-export const PROVIDER_INFO: Record<string, { label: string; notice?: string; hint?: string }> = {
-  binance_pay: { label: 'admin.settings.payment.providerBinancePay', hint: 'admin.settings.payment.binancePayHint', notice: NEW_FEATURE_NOTICES.binanceUIDPayment },
-  okx_pay: { label: 'admin.settings.payment.providerOKXPay', hint: 'admin.settings.payment.okxPayHint', notice: NEW_FEATURE_NOTICES.okxUIDPayment },
-  qufu: { label: 'admin.settings.payment.providerQufu', hint: 'admin.settings.payment.qufuHint', notice: NEW_FEATURE_NOTICES.wanfubaoPayment },
-  bepusdt: { label: 'admin.settings.payment.providerBEpusdt', notice: NEW_FEATURE_NOTICES.bepusdtPayment },
-  easypay: { label: 'admin.settings.payment.providerEasypay' },
-  alipay: { label: 'admin.settings.payment.providerAlipay' },
-  wxpay: { label: 'admin.settings.payment.providerWxpay' },
-  stripe: { label: 'admin.settings.payment.providerStripe' },
-  airwallex: { label: 'admin.settings.payment.providerAirwallex' },
-  squarespace: { label: 'squarespaceProvider.name' },
-  gelv: { label: 'gelv.name' },
 }
 
 // --- Constants ---
@@ -92,25 +74,21 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
   wxpay: ['wxpay'],
   stripe: ['card', 'alipay', 'wxpay', 'link'],
   airwallex: ['airwallex'],
-  squarespace: ['squarespace'],
-  gelv: ['gelv', 'gelv_alipay'],
 }
+
+/** Available payment modes for EasyPay providers. */
+export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
 
 /** Fixed display order for user-facing payment methods */
-export const METHOD_ORDER = ['alipay', 'alipay_direct', 'gelv_alipay', 'wxpay', 'wxpay_direct', 'gelv', 'squarespace', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
-
-// These providers settle the signed retail quote, which already includes its fees.
-export function supportsProviderFees(providerKey: string): boolean {
-  return !['gelv', 'squarespace'].includes(providerKey)
-}
+export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', 'binance_pay', 'okx_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 
 export function getDefaultSupportedTypes(providerKey: string): string[] {
   return providerKey === 'bepusdt' ? ['usdt.bep20'] : [...(PROVIDER_SUPPORTED_TYPES[providerKey] || [])]
 }
 
-/** Only expose online refunds for gateways that support them in this integration. */
+/** Providers whose documented API supports initiating refunds. */
 export function providerSupportsRefunds(providerKey: string): boolean {
-  return !['squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay', 'qufu'].includes(providerKey)
+  return !['bepusdt', 'binance_pay', 'okx_pay', 'qufu'].includes(providerKey)
 }
 
 export function isBuiltInAlipayMethod(type: string): boolean {
@@ -194,12 +172,6 @@ export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
 
 /** Per-provider config fields (excludes notifyUrl/returnUrl which are handled separately). */
 export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
-  gelv: [
-    { key: 'alipayFeeRateBps', label: '', labelKey: 'gelv.alipayFeeRateBps', hintKey: 'gelv.alipayFeeRateHelp', sensitive: false, optional: true, clearable: true },
-    { key: 'partnerId', label: 'Partner ID', sensitive: false },
-    { key: 'partnerSecret', label: 'Partner Secret', sensitive: true },
-    { key: 'productIds', label: '', labelKey: 'gelv.productIds', hintKey: 'gelv.sharedProducts', sensitive: false },
-  ],
   okx_pay: [
     { key: 'orderTimeoutMinutes', label: '', sensitive: false, defaultValue: '5', hintKey: 'admin.settings.payment.okxTimeoutHint' },
     { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
@@ -276,25 +248,6 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'webhookSecret', label: '', sensitive: true },
     { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', hintKey: 'admin.settings.payment.field_paymentCurrencyHint', options: PAYMENT_CURRENCY_OPTIONS },
   ],
-  squarespace: [
-    { key: 'websiteId', label: '', labelKey: 'squarespaceProvider.field_websiteId', sensitive: false },
-    { key: 'orderScopeMode', label: '', labelKey: 'squarespaceProvider.field_orderScopeMode', sensitive: false, defaultValue: 'dedicated_site_service', hintKey: 'squarespaceProvider.orderScopeHint', options: [
-      { value: 'dedicated_site_service', label: '', labelKey: 'squarespaceProvider.scopeDedicated' },
-      { value: 'fixed_product', label: '', labelKey: 'squarespaceProvider.scopeFixedProduct' },
-    ] },
-    { key: 'paymentPurpose', label: '', labelKey: 'squarespaceProvider.field_paymentPurpose', sensitive: false, clearable: true, defaultValue: 'balance_topup_only', hintKey: 'squarespaceProvider.paymentPurposeHint', options: [
-      { value: 'balance_topup_only', label: '', labelKey: 'squarespaceProvider.purposeBalanceTopup' },
-    ] },
-    { key: 'expectedServiceName', label: '', labelKey: 'squarespaceProvider.field_expectedServiceName', sensitive: false, clearable: true, defaultValue: 'Pay', hintKey: 'squarespaceProvider.expectedServiceHint', options: [{ value: 'Pay', label: 'Pay' }] },
-    { key: 'productId', label: '', labelKey: 'squarespaceProvider.field_productId', sensitive: false, clearable: true, hintKey: 'squarespaceProvider.productIdHint' },
-    { key: 'payLinkUrl', label: '', labelKey: 'squarespaceProvider.field_payLinkUrl', sensitive: false, hintKey: 'squarespaceProvider.payLinkHint' },
-    { key: 'currency', label: '', labelKey: 'squarespaceProvider.field_currency', sensitive: false, defaultValue: 'GBP', hintKey: 'squarespaceProvider.currencyHint', options: [{ value: 'GBP', label: 'GBP' }] },
-    { key: 'paymentClaimMode', label: '', labelKey: 'squarespaceProvider.field_paymentClaimMode', sensitive: false, defaultValue: 'receipt_otp', hintKey: 'squarespaceProvider.claimModeHint', options: [
-      { value: 'receipt_otp', label: '', labelKey: 'squarespaceProvider.claimModeReceiptOTP' },
-      { value: 'reference', label: '', labelKey: 'squarespaceProvider.claimModeReference' },
-    ] },
-    { key: 'referenceFieldLabel', label: '', labelKey: 'squarespaceProvider.field_referenceFieldLabel', sensitive: false, defaultValue: 'RynexAI top-up reference', hintKey: 'squarespaceProvider.referenceHint' },
-  ],
   airwallex: [
     { key: 'clientId', label: '', sensitive: false },
     { key: 'apiKey', label: '', sensitive: true },
@@ -370,38 +323,4 @@ export function extractBaseUrl(fullUrl: string, path: string): string {
   if (fullUrl.endsWith(path)) return fullUrl.slice(0, -path.length)
   // Fallback: try to extract origin
   try { return new URL(fullUrl).origin } catch { return fullUrl }
-}
-
-/** Squarespace uses an existing hosted Pay Link, never a payer OAuth flow. */
-export function isValidSquarespacePayLink(value: string): boolean {
-  try {
-    const raw = value.trim()
-    const url = new URL(raw)
-    // URL normalizes an explicit :443 away; the backend rejects every explicit port.
-    const authority = raw.match(/^https:\/\/([^/?#]*)/i)?.[1] || ''
-    return url.protocol === 'https:' && Boolean(authority) &&
-      !url.username && !url.password && !url.port && !url.hash && !authority.includes(':') &&
-      url.hostname.endsWith('.squarespace.com') &&
-      url.pathname.startsWith('/pay-link/')
-  } catch {
-    return false
-  }
-}
-
-/** Receipt-email claims do not require a reference field on the Pay Link. */
-export function getVisibleProviderConfigFields(providerKey: string, config: Record<string, string>): ConfigFieldDef[] {
-  const fields = getProviderConfigFields(providerKey, config)
-  if (providerKey !== 'squarespace') return fields
-  const scopeMode = config.orderScopeMode || 'dedicated_site_service'
-  return fields.filter(field => {
-    if (field.key === 'referenceFieldLabel') return config.paymentClaimMode === 'reference'
-    if (field.key === 'productId') return scopeMode === 'fixed_product'
-    if (field.key === 'paymentPurpose' || field.key === 'expectedServiceName') return scopeMode === 'dedicated_site_service'
-    return true
-  })
-}
-
-/** Bind claims to the verified Pay Link product, not just a website and amount. */
-export function isValidSquarespaceProductId(value: string): boolean {
-  return /^[a-f0-9]{24}$/i.test(value.trim())
 }

@@ -1,5 +1,3 @@
-import { formatAmount, formatMoney } from '@/utils/consoleDisplay'
-
 export const DEFAULT_PAYMENT_CURRENCY = 'CNY'
 
 const PAYMENT_CURRENCY_SYMBOLS: Record<string, string> = {
@@ -55,8 +53,17 @@ export function hasPaymentAmountPrecision(amount: number, currency?: string | nu
 }
 
 export function formatPaymentAmount(amount: number, currency?: string | null, locale?: string): string {
-  void locale
-  const code = normalizePaymentCurrency(currency)
-  if (code === 'USDT') return `${formatAmount(amount, 2)} USDT`
-  return formatMoney(amount, code, paymentCurrencyFractionDigits(code))
+  const normalized = normalizePaymentCurrency(currency)
+  const fractionDigits = paymentCurrencyFractionDigits(normalized)
+  try {
+    return new Intl.NumberFormat(locale || undefined, {
+      style: 'currency',
+      currency: normalized,
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    }).format(Number.isFinite(amount) ? amount : 0)
+  } catch {
+    return `${normalized} ${(Number.isFinite(amount) ? amount : 0).toFixed(fractionDigits)}`
+  }
 }

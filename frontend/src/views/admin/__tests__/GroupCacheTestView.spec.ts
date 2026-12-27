@@ -12,7 +12,7 @@ vi.mock('@/api/keys', () => ({ list: mocks.keys, getById: mocks.getKey }))
 vi.mock('@/api/groupCacheTest', () => ({ executeCacheRun: mocks.execute, reconcileCacheBills: mocks.reconcile }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('file-saver', () => ({ saveAs: mocks.saveAs }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { props: ['title'], template: '<main><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></main>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/components/admin/operations/SmartOpsNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),
@@ -22,7 +22,7 @@ const key = { id: 10, name: 'My key', key: 'NEVER_STORE_SECRET', status: 'active
 const result = (items: unknown[]) => ({ items, pages: 1 })
 let wrapper: ReturnType<typeof mount>
 const mountView = () => mount(GroupCacheTestView, { global: { stubs: {
-  AppLayout: { props: ['title'], template: '<main><header><h1>{{ title }}</h1><slot name="actions" /></header><slot /></main>' }, SmartOpsNav: true,
+  AppLayout: { template: '<main><slot /></main>' }, SmartOpsNav: true,
   RouterLink: { template: '<a><slot /></a>' }
 } } })
 async function configure() {
@@ -47,7 +47,7 @@ afterEach(() => wrapper?.unmount())
 
 describe('GroupCacheTestView', () => {
   it('requires a model and an owned, active key bound to the chosen group', async () => {
-    mocks.keys.mockResolvedValue(result([key, { ...key, id: 11, user_id: 2 }, { ...key, id: 12, group_id: 8 }, { ...key, id: 13, status: 'inactive' }, { ...key, id: 14, key: '' }]))
+    mocks.keys.mockResolvedValue(result([key, { ...key, id: 11, user_id: 2 }, { ...key, id: 12, group_id: 8 }, { ...key, id: 13, status: 'inactive' }]))
     wrapper = mountView()
     expect(wrapper.get('[data-testid="cache-start"]').attributes('disabled')).toBeDefined()
     await configure()

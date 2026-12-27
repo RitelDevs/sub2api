@@ -1,4 +1,3 @@
-import type { OpenAIAccountDefaultsConfig } from '@/utils/openaiAccountDefaults'
 import type { OpenAITwoFAAdmissionConfig } from '@/utils/openaiTwoFAAdmission'
 import { list as listGroups } from './groups'
 import type { AdminGroup } from '@/types'
@@ -11,7 +10,6 @@ import type { OpenAIWSMode } from '@/utils/openaiWsMode'
 import type { OpenAIAPIKeyFallbackConfig, OpenAIAPIKeyFallbackStatus } from '@/utils/openaiAPIKeyFallback'
 export type OAuthInitialQualityRule = Pick<ScheduledTestPlan, 'model_id' | 'cron_expression' | 'enabled' | 'max_results' | 'pelican_config'>
 export interface AutoConfig {
- openai_account_defaults?: OpenAIAccountDefaultsConfig
  auto_proxy_enabled?: boolean
  static_proxy_ids?: number[]
  json_import_auto_schedule?: Record<string, boolean>

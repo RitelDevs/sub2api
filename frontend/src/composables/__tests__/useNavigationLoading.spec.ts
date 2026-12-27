@@ -1,4 +1,3 @@
-// @vitest-environment node
 /**
  * useNavigationLoading 组合式函数单元测试
  */
@@ -18,20 +17,52 @@ describe('useNavigationLoading', () => {
     vi.useRealTimers()
   })
 
-  it('导航开始后延迟显示加载指示器（防闪烁），结束后隐藏', () => {
-    const { isLoading, startNavigation, endNavigation, ANTI_FLICKER_DELAY } = useNavigationLoading()
+  describe('startNavigation', () => {
+    it('导航开始时 isNavigating 应变为 true', () => {
+      const { isNavigating, startNavigation } = useNavigationLoading()
 
-    startNavigation()
+      expect(isNavigating.value).toBe(false)
 
-    // 立即检查，不应该显示
-    expect(isLoading.value).toBe(false)
+      startNavigation()
 
-    // 经过防闪烁延迟后应该显示
-    vi.advanceTimersByTime(ANTI_FLICKER_DELAY)
-    expect(isLoading.value).toBe(true)
+      expect(isNavigating.value).toBe(true)
+    })
 
-    endNavigation()
-    expect(isLoading.value).toBe(false)
+    it('导航开始后延迟显示加载指示器（防闪烁）', () => {
+      const { isLoading, startNavigation, ANTI_FLICKER_DELAY } = useNavigationLoading()
+
+      startNavigation()
+
+      // 立即检查，不应该显示
+      expect(isLoading.value).toBe(false)
+
+      // 经过防闪烁延迟后应该显示
+      vi.advanceTimersByTime(ANTI_FLICKER_DELAY)
+      expect(isLoading.value).toBe(true)
+    })
+  })
+
+  describe('endNavigation', () => {
+    it('导航结束时 isLoading 应变为 false', () => {
+      const { isLoading, startNavigation, endNavigation, ANTI_FLICKER_DELAY } = useNavigationLoading()
+
+      startNavigation()
+      vi.advanceTimersByTime(ANTI_FLICKER_DELAY)
+      expect(isLoading.value).toBe(true)
+
+      endNavigation()
+      expect(isLoading.value).toBe(false)
+    })
+
+    it('导航结束时 isNavigating 应变为 false', () => {
+      const { isNavigating, startNavigation, endNavigation } = useNavigationLoading()
+
+      startNavigation()
+      expect(isNavigating.value).toBe(true)
+
+      endNavigation()
+      expect(isNavigating.value).toBe(false)
+    })
   })
 
   describe('快速导航（< 100ms）防闪烁', () => {
@@ -80,6 +111,16 @@ describe('useNavigationLoading', () => {
       const duration = getNavigationDuration()
       expect(duration).toBe(500)
     })
+
+    it('导航结束后应返回 null', () => {
+      const { startNavigation, endNavigation, getNavigationDuration } = useNavigationLoading()
+
+      startNavigation()
+      vi.advanceTimersByTime(500)
+      endNavigation()
+
+      expect(getNavigationDuration()).toBeNull()
+    })
   })
 
   describe('resetState', () => {
@@ -123,6 +164,13 @@ describe('useNavigationLoading', () => {
       // 结束导航
       endNavigation()
       expect(isLoading.value).toBe(false)
+    })
+  })
+
+  describe('ANTI_FLICKER_DELAY 常量', () => {
+    it('应该为 100ms', () => {
+      const { ANTI_FLICKER_DELAY } = useNavigationLoading()
+      expect(ANTI_FLICKER_DELAY).toBe(100)
     })
   })
 })

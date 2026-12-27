@@ -1,0 +1,1045 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
+
+import * as accountApi from '@/api/admin/accounts'
+import AccountsView from '../AccountsView.vue'
+import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
+import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
+import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
+import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+
+const {
+  getBorrowRuntime,
+  listAccounts,
+  listWithEtag,
+  getById,
+  getPerformance,
+  getBatchTodayStats,
+  getManagementCapabilities,
+  getBatchUsage,
+  getUpstreamBillingProbeSettings,
+  getUpstreamBillingRatesWithEtag,
+  probeUpstreamBilling,
+  getAllProxies,
+  getAllGroups,
+  deleteAccount,
+  refreshCredentials,
+  previewUpstreamGroup,
+  updateAccount,
+  showError,
+  showWarning
+} = vi.hoisted(() => ({
+  getBorrowRuntime: vi.fn(),
+  listAccounts: vi.fn(),
+  listWithEtag: vi.fn(),
+  getById: vi.fn(),
+  getPerformance: vi.fn(),
+  getBatchTodayStats: vi.fn(),
+  getManagementCapabilities: vi.fn(),
+  getBatchUsage: vi.fn(),
+  getUpstreamBillingProbeSettings: vi.fn(),
+  getUpstreamBillingRatesWithEtag: vi.fn(),
+  probeUpstreamBilling: vi.fn(),
+  getAllProxies: vi.fn(),
+  getAllGroups: vi.fn(),
+  deleteAccount: vi.fn(),
+  refreshCredentials: vi.fn(),
+  previewUpstreamGroup: vi.fn(),
+  updateAccount: vi.fn(),
+  showError: vi.fn(),
+  showWarning: vi.fn()
+}))
+
+vi.mock('@/api/admin', () => ({
+  adminAPI: {
+    accounts: {
+      getManagementCapabilities,
+      list: listAccounts,
+      getById,
+      getPerformance,
+      listWithEtag,
+      getBatchTodayStats,
+      getBatchUsage,
+      getUpstreamBillingProbeSettings,
+      getUpstreamBillingRatesWithEtag,
+      probeUpstreamBilling,
+      delete: deleteAccount,
+      batchClearError: vi.fn(),
+      batchRefresh: vi.fn(),
+      toggleSchedulable: vi.fn(),
+      refreshCredentials,
+      previewUpstreamGroup,
+      update: updateAccount
+    },
+    proxies: { getAllWithCount: getAllProxies },
+    groups: { getAll: getAllGroups }
+  }
+}))
+
+vi.mock('@/api/admin/astraGateway', () => ({ getAstraGatewayRuntime: getBorrowRuntime }))
+
+vi.mock('@/stores/app', () => ({
+  useAppStore: () => ({ showError, showWarning, showSuccess: vi.fn(), showInfo: vi.fn() })
+}))
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({ token: 'test-token', isSimpleMode: false })
+}))
+
+vi.mock('vue-i18n', async () => {
+  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
+  return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
+})
+
+const DataTableStub = defineComponent({
+  props: { data: { type: Array, default: () => [] }, loading: Boolean, columns: { type: Array, default: () => [] } },
+  emits: ['sort'],
+  data: () => ({ expandedIds: new Set<number>() }),
+  template: `
+    <div>
+      <template v-if="!loading"><div v-for="row in data" :key="row.id" :data-account-name="row.name">
+        <slot name="cell-name" :row="row" :value="row.name" />
+        <slot name="cell-groups" :row="row" />
+        <slot name="cell-status" :row="row" />
+        <slot name="cell-capacity" :row="row" />
+        <slot name="cell-schedulable" :row="row" />
+        <slot name="cell-performance" :row="row" />
+        <slot name="cell-upstream_billing_rate" :row="row" />
+        <div data-test="main-actions"><slot name="cell-actions" :row="row" /></div>
+        <button data-test="expand-row" @click="expandedIds.has(row.id) ? expandedIds.delete(row.id) : expandedIds.add(row.id)">Expand</button>
+        <slot v-if="expandedIds.has(row.id)" name="row-details" :row="row" :columns="[]" :render-cell="() => []" />
+        <slot name="cell-usage" :row="row" />
+        <slot name="cell-actions" :row="row" />
+      </div></template>
+    </div>
+  `
+})
+
+const AccountGroupsCellStub = defineComponent({
+  props: { groups: { type: Array, default: () => [] } },
+  template: '<span data-test="account-groups">{{ groups.map(group => group.name).join(",") }}</span>'
+})
+
+const CreateAccountModalStub = defineComponent({
+  name: 'CreateAccountModal',
+  props: { show: Boolean, proxies: Array },
+  template: '<div data-test="create-account" />'
+})
+
+const EditAccountModalStub = defineComponent({
+  props: { show: Boolean, account: { type: Object, default: null }, proxies: Array },
+  template: '<div data-test="edit-account">{{ show ? account?.name : "" }}</div>'
+})
+
+const AccountTestModalStub = defineComponent({
+  props: { show: Boolean, account: { type: Object, default: null } },
+  template: '<div data-test="test-account">{{ show ? account?.name : "" }}</div>'
+})
+
+const AccountStatsModalStub = defineComponent({
+  props: { show: Boolean, account: { type: Object, default: null } },
+  template: '<div data-test="stats-account">{{ show ? account?.name : "" }}</div>'
+})
+
+function mountView(stubActionMenu = true, realUsageCell = false) {
+  return mount(AccountsView, {
+    attachTo: document.body,
+    global: {
+      stubs: {
+        OpenAIWeeklyQuotaSummary: true,
+        AppLayout: { template: '<div><slot name="actions" /><slot /></div>' },
+        TablePageLayout: { template: '<div><slot name="actions" /><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
+        DataTable: DataTableStub,
+        AccountTableActions: { template: `<div><button data-test="manual-refresh" @click="$emit('refresh')">refresh</button><button data-test="open-create" @click="$emit('create')">create</button><slot name="after" /></div>` },
+        AccountTableFilters: true,
+        AccountBulkActionsBar: true,
+        Pagination: true,
+        ConfirmDialog: true,
+        AccountActionMenu: stubActionMenu,
+        ImportDataModal: true,
+        ReAuthAccountModal: true,
+        AccountTestModal: AccountTestModalStub,
+        AccountStatsModal: AccountStatsModalStub,
+        ScheduledTestsPanel: true,
+        SyncFromCrsModal: true,
+        TempUnschedStatusModal: true,
+        ErrorPassthroughRulesModal: true,
+        TLSFingerprintProfilesModal: true,
+        CreateAccountModal: CreateAccountModalStub,
+        EditAccountModal: EditAccountModalStub,
+        BulkEditAccountModal: true,
+        PlatformTypeBadge: true,
+        AccountCapacityCell: false,
+        AccountPerformanceCell: true,
+        // Even a false stub shadows AccountStatusIndicator's recursive details component.
+        ...(realUsageCell ? {} : {
+          AccountStatusIndicator: true,
+          AccountUsageCell: true,
+          OpenAIQuotaResetCell: true,
+          HelpTooltip: true
+        }),
+        AccountTodayStatsCell: true,
+        AccountGroupsCell: AccountGroupsCellStub,
+        UpstreamBillingRateCell: true,
+        Icon: true,
+        Teleport: stubActionMenu
+      }
+    }
+  })
+}
+
+async function openEditor(wrapper: ReturnType<typeof mountView>, kind: 'create' | 'edit') {
+  await wrapper.get(kind === 'create' ? '[data-test="open-create"]' : 'button[aria-label="common.edit"]').trigger('click')
+  await flushPromises()
+  await vi.dynamicImportSettled()
+  await flushPromises()
+}
+
+const listRow = {
+  id: 42,
+  name: 'compact row',
+  platform: 'openai',
+  type: 'oauth',
+  status: 'active',
+  schedulable: true,
+  concurrency: 2,
+  priority: 1,
+  group_ids: [7],
+  extra: { auto_config_concurrency: { concurrency: 2, successes: 1, required: 20, maximum: 100, step: 1 } },
+  credentials: {}
+}
+
+const fullAccount = {
+  ...listRow,
+  groups: [{ id: 7, name: 'codex', platform: 'openai' }],
+  account_groups: [{ account_id: 42, group_id: 7 }],
+  credentials: { api_key: 'redacted' },
+  extra: { detail_only: true }
+}
+
+describe('admin AccountsView lite account list', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    getBorrowRuntime.mockReset().mockResolvedValue({ targets: [] })
+    listAccounts.mockReset().mockResolvedValue({ items: [listRow], total: 1, page: 1, page_size: 20, pages: 1 })
+    listWithEtag.mockReset().mockResolvedValue({ notModified: true, etag: 'compact-etag', data: null })
+    getById.mockReset().mockResolvedValue(fullAccount)
+    getPerformance.mockReset().mockResolvedValue({})
+    getBatchTodayStats.mockReset().mockResolvedValue({ stats: {} })
+    getManagementCapabilities.mockReset().mockResolvedValue({ concurrency_upgrade_enabled: false })
+    getBatchUsage.mockReset().mockResolvedValue({ usage: { '42': { five_hour: { utilization: 21 }, seven_day: { utilization: 31 } } }, errors: {} })
+    getUpstreamBillingProbeSettings.mockReset().mockResolvedValue({ enabled: true })
+    getAllProxies.mockReset().mockResolvedValue([])
+    getAllGroups.mockReset().mockResolvedValue([{ id: 7, name: 'codex', platform: 'openai' }])
+    getUpstreamBillingRatesWithEtag.mockReset().mockResolvedValue({ notModified: true, data: null })
+    probeUpstreamBilling.mockReset()
+    deleteAccount.mockReset().mockResolvedValue(undefined)
+    previewUpstreamGroup.mockReset()
+    updateAccount.mockReset()
+    refreshCredentials.mockReset()
+    showError.mockReset()
+    showWarning.mockReset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('appends pages without replacing rows and refreshes every loaded page atomically', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const second = { ...listRow, id: 43, name: 'second row' }
+    listAccounts.mockImplementation(async (page: number) => ({
+      items: page === 1 ? [listRow] : [second], total: 2, page, page_size: 20, pages: 2
+    }))
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await flushPromises()
+    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
+      .toEqual(['compact row', 'second row'])
+    expect(getBatchTodayStats).toHaveBeenLastCalledWith([42, 43], { signal: expect.any(AbortSignal) })
+
+    let rejectSecond!: (reason: Error) => void
+    listWithEtag
+      .mockResolvedValueOnce({ notModified: false, etag: 'page-one', data: {
+        items: [{ ...listRow, name: 'updated row', updated_at: '2026-10-20T00:00:00Z' }],
+        total: 2, page: 1, page_size: 20, pages: 2
+      } })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSecond = reject }))
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(listWithEtag.mock.calls.map(call => call[0])).toEqual([1, 2])
+    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
+      .toEqual(['compact row', 'second row'])
+    rejectSecond(new Error('second page unavailable'))
+    await flushPromises()
+    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
+      .toEqual(['compact row', 'second row'])
+    expect(wrapper.findComponent(InfiniteListSentinel).props('error')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('cancels an appended page when sorting changes and ignores its late response', async () => {
+    let finishAppend!: (value: unknown) => void
+    listAccounts
+      .mockResolvedValueOnce({ items: [listRow], total: 2, page: 1, page_size: 20, pages: 2 })
+      .mockImplementationOnce(() => new Promise(resolve => { finishAppend = resolve }))
+      .mockResolvedValueOnce({
+        items: [{ ...listRow, id: 44, name: 'new order' }], total: 1, page: 1, page_size: 20, pages: 1
+      })
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await flushPromises()
+    const signal = listAccounts.mock.calls[1][3].signal as AbortSignal
+    wrapper.findComponent(DataTableStub).vm.$emit('sort', 'name', 'desc')
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    finishAppend({ items: [{ ...listRow, id: 43, name: 'stale append' }], total: 2, page: 2, page_size: 20, pages: 2 })
+    await flushPromises()
+    expect(wrapper.findAll('[data-account-name]').map(row => row.attributes('data-account-name')))
+      .toEqual(['new order'])
+    expect(listAccounts).toHaveBeenLastCalledWith(1, 20,
+      expect.objectContaining({ sort_by: 'name', sort_order: 'desc' }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    wrapper.unmount()
+  })
+
+  it.each([
+    { query: 'count', previousState: {} },
+    { query: 'count', previousState: { rate_limit_reset_at: '2099-01-01T00:00:00Z' } },
+    { query: 'count', previousState: { overload_until: '2099-01-01T00:00:00Z' } },
+    { query: 'count', previousState: { temp_unschedulable_until: '2099-01-01T00:00:00Z' } },
+    { query: 'count without usage', previousState: {} },
+    { query: 'points', previousState: {} }
+  ])('shows the error and disables scheduling immediately on $query revocation $previousState', async ({ query, previousState }) => {
+    vi.useFakeTimers()
+    if (query === 'count without usage') getBatchUsage.mockResolvedValue({ usage: {}, errors: {} })
+    listAccounts.mockResolvedValue({ items: [{ ...listRow, ...previousState }], total: 1, page: 1, page_size: 20, pages: 1 })
+    const message = 'Token revoked (401)'
+    const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
+      status: 401, reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message, metadata: { account_error_id: '42' }
+    })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(wrapper.find('button[title="admin.accounts.schedulableEnabled"]').exists()).toBe(true)
+    if (query === 'points') {
+      await wrapper.get('[data-test="expand-row"]').trigger('click')
+      await wrapper.get('[data-testid="codex-credits"]').trigger('click')
+    } else {
+      await wrapper.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
+    }
+    await flushPromises()
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledWith(42)
+    expect(wrapper.findComponent({ name: 'AccountUsageCell' }).props('account')).toMatchObject({
+      id: 42, status: 'error', schedulable: false, error_message: message
+    })
+    expect(wrapper.text()).toContain('admin.accounts.needsReauth')
+    const summary = wrapper.get('[data-testid="compact-account-status"]')
+    expect(summary.get('.account-status-primary').text()).toBe('admin.accounts.status.error')
+    await summary.trigger('click')
+    expect(wrapper.get('[data-testid="account-status-details"] .badge-danger').text()).toBe('admin.accounts.status.error')
+    expect(wrapper.find('button[title="admin.accounts.schedulableDisabled"]').exists()).toBe(true)
+    expect(listAccounts).toHaveBeenCalledTimes(1)
+    expect(getById).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('removes only the confirmed credential owner from the active filter when a shadow query fails', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('account-filter-values', JSON.stringify({ status: 'active' }))
+    const shadow = { ...listRow, id: 43, name: 'shadow', parent_account_id: 42 }
+    listAccounts.mockResolvedValue({ items: [{ ...listRow }, shadow], total: 2, page: 1, pages: 1 })
+    const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
+      reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message: 'Token revoked', metadata: { account_error_id: '42' }
+    })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    const row = wrapper.get('[data-account-name="shadow"]')
+    await row.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledWith(43)
+    expect(wrapper.find('[data-account-name="compact row"]').exists()).toBe(false)
+    expect(row.get('button[title="admin.accounts.schedulableEnabled"]').attributes('aria-checked')).toBe('true')
+    expect(row.text()).toContain('admin.accounts.needsReauth')
+    expect(wrapper.get('.result-tools strong').text()).toBe('1')
+    expect(listAccounts).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('refreshes the saved cost after probing even with unchanged snapshot and default sorting', async () => {
+    const snapshot = { status: 'ok', data: { effective_rate_multiplier: 0.14 } }
+    const row = { ...listRow, type: 'apikey', extra: { cost_multiplier: 0.1, upstream_billing_probe: snapshot } }
+    listAccounts.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
+    probeUpstreamBilling.mockResolvedValue({ account_id: row.id, snapshot })
+    getUpstreamBillingRatesWithEtag.mockResolvedValue({ notModified: false, data: {
+      items: [{ account_id: row.id, snapshot, cost_multiplier: 0.14 }], total: 1, page: 1, page_size: 20
+    } })
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.findComponent(UpstreamBillingRateCell).vm.$emit('probe')
+    await flushPromises()
+    expect(probeUpstreamBilling).toHaveBeenCalledWith(row.id)
+    expect(getUpstreamBillingRatesWithEtag).toHaveBeenCalled()
+    expect(wrapper.findComponent(UpstreamBillingRateCell).props('account').extra?.cost_multiplier).toBe(0.14)
+    wrapper.unmount()
+  })
+
+  it('refreshes performance evidence every 30 seconds independently of unchanged list ETags', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountView()
+    await flushPromises()
+    expect(getPerformance).toHaveBeenCalledWith([42], expect.any(AbortSignal))
+    getPerformance.mockClear()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(getPerformance).toHaveBeenCalledTimes(1)
+    expect(getPerformance).toHaveBeenCalledWith([42], expect.any(AbortSignal))
+    wrapper.unmount()
+  })
+
+  it('loads proxies with account counts and passes them to create and edit modals', async () => {
+    const proxies = [
+      { id: 1, name: 'Unused proxy', account_count: 0 },
+      { id: 2, name: 'Shared proxy', account_count: 7 }
+    ]
+    getAllProxies.mockResolvedValue(proxies)
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(getAllProxies).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).exists()).toBe(false)
+    expect(wrapper.findComponent(EditAccountModalStub).exists()).toBe(false)
+    await openEditor(wrapper, 'create')
+    expect(wrapper.getComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
+    await openEditor(wrapper, 'edit')
+    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).exists()).toBe(false)
+    expect(wrapper.getComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
+    wrapper.unmount()
+  })
+
+  it('reloads proxy account counts each time the create dialog opens and keeps them on failure', async () => {
+    const initial = [{ id: 2, name: 'Shared proxy', account_count: 7 }]
+    const refreshed = [{ id: 2, name: 'Shared proxy', account_count: 8 }]
+    let finish!: (value: typeof refreshed) => void
+    getAllProxies.mockResolvedValueOnce(initial).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('offline'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountView()
+    await flushPromises()
+    const createModal = () => wrapper.findComponent({ name: 'CreateAccountModal' })
+    await openEditor(wrapper, 'create')
+    expect(createModal().props('proxies')).toEqual(initial)
+    finish(refreshed)
+    await flushPromises()
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
+    expect(createModal().props('proxies')).toEqual(refreshed)
+
+    createModal().vm.$emit('close')
+    await flushPromises()
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
+
+    await openEditor(wrapper, 'create')
+    expect(getAllProxies).toHaveBeenCalledTimes(3)
+    expect(createModal().props('proxies')).toEqual(refreshed)
+    wrapper.unmount()
+  })
+
+  it('applies an older proxy response when a newer refresh fails, but never lets it overwrite a newer one', async () => {
+    type ProxyList = Array<{ id: number; name: string; account_count: number }>
+    const deferred = () => {
+      let resolve!: (value: ProxyList) => void
+      let reject!: (reason: Error) => void
+      const promise = new Promise<ProxyList>((res, rej) => { resolve = res; reject = rej })
+      return { promise, resolve, reject }
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const createModal = (wrapper: ReturnType<typeof mountView>) => wrapper.findComponent({ name: 'CreateAccountModal' })
+
+    // Mount request is slow; the dialog-open request fails first.
+    const mountLoad = deferred()
+    const openLoad = deferred()
+    getAllProxies.mockReturnValueOnce(mountLoad.promise).mockReturnValueOnce(openLoad.promise)
+    let wrapper = mountView()
+    await flushPromises()
+    await openEditor(wrapper, 'create')
+    openLoad.reject(new Error('offline'))
+    await flushPromises()
+    mountLoad.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
+    await flushPromises()
+    expect(createModal(wrapper).props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 3 }])
+    wrapper.unmount()
+
+    // Mount request is slow; the dialog-open request succeeds first with newer counts.
+    const slowMount = deferred()
+    const fastOpen = deferred()
+    getAllProxies.mockReset().mockReturnValueOnce(slowMount.promise).mockReturnValueOnce(fastOpen.promise)
+    wrapper = mountView()
+    await flushPromises()
+    await openEditor(wrapper, 'create')
+    fastOpen.resolve([{ id: 1, name: 'Shared proxy', account_count: 4 }])
+    await flushPromises()
+    slowMount.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
+    await flushPromises()
+    expect(createModal(wrapper).props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 4 }])
+    wrapper.unmount()
+  })
+
+  it('refreshes proxy account counts after accounts are created while the dialog stays open', async () => {
+    const before = [{ id: 2, name: 'Shared proxy', account_count: 7 }]
+    const after = [{ id: 2, name: 'Shared proxy', account_count: 9 }]
+    getAllProxies.mockResolvedValueOnce(before).mockResolvedValueOnce(before).mockResolvedValueOnce(after)
+    const wrapper = mountView()
+    await flushPromises()
+    await openEditor(wrapper, 'create')
+    const createModal = wrapper.findComponent({ name: 'CreateAccountModal' })
+    expect(createModal.props('proxies')).toEqual(before)
+
+    createModal.vm.$emit('created')
+    await flushPromises()
+    expect(getAllProxies).toHaveBeenCalledTimes(3)
+    expect(createModal.props('proxies')).toEqual(after)
+    wrapper.unmount()
+  })
+
+  it('syncs the selected row without clearing notes missing from the upstream', async () => {
+    const account = { ...listRow, type: 'apikey', notes: 'local notes' }
+    listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+    const guard = { source: 'synthetic-source', name: account.name, notes: account.notes }
+    previewUpstreamGroup.mockResolvedValueOnce({}).mockResolvedValueOnce({ name: 'New group', upstream_group_guard: guard })
+    updateAccount.mockReset().mockResolvedValue({ ...account, name: 'New group' })
+    const wrapper = mountView()
+    await flushPromises()
+    const sync = wrapper.get('button[aria-label="admin.accounts.upstreamBilling.saveGroup"]')
+    await sync.trigger('click')
+    await flushPromises()
+    expect(updateAccount).not.toHaveBeenCalled()
+    await sync.trigger('click')
+    await flushPromises()
+    expect(previewUpstreamGroup).toHaveBeenLastCalledWith({ account_id: account.id })
+    expect(updateAccount).toHaveBeenCalledWith(account.id, { name: 'New group', upstream_group_guard: guard })
+    expect(wrapper.find('[data-account-name="New group"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('clears a cached concurrency count on explicit null and retains it only for omitted edit fields', async () => {
+    const account = { ...listRow, current_concurrency: 2 }
+    listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    await openEditor(wrapper, 'edit')
+    const displayed = () => wrapper.findComponent(UpstreamBillingRateCell).props('account').current_concurrency
+    wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', { ...account, current_concurrency: undefined })
+    await flushPromises()
+    expect(displayed()).toBe(2)
+    wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', { ...account, current_concurrency: null })
+    await flushPromises()
+    expect(displayed()).toBeNull()
+    wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', { ...account, current_concurrency: 0 })
+    await flushPromises()
+    expect(displayed()).toBe(0)
+    wrapper.unmount()
+  })
+
+  it.each([
+    { label: 'name', edit: { name: 'Manual name' }, expected: { notes: 'Remote notes' } },
+    { label: 'notes', edit: { notes: 'Manual notes' }, expected: { name: 'Remote name' } },
+    { label: 'both text fields', edit: { name: 'Manual name', notes: 'Manual notes' }, expected: null },
+    { label: 'credentials', edit: { credentials: { api_key: 'synthetic-replacement' } }, expected: null },
+    { label: 'URL', edit: { credentials: { base_url: 'https://different.example/v1' } }, expected: null },
+    { label: 'protocol URL', edit: { credentials: { api_base_urls: { chat_completions: 'https://different.example/v1' } } }, expected: null },
+    { label: 'proxy', edit: { proxy_id: 9 }, expected: null },
+    { label: 'platform', edit: { platform: 'gemini' }, expected: null },
+    { label: 'unrelated priority', edit: { priority: 8 }, expected: { name: 'Remote name', notes: 'Remote notes' } },
+    { label: 'unchanged', edit: {}, expected: { name: 'Remote name', notes: 'Remote notes' } }
+  ])('protects a completed $label edit from a delayed group preview', async ({ edit, expected }) => {
+    const account = { ...listRow, type: 'apikey', notes: 'Local notes' }
+    const guard = { source: 'synthetic-source', name: account.name, notes: account.notes }
+    listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+    let resolvePreview!: (fields: Record<string, unknown>) => void
+    previewUpstreamGroup.mockReturnValue(new Promise(resolve => { resolvePreview = resolve }))
+    const current = { ...account, ...edit }
+    updateAccount.mockImplementation(async (_id, fields) => ({ ...current, ...fields }))
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('button[aria-label="admin.accounts.upstreamBilling.saveGroup"]').trigger('click')
+    await openEditor(wrapper, 'edit')
+    // The real view's editor event replaces the list row, reproducing the stale reference.
+    wrapper.findComponent(EditAccountModalStub).vm.$emit('updated', current)
+    await flushPromises()
+    resolvePreview({ name: 'Remote name', notes: 'Remote notes', upstream_group_guard: guard })
+    await flushPromises()
+    if (expected) {
+      expect(updateAccount).toHaveBeenCalledTimes(1)
+      expect(updateAccount).toHaveBeenCalledWith(account.id, { ...expected, upstream_group_guard: guard })
+    } else {
+      expect(updateAccount).not.toHaveBeenCalled()
+    }
+    const displayed = wrapper.findComponent(UpstreamBillingRateCell).props('account')
+    expect(displayed.name).toBe(expected?.name ?? current.name)
+    expect(displayed.notes).toBe(expected?.notes ?? current.notes)
+    expect(displayed.priority).toBe(current.priority)
+    wrapper.unmount()
+  })
+
+  it.each(['preview failure', 'patch conflict', 'missing guard', 'unmounted'])('keeps local text on %s', async (scenario) => {
+    const account = { ...listRow, type: 'apikey', notes: 'Local notes' }
+    listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+    let resolvePreview!: (fields: Record<string, unknown>) => void
+    let rejectPreview!: (error: Error) => void
+    previewUpstreamGroup.mockReturnValue(new Promise((resolve, reject) => { resolvePreview = resolve; rejectPreview = reject }))
+    updateAccount.mockRejectedValue({ response: { status: 409, data: { message: 'Account changed' } } })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('button[aria-label="admin.accounts.upstreamBilling.saveGroup"]').trigger('click')
+    if (scenario === 'unmounted') wrapper.unmount()
+    if (scenario === 'preview failure') rejectPreview(new Error('Preview failed'))
+    else resolvePreview({ name: 'Remote name', ...(scenario === 'missing guard' ? {} : {
+      upstream_group_guard: { source: 'synthetic-source', name: account.name, notes: account.notes }
+    }) })
+    await flushPromises()
+    if (scenario === 'patch conflict') expect(updateAccount).toHaveBeenCalledTimes(1)
+    else expect(updateAccount).not.toHaveBeenCalled()
+    if (scenario !== 'unmounted') {
+      expect(wrapper.findComponent(UpstreamBillingRateCell).props('account').name).toBe(account.name)
+      expect(showError).toHaveBeenCalled()
+      expect(wrapper.get('button[aria-label="admin.accounts.upstreamBilling.saveGroup"]').attributes('disabled')).toBeUndefined()
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    ['anthropic', 'oauth'], ['anthropic', 'setup-token'], ['gemini', 'oauth']
+  ])('updates %s %s usage on auto-refresh without force or unrelated probes', async (platform, type) => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    vi.spyOn(window, 'matchMedia').mockImplementation(() => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    }) as unknown as MediaQueryList)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const account = { ...listRow, platform, type }
+    listAccounts.mockResolvedValue({ items: [account], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(getBatchUsage).toHaveBeenCalledTimes(1)
+    expect(getBatchUsage).toHaveBeenCalledWith([42], false)
+
+    const next = { ...account, extra: { session_window_utilization: 0.44, passive_usage_7d_utilization: 0.54 }, last_used_at: platform === 'gemini' ? '2026-11-16T10:00:00Z' : null }
+    getBatchUsage.mockResolvedValue({ usage: { '42': { five_hour: { utilization: 44 }, seven_day: { utilization: 54 } } }, errors: {} })
+    listWithEtag.mockResolvedValue({ notModified: false, etag: 'new', data: { items: [next], total: 1, pages: 1 } })
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+    expect(getBatchUsage).toHaveBeenCalledTimes(2)
+    expect(getBatchUsage).toHaveBeenLastCalledWith([42], false)
+    const cell = wrapper.findComponent({ name: 'AccountUsageCell' })
+    expect(cell.props('account').last_used_at).toBe(next.last_used_at)
+    expect(cell.props('batchedUsage').seven_day.utilization).toBe(54)
+    cell.props('requestBatchedUsage')(cell.props('account'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getBatchUsage).toHaveBeenCalledTimes(2)
+
+    listWithEtag.mockResolvedValue({ notModified: false, etag: 'unrelated', data: { items: [{ ...next, updated_at: 'new', current_concurrency: 2, extra: { ...next.extra, unrelated: true } }], total: 1, pages: 1 } })
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+    expect(getBatchUsage).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('sorts capacity by current concurrency and resets the page while retaining filters', async () => {
+    localStorage.setItem('account-filter-values', JSON.stringify({ platform: 'openai', status: 'active' }))
+    listAccounts.mockResolvedValue({ items: [listRow], total: 60, page: 1, page_size: 20, pages: 3 })
+    const wrapper = mountView()
+    await flushPromises()
+    const table = wrapper.getComponent(DataTableStub)
+    expect(table.props('columns')).toContainEqual(expect.objectContaining({ key: 'capacity', sortable: true }))
+
+    wrapper.getComponent({ name: 'InfiniteListSentinel' }).vm.$emit('load-more')
+    await flushPromises()
+    expect(listAccounts.mock.lastCall?.[0]).toBe(2)
+    table.vm.$emit('sort', 'capacity', 'desc')
+    await flushPromises()
+    expect(listAccounts).toHaveBeenLastCalledWith(1, 20, expect.objectContaining({
+      sort_by: 'current_concurrency', sort_order: 'desc', platform: 'openai', status: 'active', lite: '1'
+    }), expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    table.vm.$emit('sort', 'capacity', 'asc')
+    await flushPromises()
+    expect(listAccounts.mock.lastCall?.[2]).toMatchObject({ sort_by: 'current_concurrency', sort_order: 'asc' })
+    wrapper.unmount()
+  })
+
+  it('refreshes concurrency counts together with order after a billing probe', async () => {
+    localStorage.setItem('account-table-sort', JSON.stringify({ key: 'capacity', order: 'desc' }))
+    const leader = { ...listRow, id: 99, current_concurrency: 9, concurrency: 100 }
+    const follower = { ...listRow, current_concurrency: 2 }
+    listAccounts.mockResolvedValue({ items: [leader, follower], total: 2, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    const refreshed = [{ ...follower, current_concurrency: 10 }, { ...leader, current_concurrency: 1 }]
+    listAccounts.mockResolvedValue({ items: refreshed, total: 2, page: 1, page_size: 20, pages: 1 })
+    getUpstreamBillingRatesWithEtag.mockResolvedValue({ notModified: false, data: {
+      items: [{ account_id: 42, snapshot: null }, { account_id: 99, snapshot: null }],
+      total: 2, page: 1, page_size: 20
+    } })
+    probeUpstreamBilling.mockResolvedValue({ account_id: 42, snapshot: { status: 'ok', data: { effective_rate_multiplier: 0.14 } } })
+    wrapper.findAllComponents(UpstreamBillingRateCell)[1].vm.$emit('probe')
+    await flushPromises()
+    expect(listAccounts).toHaveBeenCalledTimes(2)
+    expect(wrapper.getComponent(DataTableStub).props('data')).toEqual(refreshed)
+    wrapper.unmount()
+  })
+
+  it('restores capacity sorting and uses server order on automatic refresh across page boundaries', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-table-sort', JSON.stringify({ key: 'capacity', order: 'desc' }))
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const refreshed = { ...listRow, id: 99, name: 'refreshed leader', current_concurrency: 9, concurrency: 100 }
+    listWithEtag.mockResolvedValue({ notModified: false, etag: 'fresh-concurrency', data: {
+      items: [refreshed], total: 1, page: 1, page_size: 20, pages: 1
+    } })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(listAccounts.mock.lastCall?.[2]).toMatchObject({ sort_by: 'current_concurrency', sort_order: 'desc' })
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+    expect(listWithEtag).toHaveBeenCalledWith(1, 20, expect.objectContaining({
+      sort_by: 'current_concurrency', sort_order: 'desc', lite: '1'
+    }), expect.objectContaining({ etag: null }))
+    expect(wrapper.getComponent(DataTableStub).props('data')).toEqual([refreshed])
+    wrapper.unmount()
+  })
+
+  it('ignores an older automatic refresh after capacity sort changes', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    let completeRefresh!: (value: unknown) => void
+    listWithEtag.mockImplementation(() => new Promise(resolve => { completeRefresh = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(6000)
+    const sortedRow = { ...listRow, id: 99, name: 'new sort leader' }
+    listAccounts.mockResolvedValue({ items: [sortedRow], total: 1, page: 1, page_size: 20, pages: 1 })
+    wrapper.getComponent(DataTableStub).vm.$emit('sort', 'capacity', 'desc')
+    await flushPromises()
+    completeRefresh({ notModified: false, etag: 'old-sort', data: {
+      items: [listRow], total: 1, page: 1, page_size: 20, pages: 1
+    } })
+    await flushPromises()
+    expect(wrapper.getComponent(DataTableStub).props('data')).toEqual([sortedRow])
+    wrapper.unmount()
+  })
+
+  it('hides stored upgrade progress until the global switch is enabled', async () => {
+    let resolveCapabilities!: (value: { concurrency_upgrade_enabled: boolean }) => void
+    getManagementCapabilities.mockReturnValueOnce(new Promise(resolve => { resolveCapabilities = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('progress').exists()).toBe(false)
+
+    resolveCapabilities({ concurrency_upgrade_enabled: true })
+    await flushPromises()
+    expect(wrapper.get('progress').attributes()).toMatchObject({ value: '1', max: '20' })
+    wrapper.unmount()
+  })
+
+  it.each([false, undefined])('hides historical progress when the upgrade flag is %s', async enabled => {
+    getManagementCapabilities.mockResolvedValue({ concurrency_upgrade_enabled: enabled })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('progress').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('autoConfig.tier')
+    expect(wrapper.text()).not.toContain('autoConfig.progress')
+    wrapper.unmount()
+  })
+
+  it('hides upgrade progress after disabling even when the account ETag is unchanged', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    getManagementCapabilities.mockResolvedValue({ concurrency_upgrade_enabled: true })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('progress').exists()).toBe(true)
+
+    getManagementCapabilities.mockResolvedValue({ concurrency_upgrade_enabled: false })
+    await vi.advanceTimersByTimeAsync(6000)
+    await flushPromises()
+    expect(listWithEtag).toHaveBeenCalled()
+    expect(wrapper.find('progress').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('autoConfig.tier')
+    wrapper.unmount()
+  })
+
+  it('hides upgrade progress if the switch cannot be read', async () => {
+    getManagementCapabilities.mockRejectedValue(new Error('settings unavailable'))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-account-name]').exists()).toBe(true)
+    expect(wrapper.find('progress').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shares one model-specific borrowing snapshot across all account status rows', async () => {
+    const policy = { openai_gateway_borrow_models: ['gpt-6-astra', 'gpt-6.1-sol'] }
+    listAccounts.mockResolvedValue({ items: [{ ...listRow, extra: policy }, { ...listRow, id: 109, extra: policy }], total: 2, page: 1, page_size: 20, pages: 1 })
+    getBorrowRuntime.mockResolvedValue({ targets: [
+      { account_id: 42, model: 'gpt-6-astra', state: 'ready', expires_at: '2099-01-01T00:00:00Z' },
+      { account_id: 42, model: 'gpt-6.1-sol', state: 'failed', reason: 'target_quality_failed' },
+      { account_id: 109, model: 'gpt-6-astra', state: 'waiting' }
+    ] })
+    const wrapper = mountView(); await flushPromises()
+    expect(getBorrowRuntime).toHaveBeenCalledTimes(1)
+    const indicators = wrapper.findAllComponents(AccountStatusIndicator)
+    expect(indicators).toHaveLength(2)
+    expect(indicators[0].props('borrowRoutes')).toHaveLength(2)
+    expect(indicators[0].props('borrowRuntimeLoaded')).toBe(true)
+    expect(indicators[1].props('borrowRoutes')).toEqual([expect.objectContaining({ account_id: 109, model: 'gpt-6-astra', state: 'waiting' })])
+
+    wrapper.unmount()
+  })
+
+  it('keeps existing rows mounted and busy while a manual list refresh is pending', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    const row = wrapper.get('[data-account-name="compact row"]').element
+    let finish: (value: unknown) => void = () => {}
+    listAccounts.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await wrapper.get('[data-test="manual-refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(DataTableStub).props('loading')).toBe(false)
+    expect(wrapper.get('[data-account-name="compact row"]').element).toBe(row)
+    expect(wrapper.find('[aria-busy="true"]').attributes()).toHaveProperty('inert')
+    finish({ items: [{ ...listRow, name: 'updated row' }], total: 1, page: 1, page_size: 20, pages: 1 })
+    await flushPromises()
+    expect(wrapper.get('[data-account-name="updated row"]').element).toBe(row)
+    expect(wrapper.find('[aria-busy="true"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('still shows initial loading when no rows are available', async () => {
+    let finish: (value: unknown) => void = () => {}
+    listAccounts.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.getComponent(DataTableStub).props('loading')).toBe(true)
+    finish({ items: [listRow], total: 1, page: 1, page_size: 20, pages: 1 })
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('maps group_ids through the group catalog for the table cell', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="account-groups"]').text()).toBe('codex')
+    wrapper.unmount()
+  })
+
+  it('focuses the requested end of the row menu and returns to its own trigger', async () => {
+    const wrapper = mountView(false)
+    await flushPromises()
+    const trigger = wrapper.get('[data-testid="account-row-more"]')
+    await trigger.trigger('keydown', { key: 'ArrowUp' })
+    await flushPromises()
+    expect(document.activeElement?.textContent?.trim()).toBe('common.delete')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    expect(document.activeElement?.textContent?.trim()).toBe('admin.accounts.testConnection')
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(document.activeElement).toBe(trigger.element)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('ignores superseded details and lazy-mounts only the requested dialog', async () => {
+    let finish!: (result: unknown) => void
+    getById.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-test="stats-account"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="test-account"]').exists()).toBe(false)
+    await wrapper.get('button[aria-label="common.edit"]').trigger('click')
+    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    wrapper.getComponent(AccountActionMenu).vm.$emit('stats', listRow)
+    await flushPromises()
+    expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
+    finish({ ...fullAccount, name: 'stale edit' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="edit-account"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="test-account"]').exists()).toBe(false)
+    wrapper.getComponent(AccountStatsModalStub).vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.find('[data-test="stats-account"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens row operations without expanding details or bubbling into row disclosure', async () => {
+    const wrapper = mountView(false)
+    await flushPromises()
+    const row = wrapper.get('[data-account-name="compact row"]')
+    const bubbled = vi.fn()
+    row.element.addEventListener('click', bubbled)
+    await row.get('[data-testid="account-row-more"]').trigger('click')
+    await flushPromises()
+    expect(bubbled).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'AccountRowDetails' }).exists()).toBe(false)
+    const menu = wrapper.getComponent(AccountActionMenu)
+    expect(menu.props('inline')).toBe(false)
+    expect(menu.props('account').id).toBe(42)
+    expect(row.get('[data-testid="account-row-more"]').attributes('aria-expanded')).toBe('true')
+    const stats = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.action-menu-content button')).find(button => button.textContent?.includes('admin.accounts.viewStats'))!
+    stats.click()
+    await flushPromises()
+    expect(getById).toHaveBeenCalledWith(42)
+    expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
+    expect(wrapper.findComponent({ name: 'AccountRowDetails' }).exists()).toBe(false)
+    expect(document.body.querySelector('.action-menu-content')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('keeps icon operations in the main row and routes expanded delete through confirmation', async () => {
+    const wrapper = mountView(false)
+    await flushPromises()
+    const row = wrapper.get('[data-account-name="compact row"]')
+    expect(row.findAll('[data-test="main-actions"] button').map(button => button.attributes('aria-label'))).toEqual(['common.edit', 'admin.accounts.moreActions'])
+    expect(wrapper.findComponent(AccountActionMenu).exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="common.more"]').exists()).toBe(false)
+    await row.get('[data-test="expand-row"]').trigger('click')
+    const menu = wrapper.getComponent(AccountActionMenu)
+    expect(menu.props('inline')).toBe(true)
+    expect(menu.props('account').id).toBe(42)
+    expect(menu.findAll('button').map(button => button.text())).toEqual([
+      'admin.accounts.testConnection', 'admin.accounts.viewStats', 'admin.scheduledTests.schedule',
+      'admin.accounts.pelicanTest.menu', 'admin.accounts.reAuthorize', 'admin.accounts.refreshToken',
+      'admin.accounts.createSparkShadow', 'admin.accounts.setPrivacy', 'common.delete',
+    ])
+    expect(document.body.querySelector('.action-menu-content')).toBeNull()
+    const deleteButton = menu.get('.account-delete-action')
+    await deleteButton.trigger('click')
+    expect(deleteAccount).not.toHaveBeenCalled()
+    let dialog = wrapper.findAllComponents(ConfirmDialog).find(item => item.props('show'))!
+    expect(dialog.props('danger')).toBe(true)
+    dialog.vm.$emit('cancel')
+    await flushPromises()
+    expect(deleteAccount).not.toHaveBeenCalled()
+    expect(dialog.props('show')).toBe(false)
+    await deleteButton.trigger('click')
+    dialog = wrapper.findAllComponents(ConfirmDialog).find(item => item.props('show'))!
+    dialog.vm.$emit('confirm')
+    await flushPromises()
+    expect(deleteAccount).toHaveBeenCalledTimes(1)
+    expect(deleteAccount).toHaveBeenCalledWith(42)
+    expect(dialog.props('show')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([
+    { openai_excel_bps: false },
+    { openai_excel_bps_rate_limit_reset_at: '2026-10-04T03:00:00Z' },
+    { openai_excel_bps_rate_limit_reason: 'quota_exhausted' },
+    { openai_excel_bps_rate_limit_reset_at: null }
+  ])('refreshes a BPS-only Extra change without other account changes: %j', async (changedExtra) => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const initial = {
+      ...listRow,
+      updated_at: '2026-09-27T03:00:00Z',
+      extra: {
+        openai_excel_bps: true,
+        openai_excel_bps_rate_limit_reset_at: '2026-10-03T03:00:00Z',
+        openai_excel_bps_rate_limit_reason: 'rate_limited'
+      }
+    }
+    const next = { ...initial, extra: { ...initial.extra, ...changedExtra } }
+    listAccounts.mockResolvedValue({ items: [initial], total: 1, page: 1, page_size: 20, pages: 1 })
+    listWithEtag.mockResolvedValueOnce({
+      notModified: false, etag: 'bps-cooldown-etag',
+      data: { items: [next], total: 1, page: 1, page_size: 20, pages: 1 }
+    })
+    const wrapper = mountView()
+    try {
+      await flushPromises()
+      expect(wrapper.getComponent(AccountStatusIndicator).props('account').extra).toEqual(initial.extra)
+      await vi.advanceTimersByTimeAsync(6000)
+      await flushPromises()
+      expect(wrapper.getComponent(AccountStatusIndicator).props('account').extra).toEqual(next.extra)
+      expect(wrapper.getComponent(AccountStatusIndicator).props('account').schedulable).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('loads the full account by id before opening edit, test, and stats actions', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const editButton = wrapper.get('[data-account-name="compact row"] button[aria-label="common.edit"]')
+    expect(editButton).toBeTruthy()
+    await editButton!.trigger('click')
+    await flushPromises()
+    expect(getById).toHaveBeenCalledWith(42)
+    await vi.dynamicImportSettled()
+    expect(wrapper.get('[data-test="edit-account"]').text()).toBe('compact row')
+
+    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    const menu = wrapper.findComponent(AccountActionMenu)
+    menu.vm.$emit('test', listRow)
+    await flushPromises()
+    expect(getById).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-test="test-account"]').text()).toBe('compact row')
+
+    menu.vm.$emit('stats', listRow)
+    await flushPromises()
+    expect(getById).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
+    wrapper.unmount()
+  })
+
+  it('shows the warning and patches the account after a partial Antigravity refresh', async () => {
+    refreshCredentials.mockResolvedValue({
+      account: { ...fullAccount, name: 'refreshed account' },
+      message: 'Token refreshed, but project_id is temporarily unavailable',
+      warning: 'missing_project_id_temporary'
+    })
+    const wrapper = mountView(false)
+    await flushPromises()
+
+    await wrapper.get('[data-test="expand-row"]').trigger('click')
+    wrapper.findComponent(AccountActionMenu).vm.$emit('refresh-token', listRow)
+    await flushPromises()
+
+    expect(refreshCredentials).toHaveBeenCalledWith(42)
+    expect(wrapper.get('[data-account-name]').attributes('data-account-name')).toBe('refreshed account')
+    expect(showWarning).toHaveBeenCalledWith('Token refreshed, but project_id is temporarily unavailable')
+    wrapper.unmount()
+  })
+
+  it('shows an error and keeps the modal closed when detail loading fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    getById.mockRejectedValueOnce(new Error('detail failed'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    const editButton = wrapper.get('[data-account-name="compact row"] button[aria-label="common.edit"]')
+    await editButton!.trigger('click')
+    await flushPromises()
+
+    expect(showError).toHaveBeenCalledWith('detail failed')
+    expect(wrapper.find('[data-test="edit-account"]').exists()).toBe(false)
+    consoleError.mockRestore()
+    wrapper.unmount()
+  })
+})

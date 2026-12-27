@@ -1,17 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import IPRiskSettings from '../IPRiskSettings.vue'
-import DataTable from '@/components/common/DataTable.vue'
-import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import zhDashboard from '@/i18n/locales/zh/dashboard'
 import enDashboard from '@/i18n/locales/en/dashboard'
 import { ipRiskAPI, type IPRiskSnapshot } from '../api'
 import zh from '@/i18n/locales/zh/admin/ipRisk'
 import en from '@/i18n/locales/en/admin/ipRisk'
-import commonZh from '@/i18n/locales/zh/common'
-import commonEn from '@/i18n/locales/en/common'
 
 vi.mock('../api', () => ({ ipRiskAPI: { get: vi.fn(), anonymousBans: vi.fn(), unbanAnonymous: vi.fn(), save: vi.fn(), events: vi.fn(), bans: vi.fn(), unban: vi.fn(), clearEvents: vi.fn(), check: vi.fn() } }))
 
@@ -31,7 +27,7 @@ function snapshot(): IPRiskSnapshot {
   }
 }
 function create(view: 'config' | 'records' = 'config') {
-  return mount(IPRiskSettings, { props: { view }, global: { stubs: { teleport: true }, plugins: [createI18n({ legacy: false, locale: 'zh', messageCompiler: message => () => String(message), messages: { zh: { ...zhDashboard, ...commonZh, admin: { settings: { ipRisk: zh } } }, en: { ...enDashboard, ...commonEn, admin: { settings: { ipRisk: en } } } } })] } })
+  return mount(IPRiskSettings, { props: { view }, global: { stubs: { teleport: true }, plugins: [createI18n({ legacy: false, locale: 'zh', messageCompiler: message => () => String(message), messages: { zh: { ...zhDashboard, admin: { settings: { ipRisk: zh } } }, en: { ...enDashboard, admin: { settings: { ipRisk: en } } } } })] } })
 }
 async function opened(view: 'config' | 'records' = 'config') {
   const wrapper = create(view)
@@ -44,7 +40,6 @@ function button(wrapper: ReturnType<typeof create>, text: string) {
   if (!result) throw new Error('Missing button: ' + text)
   return result
 }
-afterEach(() => vi.restoreAllMocks())
 async function addWhitelist(wrapper: ReturnType<typeof create>, network: string) {
   await wrapper.get('[data-testid="risk-manage-whitelist"]').trigger('click')
   await wrapper.get('[data-testid="risk-add-rule"]').trigger('click')
@@ -60,7 +55,6 @@ async function whitelistNetworks(wrapper: ReturnType<typeof create>) {
 }
 beforeEach(() => {
   vi.resetAllMocks()
-  localStorage.clear()
   vi.mocked(ipRiskAPI.get).mockResolvedValue(snapshot())
   vi.mocked(ipRiskAPI.save).mockImplementation(async config => structuredClone(config))
   vi.mocked(ipRiskAPI.events).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 1 })
@@ -315,6 +309,18 @@ describe('IP risk settings', () => {
     wrapper.unmount()
   })
 
+  it('refreshes records without overwriting unsaved rules', async () => {
+    const wrapper = await opened()
+    await addWhitelist(wrapper, '198.51.100.10')
+    await wrapper.setProps({ view: 'records' })
+    await wrapper.get('[data-testid="risk-category"]').setValue('login')
+    await button(wrapper, zh.refreshRecords).trigger('click'); await flushPromises()
+    expect(await whitelistNetworks(wrapper)).toContain('198.51.100.10')
+    expect(ipRiskAPI.get).toHaveBeenCalledOnce()
+    expect(ipRiskAPI.events).toHaveBeenLastCalledWith('', '', 'login', 1, 20)
+    wrapper.unmount()
+  })
+
   it('paginates matching records and resets the page when filters or page size change', async () => {
     vi.mocked(ipRiskAPI.events).mockImplementation(async (_ip, _reason, _category, page = 1, pageSize = 20) => ({
       items: [], total: 65, page, page_size: pageSize, pages: Math.ceil(65 / pageSize)
@@ -384,7 +390,8 @@ describe('IP risk settings', () => {
     vi.mocked(ipRiskAPI.bans).mockResolvedValue([{ network: '198.51.100.1/32', reason: 'login_failures', created_at: 1700000000, expires_at: 1700003600, observe_only: false }])
     const wrapper = await opened('records')
     expect(wrapper.find('script').exists()).toBe(false)
-    expect(wrapper.getComponent(DataTable).props('columns').map((column: { label: string }) => column.label)).toContain(zh.ruleActions)
+    expect(wrapper.get('[data-testid="risk-events-table"]').text()).not.toContain(record.user_agent)
+    expect(wrapper.get('[data-testid="risk-events-table"] thead').text()).toContain(zh.ruleActions)
     await wrapper.get('[data-testid="risk-event-details-event1"]').trigger('click')
     expect(wrapper.get('[data-testid="risk-event-detail"]').text()).toContain(record.user_agent)
     expect(wrapper.get('[data-testid="risk-event-detail"]').text()).toContain(record.peer)
@@ -464,14 +471,13 @@ describe('IP risk settings', () => {
     const wrapper = await opened()
     expect(wrapper.get('[data-testid="risk-config-panel"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="risk-records-panel"]').isVisible()).toBe(false)
+    expect(wrapper.get('[data-testid="risk-settings-grid"]').classes()).toContain('lg:grid-cols-2')
     await addWhitelist(wrapper, '192.0.2.20')
     await wrapper.setProps({ view: 'records' })
     expect(wrapper.get('[data-testid="risk-config-panel"]').isVisible()).toBe(false)
     expect(wrapper.get('[data-testid="risk-records-panel"]').isVisible()).toBe(true)
-    await wrapper.get('[data-testid="risk-category"]').setValue('login')
     await button(wrapper, zh.refreshRecords).trigger('click'); await flushPromises()
     expect(ipRiskAPI.get).toHaveBeenCalledOnce()
-    expect(ipRiskAPI.events).toHaveBeenLastCalledWith('', '', 'login', 1, 20)
     await wrapper.setProps({ view: 'config' })
     expect(await whitelistNetworks(wrapper)).toContain('192.0.2.20')
     expect(ipRiskAPI.save).not.toHaveBeenCalled()
@@ -506,29 +512,5 @@ describe('IP risk settings', () => {
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(ipRiskAPI.save).toHaveBeenCalledOnce()
     wrapper.unmount()
-  })
-})
-
-describe('recent risk event records', () => {
-  it('keeps all fetched events, details and unsaved settings while windowing their DOM', async () => {
-    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
-    const events = Array.from({ length: 140 }, (_, i) => ({ id: `event-${i}`, at: 1700000000 + i, ip: '198.51.100.1', network: '198.51.100.1/32', peer: '127.0.0.1', ip_source: 'trusted_proxy_chain', country: '', method: 'POST', category: 'login', path: '/api/v1/auth/login', user_agent: `Original Agent ${i}`, status: 401, reason: 'login_failures', error_reason: 'INVALID_CREDENTIALS', decision: 'auto_banned' }))
-    vi.mocked(ipRiskAPI.events).mockResolvedValue({ items: events, total: events.length, page: 1, page_size: 200 })
-    const view = await opened()
-    await addWhitelist(view, '198.51.100.77')
-    await view.setProps({ view: 'records' })
-    const table = view.findComponent(DataTable)
-    expect(table.props('data')).toHaveLength(140)
-    expect(table.props('rowKey')).toBe('id')
-    expect(table.findAll('[data-index]').length).toBeGreaterThan(0)
-    expect(table.findAll('[data-index]').length).toBeLessThan(40)
-    table.findComponent(ColumnSettings).vm.$emit('toggle', 'user_agent'); await flushPromises()
-    await table.get('[data-test="toggle-details"]').trigger('click')
-    expect(table.text()).toContain('Original Agent 0')
-    expect(table.text()).toContain('INVALID_CREDENTIALS')
-    await view.setProps({ view: 'config' })
-    expect(await whitelistNetworks(view)).toContain('198.51.100.77')
-    expect(ipRiskAPI.save).not.toHaveBeenCalled()
-    view.unmount()
   })
 })

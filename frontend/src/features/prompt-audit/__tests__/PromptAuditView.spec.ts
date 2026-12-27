@@ -33,7 +33,7 @@ const runtime = (): PromptAuditRuntime => ({
   guard_metrics: { total: 1, allowed: 1, flagged: 0, blocked: 0, unavailable: 0, invalid: 0, timeouts: 0, failovers: 0, bulkhead_full: 0, record_failed: 0 },
 })
 
-const AppLayoutStub = { props: ['title'], template: '<div><h1>{{ title }}</h1><slot name="actions" /><slot /></div>' }
+const AppLayoutStub = { template: '<div><slot /></div>' }
 const RuntimeStub = defineComponent({ props: ['runtime', 'loading', 'error'], emits: ['refresh'], template: '<div data-test="runtime">{{ error }}</div>' })
 const EndpointStub = defineComponent({
   props: ['endpoints', 'probeResults', 'probingIds'], emits: ['update:endpoints', 'probe'],
@@ -41,8 +41,8 @@ const EndpointStub = defineComponent({
 })
 const PolicyStub = defineComponent({ props: ['draft', 'groups'], emits: ['update:draft'], template: '<div data-test="policy" />' })
 const EventsStub = defineComponent({
-  props: ['events', 'filters', 'selectedIds', 'loading', 'error', 'hasMore', 'loadingMore'],
-  emits: ['filters-change', 'search', 'selection', 'load-more', 'retry', 'view', 'delete', 'batch-delete', 'preview-delete'],
+  props: ['events', 'filters', 'selectedIds', 'loading', 'error', 'total', 'page', 'pageSize'],
+  emits: ['filters-change', 'search', 'selection', 'page', 'page-size', 'view', 'delete', 'batch-delete', 'preview-delete'],
   template: '<div data-test="events"><button data-test="preview" @click="$emit(\'preview-delete\')">preview</button><button data-test="change-filter" @click="$emit(\'filters-change\', { ...filters, keyword: \'changed\' })">change</button><button data-test="delete-one" @click="$emit(\'delete\', 5)">delete</button><button data-test="select-batch" @click="$emit(\'selection\', [5, 6])">select</button><button data-test="delete-batch" @click="$emit(\'batch-delete\')">batch</button></div>',
 })
 const DetailStub = defineComponent({ props: ['show', 'event', 'loading'], emits: ['close'], template: '<div data-test="detail" />' })
@@ -55,7 +55,7 @@ const FilterDeleteStub = defineComponent({
 
 function mountView(router?: Router) {
   return mount(PromptAuditView, {
-    global: { plugins: router ? [router] : [], stubs: { AppLayout: AppLayoutStub, RuntimeOverview: RuntimeStub, EndpointPool: EndpointStub, PolicyPanel: PolicyStub, PenaltyPolicyPanel: true, EventWorkspace: EventsStub, EventDetailDialog: DetailStub, FilterDeleteDialog: FilterDeleteStub, ConfirmDialog: ConfirmStub } },
+    global: { plugins: router ? [router] : [], stubs: { SecurityAuditNav: true, IPAuditPanel: { template: '<div data-testid="ip-audit-panel" />' }, AppLayout: AppLayoutStub, RuntimeOverview: RuntimeStub, EndpointPool: EndpointStub, PolicyPanel: PolicyStub, PenaltyPolicyPanel: true, EventWorkspace: EventsStub, EventDetailDialog: DetailStub, FilterDeleteDialog: FilterDeleteStub, ConfirmDialog: ConfirmStub } },
   })
 }
 
@@ -74,27 +74,22 @@ describe('PromptAuditView', () => {
     mocks.batchDeleteEvents.mockResolvedValue({ deleted_events: 2, deleted_jobs: 2 })
   })
 
-  it('opens the configuration tab from a deep link', async () => {
-    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/prompt-audit', component: PromptAuditView }] })
-    await router.push('/admin/prompt-audit?tab=config'); await router.isReady()
-    const wrapper = mountView(router); await flushPromises()
-    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
-    expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
+  it('keeps only prompt events/config in the page and delegates security navigation', async () => {
+    const wrapper = mountView(); await flushPromises()
+    expect(wrapper.find('[data-test="tab-ip"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'SecurityAuditNav' }).attributes('active')).toBe('/admin/prompt-audit')
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(2)
     wrapper.unmount()
   })
 
-  it('ignores a late original after closing and opening a different event', async () => {
-    let finish!: (value: { id: number }) => void
-    mocks.getEvent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValueOnce({ id: 2 })
-    const wrapper = mountView(); await flushPromises()
-    const events = wrapper.getComponent(EventsStub)
-    const detail = wrapper.getComponent(DetailStub)
-    events.vm.$emit('view', 1)
-    detail.vm.$emit('close')
-    events.vm.$emit('view', 2)
-    await flushPromises()
-    finish({ id: 1 }); await flushPromises()
-    expect(detail.props('event')).toEqual({ id: 2 })
+  it('keeps configuration deep links on the prompt page without loading IP audit', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/prompt-audit', component: PromptAuditView }] })
+    await router.push('/admin/prompt-audit?tab=config'); await router.isReady()
+    const wrapper = mountView(router); await flushPromises()
+    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-testid="ip-audit-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -104,102 +99,41 @@ describe('PromptAuditView', () => {
     expect(mocks.getConfig).toHaveBeenCalledOnce()
     expect(mocks.getRuntime).toHaveBeenCalledOnce()
     expect(mocks.listGroups).toHaveBeenCalledOnce()
-    await flushPromises()
     expect(mocks.listEvents).toHaveBeenCalledOnce()
+    await flushPromises()
     expect(wrapper.get('[data-test="runtime"]').text()).toContain('runtime offline')
     expect(wrapper.find('[data-test="endpoint"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="events"]').exists()).toBe(true)
-  })
-
-  it('appends events while preserving exact selected IDs for batch deletion', async () => {
-    mocks.listEvents
-      .mockResolvedValueOnce({ items: [{ id: 5 }, { id: 6 }], total: 3, pages: 2 })
-      .mockResolvedValueOnce({ items: [{ id: 7 }], total: 3, pages: 2 })
-    const wrapper = mountView()
-    await flushPromises()
-    const workspace = wrapper.getComponent(EventsStub)
-    workspace.vm.$emit('selection', [5, 6])
-    workspace.vm.$emit('load-more')
-    await flushPromises()
-    expect(workspace.props('events').map((event: { id: number }) => event.id)).toEqual([5, 6, 7])
-    expect(workspace.props('selectedIds')).toEqual([5, 6])
-    expect(mocks.listEvents.mock.calls.at(-1)?.slice(1, 3)).toEqual([2, 50])
-    expect(workspace.props('hasMore')).toBe(false)
-    await wrapper.get('[data-test="delete-batch"]').trigger('click')
-    await wrapper.get('[data-test="confirm-action"]').trigger('click')
-    await flushPromises()
-    expect(mocks.batchDeleteEvents).toHaveBeenCalledWith([5, 6])
-    wrapper.unmount()
-  })
-
-  it('does not merge a late old-filter append and aborts its API request', async () => {
-    let resolveOld!: (value: unknown) => void
-    mocks.listEvents.mockResolvedValueOnce({ items: [{ id: 5 }], total: 3, pages: 3 })
-    const wrapper = mountView()
-    await flushPromises()
-    const workspace = wrapper.getComponent(EventsStub)
-    mocks.listEvents.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
-    workspace.vm.$emit('load-more')
-    await flushPromises()
-    const signal = mocks.listEvents.mock.calls.at(-1)?.[3].signal as AbortSignal
-    mocks.listEvents.mockResolvedValueOnce({ items: [{ id: 9 }], total: 1, pages: 1 })
-    workspace.vm.$emit('search', { ...workspace.props('filters'), keyword: 'new' })
-    await flushPromises()
-    resolveOld({ items: [{ id: 7 }], total: 3, pages: 3 })
-    await flushPromises()
-    expect(signal.aborted).toBe(true)
-    expect(workspace.props('events')).toEqual([{ id: 9 }])
-    expect(mocks.listEvents.mock.calls.at(-1)?.[0].keyword).toBe('new')
-    wrapper.unmount()
-  })
-
-  it('retains the event list on append failure and retries the same batch explicitly', async () => {
-    mocks.listEvents.mockResolvedValueOnce({ items: [{ id: 5 }], total: 2, pages: 2 })
-    const wrapper = mountView()
-    await flushPromises()
-    const workspace = wrapper.getComponent(EventsStub)
-    mocks.listEvents.mockRejectedValueOnce(new Error('events offline'))
-    workspace.vm.$emit('load-more')
-    await flushPromises()
-    expect(workspace.props('events')).toEqual([{ id: 5 }])
-    expect(workspace.props('error')).toBe('events offline')
-    workspace.vm.$emit('load-more')
-    await flushPromises()
-    expect(mocks.listEvents).toHaveBeenCalledTimes(2)
-    mocks.listEvents.mockResolvedValueOnce({ items: [{ id: 6 }], total: 2, pages: 2 })
-    workspace.vm.$emit('retry')
-    await flushPromises()
-    expect(workspace.props('events')).toEqual([{ id: 5 }, { id: 6 }])
-    expect(mocks.listEvents.mock.calls.at(-1)?.slice(1, 3)).toEqual([2, 50])
-    wrapper.unmount()
   })
 
   it('separates configuration and audit events into page tabs', async () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="tab-events"]').attributes('aria-checked')).toBe('true')
-    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.get('[data-test="tab-events"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('false')
     expect(wrapper.get('[data-test="tab-panel-events"]').attributes('style') || '').not.toContain('display: none')
     expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').toContain('display: none')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="events"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="pass-events-disabled-notice"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="tab-events"]').text()).toContain('admin.promptAudit.tabs.events')
+    expect(wrapper.get('[data-test="tab-config"]').text()).toContain('admin.promptAudit.tabs.config')
 
-    await wrapper.get('[data-testid="tab-config"]').trigger('click')
+    await wrapper.get('[data-test="tab-config"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').not.toContain('display: none')
     expect(wrapper.get('[data-test="tab-panel-events"]').attributes('style') || '').toContain('display: none')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
 
-    await wrapper.get('[data-testid="tab-events"]').trigger('click')
+    await wrapper.get('[data-test="tab-events"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="tab-events"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-test="tab-events"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="pass-events-disabled-notice"] button').trigger('click')
-    expect(wrapper.get('[data-testid="tab-config"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-test="tab-config"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-test="save-config"]').exists()).toBe(true)
     expect(wrapper.get('[data-test="tab-panel-config"]').attributes('style') || '').not.toContain('display: none')
   })
@@ -207,7 +141,7 @@ describe('PromptAuditView', () => {
   it('requires confirmation for blocking and disables it when audit is turned off', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-testid="tab-config"]').trigger('click')
+    await wrapper.get('[data-test="tab-config"]').trigger('click')
     await wrapper.get('[data-test="blocking-toggle"]').trigger('click')
     expect(wrapper.find('[data-test="confirm"]').exists()).toBe(true)
     await wrapper.get('[data-test="confirm-action"]').trigger('click')
@@ -224,7 +158,7 @@ describe('PromptAuditView', () => {
   it('clears plaintext token state after a successful save', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-testid="tab-config"]').trigger('click')
+    await wrapper.get('[data-test="tab-config"]').trigger('click')
     await wrapper.get('[data-test="inject-secret"]').trigger('click')
     expect(wrapper.text()).toContain('admin.promptAudit.saveBar.dirty')
     await wrapper.get('[data-test="save-config"]').trigger('click')
@@ -238,13 +172,13 @@ describe('PromptAuditView', () => {
   it('reports real probe progress/results and invalidates filter confirmation when filters change', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-testid="tab-config"]').trigger('click')
+    await wrapper.get('[data-test="tab-config"]').trigger('click')
     await wrapper.get('[data-test="probe"]').trigger('click')
     await flushPromises()
     expect(mocks.probeEndpoint).toHaveBeenCalledOnce()
     expect((wrapper.getComponent(EndpointStub).props('probeResults') as Record<string, unknown>)).toHaveProperty('guard-1')
 
-    await wrapper.get('[data-testid="tab-events"]').trigger('click')
+    await wrapper.get('[data-test="tab-events"]').trigger('click')
     await wrapper.get('[data-test="preview"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="filter-delete-dialog"]').exists()).toBe(true)
@@ -259,13 +193,15 @@ describe('PromptAuditView', () => {
     expect(wrapper.get('[data-test="dialog-preview-state"]').text()).toBe('none')
   })
 
-  it('labels every configuration switch', async () => {
+  it('uses native labeled switches and a responsive fixed save surface', async () => {
     const wrapper = mountView()
     await flushPromises()
-    await wrapper.get('[data-testid="tab-config"]').trigger('click')
+    await wrapper.get('[data-test="tab-config"]').trigger('click')
     const switches = wrapper.findAll('[role="switch"]')
     expect(switches).toHaveLength(4)
     expect(switches.every((item) => Boolean(item.attributes('aria-label')))).toBe(true)
+    expect(wrapper.html()).toContain('fixed inset-x-0 bottom-0')
+    expect(wrapper.html()).toContain('flex-wrap')
   })
 
   it('executes single, selected-batch, and preview-confirmed filter deletion flows', async () => {
@@ -322,34 +258,4 @@ describe('PromptAuditView', () => {
     }))
     expect(wrapper.find('[data-test="filter-delete-dialog"]').exists()).toBe(false)
   })
-  it('does not delete after the confirmation criteria change while minting a token', async () => {
-    let finish!: (value: unknown) => void
-    mocks.previewDelete.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.get('[data-test="preview"]').trigger('click')
-    await wrapper.get('[data-test="dialog-confirm"]').trigger('click')
-    await wrapper.get('[data-test="dialog-confirm"]').trigger('click')
-    expect(mocks.previewDelete).toHaveBeenCalledTimes(1)
-    wrapper.findComponent(FilterDeleteStub).vm.$emit('criteria-change')
-    finish({ matched_count: 2, confirmation_token: 'old-token' })
-    await flushPromises()
-    expect(mocks.deleteEventsByFilter).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-
-  it('discards a late preview result after criteria replacement', async () => {
-    let finish!: (value: unknown) => void
-    mocks.previewDelete.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const wrapper = mountView()
-    await flushPromises()
-    await wrapper.get('[data-test="preview"]').trigger('click')
-    await wrapper.get('[data-test="dialog-preview"]').trigger('click')
-    wrapper.findComponent(FilterDeleteStub).vm.$emit('criteria-change')
-    finish({ matched_count: 999, confirmation_token: 'old-token' })
-    await flushPromises()
-    expect(wrapper.get('[data-test="dialog-preview-state"]').text()).toBe('none')
-    wrapper.unmount()
-  })
-
 })

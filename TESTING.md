@@ -72,3 +72,29 @@ for reassurance. Historical regression proofs remain recoverable in Git.
 ## 远端 CI 门禁状态
 
 GitHub Actions 不再是验收、合并或发布门禁。发布候选只接受本机测试、构建、真实前后端联调和浏览器记录。历史 workflow、issue 或截图只能用于追溯。
+
+### v2.32.6 增量联验
+
+先运行 `./ritel verify console` 和 `./ritel verify compatibility`。接收静态包时另用 `./ritel verify compatibility --console DIR` 检查契约摘要、文件与原有 Go 行为。这个命令没有运行新增业务的全部场景。在含 v2.32.6 的候选中补跑以下检查，数据库测试只允许使用可丢弃的空库。
+
+```sh
+cd backend
+GOPROXY=off GOTOOLCHAIN=local go test -mod=readonly -tags=unit -count=1 -p 2 \
+  -run '^Test(Supplier|ProviderLimit|ProviderSlot|ProviderLoad|PriorityLunaTraffic|PriorityPerformanceScope|RequestFailover|OpenAIFirstOutputFailoverStopsAfterOneAccountSwitch|AuthService_Register_EmailVerify|AuthService_VerifyTurnstileForRegister)' \
+  ./internal/handler/admin ./internal/handler ./internal/service
+# 仅当 SUB2API_PROVIDER_TEST_DSN 已指向专用空库时执行。测试会运行迁移。
+GOPROXY=off GOTOOLCHAIN=local go test -mod=readonly -tags=integration -count=1 -v \
+  -run '^TestProviderAccountsPostgres$' ./internal/server/routes
+```
+
+检查匹配到的用例名称与跳过项。使用三语、明暗主题及手机和桌面两种宽度，按下表复核。模拟页面用 `dev/shot.mjs`，浏览器操作使用独立模拟服务。已读提示按浏览器和管理员隔离，关闭一处后刷新并检查同 ID 的其他位置，旧提示与其他功能仍保持各自的状态。
+
+| 入口与提示 ID | 浏览器与行为验证 |
+| --- | --- |
+| 网关设置 `gateway-request-failover-v1` | `GatewayResources.spec.ts` 检查旧版缺失、非法时长、次数为零、部分成功及断线重查。打开 `/admin/settings#settings-section-request-failover` 后保存并刷新。 |
+| 优先调度配置 `priority-performance-scope-v1` | `PrioritySchedulingScope.spec.ts` 对比两种范围、无样本、在途编辑及旧版。修改范围后核对回读和实际分析结果。 |
+| 渠道配置 → 服务商 `provider-shared-concurrency-v1` | `MatureProvidersPanel.accounts.spec.ts` 检查成员、弹窗和未知计数。逐项核实成功、失败、已有成员和解绑结果。 |
+| 功能设置、供应商看板和入组设置 `supplier-operations-v1` | `SettingsView.spec.ts`、`SupplierOperations.spec.ts` 检查权限、暂时离线、冲突、空覆盖及二次验证。邀请只允许原生账号按需读取。 |
+| 注册与供应商自助 | `RegisterView.spec.ts`、`EmailVerifyView.spec.ts`、`central-login-redirect.spec.ts`、`SupplierView.spec.ts` 检查邀请、验证策略、单条和整批回执、跨标签页换号以及撤权。 |
+
+线上迁移前的授权意图核对和组合验证见[适配清单](docs/console-backlog.md)。

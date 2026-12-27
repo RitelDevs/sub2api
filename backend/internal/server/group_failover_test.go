@@ -476,12 +476,23 @@ func (r *failoverIntegrationBilling) Apply(context.Context, *service.UsageBillin
 
 type failoverIntegrationTransport struct {
 	service.HTTPUpstream
-	calls  int
-	status int
+	calls       int
+	status      int
+	stallUpload bool
 }
 
-func (u *failoverIntegrationTransport) Do(_ *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+func (u *failoverIntegrationTransport) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
 	u.calls++
+	if u.stallUpload && u.calls == 1 {
+		// Never finish the first upload. A second submission would succeed.
+		defer req.Body.Close()
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(5 * time.Second):
+			return nil, errors.New("upload was not canceled")
+		}
+	}
 	body := `{"id":"resp_fixture","object":"response","model":"gpt-5.1","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 	if u.status >= 400 {
 		body = `{"error":{"message":"upstream failed"}}`
@@ -505,7 +516,7 @@ func (r *failoverIntegrationAutoCredit) EvaluateAdmission(context.Context, int64
 }
 
 func TestGroupFailoverProvideHTTPServerRealAuthAndHandler(t *testing.T) {
-	for _, mode := range []string{"success", "upstream_failure", "revoked", "auto_credit"} {
+	for _, mode := range []string{"success", "upstream_failure", "revoked", "auto_credit", "upload_timeout"} {
 		t.Run(mode, func(t *testing.T) {
 			upstreamFailure := mode == "upstream_failure"
 			cfg := &config.Config{}
@@ -535,6 +546,11 @@ func TestGroupFailoverProvideHTTPServerRealAuthAndHandler(t *testing.T) {
 			usage := &failoverIntegrationUsage{logs: make(chan *service.UsageLog, 8)}
 			settlement := &failoverIntegrationBilling{}
 			upstream := &failoverIntegrationTransport{status: 200}
+			if mode == "upload_timeout" {
+				accounts.firstAvailable = true
+				cfg.Gateway.OpenAIUploadTimeoutSeconds = 1
+				upstream.stallUpload = true
+			}
 			if upstreamFailure {
 				upstream.status = 503
 			}
@@ -552,6 +568,15 @@ func TestGroupFailoverProvideHTTPServerRealAuthAndHandler(t *testing.T) {
 			rec := httptest.NewRecorder()
 			srv.Handler.ServeHTTP(rec, req)
 			require.Equal(t, attempts, releases)
+			if mode == "upload_timeout" {
+				require.Equalf(t, 504, rec.Code, "attempts=%d upstream_calls=%d body=%s", attempts, upstream.calls, rec.Body.String())
+				require.Contains(t, rec.Body.String(), "upload_timeout")
+				require.Equal(t, 1, attempts)
+				require.Equal(t, 1, upstream.calls)
+				require.Empty(t, usage.logs)
+				require.Zero(t, settlement.calls.Load())
+				return
+			}
 			if mode == "auto_credit" {
 				require.Equal(t, 1, credit.calls)
 				require.Equal(t, 1, attempts, "monetary recovery closes the preparation-only retry window")
@@ -654,9 +679,14 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 		allUnavailable     bool
 		allFailing         bool
 		transportFailure   string
+		emptyStreams       int32
+		retryWindow        int
+		firstDelay         time.Duration
+		uploadLimit        int
 		twoAccounts        bool
 		recoverWithinGroup bool
 		stateful           string
+		wantError          string
 		wantStatus         int
 		wantAttempts       int
 		wantGroups         []int64
@@ -673,6 +703,13 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 		{name: "upstream_429_cross_group", enabled: true, upstreamStatus: 429, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "connection_closed_cross_group", enabled: true, transportFailure: "eof", wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "header_timeout_cross_group", enabled: true, transportFailure: "timeout", wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "one_200_eof_recovers", enabled: true, stream: true, emptyStreams: 1, retryWindow: 60, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "two_200_eof_across_groups_stop", enabled: true, stream: true, emptyStreams: 2, retryWindow: 60, wantError: "upstream_result_unknown", wantStatus: 502, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		{name: "pre_output_budget_terminal", enabled: true, transportFailure: "pre_output_budget", wantError: "pre_output_budget", wantStatus: 504, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "retry_window_expired_after_503", enabled: true, stream: true, upstreamStatus: 503, retryWindow: 1, firstDelay: 1100 * time.Millisecond, wantStatus: 502, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
+		{name: "retry_window_live_after_503", enabled: true, stream: true, upstreamStatus: 503, retryWindow: 60, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
+		// Upload finishes immediately. Waiting for the 503 consumes the time available for a new upload.
+		{name: "upload_deadline_shared_after_503", enabled: true, upstreamStatus: 503, uploadLimit: 1, firstDelay: 1100 * time.Millisecond, wantError: "upload_timeout", wantStatus: 504, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "same_group_second_account_recovers", enabled: true, upstreamStatus: 503, twoAccounts: true, recoverWithinGroup: true, wantStatus: 200, wantAttempts: 1, wantGroups: []int64{1}, wantUserRPM: 1},
 		{name: "two_accounts_exhausted_before_next_group", enabled: true, upstreamStatus: 503, twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
 		{name: "two_header_timeouts_before_next_group", enabled: true, transportFailure: "timeout", twoAccounts: true, wantStatus: 200, wantAttempts: 2, wantGroups: []int64{1, 2}, wantUserRPM: 1},
@@ -724,7 +761,7 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			releaseStream := sync.OnceFunc(func() { close(completeStream) })
 			defer releaseStream()
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				upstreamCalls.Add(1)
+				call := upstreamCalls.Add(1)
 				observe("upstream", 0)
 				if r.URL.Path != "/v1/responses" || r.Method != http.MethodPost {
 					t.Errorf("unexpected upstream request: %s %s", r.Method, r.URL.Path)
@@ -751,6 +788,14 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 				default:
 					diagnosticOverflow.Store(true)
 				}
+				if call == 1 {
+					time.Sleep(tc.firstDelay)
+				}
+				if call <= tc.emptyStreams {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, ": keepalive\n\n")
+					return // Clean EOF before any model output or usage.
+				}
 				if selectedGroup.Load() == 1 && tc.transportFailure != "" {
 					switch tc.transportFailure {
 					case "eof":
@@ -760,7 +805,7 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 							return
 						}
 						_ = conn.Close()
-					case "timeout":
+					case "timeout", "pre_output_budget":
 						select {
 						case <-r.Context().Done():
 						case <-time.After(5 * time.Second):
@@ -808,6 +853,14 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			cfg.Security.URLAllowlist.AllowPrivateHosts = true
 			cfg.Security.URLAllowlist.AllowInsecureHTTP = true
 			cfg.Gateway.StreamDataIntervalTimeout = 5
+			cfg.Gateway.OpenAIUploadTimeoutSeconds = tc.uploadLimit
+			if tc.retryWindow > 0 {
+				cfg.Gateway.ResponsesRetryAPIKeyID = 7
+				cfg.Gateway.ResponsesRetryWindowSeconds = tc.retryWindow
+			}
+			if tc.transportFailure == "pre_output_budget" {
+				cfg.Gateway.OpenAIPreOutputBudgetSeconds = 1
+			}
 			if tc.transportFailure == "timeout" {
 				cfg.Gateway.OpenAIResponseHeaderTimeout = 1
 			}
@@ -829,7 +882,8 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			// selection finds no accounts. This is not a status-code retry trigger.
 			keys.SetGroupRouter(failoverIntegrationPolicy{})
 			keys.SetConcurrencyService(slots)
-			accounts := &failoverIntegrationAccounts{firstAvailable: tc.upstreamStatus != 0 || tc.transportFailure != "", allUnavailable: tc.allUnavailable,
+			hasFirstAccount := tc.upstreamStatus != 0 || tc.transportFailure != "" || tc.emptyStreams > 0
+			accounts := &failoverIntegrationAccounts{firstAvailable: hasFirstAccount, allUnavailable: tc.allUnavailable,
 				beforeSelect: func(id int64) { selectedGroup.Store(int32(id)); observe("scheduler", id) },
 				account:      service.Account{ID: 9911, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Concurrency: 1, GroupIDs: []int64{1, 2, 3}, Credentials: map[string]any{"api_key": "local-upstream-fixture", "base_url": upstream.URL}, Extra: map[string]any{"openai_passthrough": true}},
 			}
@@ -944,8 +998,14 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			require.Zero(t, observedLogs.FilterMessage("openai.responses_panic_recovered").Len(), "handler recovered a panic: %+v", observedLogs.All())
 			require.False(t, usage.overflow.Load())
 			require.False(t, settlement.overflow.Load())
-			require.Equal(t, tc.wantStatus, res.StatusCode, string(responseBody))
-			if tc.upstreamStatus == 503 && tc.wantStatus != 200 {
+			require.Equalf(t, tc.wantStatus, res.StatusCode, "attempts=%d selected=%v upstream_calls=%d body=%s", attempts.Load(), accounts.selected, upstreamCalls.Load(), responseBody)
+			if tc.wantError != "" {
+				require.Contains(t, string(responseBody), tc.wantError)
+			}
+			if tc.wantError == "upstream_result_unknown" {
+				require.Equal(t, "false", res.Header.Get("X-Should-Retry"))
+			}
+			if tc.upstreamStatus == 503 && tc.wantStatus == 502 {
 				require.JSONEq(t, `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable"}}`, string(responseBody))
 			}
 			if tc.stateful == "owned_previous_response_id" {
@@ -1001,7 +1061,7 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			if tc.wantStatus == 200 {
 				require.Contains(t, string(responseBody), "LOCAL_GROUP_2_OK")
 				wantCalls, wantGroup1RPM := 1, 0
-				if tc.upstreamStatus != 0 || tc.transportFailure != "" {
+				if hasFirstAccount {
 					wantCalls, wantGroup1RPM = 2, 1
 				}
 				wantGroup, wantGroup2RPM := int64(2), 1
@@ -1053,15 +1113,16 @@ func TestGroupFailoverLiveHTTPAcceptance(t *testing.T) {
 			} else {
 				require.Empty(t, usage.logs)
 				require.Empty(t, settlement.commands)
-				if tc.allFailing {
+				if hasFirstAccount && tc.wantAttempts > 1 {
 					require.Equal(t, 1, group1RPM)
 					require.Equal(t, 1, group2RPM)
-					require.EqualValues(t, 3, upstreamCalls.Load())
 				} else {
 					require.Zero(t, group2RPM)
 				}
-				if tc.upstreamStatus != 0 {
-					require.Positive(t, upstreamCalls.Load(), "503 must come from an actual upstream HTTP response")
+				if tc.wantError == "upload_timeout" {
+					require.EqualValues(t, 1, upstreamCalls.Load(), "second group must stop before dispatch")
+				} else if hasFirstAccount {
+					require.EqualValues(t, tc.wantAttempts, upstreamCalls.Load())
 				} else {
 					require.Zero(t, upstreamCalls.Load())
 				}

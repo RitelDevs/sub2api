@@ -55,9 +55,15 @@ func (r *observedReplayBody) Read(buf []byte) (int, error) {
 }
 
 type responsesReplayBudget struct {
+	*responsesReplayState
+	client context.Context
+	active *ResponsesDispatch
+}
+
+// Group switches release the previous admission owner and cancel its context.
+// Share the counters and deadline, keeping cancellation and receipts local.
+type responsesReplayState struct {
 	mu         sync.Mutex
-	active     *ResponsesDispatch
-	client     context.Context
 	until      time.Time
 	used       int
 	authorized bool
@@ -67,9 +73,21 @@ type responsesReplayBudget struct {
 // Only the authenticated handler opts in. Include queue, selection and backoff
 // when deciding if a *new* submission may start. Never kill a healthy stream.
 func BeginResponsesReplayBudget(c *gin.Context, started time.Time, window time.Duration) {
-	if _, exists := c.Get(replayGinKey); !exists {
-		c.Set(replayGinKey, &responsesReplayBudget{client: c.Request.Context(), until: started.Add(window), authorized: true})
+	if _, exists := c.Get(replayGinKey); exists {
+		return
 	}
+	ctx := c.Request.Context()
+	state := &responsesReplayState{until: started.Add(window), authorized: true}
+	if groups := APIKeyGroupFailoverFromContext(ctx); groups != nil {
+		groups.mu.Lock()
+		if groups.replay != nil {
+			state = groups.replay
+		} else if groups.active {
+			groups.replay = state
+		}
+		groups.mu.Unlock()
+	}
+	c.Set(replayGinKey, &responsesReplayBudget{responsesReplayState: state, client: ctx})
 }
 
 func replayFor(c *gin.Context) *responsesReplayBudget {
@@ -81,18 +99,34 @@ func replayFor(c *gin.Context) *responsesReplayBudget {
 	return b
 }
 
-func (b *responsesReplayBudget) live() bool {
-	if b.client.Err() != nil || !time.Now().Before(b.until) {
+func (b *responsesReplayState) live(ctx context.Context) bool {
+	if ctx.Err() != nil || !time.Now().Before(b.until) {
 		return false
 	}
-	d, ok := b.client.Deadline()
+	d, ok := ctx.Deadline()
 	return !ok || time.Now().Before(d)
+}
+
+func (b *responsesReplayState) canTakeLocked(ctx context.Context, nested bool) bool {
+	if ctx.Err() != nil || b.used >= 2 || ((b.used > 0 || b.admission) && !b.live(ctx)) {
+		return false
+	}
+	if nested {
+		return b.used == 1
+	}
+	return b.authorized
+}
+
+func (b *responsesReplayState) canSwitchGroup(ctx context.Context) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.canTakeLocked(ctx, false)
 }
 
 func (b *responsesReplayBudget) take(nested bool) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.client.Err() != nil || b.used >= 2 || ((b.used > 0 || b.admission) && !b.live()) || (!nested && !b.authorized) || (nested && b.used != 1) {
+	if !b.canTakeLocked(b.client, nested) {
 		return false
 	}
 	b.used++
@@ -103,7 +137,7 @@ func (b *responsesReplayBudget) take(nested bool) bool {
 func (b *responsesReplayBudget) grant() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.authorized = b.used == 1 && b.live()
+	b.authorized = b.used == 1 && b.live(b.client)
 	return b.authorized
 }
 
@@ -147,7 +181,7 @@ func ResponsesReplayBlocked(c *gin.Context, err error) bool {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.used > 0 && (b.used >= 2 || !b.authorized || !b.live() || OpenAIHeaderWaitDisconnected(c) || OpenAIStreamSemanticOutputStarted(c))
+	return b.used > 0 && (!b.canTakeLocked(b.client, false) || OpenAIHeaderWaitDisconnected(c) || OpenAIStreamSemanticOutputStarted(c))
 }
 
 func (s *OpenAIGatewayService) dispatchResponsesHTTP(c *gin.Context, req *http.Request, proxy string, a *Account, stream bool) (*http.Response, error) {
@@ -202,7 +236,7 @@ func (s *OpenAIGatewayService) denyReadReplay(c *gin.Context, a *Account, resp *
 	if b == nil || a.Platform != PlatformOpenAI {
 		return false
 	}
-	if disconnected || !b.live() || c.Request.Context().Err() != nil || OpenAIHeaderWaitDisconnected(c) || IsResponseCommitted(c) || OpenAIStreamSemanticOutputStarted(c) || resp.StatusCode != 200 {
+	if disconnected || !b.live(b.client) || c.Request.Context().Err() != nil || OpenAIHeaderWaitDisconnected(c) || IsResponseCommitted(c) || OpenAIStreamSemanticOutputStarted(c) || resp.StatusCode != 200 {
 		return true
 	}
 	b.mu.Lock()

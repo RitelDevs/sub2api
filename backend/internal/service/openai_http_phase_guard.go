@@ -19,8 +19,8 @@ type openAIHTTPBudgetKey struct{}
 
 const openAIHTTPBudgetGinKey = "openai_http_phase_budget"
 
-// This state belongs to the inbound request, not to a selected account. All
-// Forward calls on the same Gin context therefore consume the same deadlines.
+// All Forward calls for one inbound request share deadlines, including those
+// after a new group authenticates with a fresh Gin context.
 type openAIHTTPBudget struct {
 	mu             sync.Mutex
 	started        time.Time
@@ -44,6 +44,15 @@ func (s *OpenAIGatewayService) withOpenAIHTTPBudget(ctx context.Context, c *gin.
 		budget = &openAIHTTPBudget{started: time.Now(), progress: make(chan struct{})}
 		if s != nil && s.cfg != nil {
 			budget.preOutputLimit = time.Duration(s.cfg.Gateway.OpenAIPreOutputBudgetSeconds) * time.Second
+		}
+		if groups := APIKeyGroupFailoverFromContext(ctx); groups != nil {
+			groups.mu.Lock()
+			if groups.httpBudget != nil {
+				budget = groups.httpBudget
+			} else if groups.active {
+				groups.httpBudget = budget
+			}
+			groups.mu.Unlock()
 		}
 		if c != nil {
 			c.Set(openAIHTTPBudgetGinKey, budget)
@@ -334,6 +343,11 @@ func handleOpenAIHTTPPhaseError(c *gin.Context, account *Account, err error) err
 			HeaderTimeoutSubmitted:   true,
 			SafeToFailoverAfterWrite: written,
 		}
+	}
+	// A terminal 504 may still be staged by the group writer. Close the
+	// logical request before writing so it cannot be replayed as a timeout.
+	if c.Request != nil {
+		APIKeyGroupFailoverFromContext(c.Request.Context()).Close()
 	}
 	if c.Writer.Written() {
 		MarkOpsStreamFailure(c, phaseErr.phase, phaseErr.phase, phaseErr.Error(), http.StatusGatewayTimeout)

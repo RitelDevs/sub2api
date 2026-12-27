@@ -31,6 +31,8 @@ type APIKeyGroupFailover struct {
 	userRPMCounted               bool
 	upstreamObserved             bool
 	headerTimeoutRetries         int
+	replay                       *responsesReplayState
+	httpBudget                   *openAIHTTPBudget
 	affinity                     *groupFailoverAffinity
 }
 
@@ -245,6 +247,11 @@ func (s *APIKeyGroupFailover) Next(ctx context.Context) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.miss || s.closed || s.output || len(s.visited) >= s.maxAttempts {
+		return nil
+	}
+	// Keep the last upstream error if the next group cannot submit. The
+	// actual dispatch rechecks the same budget after reauth and queueing.
+	if s.replay != nil && !s.replay.canSwitchGroup(ctx) {
 		return nil
 	}
 	s.miss, s.active, s.groupID = false, false, 0

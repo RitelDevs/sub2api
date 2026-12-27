@@ -1660,6 +1660,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	catfkEnabled := previousSettings.CatfkEnabled
 	if req.CatfkEnabled != nil {
 		catfkEnabled = *req.CatfkEnabled
+	} else {
+		omitted[service.SettingKeyCatfkEnabled] = struct{}{}
 	}
 	catfkShopURL := previousSettings.CatfkShopURL
 	if req.CatfkShopURL != nil {
@@ -1668,6 +1670,11 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			response.BadRequest(c, "Invalid Catfk shop URL")
 			return
 		}
+	} else {
+		omitted[service.SettingKeyCatfkShopURL] = struct{}{}
+	}
+	if req.PaofuOpsEnabled == nil {
+		omitted[service.SettingKeyPaofuOpsEnabled] = struct{}{}
 	}
 	customMenuJSON := previousSettings.CustomMenuItems
 	if req.CustomMenuItems != nil {

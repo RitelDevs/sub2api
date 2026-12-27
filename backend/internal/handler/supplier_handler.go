@@ -68,11 +68,11 @@ func supplierError(c *gin.Context, err error) {
 	c.AbortWithStatus(500)
 }
 
-func (h *SupplierHandler) list(c *gin.Context, query string, args ...any) {
+func (h *SupplierHandler) listRows(c *gin.Context, query string, args ...any) ([]json.RawMessage, bool) {
 	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT row_to_json(item) FROM (`+query+`) item`, args...)
 	if err != nil {
 		supplierError(c, err)
-		return
+		return nil, false
 	}
 	defer func() { _ = rows.Close() }()
 	items := []json.RawMessage{}
@@ -80,12 +80,20 @@ func (h *SupplierHandler) list(c *gin.Context, query string, args ...any) {
 		var item []byte
 		if err = rows.Scan(&item); err != nil {
 			supplierError(c, err)
-			return
+			return nil, false
 		}
 		items = append(items, item)
 	}
 	if err = rows.Err(); err != nil {
 		supplierError(c, err)
+		return nil, false
+	}
+	return items, true
+}
+
+func (h *SupplierHandler) list(c *gin.Context, query string, args ...any) {
+	items, ok := h.listRows(c, query, args...)
+	if !ok {
 		return
 	}
 	c.JSON(200, gin.H{"items": items})
@@ -165,11 +173,15 @@ func (h *SupplierHandler) Overview(c *gin.Context) {
 }
 
 func (h *SupplierHandler) Accounts(c *gin.Context) {
-	h.list(c, `SELECT a.id,a.name,a.platform,a.type,a.status,a.schedulable,a.supplier_review_status review_status,a.supplier_review_note review_note,
+	items, ok := h.listRows(c, `SELECT a.id,a.name,a.platform,a.type,a.status,a.schedulable,a.supplier_review_status review_status,a.supplier_review_note review_note,
  CASE WHEN a.supplier_review_status='approved' THEN a.rate_multiplier END settlement_rate,a.supplier_declared_rate declared_rate,
  a.supply_allow_distillation_group,a.supply_forbid_distillation,a.supply_forbid_coding_annotation,
  COUNT(u.id) FILTER(WHERE u.created_at>=CURRENT_DATE) today_requests,COUNT(u.id) total_requests
  FROM accounts a LEFT JOIN usage_logs u ON u.account_id=a.id WHERE a.supplier_id=$1 AND a.deleted_at IS NULL GROUP BY a.id ORDER BY a.id DESC`, supplierID(c))
+	if !ok {
+		return
+	}
+	c.JSON(200, gin.H{"items": items, "supports_batch_import": true})
 }
 
 func (h *SupplierHandler) accountFilter(c *gin.Context) (int64, bool) {

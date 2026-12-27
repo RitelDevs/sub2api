@@ -94,3 +94,29 @@ func TestCustomMenuLocalizedLabelsUseCharacterLimit(t *testing.T) {
 	rejected := doUpdateSettings(t, h, map[string]any{"custom_menu_items": menuItem(strings.Repeat("界", 51))}, nil)
 	require.Equal(t, http.StatusBadRequest, rejected.Code, rejected.Body.String())
 }
+
+func TestCatfkAndPaofuSettingsOmittedDoNotRewriteStorage(t *testing.T) {
+	const shopURL = "https://catfk.com/shop/store/category"
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingKeyCatfkEnabled:    "true",
+		service.SettingKeyCatfkShopURL:    shopURL,
+		service.SettingKeyPaofuOpsEnabled: "true",
+	})
+
+	update := doUpdateSettings(t, h, map[string]any{"site_name": "Updated Site"}, nil)
+	require.Equal(t, http.StatusOK, update.Code, update.Body.String())
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCatfkEnabled)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyCatfkShopURL)
+	require.NotContains(t, repo.lastUpdates, service.SettingKeyPaofuOpsEnabled)
+	require.Equal(t, "true", repo.values[service.SettingKeyCatfkEnabled])
+	require.Equal(t, shopURL, repo.values[service.SettingKeyCatfkShopURL])
+	require.Equal(t, "true", repo.values[service.SettingKeyPaofuOpsEnabled])
+
+	var result struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(update.Body.Bytes(), &result))
+	require.Equal(t, true, result.Data["catfk_enabled"])
+	require.Equal(t, shopURL, result.Data["catfk_shop_url"])
+	require.Equal(t, true, result.Data["paofu_ops_enabled"])
+}

@@ -227,3 +227,25 @@ func TestSupplierAccountFilterHidesOtherSupplierAccount(t *testing.T) {
 	require.Equal(t, 404, response.Code)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestSupplierAccountsReportsBatchImportCapability(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	mock.ExpectQuery(`SELECT row_to_json\(item\) FROM`).WithArgs(int64(12)).WillReturnRows(sqlmock.NewRows([]string{"row_to_json"}))
+	engine := gin.New()
+	handler := NewSupplierHandler(db)
+	engine.GET("/supplier/accounts", func(c *gin.Context) { c.Set("supplier_id", int64(12)); handler.Accounts(c) })
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, httptest.NewRequest("GET", "/supplier/accounts", nil))
+	require.Equal(t, 200, response.Code)
+	var body struct {
+		Items               []any `json:"items"`
+		SupportsBatchImport bool  `json:"supports_batch_import"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Empty(t, body.Items)
+	require.True(t, body.SupportsBatchImport)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

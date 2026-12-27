@@ -99,7 +99,6 @@ func (r failoverSettingRepo) GetMultiple(context.Context, []string) (map[string]
 
 func (e *failoverE2E) gateway(t *testing.T, platform, settings string, accounts ...*service.Account) string {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Security.URLAllowlist.AllowPrivateHosts = true
 	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
@@ -216,6 +215,7 @@ func answerStream(stream string, thenHang bool) relayAnswer {
 const relayBusy = `{"error":{"type":"upstream_error","message":"Upstream request failed"}}`
 
 func TestRequestFailoverEndToEnd(t *testing.T) {
+	gin.SetMode(gin.TestMode)
 	const enabled = `{"enabled":true}`
 	const fast = `{"enabled":true,"first_output_seconds":5,"high_effort_first_output_seconds":5,"max_timeout_switches":2}`
 	for _, route := range failoverE2ERoutes() {

@@ -186,7 +186,9 @@ function hasUsableStylesheet(link: HTMLLinkElement): boolean {
   try {
     return Boolean(link.sheet?.cssRules.length)
   } catch {
-    return Boolean(link.sheet)
+    // A failed same-origin stylesheet can leave an opaque sheet after a 404.
+    // Keep the standalone reload action until the entry rules are readable.
+    return false
   }
 }
 

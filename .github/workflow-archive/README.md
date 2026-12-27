@@ -1,5 +1,7 @@
 # 历史 CI 归档
 
+Ritel.SI 采用[本机验收](../../TESTING.md)。原有 19 个工作流完整保存在 [ritel-2027](ritel-2027/) 下，供查阅历史命令。下文描述上游的历史做法。
+
 ## PR #1334 添加账号平台按钮取证
 
 [pr1334-platform-picker-ui.yml](pr1334-platform-picker-ui.yml) 原样归档已完成的临时取证入口；脚本仍在 `.github/scripts/pr1334-platform-picker-ui.mjs`。候选 `6b33972cb7dcc171059d2af084b62e726d9ee5a9` 在 [run 49296172572 / attempt 2](https://github.com/ranxi2001/sub2api/actions/runs/49296172572/attempts/2) 完成中英文、320/360/390px 和桌面 fine/coarse-pointer 共 10 个场景、200 次真实组件平台选择，候选布局与 runtime 错误均为零。固定基线 `56dd6b9bcb5826f09abe36bed1ef561bb41ca20e` 完成相同场景并记录 477 条布局断言失败，以及 10 条严格识别、完整保留的既有 SVG arc 错误。attempt 1 在 Microsoft apt 源 403 时失败，未执行布局断言；不作为 RED。

@@ -18,7 +18,7 @@ const user = person('user')
 const key = keys[0]
 const model = 'gpt-6-luna'
 const record = { ...usage[0], model, requested_model: model, upstream_model: model, response_model: model,
-  created_at: new Date().toISOString(), api_key: { id: key.id, user_id: key.user_id, name: key.name } }
+  created_at: new Date().toISOString(), first_token_ms: 180, api_key: { id: key.id, user_id: key.user_id, name: key.name } }
 const failure = { id: 781, status_code: 429, category: 'rate_limit', key_name: key.name, model,
   message: 'Rate limited', request_id: 'req_example', created_at: ago(1) }
 const totals = { requests: 1, total_tokens: record.input_tokens + record.output_tokens + record.cache_read_tokens + record.cache_creation_tokens,
@@ -78,6 +78,8 @@ async function journey(browser, width, locale, theme) {
   const errors = [], reads = []
   const test = id => page.getByTestId(id)
   const pick = selector => page.locator(selector).first()
+  // Vue mounts the contents before the overlay becomes opaque. Wait for its enter transition.
+  const dialogAction = id => pick(`[role=dialog]:not(.modal-enter-active) [data-testid="${id}"]`)
   const params = () => Object.fromEntries(new URL(page.url()).searchParams)
   const latest = path => reads.findLast(row => row.path === path)?.params
   const capture = async name => {
@@ -108,13 +110,15 @@ async function journey(browser, width, locale, theme) {
     await recent.waitFor()
     await capture('dashboard')
     await recent.click()
-    await test('receipt-key').waitFor()
+    await dialogAction('receipt-key').waitFor()
+    const receiptCost = (await pick('.receipt footer strong').innerText()).trim()
     await capture('receipt')
     await test('receipt-key').click()
     const amount = test('key-detail-analysis')
     await amount.waitFor()
     assert.equal(await amount.getAttribute('data-key-id'), String(key.id))
     const cost = (await amount.innerText()).trim()
+    assert.equal(cost, receiptCost)
     await capture('key')
     await amount.click()
     await pick('.usage-ranking button').waitFor()
@@ -132,16 +136,20 @@ async function journey(browser, width, locale, theme) {
     await pick('.usage-ranking button').click()
     await pick('.table-details-toggle:visible').click()
     for (const [name, value] of Object.entries({ ...expected, group_id: String(key.group_id) })) assert.equal(latest('/usage')[name], value, name)
-    await pick(`[data-usage-receipt="${record.id}"]:visible`).click()
+    const receipt = pick(`[data-usage-receipt="${record.id}"]:visible`)
+    await receipt.waitFor()
+    await capture('records')
+    await receipt.click()
     await test('receipt-prices').click()
     await pick('[data-plaza-offer] .model-setup').waitFor()
     assert.deepEqual(params(), { embedded: '1', model })
     await capture('prices')
     await pick('[data-plaza-offer] .model-setup').click()
-    const setup = pick('[data-setup-connect]')
+    const setup = pick('[role=dialog]:not(.modal-enter-active) [data-setup-connect]')
     const target = new URL(await setup.getAttribute('href'), origin)
     assert.equal(target.searchParams.get('model'), model)
-    assert.ok(target.searchParams.has('group_id'))
+    assert.equal(target.searchParams.get('group_id'), String(key.group_id))
+    await capture('setup')
     await page.keyboard.press('Escape')
     await test('plaza-clear-target').click()
     await pick('[data-model-card]').waitFor()

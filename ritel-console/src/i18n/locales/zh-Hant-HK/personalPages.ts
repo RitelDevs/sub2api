@@ -396,7 +396,7 @@ export default {
     personal: {
       title: '用量', failures: '失敗診斷', reason: '失敗原因', diagnose: '診斷', charged: '實際扣費',
       byDay: '按日', byHour: '按小時', withoutCompaction: '排除壓縮請求',
-      breakdown: { actual_cost: '扣費分佈', cost: '原價分佈', requests: '請求分佈', total_tokens: 'Token 分佈' },
+      breakdown: { actual_cost: '扣費分佈', cost: '標準費用分佈', requests: '請求分佈', total_tokens: 'Token 分佈' },
       disconnected: '連線提前結束', interrupted: '回應中途斷開', technical: '請求與錯誤詳情', errorId: '錯誤記錄編號',
       limited: '請求過於頻繁', quota: '額度或訂閱異常',
       recordId: '用量記錄編號', incomplete: '內容可能不完整，請勿自動重試。', possibleCharge: '可能已扣費',

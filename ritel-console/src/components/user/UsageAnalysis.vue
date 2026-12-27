@@ -203,7 +203,7 @@ const ranked = computed(() => {
       return { key: index, name: model || '—', value: row[metric.value] ?? NaN, filter: model ? { model } : undefined }
     })
     : props.groups.map(row => ({ key: String(row.group_id), name: row.group_name || `#${row.group_id}`, value: row[metric.value] ?? NaN, filter: Number.isSafeInteger(row.group_id) && row.group_id > 0 ? { group: row.group_id } : undefined }))
-  // A missing list price is different from zero. Keep these rows reachable and
+  // A missing standard cost is different from zero. Keep these rows reachable and
   // suppress percentages if the denominator would only include known rows.
   return rows.filter(row => row.name).sort((a, b) =>
     Number(Number.isFinite(b.value)) - Number(Number.isFinite(a.value)) || b.value - a.value || a.name.localeCompare(b.name))

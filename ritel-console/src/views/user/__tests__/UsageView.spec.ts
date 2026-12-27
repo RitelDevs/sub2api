@@ -402,7 +402,7 @@ describe('user UsageView', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('distinguishes unavailable list prices from free requests and avoids partial percentages', async () => {
+  it('distinguishes unavailable standard costs from free requests and avoids partial percentages', async () => {
     const router = await usageRouter('/usage?view=analysis&metric=cost&start_date=2026-03-08&end_date=2026-03-08')
     const row = { requests: 1, total_tokens: 30, actual_cost: 0.08 }
     getDashboardSnapshotV2.mockResolvedValue({ trend: [{ date: '2026-03-08', ...row }] })
@@ -2590,6 +2590,21 @@ describe('user UsageView', () => {
         await flushPromises()
         expect(router.currentRoute.value.query.tab).toBe('errors')
         expect(router.currentRoute.value.query.model).toBeUndefined()
+      } finally { wrapper.unmount() }
+    })
+
+    it('exports a blank standard cost for incomplete history and keeps actual zeroes', async () => {
+      query.mockResolvedValue({ items: [
+        { ...usageLog, actual_cost: 0.0072, total_cost: null },
+        { ...usageLog, id: 2, actual_cost: 0, total_cost: 0 },
+      ], total: 2, pages: 1 })
+      const wrapper = mountUsageView()
+      try {
+        await flushPromises()
+        await startExport(wrapper)
+        await flushPromises()
+        expect(csvContent).toContain(',0.00720000,,12,345')
+        expect(csvContent).toContain(',0.00000000,0.00000000,12,345')
       } finally { wrapper.unmount() }
     })
 

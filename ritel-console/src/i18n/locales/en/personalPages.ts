@@ -396,7 +396,7 @@ export default {
     personal: {
       title: 'Usage', failures: 'Failures', reason: 'Failure reason', diagnose: 'Diagnose', charged: 'Charged',
       byDay: 'Daily', byHour: 'Hourly', withoutCompaction: 'Exclude compaction',
-      breakdown: { actual_cost: 'Spending', cost: 'List price', requests: 'Requests', total_tokens: 'Tokens' },
+      breakdown: { actual_cost: 'Spending', cost: 'Standard cost', requests: 'Requests', total_tokens: 'Tokens' },
       disconnected: 'Connection ended early', interrupted: 'Stream interrupted', technical: 'Request and error details', errorId: 'Error record',
       limited: 'Too many requests', quota: 'Quota or subscription issue',
       recordId: 'Usage record', incomplete: 'Content may be incomplete. Do not automatically retry.', possibleCharge: 'Charges may apply',

@@ -396,7 +396,7 @@ export default {
     personal: {
       title: '用量', failures: '失败诊断', reason: '失败原因', diagnose: '诊断', charged: '实际扣费',
       byDay: '按天', byHour: '按小时', withoutCompaction: '排除压缩请求',
-      breakdown: { actual_cost: '扣费分布', cost: '原价分布', requests: '请求分布', total_tokens: 'Token 分布' },
+      breakdown: { actual_cost: '扣费分布', cost: '标准费用分布', requests: '请求分布', total_tokens: 'Token 分布' },
       disconnected: '连接提前结束', interrupted: '响应中途断开', technical: '请求与错误详情', errorId: '错误记录编号',
       limited: '请求过于频繁', quota: '额度或订阅异常',
       recordId: '用量记录编号', incomplete: '内容可能不完整，请勿自动重试。', possibleCharge: '可能已扣费',

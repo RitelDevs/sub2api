@@ -22,6 +22,9 @@ const getRequestTypeExportText = (log: UsageLog): string => {
   return 'Unknown'
 }
 
+// Keep the existing Original Cost column for consumers. A missing reading is an empty cell.
+const csvAmount = (amount: number) => Number.isFinite(amount) ? amount.toFixed(8) : ''
+
 const escapeCSVValue = (value: unknown): string => {
   if (value == null) return ''
   const str = String(value)
@@ -108,8 +111,8 @@ export function useUsageExport(query: Readonly<Ref<UsageQuery>>, total: Readonly
           log.cache_creation_tokens,
           ...(includeCacheRate.value ? [formatUsageCacheRate(log) ?? ''] : []),
           log.rate_multiplier,
-          log.actual_cost.toFixed(8),
-          log.total_cost.toFixed(8),
+          csvAmount(log.actual_cost),
+          csvAmount(log.total_cost),
           log.first_token_ms ?? '',
           log.duration_ms ?? '',
         ].map(escapeCSVValue).join(',')

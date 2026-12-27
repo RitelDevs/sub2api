@@ -126,6 +126,30 @@ class UpdateTest(unittest.TestCase):
         self.git('commit', '-qm', 'reviewed', cwd=work)
         self.cli('audit', 'HEAD^1', cwd=work)
 
+    def test_changed_workflow_is_archived_even_with_a_backend_conflict(self):
+        self.git('switch', '-q', 'production')
+        self.save('.github/workflows/ci.yml', 'old')
+        self.commit('old workflow')
+        base = self.git('rev-parse', 'HEAD')
+        self.save('.github/workflows/ci.yml', 'new')
+        self.save('backend/model', 'competing backend patch')
+        self.commit('new workflow and backend')
+        self.git('update-ref', 'refs/ritel/ranxi/production', 'HEAD')
+        self.git('update-ref', 'refs/ritel/ranxi/tags/v1.0.3', 'HEAD')
+        self.git('switch', '-qc', 'with-archives', base)
+        self.git('restore', '--source=ritel-main', '--staged', '--worktree', '--', 'ritel', 'tools', 'ritel-console')
+        self.git('rm', '-q', '.github/workflows/ci.yml')
+        self.save('tools/ranxi.lock.json', json.dumps(dict(repository=RANXI, branch='production', tag='v1.0.2',
+                                                         commit=base, frontend_tree=self.git('rev-parse', 'HEAD:frontend'))))
+        self.save('backend/model', 'ours')
+        self.commit('retire CI and fix model')
+        work = self.repo.parent/'repo-ranxi-v1.0.3'
+        self.cli('sync', '--offline', 'v1.0.3', ok=False)
+        self.assertIn('UU backend/model', self.git('status', '--porcelain', cwd=work))
+        self.assertFalse((work/'.github/workflows/ci.yml').exists())
+        self.assertEqual((work/'.github/workflow-archive/ranxi-v1.0.3/ci.yml').read_text(), 'new')
+        self.assertEqual(json.loads((work/'tools/ranxi.lock.json').read_text())['tag'], 'v1.0.3')
+
     def test_release_listing_peels_annotated_tags_and_ignores_prereleases(self):
         from tools.ritel_upstream import releases, version
         head, tags = releases('head refs/heads/production\nold refs/tags/v1.0.9\nobject refs/tags/v1.0.10\n'

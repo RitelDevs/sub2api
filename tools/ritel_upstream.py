@@ -52,13 +52,13 @@ def check_local():
 
 def source():
     url = git('remote', 'get-url', 'upstream')
-    require(url.removesuffix('.git') in (URL[:-4], 'git@github.com:ranxi2001/sub2api',
+    require(url.removesuffix('.git') in (URL.removesuffix('.git'), 'git@github.com:ranxi2001/sub2api',
                                         'ssh://git@github.com/ranxi2001/sub2api'),
             'upstream 必须指向 ' + URL)
 
 
 def releases(lines):
-    refs = dict(line.split()[::-1] for line in lines.splitlines())
+    refs = {ref: sha for sha, ref in (line.split() for line in lines.splitlines())}
     tags = {ref[10:]: refs.get(ref + '^{}', sha) for ref, sha in refs.items()
             if ref.startswith('refs/tags/') and TAG.fullmatch(ref[10:])}
     require(tags and 'refs/heads/production' in refs, '无法识别 Ranxi production 或正式版本')
@@ -100,27 +100,34 @@ def check(offline):
 
 
 def report(base, ref, as_json):
-    if TAG.fullmatch(ref) and git('for-each-ref', '--format=%(refname)', CACHE + 'tags/' + ref):
-        ref = CACHE + 'tags/' + ref
-    data = changes.report(base or read_lock()['commit'], ref)
+    def cached(value):
+        if TAG.fullmatch(value) and git('for-each-ref', '--format=%(refname)', CACHE + 'tags/' + value):
+            return CACHE + 'tags/' + value
+        return value
+
+    data = changes.report(cached(base) if base else read_lock()['commit'], cached(ref))
     print(json.dumps(data, ensure_ascii=False, indent=2) if as_json else '\n'.join(changes.markdown(data)))
 
 
-def archive_workflows(work, tag, sha):
+def archive_workflows(work, tag):
     # Only the brand-new candidate is touched. HEAD had no active workflow.
     if not git('ls-files', '--', '.github/workflows', cwd=work):
         return
     prefix = '.github/workflow-archive/ranxi-' + tag
     require(not (work/prefix).exists(), '已存在同版本的工作流归档，请复核')
-    git('restore', '--source=HEAD', '--staged', '--worktree', '--', '.github/workflows', cwd=work)
-    # Read the complete upstream subtree into the index, preserving modes and bytes.
-    git('read-tree', '--prefix=' + prefix + '/', '-u', sha + ':.github/workflows', cwd=work)
-    print('已将工作流快照放入非活动目录', prefix, flush=True)
+    # A modify/delete conflict leaves the upstream file in this fresh checkout.
+    # Move the incoming files only. Other paths can still have unresolved conflicts.
+    (work/prefix).parent.mkdir(exist_ok=True, parents=True)
+    (work/'.github/workflows').rename(work/prefix)
+    git('add', '-A', '-f', '--', '.github/workflows', prefix, cwd=work)
+    require(not git('ls-files', '--', '.github/workflows', cwd=work), '仍存在活动工作流，停止同步')
+    print('已将上游工作流改动放入非活动目录', prefix, flush=True)
 
 
 def sync(tag, offline):
     require(not git('status', '--porcelain', '-uall'), '请先保存本地改动到独立分支，或使用干净检出')
     require(not (ROOT/git('rev-parse', '--git-path', 'MERGE_HEAD')).exists(), '当前有未完成的合并')
+    start = git('rev-parse', 'HEAD')
     current = check_local()
     if offline:
         source()
@@ -132,7 +139,7 @@ def sync(tag, offline):
         return
     new = target(current, tag)
     base, sha = current['commit'], new['commit']
-    start = git('rev-parse', 'HEAD')
+    require(git('rev-parse', 'HEAD') == start, '检查期间当前分支发生变化，请重新检查')
     require(git('merge-base', start, sha) == base, '上游历史与锁定基线有偏差，请先审查已有合并')
     require(not git('diff', '--name-only', base, sha, '--', *PROTECTED, '.github/workflow-archive'), '上游改到了 Ritel 专用目录或工具，请单独审查')
     text = '\n'.join(changes.markdown(changes.report(base, sha))) + '\n'
@@ -144,7 +151,7 @@ def sync(tag, offline):
     print(f'候选目录 {work}\n适配报告 {path}\n仅在候选目录内审查、提交或执行 git merge --abort。', flush=True)
     result = subprocess.run(['git', '-c', 'rerere.enabled=false', 'merge', '--no-ff', '--no-commit', sha], cwd=work)
     require(git('rev-parse', '--verify', 'MERGE_HEAD', cwd=work) == sha, '未能准备合并')
-    archive_workflows(work, tag, sha)
+    archive_workflows(work, tag)
     # Never blanket-restore a side. Only advance the lock when Git itself produced the exact mirror.
     require(not git('diff', '--cached', '--name-only', sha, '--', 'frontend', cwd=work)
             and not git('diff', '--name-only', '--', 'frontend', cwd=work), '上游镜像合并有差异，停止更新锁')

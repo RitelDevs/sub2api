@@ -151,6 +151,11 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		return fmt.Errorf("provider mismatch: expected %s, got %s", expectedProviderKey, pk)
 	}
 	metadataErr := validateProviderNotificationMetadata(o, pk, metadata)
+	if pk == payment.TypeDFY || psStringValue(o.ProviderKey) == payment.TypeDFY {
+		if pk != payment.TypeDFY || metadata["dfy_status"] != "paid" || metadata["dfy_ref"] != tradeNo || validateDFY(o, metadata) != nil {
+			return errDFYEvidence
+		}
+	}
 	if pk == "squarespace" {
 		metadataErr = s.validateSquarespaceNotificationScope(ctx, o, tradeNo, metadata)
 	}
@@ -182,7 +187,7 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		return fmt.Errorf("invalid paid amount from provider: %v", paid)
 	}
 	amountMatches := paymentOrderAmountMatches(o, paid)
-	if pk == payment.TypeBEpusdt || pk == payment.TypeQufu || pk == payment.TypeBinancePay || pk == payment.TypeOKXPay {
+	if pk == payment.TypeDFY || pk == payment.TypeBEpusdt || pk == payment.TypeQufu || pk == payment.TypeBinancePay || pk == payment.TypeOKXPay {
 		currency := PaymentOrderCurrency(o)
 		paidMinor, paidErr := payment.AmountToMinorUnit(strconv.FormatFloat(paid, 'f', -1, 64), currency)
 		expectedMinor, expectedErr := payment.AmountToMinorUnit(strconv.FormatFloat(o.PayAmount, 'f', -1, 64), currency)
@@ -285,13 +290,26 @@ func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, trad
 		}
 		snapshot["gelv_final_credit"] = credit
 		copyGelvEvidence(snapshot, metadata)
-		paidUpdate.Where(gelvSnapshotUnchanged(o)).SetAmount(credit).SetProviderSnapshot(snapshot)
+		paidUpdate.Where(paymentSnapshotUnchanged(o)).SetAmount(credit).SetProviderSnapshot(snapshot)
+	}
+	if pk == payment.TypeDFY {
+		paidUpdate.Where(paymentorder.StatusEQ(OrderStatusPending), paymentSnapshotUnchanged(o), paymentorder.PaidAtIsNil(), paymentorder.PaymentTradeNoEQ(o.PaymentTradeNo)).SetProviderSnapshot(dfySnapshot(o, metadata)).ClearPayURL()
 	}
 	c, err := paidUpdate.Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update to PAID: %w", err)
 	}
 	if c == 0 {
+		if pk == payment.TypeDFY {
+			cur, e := s.entClient.PaymentOrder.Get(ctx, o.ID)
+			if e != nil {
+				return e
+			}
+			if cur.PaidAt == nil || validateDFY(cur, metadata) != nil || dfyHeld(cur) {
+				return errDFYEvidence
+			}
+			return s.alreadyProcessed(ctx, cur)
+		}
 		if held, holdErr := s.holdFailedPaymentForReview(ctx, o, tradeNo, paid, pk); held || holdErr != nil {
 			return holdErr
 		}
@@ -566,7 +584,7 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 	if o == nil {
 		return nil, infraerrors.BadRequest("INVALID_STATUS", "nil payment order")
 	}
-	if err := requireGelvFulfillmentEvidence(o); err != nil {
+	if err := requireProviderFulfillmentEvidence(o); err != nil {
 		return nil, err
 	}
 
@@ -576,8 +594,8 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 	leaseUpdate := s.entClient.PaymentOrder.Update().Where(paymentorder.StatusEQ(o.Status))
 	if o.Status == OrderStatusFailed && o.ProviderSnapshot == nil {
 		leaseUpdate.Where(paymentorder.ProviderSnapshotIsNil())
-	} else if o.Status == OrderStatusFailed || isGelvPaymentType(o.PaymentType) {
-		leaseUpdate.Where(gelvSnapshotUnchanged(o))
+	} else if o.Status == OrderStatusFailed || isGelvPaymentType(o.PaymentType) || psStringValue(o.ProviderKey) == payment.TypeDFY {
+		leaseUpdate.Where(paymentSnapshotUnchanged(o))
 	}
 	updated, err := leaseUpdate.Where(
 		paymentorder.IDEQ(o.ID),
@@ -616,7 +634,7 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 	if err != nil {
 		return nil, fmt.Errorf("reload acquired fulfillment lease: %w", err)
 	}
-	if err := requireGelvFulfillmentEvidence(claimed); err != nil {
+	if err := requireProviderFulfillmentEvidence(claimed); err != nil {
 		return nil, err
 	}
 	if claimed.Status != OrderStatusRecharging {

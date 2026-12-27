@@ -317,3 +317,13 @@ Sub2API 内置支付系统，支持用户自助充值，无需部署独立的支
 ## 币安 UID 转账
 
 新增可选的 `binance_pay` 通道，使用个人账户只读流水核验 USDT 收款。配置、计价、23 小时恢复窗口及数据回退说明见 [币安 UID 收款](BINANCE_UID_PAYMENT.md)。
+
+## 大肥鱼托管微信余额充值
+
+`dfy_checkout` 是普通 `wxpay` 入口的可选来源，和独立的 `gelv` 渠道并存。限本站余额充值，实付币种为 CNY。订阅、优惠券和主动退款不走该来源。零售定价开启时仍由本站报价并冻结到账额和实付分。
+
+1. 在大肥鱼桥准备 `apiSales` 和独立站间凭据。本站不接收虎皮椒商户密钥，也不开虎皮椒回调。通过受保护的 `POST /api/v1/admin/payment/providers` 新建一个 `provider_key=dfy_checkout` 实例。`name` 自定，`supported_types` 仅含 `wxpay`，`payment_mode=redirect`，`config.partnerSecret` 为站间专用随机凭据。初始 `enabled=false`，`refund_enabled` 和 `allow_user_refund` 保持 false。服务端加密保存，读接口不返回该凭据。
+2. 先核对原微信来源和在途订单。启用上述实例并通过 `PUT /api/v1/admin/payment/config` 设置 `payment_visible_method_wxpay_source=dfy_wechat`、`payment_visible_method_wxpay_enabled=true`。总支付及余额销售开关仍生效。此处切换的是普通微信入口的来源，没有添加第二个同名按钮。切换前确认原入口的订阅和用券需求。
+3. `POST /api/v1/payment/orders` 返回 `payment_type=wxpay`、`payment_mode=redirect` 和 `https://dafeiyuchat.cn/partner-pay/#` 开头的短期 `pay_url`。只在原用户未付款且未待核时打开。不要记录票据、付款 URL 或带签名的正文。链接只用于当前收银会话，不从公开查询、管理端或历史记录重新分发。客户以原站订单 `COMPLETED` 确认到账。
+4. 站间固定 HTTPS 地址，请求与响应通过独立 HMAC 验证。后台每 15 秒拉取已持久化的变更，每批最多 20 笔，租约 30 秒。逐单签名核查原订单后才可履约，已完成或已持久化待核才确认消费事件。`refund_reconciliation_pending=true` 需要人工核查原支付、余额和使用记录，禁止自动补发或自动冲销。禁用有历史订单的实例后仍会核对迟到的退款通知。结果未知时保留原单，先核对两站记录与商户账本。
+5. 回退先恢复原微信来源或关闭可见入口，再停桥的新单。原单全部保留，禁止删除历史实例。两端协同轮换站间凭据，避免在途订单期间单边变更。无需新增本站数据库表。

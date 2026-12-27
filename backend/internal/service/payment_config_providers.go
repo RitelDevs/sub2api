@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqljson"
 
@@ -158,6 +159,7 @@ var providerSensitiveConfigFields = map[string]map[string]struct{}{
 	payment.TypeOKXPay:     {"apikey": {}, "secretkey": {}, "passphrase": {}, "proxyurl": {}},
 	payment.TypeBEpusdt:    {"apitoken": {}},
 	payment.TypeEasyPay:    {"pkey": {}},
+	payment.TypeDFY:        {"partnersecret": {}},
 	payment.TypeQufu:       {"merchantkey": {}},
 	payment.TypeAlipay:     {"privatekey": {}, "publickey": {}, "alipaypublickey": {}},
 	payment.TypeWxpay:      {"privatekey": {}, "apiv3key": {}, "publickey": {}},
@@ -176,6 +178,7 @@ var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeOKXPay:     {"apikey": {}, "secretkey": {}, "passphrase": {}, "receiverid": {}, "currency": {}},
 	payment.TypeBEpusdt:    {"apitoken": {}, "apibase": {}, "currency": {}, "mode": {}},
 	payment.TypeEasyPay:    {"pkey": {}, "pid": {}},
+	payment.TypeDFY:        {"partnersecret": {}},
 	payment.TypeQufu:       {"merchantkey": {}, "mchid": {}, "apibase": {}, "alipaychannel": {}, "wxpaychannel": {}, "notifyurl": {}, "returnurl": {}},
 	payment.TypeAlipay:     {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
 	payment.TypeWxpay:      {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
@@ -273,6 +276,7 @@ var validProviderKeys = map[string]bool{
 	payment.TypeBinancePay:  true,
 	payment.TypeOKXPay:      true,
 	payment.TypeBEpusdt:     true,
+	payment.TypeDFY:         true,
 	payment.TypeQufu:        true,
 	payment.TypeEasyPay:     true,
 	payment.TypeAlipay:      true,
@@ -283,11 +287,46 @@ var validProviderKeys = map[string]bool{
 }
 
 func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req CreateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
+	if req.ProviderKey != payment.TypeDFY || s.entClient.Driver().Dialect() != dialect.Postgres {
+		return s.createProviderInstance(ctx, req)
+	}
+	// One shared merchant inbox. Serialize concurrent first-time setup across administrators.
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('dfy-checkout:api',0))`); err != nil {
+		return nil, err
+	}
+	scoped := *s
+	scoped.entClient = tx.Client()
+	inst, err := scoped.createProviderInstance(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return inst.Unwrap(), nil
+}
+
+func (s *PaymentConfigService) createProviderInstance(ctx context.Context, req CreateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
 	if req.ProviderKey == payment.TypeBinancePay || req.ProviderKey == payment.TypeOKXPay {
 		req.RefundEnabled, req.AllowUserRefund = false, false
 	}
-	if (req.ProviderKey == payment.TypeBEpusdt || req.ProviderKey == payment.TypeQufu) && (req.RefundEnabled || req.AllowUserRefund) {
+	if (req.ProviderKey == payment.TypeBEpusdt || req.ProviderKey == payment.TypeQufu || req.ProviderKey == payment.TypeDFY) && (req.RefundEnabled || req.AllowUserRefund) {
 		return nil, infraerrors.BadRequest("VALIDATION_ERROR", req.ProviderKey+" refunds are not supported")
+	}
+	if req.ProviderKey == payment.TypeDFY {
+		exists, err := s.entClient.PaymentProviderInstance.Query().Where(paymentproviderinstance.ProviderKeyEQ(payment.TypeDFY)).Exist(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			return nil, infraerrors.Conflict("DFY_INSTANCE_EXISTS", "DFY uses a single merchant inbox")
+		}
+		req.PaymentMode = "redirect"
 	}
 	typesStr := joinTypes(req.SupportedTypes)
 	if err := validateProviderRequest(req.ProviderKey, req.Name, typesStr); err != nil {
@@ -312,7 +351,7 @@ func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req C
 	if err := s.validateVisibleMethodEnablementConflicts(ctx, 0, req.ProviderKey, typesStr, req.Enabled); err != nil {
 		return nil, err
 	}
-	if req.Enabled {
+	if req.Enabled || req.ProviderKey == payment.TypeDFY {
 		if err := s.validateGelvInstance(ctx, 0, req.ProviderKey, typesStr, req.RefundEnabled); err != nil {
 			return nil, err
 		}
@@ -370,6 +409,9 @@ func validateProviderRequest(providerKey, name, supportedTypes string) error {
 				return infraerrors.BadRequest("VALIDATION_ERROR", "OKX UID only supports okx_pay")
 			}
 		}
+	}
+	if providerKey == payment.TypeDFY && supportedTypes != payment.TypeWxpay {
+		return infraerrors.BadRequest("VALIDATION_ERROR", "DFY only supports wxpay")
 	}
 	if providerKey == payment.TypeQufu {
 		for _, method := range splitTypes(supportedTypes) {
@@ -522,7 +564,10 @@ func (s *PaymentConfigService) updateProviderInstance(ctx context.Context, id in
 			return nil, err
 		}
 	}
-	if current.ProviderKey == payment.TypeBEpusdt || current.ProviderKey == payment.TypeQufu {
+	if current.ProviderKey == payment.TypeDFY && req.PaymentMode != nil && *req.PaymentMode != "redirect" {
+		return nil, infraerrors.BadRequest("VALIDATION_ERROR", "DFY checkout requires redirect mode")
+	}
+	if current.ProviderKey == payment.TypeBEpusdt || current.ProviderKey == payment.TypeQufu || current.ProviderKey == payment.TypeDFY {
 		if err := validateProviderRequest(current.ProviderKey, current.Name, nextSupportedTypes); err != nil {
 			return nil, err
 		}
@@ -588,7 +633,7 @@ func (s *PaymentConfigService) updateProviderInstance(ctx context.Context, id in
 	if req.Enabled != nil {
 		finalEnabled = *req.Enabled
 	}
-	if finalEnabled {
+	if finalEnabled || current.ProviderKey == payment.TypeDFY {
 		refundEnabled := current.RefundEnabled
 		if req.RefundEnabled != nil {
 			refundEnabled = *req.RefundEnabled
@@ -781,6 +826,15 @@ func (s *PaymentConfigService) DeleteProviderInstance(ctx context.Context, id in
 	current, err := s.entClient.PaymentProviderInstance.Get(ctx, id)
 	if err != nil {
 		return err
+	}
+	if current.ProviderKey == payment.TypeDFY {
+		used, err := s.entClient.PaymentOrder.Query().Where(paymentorder.ProviderInstanceIDEQ(strconv.FormatInt(id, 10))).Exist(ctx)
+		if err != nil {
+			return err
+		}
+		if used {
+			return infraerrors.Conflict("DFY_HISTORY_EXISTS", "Retain the historical instance for payment and refund reconciliation")
+		}
 	}
 	if current.ProviderKey == payment.TypeOKXPay {
 		return s.deleteOKXProviderInstance(ctx, id)

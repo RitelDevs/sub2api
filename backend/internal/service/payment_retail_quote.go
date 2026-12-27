@@ -425,7 +425,7 @@ func (s *PaymentService) createRetailQuotedOrder(ctx context.Context, req Create
 	}
 	result, err := s.invokeProvider(ctx, order, req, cfg, orderAmount, payment.FormatAmountForCurrency(claims.Quote.PayAmount, claims.Quote.Currency), claims.Quote.PayAmount, nil, sel)
 	if err != nil {
-		if sel.ProviderKey != payment.TypeGelv {
+		if sel.ProviderKey != payment.TypeGelv && sel.ProviderKey != payment.TypeDFY {
 			_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).SetStatus(OrderStatusFailed).Save(ctx)
 		}
 		return nil, err

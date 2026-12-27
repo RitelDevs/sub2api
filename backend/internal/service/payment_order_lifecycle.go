@@ -185,7 +185,11 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	c, err := tx.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil()).SetStatus(fs).Save(ctx)
+	update := tx.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil()).SetStatus(fs)
+	if psStringValue(o.ProviderKey) == payment.TypeDFY {
+		update.Where(paymentSnapshotUnchanged(o)).ClearPayURL()
+	}
+	c, err := update.Save(ctx)
 	if err != nil {
 		return "", fmt.Errorf("update order status: %w", err)
 	}
@@ -301,6 +305,17 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		slog.Warn("query upstream failed", "orderID", o.ID, "error", err)
 		return checkPaidResultQueryFailed
 	}
+	if prov.ProviderKey() == payment.TypeDFY {
+		if validateDFY(o, resp.Metadata) != nil {
+			return checkPaidResultQueryFailed
+		}
+		if resp.Metadata["dfy_status"] == "review" || (resp.Status == payment.ProviderStatusPaid && (o.Status == OrderStatusExpired || o.Status == OrderStatusCancelled)) {
+			if e := s.holdDFY(ctx, o.ID, resp.Metadata); e != nil {
+				slog.Warn("DFY hold failed", "orderID", o.ID)
+			}
+			return checkPaidResultQueryFailed
+		}
+	}
 	if prov.ProviderKey() == payment.TypeGelv {
 		if resp == nil || validateGelvMetadata(o, resp.Metadata) != nil {
 			return ""
@@ -353,7 +368,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 			resp = retriedResp
 		}
 		notificationTradeNo := o.PaymentTradeNo
-		requiresVerifiedFulfillment := payment.GetBasePaymentType(prov.ProviderKey()) == payment.TypeEasyPay || prov.ProviderKey() == payment.TypeQufu
+		requiresVerifiedFulfillment := payment.GetBasePaymentType(prov.ProviderKey()) == payment.TypeEasyPay || prov.ProviderKey() == payment.TypeQufu || prov.ProviderKey() == payment.TypeDFY
 		if upstreamTradeNo := strings.TrimSpace(resp.TradeNo); paymentOrderShouldPersistUpstreamTradeNo(queryRef, upstreamTradeNo, notificationTradeNo) {
 			// Persist upstream tradeNo atomically inside toPaid/confirmCouponOrder only
 			// after amount, metadata, and recovery-window checks pass. Updating the row
@@ -437,7 +452,7 @@ func paymentOrderQueryReference(order *dbent.PaymentOrder, prov payment.Provider
 	switch payment.GetBasePaymentType(providerKey) {
 	case payment.TypeSquarespace:
 		return strings.TrimSpace(order.PaymentTradeNo)
-	case payment.TypeAlipay, payment.TypeEasyPay, payment.TypeWxpay, payment.TypeQufu:
+	case payment.TypeAlipay, payment.TypeEasyPay, payment.TypeWxpay, payment.TypeQufu, payment.TypeDFY:
 		return strings.TrimSpace(order.OutTradeNo)
 	default:
 		if tradeNo := strings.TrimSpace(order.PaymentTradeNo); tradeNo != "" {

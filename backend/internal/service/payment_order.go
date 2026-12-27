@@ -240,6 +240,10 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
+		// Retain the original order on a lost checkout response.
+		if sel.ProviderKey == payment.TypeDFY {
+			return nil, err
+		}
 		if req.CouponID > 0 {
 			if releaseErr := s.releaseFailedOrderCoupon(ctx, order.ID); releaseErr != nil {
 				return nil, releaseErr
@@ -603,6 +607,10 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 			snapshot["merchant_id"] = merchantID
 		}
 	}
+	if providerKey == payment.TypeDFY {
+		snapshot["merchant_id"] = "api"
+		snapshot["currency"] = "CNY"
+	}
 	if providerKey == payment.TypeQufu {
 		snapshot["merchant_id"] = strings.TrimSpace(sel.Config["mchId"])
 		snapshot["currency"] = payment.DefaultPaymentCurrency
@@ -845,8 +853,11 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		pr.QRCode = psStringValue(order.QrCode)
 	}
 	checkoutUpdate := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(order.ID))
+	if sel.ProviderKey == payment.TypeDFY {
+		checkoutUpdate.Where(paymentorder.StatusEQ(OrderStatusPending), paymentSnapshotUnchanged(order), paymentorder.PaidAtIsNil(), paymentorder.PaymentTradeNoEQ(order.PaymentTradeNo))
+	}
 	if sel.ProviderKey == payment.TypeGelv {
-		checkoutUpdate.Where(gelvSnapshotUnchanged(order), paymentorder.StatusEQ(OrderStatusPending), paymentorder.Or(paymentorder.PaymentTradeNoEQ(""), paymentorder.PaymentTradeNoEQ(pr.TradeNo)))
+		checkoutUpdate.Where(paymentSnapshotUnchanged(order), paymentorder.StatusEQ(OrderStatusPending), paymentorder.Or(paymentorder.PaymentTradeNoEQ(""), paymentorder.PaymentTradeNoEQ(pr.TradeNo)))
 		if pr.PayURL == "" {
 			pr.PayURL = psStringValue(order.PayURL)
 		}
@@ -859,6 +870,9 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("update order with payment details: %w", err)
+	}
+	if sel.ProviderKey == payment.TypeDFY && checkoutCount == 0 {
+		return nil, errDFYEvidence
 	}
 	if sel.ProviderKey == payment.TypeGelv && checkoutCount == 0 {
 		return nil, infraerrors.Conflict("GELV_ORDER_CHANGED", "checkout binding changed; reload existing order")
@@ -1009,6 +1023,9 @@ func (s *PaymentService) buildWeChatOAuthRequiredResponse(ctx context.Context, r
 }
 
 func (s *PaymentService) validateSelectedCreateOrderInstance(ctx context.Context, req CreateOrderRequest, sel *payment.InstanceSelection) error {
+	if sel != nil && sel.ProviderKey == payment.TypeDFY && (req.OrderType != payment.OrderTypeBalance || req.CouponID != 0 || req.PaymentType != payment.TypeWxpay) {
+		return infraerrors.BadRequest("DFY_BALANCE_ONLY", "Hosted WeChat supports balance recharges without coupons only")
+	}
 	if !requiresWeChatJSAPICompatibleSelection(req, sel) {
 		return nil
 	}

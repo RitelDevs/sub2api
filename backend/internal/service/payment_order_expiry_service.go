@@ -81,6 +81,14 @@ func (s *PaymentOrderExpiryService) Start() {
 		}
 		s.startLoop(s.interval, s.runOnce)
 		s.startLoop(gelvActiveInterval, s.runGelvActiveOnce)
+		// The bridge leases each event batch in PostgreSQL. A slow partner must not block other payment lanes.
+		s.startLoop(15*time.Second, func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+			defer cancel()
+			if err := s.paymentSvc.reconcileDFY(ctx); err != nil {
+				slog.Warn("[PaymentOrderExpiry] DFY reconciliation incomplete", "error", err)
+			}
+		})
 	})
 }
 

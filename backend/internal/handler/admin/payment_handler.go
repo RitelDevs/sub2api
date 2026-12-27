@@ -8,6 +8,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -243,7 +244,7 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 	if order == nil {
 		return nil
 	}
-	if service.PaymentOrderRefundReconciliationPending(order) {
+	if service.PaymentOrderRefundReconciliationPending(order) || (order.ProviderKey != nil && *order.ProviderKey == payment.TypeDFY) {
 		copy := *order
 		copy.PayURL, copy.QrCode, copy.QrCodeImg = nil, nil, nil
 		order = &copy

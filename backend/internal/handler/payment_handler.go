@@ -776,7 +776,7 @@ func isWeChatBrowser(c *gin.Context) bool {
 }
 
 func psHandlerPaymentURL(order *dbent.PaymentOrder) string {
-	if order == nil || order.PayURL == nil || service.PaymentOrderSquarespacePaused(order) || service.PaymentOrderRefundReconciliationPending(order) {
+	if order == nil || order.PayURL == nil || (order.ProviderKey != nil && *order.ProviderKey == payment.TypeDFY) || service.PaymentOrderSquarespacePaused(order) || service.PaymentOrderRefundReconciliationPending(order) {
 		return ""
 	}
 	// UID transfers use a dedicated, owned-order page. Keep the stored

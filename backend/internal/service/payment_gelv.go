@@ -547,7 +547,7 @@ func (s *PaymentService) reconcileGelvOrderWithProvider(ctx context.Context, o *
 		if len(pr.Metadata) > 0 && pr.TradeNo != pr.Metadata["gelv_order_id"] {
 			return false, fmt.Errorf("gelv created identity mismatch")
 		}
-		u := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.PaymentTradeNoEQ(""), gelvSnapshotUnchanged(o)).SetPaymentTradeNo(pr.TradeNo)
+		u := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.PaymentTradeNoEQ(""), paymentSnapshotUnchanged(o)).SetPaymentTradeNo(pr.TradeNo)
 		if pr.PayURL != "" {
 			u.SetPayURL(pr.PayURL)
 		}
@@ -764,27 +764,6 @@ func gelvPlatformIdentity(metadata map[string]string) string {
 	return metadata["wx_order_id"]
 }
 
-func gelvSnapshotUnchanged(o *dbent.PaymentOrder) func(*entsql.Selector) {
-	before, err := json.Marshal(o.ProviderSnapshot)
-	return func(sel *entsql.Selector) {
-		if err != nil {
-			sel.Where(entsql.False())
-			return
-		}
-		if sel.Dialect() == dialect.SQLite {
-			sel.Where(entsql.P(func(b *entsql.Builder) {
-				b.WriteString("CAST(").Ident(sel.C(paymentorder.FieldProviderSnapshot)).WriteString(" AS TEXT) = ").Arg(string(before))
-			}))
-		} else {
-			sel.Where(entsql.EQ(sel.C(paymentorder.FieldProviderSnapshot), string(before)))
-		}
-	}
-}
-
-// PaymentOrderRefundReconciliationPending is a public review signal, independent
-// of order/refund status and of the confirmed refunded amount (which may be zero).
-func PaymentOrderRefundReconciliationPending(o *dbent.PaymentOrder) bool { return gelvRefundHeld(o) }
-
 // Only invoked after a successful scoped signed QueryOrder response. Missing
 // flags and confirmed refunds cannot clear a hold or authorize a recharge retry.
 func (s *PaymentService) clearGelvRefundHold(ctx context.Context, o *dbent.PaymentOrder, metadata map[string]string) error {
@@ -809,7 +788,7 @@ func (s *PaymentService) clearGelvRefundHold(ctx context.Context, o *dbent.Payme
 	}
 	snapshot["gelv_refund_pending"] = "false"
 	snapshot["gelv_refunded_minor"] = "0"
-	count, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), gelvSnapshotUnchanged(o)).SetProviderSnapshot(snapshot).Save(ctx)
+	count, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentSnapshotUnchanged(o)).SetProviderSnapshot(snapshot).Save(ctx)
 	if err != nil {
 		return err
 	}

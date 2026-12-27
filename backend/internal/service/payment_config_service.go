@@ -678,6 +678,10 @@ func buildVisibleMethodSourceAvailability(instances []*dbent.PaymentProviderInst
 					available[VisibleMethodSourceEasyPayWechat] = true
 				}
 			}
+		case payment.TypeDFY:
+			if inst.SupportedTypes == payment.TypeWxpay {
+				available[VisibleMethodSourceDFYWechat] = true
+			}
 		case payment.TypeQufu:
 			for _, supportedType := range splitTypes(inst.SupportedTypes) {
 				switch NormalizeVisibleMethod(supportedType) {

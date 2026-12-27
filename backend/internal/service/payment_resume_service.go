@@ -35,6 +35,7 @@ const (
 	VisibleMethodSourceEasyPayWechat  = "easypay_wxpay"
 	VisibleMethodSourceQufuAlipay     = "qufu_alipay"
 	VisibleMethodSourceQufuWechat     = "qufu_wxpay"
+	VisibleMethodSourceDFYWechat      = "dfy_wechat"
 
 	wechatPaymentResumeTokenType = "wechat_payment_resume"
 
@@ -169,6 +170,8 @@ func NormalizeVisibleMethodSource(method, source string) string {
 			return VisibleMethodSourceOfficialWechat
 		case VisibleMethodSourceEasyPayWechat, payment.TypeEasyPay:
 			return VisibleMethodSourceEasyPayWechat
+		case VisibleMethodSourceDFYWechat, payment.TypeDFY:
+			return VisibleMethodSourceDFYWechat
 		case VisibleMethodSourceQufuWechat, payment.TypeQufu:
 			return VisibleMethodSourceQufuWechat
 		}
@@ -188,6 +191,8 @@ func VisibleMethodProviderKeyForSource(method, source string) (string, bool) {
 		return payment.TypeEasyPay, NormalizeVisibleMethod(method) == payment.TypeWxpay
 	case VisibleMethodSourceQufuAlipay:
 		return payment.TypeQufu, NormalizeVisibleMethod(method) == payment.TypeAlipay
+	case VisibleMethodSourceDFYWechat:
+		return payment.TypeDFY, NormalizeVisibleMethod(method) == payment.TypeWxpay
 	case VisibleMethodSourceQufuWechat:
 		return payment.TypeQufu, NormalizeVisibleMethod(method) == payment.TypeWxpay
 	default:

@@ -58,6 +58,9 @@ func (s *PaymentService) paymentOrderPaused(ctx context.Context, order *dbent.Pa
 }
 
 func (s *PaymentService) requirePaymentOrderActive(ctx context.Context, order *dbent.PaymentOrder) error {
+	if dfyHeld(order) {
+		return errDFYEvidence
+	}
 	if err := requireGelvNoRefundHold(order); err != nil {
 		return err
 	}
@@ -70,7 +73,7 @@ func (s *PaymentService) requirePaymentOrderActive(ctx context.Context, order *d
 // User-facing reads retain history while withholding actionable checkout data.
 // Copying the entity leaves the stored order and all encrypted evidence intact.
 func (s *PaymentService) paymentOrderForResponse(ctx context.Context, order *dbent.PaymentOrder) *dbent.PaymentOrder {
-	if !s.paymentOrderPaused(ctx, order) && !gelvRefundHeld(order) {
+	if !s.paymentOrderPaused(ctx, order) && !PaymentOrderRefundReconciliationPending(order) {
 		return order
 	}
 	safe := *order

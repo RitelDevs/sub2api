@@ -13,6 +13,8 @@ from tools import ritel_upstream as upstream
 ROOT = Path(__file__).resolve().parent
 BUILDER = ROOT/'deploy/build-local.py'
 CONTRACT_TESTS = ('api/admin/__tests__/consoleContract', 'api/admin/__tests__/dashboardRealtime',
+                  'components/payment/__tests__/paymentCountdown', 'views/user/__tests__/PaymentResultView',
+                  'views/admin/orders/__tests__/AdminOrdersView.retail', 'components/admin/payment/__tests__/AdminRefundDialog.balance',
                   'components/payment/__tests__/balanceRetailSettings', 'components/account/__tests__/AccountUsageCell',
                   'components/account/__tests__/AccountTodayStatsCell', 'components/admin/account/__tests__/AccountStatsModal')
 
@@ -41,7 +43,10 @@ def verify(scope, console):
         else:
             run(sys.executable, 'contracts/gen_console_types.py', '--check')
             run(*vitest, *(f'src/{name}.spec.ts' for name in CONTRACT_TESTS))
-        run(*suite, '-count=1', '-run', '^Test(RitelConsoleContract|AccountListStatsLifetimeWireZero)',
+        run(*suite, '-count=1', '-run',
+            '^Test(RitelConsoleContract|AccountListStatsLifetimeWireZero|AdminRefundRequiresExplicitAmount|'
+            'SanitizeAdminPaymentOrderExposesPaymentReview|CancelOrderRequiresConfirmedStatus|'
+            'HeldRestartOrderAllowsZeroDeductionAdminRefund|AdminRefundPartialSubscriptionDeductionNeedsReview)',
             './internal/handler/admin', './internal/service', directory=ROOT/'backend')
     print(scope, '检查通过')
 

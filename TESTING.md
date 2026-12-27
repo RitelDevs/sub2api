@@ -33,7 +33,7 @@ these variables. Report skips separately. Never use a production endpoint.
 | --- | --- | --- |
 | 后端 | `./ritel verify backend` | Go `unit` 全包和 `go vet`，无需 Node。另跑改动包的 `-race`。嵌套收款模块用 `make -C backend test-collection`。 |
 | 自研控制台 | `./ritel verify console` | 镜像、契约生成一致性、设计、架构、三语、ESLint、类型和全量 Vitest，无需 Go。 |
-| 接口变化 | `./ritel verify compatibility` | 生成类型、实际前端调用、共享用量夹具、设置与实时指标 HTTP 行为。 |
+| 接口变化 | `./ritel verify compatibility` | 生成类型、实际前端调用、共享用量夹具、设置与实时指标 HTTP 行为、支付取消与退款审批。涉及 Windows #14 时另以隔离 PostgreSQL 的 `COUPON_TEST_DSN` 跑 `^Test(RefundPostgres|CancelOrderPostgres|PaymentRestartPostgres)`。 |
 | 后端复用已验收制品 | `./ritel verify compatibility --console DIR` | 校验 Ritel 域名、契约和静态文件，运行后端行为测试。引用制品原有前端验收记录。 |
 | 工具链 | `python3 -B -m unittest tools.test_ritel tools.test_ritel_upstream_report tools.test_audit_upstream_merge deploy.tests.test_build_pipeline` | 临时 Git 仓、同步冲突、工作流归档、差异报告、构建及异常制品。 |
 

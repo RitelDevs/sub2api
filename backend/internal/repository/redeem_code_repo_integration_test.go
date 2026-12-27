@@ -3,7 +3,9 @@
 package repository
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"errors"
 	"testing"
 	"time"
@@ -186,6 +188,26 @@ func (s *RedeemCodeRepoSuite) TestListWithFilters_StatusExpiredByExpiresAt() {
 	s.Require().NoError(err)
 	s.Require().Len(unused, 1)
 	s.Require().Equal("STAT-UNUSED-FUTURE", unused[0].Code)
+}
+
+func (s *RedeemCodeRepoSuite) TestExportSortsByStatusAtExportTime() {
+	// The second code expires after the transaction starts but before export.
+	s.Require().NoError(s.repo.Create(s.ctx, &service.RedeemCode{
+		Code: "clock-live", Type: service.RedeemTypeBalance, Status: service.StatusUnused,
+	}))
+	expires := time.Now().UTC().Truncate(time.Microsecond)
+	s.Require().NoError(s.repo.Create(s.ctx, &service.RedeemCode{
+		Code: "clock-expired", Type: service.RedeemTypeBalance, Status: service.StatusUnused, ExpiresAt: &expires,
+	}))
+
+	svc := service.NewRedeemService(s.repo, nil, nil, nil, nil, s.client, nil, nil)
+	var out bytes.Buffer
+	filter := service.RedeemCodeFilter{Search: "clock-", SortBy: "status", SortOrder: "asc"}
+	s.Require().NoError(svc.ExportCSV(s.ctx, filter, &out))
+	rows, err := csv.NewReader(&out).ReadAll()
+	s.Require().NoError(err)
+	s.Require().Len(rows, 3)
+	s.Require().Equal([]string{"expired", "unused"}, []string{rows[1][4], rows[2][4]})
 }
 
 func (s *RedeemCodeRepoSuite) TestListWithFilters_Search() {

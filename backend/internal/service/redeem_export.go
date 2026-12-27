@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -45,7 +46,7 @@ func (s *RedeemService) ExportCSV(ctx context.Context, filter RedeemCodeFilter, 
 			usedBy = strconv.FormatInt(*code.UsedBy, 10)
 		}
 		return w.Write([]string{
-			strconv.FormatInt(code.ID, 10), code.Code, code.Type, strconv.FormatFloat(code.Value, 'f', 2, 64),
+			strconv.FormatInt(code.ID, 10), code.Code, code.Type, redeemCSVValue(code.Value),
 			code.Status, usedBy, email, redeemCSVTime(code.UsedAt), redeemCSVTime(code.ExpiresAt), code.CreatedAt.Format(time.DateTime),
 		})
 	})
@@ -57,6 +58,19 @@ func (s *RedeemService) ExportCSV(ctx context.Context, filter RedeemCodeFilter, 
 	}
 	w.Flush()
 	return w.Error()
+}
+
+// Keep the CSV's two decimal places for whole cents without rounding smaller amounts.
+func redeemCSVValue(value float64) string {
+	s := strconv.FormatFloat(value, 'f', -1, 64)
+	_, fraction, _ := strings.Cut(s, ".")
+	switch len(fraction) {
+	case 0:
+		return s + ".00"
+	case 1:
+		return s + "0"
+	}
+	return s
 }
 
 func redeemCSVTime(t *time.Time) string {

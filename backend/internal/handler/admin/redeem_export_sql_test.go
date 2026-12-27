@@ -43,7 +43,39 @@ func newRedeemExportFixture(t *testing.T) (*gin.Engine, *dbent.Client) {
 	router := gin.New()
 	router.GET("/export", h.Export)
 	router.GET("/list", h.List)
+	router.GET("/stats", h.GetStats)
 	return router, client
+}
+
+func TestRedeemExportPreservesRedeemedBalanceAmounts(t *testing.T) {
+	router, client := newRedeemExportFixture(t)
+	ctx := t.Context()
+	u, err := client.User.Create().SetEmail("recipient@example.invalid").SetPasswordHash("fixture").Save(ctx)
+	require.NoError(t, err)
+	for i, value := range []float64{0.125, 0.00000001} {
+		err := client.RedeemCode.Create().SetCode(fmt.Sprintf("credit-%d", i)).SetType(service.RedeemTypeBalance).
+			SetValue(value).SetStatus(service.StatusUsed).SetUsedBy(u.ID).SetUsedAt(time.Now()).Exec(ctx)
+		require.NoError(t, err)
+	}
+
+	stats := httptest.NewRecorder()
+	router.ServeHTTP(stats, httptest.NewRequest(http.MethodGet, "/stats", nil))
+	require.Equal(t, http.StatusOK, stats.Code)
+	var summary struct {
+		Data struct {
+			Distributed float64 `json:"total_value_distributed"`
+		}
+	}
+	require.NoError(t, json.NewDecoder(stats.Body).Decode(&summary))
+	require.Equal(t, 0.12500001, summary.Data.Distributed)
+
+	export := httptest.NewRecorder()
+	router.ServeHTTP(export, httptest.NewRequest(http.MethodGet, "/export?type=balance&status=used&sort_order=asc", nil))
+	require.Equal(t, http.StatusOK, export.Code)
+	rows, err := csv.NewReader(export.Body).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	require.Equal(t, []string{"0.125", "0.00000001"}, []string{rows[1][3], rows[2][3]})
 }
 
 func TestRedeemExportAllMatchingRows(t *testing.T) {

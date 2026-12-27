@@ -171,7 +171,7 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 		WithGroup().
 		Offset(params.Offset()).
 		Limit(params.Limit()).
-		Order(redeemCodeListOrder(params))
+		Order(redeemCodeListOrder(params, now))
 
 	codes, err := codesQuery.All(ctx)
 	if err != nil {
@@ -188,7 +188,7 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 	return outCodes, paginationResultFromTotal(int64(total), params), nil
 }
 
-func redeemCodeListOrder(params pagination.PaginationParams) func(*entsql.Selector) {
+func redeemCodeListOrder(params pagination.PaginationParams, asOf time.Time) func(*entsql.Selector) {
 	sortBy := strings.ToLower(strings.TrimSpace(params.SortBy))
 	sortOrder := params.NormalizedSortOrder(pagination.SortOrderDesc)
 
@@ -217,15 +217,16 @@ func redeemCodeListOrder(params pagination.PaginationParams) func(*entsql.Select
 		order = dbent.Asc
 	}
 	if field == redeemcode.FieldStatus {
+		// Use the filter's cutoff even when the transaction started before expiry.
 		return func(s *entsql.Selector) {
-			s.OrderExprFunc(func(b *entsql.Builder) {
+			s.OrderExpr(entsql.ExprFunc(func(b *entsql.Builder) {
 				b.WriteString("CASE WHEN ").WriteString(s.C(redeemcode.FieldStatus)).
 					WriteString(" = 'unused' AND ").WriteString(s.C(redeemcode.FieldExpiresAt)).
 					WriteString(" IS NOT NULL AND ").WriteString(s.C(redeemcode.FieldExpiresAt)).
-					WriteString(" <= ").WriteString("CURRENT_TIMESTAMP THEN 'expired' ELSE ").
+					WriteString(" <= ").Arg(asOf).WriteString(" THEN 'expired' ELSE ").
 					WriteString(s.C(redeemcode.FieldStatus)).WriteString(" END ").
 					WriteString(map[bool]string{true: "ASC", false: "DESC"}[sortOrder == pagination.SortOrderAsc])
-			})
+			}))
 			if sortOrder == pagination.SortOrderAsc {
 				s.OrderBy(entsql.Asc(s.C(redeemcode.FieldID)))
 			} else {
@@ -258,7 +259,7 @@ func (r *redeemCodeRepository) WalkRedeemCodes(ctx context.Context, filter servi
 	for _, apply := range redeemCodeListPredicates(filter.CodeType, filter.Status, filter.Search, asOf) {
 		apply(q)
 	}
-	order := redeemCodeListOrder(pagination.PaginationParams{SortBy: filter.SortBy, SortOrder: filter.SortOrder})
+	order := redeemCodeListOrder(pagination.PaginationParams{SortBy: filter.SortBy, SortOrder: filter.SortOrder}, asOf)
 	order(q)
 	query, args := q.Query()
 	if err := q.Err(); err != nil {

@@ -190,7 +190,7 @@ const { state, models, reload: retryQuick } = useSetupCatalog(() => {
   const key = selectedKey.value
   if (onPhone || client.value !== 'ccswitch' || !showSwitch.value || modelHint.value || !key?.group) return
   return { baseUrl: settings.value?.api_base_url || origin, apiKey: key.key, id: key.id, platform: key.group.platform }
-})
+}, () => selectedKey.value?.group_ids)
 const quickContext = computed(() => setupModelContext(selectedKey.value, models.value))
 const quickProfile = computed(() => {
   const platform = selectedKey.value?.group?.platform

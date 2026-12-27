@@ -28,6 +28,7 @@ describe('Codex models API', () => {
   it.each([
     ['https://example.com', 'https://example.com/v1/models'],
     ['https://example.com/api/v1/', 'https://example.com/api/v1/models'],
+    ['https://example.com/api/v1beta/', 'https://example.com/api/v1/models'],
     [' https://example.com/api/V1/// ', 'https://example.com/api/V1/models'],
     ['///', '/v1/models'],
     ['   ', `${window.location.origin}/v1/models`],

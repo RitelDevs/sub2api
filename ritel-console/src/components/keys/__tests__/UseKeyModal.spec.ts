@@ -213,6 +213,23 @@ describe('UseKeyModal authorized model discovery', () => {
     expect(code(wrapper)).toEqual([])
   })
 
+  it('keeps a manual choice through group revalidation and requires consent if its model disappears', async () => {
+    const wrapper = render('openai', { initialMode: 'manual', keyRecord: { ...record, group_ids: [7, 8] } })
+    await flushPromises()
+    await chooseModel(wrapper, 'gpt-6-luna')
+    fetchMock.mockResolvedValueOnce(response(catalog([]))).mockResolvedValueOnce(response(catalog(['gpt-6-astra'])))
+    await wrapper.setProps({ keyRecord: { ...record, group_ids: [7] } })
+    await flushPromises()
+    expect(code(wrapper)).toEqual([])
+    await wrapper.get('[data-testid=models-retry]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid=model-hint-unavailable]').text()).toContain('gpt-6-luna')
+    expect(wrapper.find('[data-testid=selected-application-import]').exists()).toBe(false)
+    expect(wrapper.vm.quickConfigSelection).toBeUndefined()
+    await wrapper.get('[data-testid=use-default-model]').trigger('click')
+    expect(toml(wrapper)).toContain('model = "gpt-6-astra"')
+  })
+
   it('aborts on a key change, rejects stale responses and forgets choices from the old key', async () => {
     const wrapper = render()
     await flushPromises()
@@ -273,6 +290,21 @@ describe('UseKeyModal authorized model discovery', () => {
 })
 
 describe('UseKeyModal model roles and manual output', () => {
+  it('keeps literal gateway paths in each shell and leaves translated hints outside the command', async () => {
+    const root = 'https://example.com/$TEAM&west'
+    const wrapper = render('gemini', { baseUrl: `${root}/v1beta/`, initialClient: 'gemini', initialMode: 'manual' })
+    await flushPromises()
+    for (const [shell, command] of [
+      ['macOS / Linux', `export GOOGLE_GEMINI_BASE_URL='${root}'`],
+      ['Windows CMD', `set "GOOGLE_GEMINI_BASE_URL=${root}"`],
+      ['PowerShell', `$env:GOOGLE_GEMINI_BASE_URL='${root}'`],
+    ] as const) {
+      await wrapper.findAll('button').find(button => button.text().trim() === shell)!.trigger('click')
+      expect(code(wrapper)[0].split('\n')[0]).toBe(command)
+      expect(code(wrapper)[0]).not.toContain('#')
+    }
+  })
+
   it('leaves native Claude models, all tiers and Subagent unset across every shell and JSON', async () => {
     fetchMock.mockResolvedValue(response(catalog(approved.filter(id => id.startsWith('claude-')))))
     const wrapper = render('anthropic')
@@ -468,6 +500,8 @@ describe('UseKeyModal model roles and manual output', () => {
     const wrapper = render('gemini')
     await flushPromises()
     await chooseApp(wrapper, 'opencode')
+    expect(wrapper.get('[data-testid="connection-url"]').text()).toBe('https://example.com/v1beta')
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
     const config = JSON.parse(code(wrapper)[0])
     expect(config.provider.ritel.npm).toBe('@ai-sdk/openai-compatible')
     expect(config.provider.ritel.options.baseURL).toBe('https://example.com/v1')
@@ -655,6 +689,16 @@ describe('UseKeyModal connection interactions', () => {
     await chooseApp(wrapper, 'gemini')
     expect(importButton(wrapper).attributes('disabled') !== undefined).toBe(platform !== 'gemini')
     if (platform !== 'gemini') expect(wrapper.get('[data-testid="model-selection-status"]').text()).toContain('Gemini-compatible')
+  })
+
+  it('omits unroutable Gemini entries from a mixed Antigravity OpenCode provider', async () => {
+    fetchMock.mockResolvedValue(response(catalog(['claude-sonnet-5-5', 'gemini-4-argon'])))
+    const wrapper = render('antigravity', { initialClient: 'opencode', initialMode: 'manual' })
+    await flushPromises()
+    const { ritel } = JSON.parse(code(wrapper)[0]).provider
+    expect(Object.keys(ritel.models)).toEqual(['claude-sonnet-5-5'])
+    expect(modelIds(wrapper)).toEqual(['claude-sonnet-5-5'])
+    expect(ritel.options.baseURL).toBe('https://example.com/antigravity/v1')
   })
 
   it('explains an Antigravity OpenCode protocol mismatch without the Gemini CLI-only guidance', async () => {

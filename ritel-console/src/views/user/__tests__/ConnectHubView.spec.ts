@@ -482,6 +482,20 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     expect(wrapper.find('[data-testid=connect-manual]').exists()).toBe(false)
     expect(wrapper.get('[role=alert]').text()).toContain('connectHub.missingKey')
   })
+  it('finds a replacement after the last key disappears without silently switching credentials', async () => {
+    const old = groupedKey(9, 7)
+    mocks.list.mockResolvedValueOnce(result([old])).mockResolvedValue(result([groupedKey(10, 7)]))
+    mocks.getById.mockResolvedValueOnce(old).mockRejectedValueOnce({ status: 404 })
+    const { wrapper } = await render('/connect?client=ccswitch&key=9')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid=connect-import]').exists()).toBe(false)
+    expect(discover).toHaveBeenCalledOnce()
+    await wrapper.get('#connect-key').setValue('10')
+    await flushPromises()
+    expect(discover.mock.lastCall?.[1].headers.Authorization).toBe('Bearer fixture-only-10')
+  })
+
   it('rechecks the primary binding on resume and cannot fall back to a secondary group', async () => {
     const primary = groupedKey(9, 7, [8])
     availableGroups.mockResolvedValueOnce([primary.group]).mockResolvedValue([{ id: 8, status: 'active', name: 'Other' }])

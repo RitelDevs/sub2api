@@ -22,17 +22,13 @@ function normalizeRoot(baseUrl: string, key: string): string | undefined {
 
 // Protocols belong to the provider. Replacing it after changing the selected
 // model must keep the endpoints needed by the rest of its catalog.
-function providerEndpoints(platform: GroupPlatform, root: string, models: string[]) {
-  const endpoints: Record<string, string> = {}
-  for (const id of models) {
-    const family = ccSwitchModelFamily(id)
-    if (platform === 'anthropic' || (platform === 'antigravity' && family !== 'gemini') ||
-      (platform === 'composite' && family === 'anthropic')) endpoints.anthropic = root
-    else if (family === 'gemini' && platform !== 'openai') endpoints.gemini = `${root}/v1beta`
-    else if (family === 'openai') endpoints.responses = `${root}/v1`
-    else endpoints.chat = `${root}/v1`
-  }
-  return endpoints
+export function magpieModelEndpoint(platform: GroupPlatform, base: string, model: string): [string, string] {
+  const root = platform === 'antigravity' && !base.endsWith('/antigravity') ? `${base}/antigravity` : base
+  const family = ccSwitchModelFamily(model)
+  if (platform === 'anthropic' || (platform === 'antigravity' && family !== 'gemini') ||
+    (platform === 'composite' && family === 'anthropic')) return ['anthropic', root]
+  if (family === 'gemini' && platform !== 'openai') return ['gemini', `${root}/v1beta`]
+  return [family === 'openai' ? 'responses' : 'chat', `${root}/v1`]
 }
 
 function instanceId(dashboardOrigin: string, root: string): string {
@@ -79,7 +75,7 @@ export function buildMagpieImportUrl(input: MagpieImportInput): string {
     throw new Error('Model list cannot be represented by Magpie')
   }
   const usageRoot = platform === 'antigravity' ? normalizedRoot.replace(/\/antigravity$/, '') : normalizedRoot
-  const root = platform === 'antigravity' ? `${usageRoot}/antigravity` : normalizedRoot
+  const endpoints = Object.fromEntries(models.map(id => magpieModelEndpoint(platform, normalizedRoot, id)))
   // The receiver permits 80 UTF-8 bytes. A stable per-key ID avoids replacing
   // another key; reimporting this key is confirmed by Magpie's own dialog.
   let name = ''
@@ -89,7 +85,7 @@ export function buildMagpieImportUrl(input: MagpieImportInput): string {
   }
   const query = new URLSearchParams({
     name, id: `sub2api-${instanceId(input.dashboardOrigin || base.origin, normalizedRoot)}-${input.keyId}`,
-    ...providerEndpoints(platform, root, models), models: models.join(','), website: base.origin,
+    ...endpoints, models: models.join(','), website: base.origin,
     balance: `${usageRoot}/v1/usage`
   })
   // The receiver recognizes exactly /v1/usage and can read limits without

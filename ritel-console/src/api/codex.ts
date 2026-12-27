@@ -1,4 +1,4 @@
-import { normalizeV1BaseUrl } from '@/utils/url'
+import { normalizeCodexBaseUrl } from '@/utils/url'
 
 export interface CodexModelsManifestResult {
   content: string
@@ -22,7 +22,7 @@ export function buildCodexModelsManifestUrl(
 
 export function buildCodexModelCatalogUrl(baseUrl: string): string {
   const fallback = typeof window !== 'undefined' ? window.location.origin : ''
-  return `${normalizeV1BaseUrl(baseUrl.trim() || fallback) || '/v1'}/models`
+  return `${normalizeCodexBaseUrl(baseUrl.trim() || fallback) || '/v1'}/models`
 }
 
 function isCodexModelsManifest(value: unknown): value is { models: unknown[] } {

@@ -40,7 +40,7 @@
         <template v-if="platform !== 'typesafe'">
           <div v-if="modelMismatch && requestedModel" class="grid justify-items-start gap-3" data-testid="model-hint-unavailable">
             <p role="alert">{{ kc.unsupportedModel(requestedModel) }}</p>
-            <button v-if="profileReady" type="button" class="btn btn-primary" data-testid="use-default-model" @click="acceptDefault = true">
+            <button v-if="profileReady" type="button" class="btn btn-primary" data-testid="use-default-model" @click="useDefaultModel">
               {{ nativeClaude ? kc.clientDefault : kc.useModel(selectedModel) }}
             </button>
           </div>
@@ -50,7 +50,7 @@
           <div v-if="unavailableMessage()" class="flex flex-wrap items-center gap-3">
             <LoadingSpinner v-if="['idle', 'loading'].includes(codexModelManifestState)" size="sm" />
             <p :role="codexModelManifestState === 'error' ? 'alert' : 'status'" class="min-w-0 flex-1" data-testid="model-selection-status">{{ unavailableMessage() }}</p>
-            <button v-if="codexModelManifestState === 'error'" type="button" class="btn btn-secondary btn-sm" data-testid="models-retry" @click="retryModelManifest">{{ kc.modelsRetry }}</button>
+            <button v-if="codexModelManifestState === 'error' || (codexModelManifestState === 'ready' && !modelOptions.length)" type="button" class="btn btn-secondary btn-sm" data-testid="models-retry" @click="retryModelManifest">{{ kc.modelsRetry }}</button>
           </div>
         </template>
         <SegmentedControl v-if="modes.length > 1 && !modelMismatch" v-model="mode" :options="modes" :label="kc.importOptions" class="setup-modes" test-id-prefix="setup-mode">
@@ -117,7 +117,7 @@
               <div v-for="(model, role) in roleModels" :key="role"><dt class="capitalize">{{ role }}</dt><dd>{{ model }}</dd></div>
               <div v-if="activeApplication === 'claude'"><dt>Subagent</dt><dd>{{ kc.subagentInherit }}</dd></div>
             </dl>
-            <div v-if="showCodexAuthMode" v-show="mode !== 'magpie'" class="connection-options">
+            <div v-if="showCodexAuthMode" v-show="mode === 'manual'" class="connection-options">
               <div data-testid="codex-transport">
                 <span class="input-label">{{ kc.connectionMethod }}</span>
                 <SegmentedControl v-model="codexWebSocket" :options="transportOptions" :label="kc.connectionMethod" />
@@ -129,9 +129,9 @@
                 </SegmentedControl>
               </div>
             </div>
-            <p v-show="mode !== 'magpie'" v-if="showCodexAuthMode && codexAuthMode === 'api-key'" class="connection-note" data-testid="codex-api-key-restart-notice">{{ t('keys.useKeyModal.openai.authModeApiKeyRestartNotice') }}</p>
+            <p v-show="mode === 'manual'" v-if="showCodexAuthMode && codexAuthMode === 'api-key'" class="connection-note" data-testid="codex-api-key-restart-notice">{{ t('keys.useKeyModal.openai.authModeApiKeyRestartNotice') }}</p>
             <p v-if="hasManualConfiguration && showPlatformNote" v-show="mode === 'manual'" class="connection-note">{{ platformNote }}</p>
-            <section v-if="showCodexModelCatalog" v-show="mode !== 'magpie'" class="connection-file" data-testid="codex-model-catalog">
+            <section v-if="showCodexModelCatalog" v-show="mode === 'manual'" class="connection-file" data-testid="codex-model-catalog">
               <AppHeading as="h3" variant="subsection">{{ t('keys.useKeyModal.codexModelCatalog.title') }}</AppHeading>
               <div class="flex flex-wrap items-center gap-2">
                 <select v-model="codexModelCatalogMode" data-testid="codex-model-catalog-mode" :aria-label="t('keys.useKeyModal.codexModelCatalog.mode')" class="input min-w-0 flex-1 basis-64">
@@ -189,6 +189,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useKeyConnectionCopy } from './keyConnectionCopy'
 import { setupModelContext, useSetupCatalog } from './useSetupCatalog'
+import { shellEnvironment } from './shellEnvironment'
 import { useToolImport } from './useToolImport'
 import KeyEffortControl from './KeyEffortControl.vue'
 import KeyModelPicker from './KeyModelPicker.vue'
@@ -212,8 +213,8 @@ import type { CodexQuickConfigSelection, FileConfig, KeyConnectionProps } from '
 import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, isCcSwitchOmpKeyReference, type CcSwitchApplicationProfile } from '@/utils/ccswitchImport'
 import { buildCcSwitchProviderConfig } from '@/utils/ccsProviderConfig'
 import { buildCodexImportConfig } from '@/utils/codexImportConfig'
-import { buildMagpieImportUrl } from '@/utils/magpieImport'
-import { CODEX_PERSISTENT_MODEL, ccSwitchContextWindow, ccSwitchEffortOptions, type CcSwitchImportContext } from '@/utils/ccsModelSelection'
+import { buildMagpieImportUrl, magpieModelEndpoint } from '@/utils/magpieImport'
+import { CODEX_PERSISTENT_MODEL, ccSwitchContextWindow, ccSwitchEffortOptions, selectCcSwitchModel, type CcSwitchImportContext } from '@/utils/ccsModelSelection'
 
 const props = defineProps<KeyConnectionProps>()
 
@@ -225,7 +226,7 @@ const { copyToClipboard: copyForMagpie, copied } = useClipboard()
 const { selection: codexManifestContext, state: codexModelManifestState, models: availableModels, manifest: codexModelManifest, reload } = useSetupCatalog(() => {
   if (!props.show || !props.apiKey || !props.platform || props.platform === 'typesafe') return
   return { baseUrl: props.baseUrl, apiKey: props.apiKey, platform: props.platform, id: props.keyRecord?.id }
-})
+}, () => props.keyRecord?.group_ids)
 const showMagpieImport = computed(() => !!props.keyRecord && !!props.platform && props.platform !== 'typesafe' && !props.keyRecord.group?.claude_code_only)
 const canImportMagpie = computed(() => props.show && showMagpieImport.value && !!props.apiKey && modelSetupReady.value)
 function importMagpie() {
@@ -242,8 +243,10 @@ const codexEfforts = ref<Record<string, string>>({})
 const selectedModels = ref<Record<string, string>>({})
 const activeApplication = computed(() => activeClientTab.value)
 const profileApp = computed(() => activeApplication.value === 'grok' ? 'grokbuild' : activeApplication.value as CcSwitchApplicationProfile['app'])
-const requestedModel = computed(() => readModelHint(props.initialModel))
-const acceptDefault = ref(false)
+const requestedModel = computed(() => selectedModels.value[activeApplication.value] ?? readModelHint(props.initialModel))
+function useDefaultModel() {
+  selectedModels.value[activeApplication.value] = nativeClaude.value ? '' : selectedModel.value
+}
 // Only pass a catalog entry into configuration. A matching slug alone doesn't
 // guarantee that the application supports its protocol or can select it.
 const verifiedModel = computed(() => {
@@ -258,10 +261,10 @@ const verifiedModel = computed(() => {
   return profile.nativeClaude || profile.parameters.model === entry.id ? entry.id : undefined
 })
 const modelMismatch = computed(() => !!requestedModel.value && codexModelManifestState.value === 'ready' &&
-  !verifiedModel.value && !acceptDefault.value)
+  !verifiedModel.value)
 const importContext = computed<CcSwitchImportContext>(() => ({
   ...setupModelContext(props.keyRecord, availableModels.value),
-  selectedModel: selectedModels.value[activeApplication.value] ?? verifiedModel.value,
+  selectedModel: verifiedModel.value,
   allowCodexPersistent: activeApplication.value === 'codex' && props.platform === 'openai' &&
     props.keyRecord?.group?.platform === 'openai' && !props.keyRecord.reasoning_effort,
   requestedEfforts: activeApplication.value === 'codex' ? codexEfforts.value : undefined,
@@ -372,10 +375,7 @@ const manualUrls = computed(() => {
   const client = activeClientTab.value
   if (client === 'dsh') return [{ url: dshConnectionUrl.value, label: '' }]
   if (client === 'opencode') {
-    if (props.platform === 'antigravity') return [
-      { url: `${antigravityRoot}/v1`, label: 'Claude' },
-      { url: `${root.replace(/\/antigravity$/, '')}/v1`, label: 'Gemini' }
-    ]
+    if (props.platform === 'antigravity') return [{ url: `${antigravityRoot}/v1`, label: 'Claude' }]
     return [{ url: `${root}/v1`, label: '' }]
   }
   if (client === 'codex' || client === 'grok') return [{ url: `${root}/v1`, label: '' }]
@@ -385,7 +385,12 @@ const manualUrls = computed(() => {
 })
 const connectionUrls = computed(() => {
   const profile = selectedCcsProfiles.value[0]
-  if (mode.value !== 'manual' && profile && canImportApplication(profile)) {
+  if (mode.value === 'magpie' && props.platform && modelSetupReady.value) {
+    const { model } = selectCcSwitchModel(props.platform, profileApp.value, importContext.value)
+    const [, url] = magpieModelEndpoint(props.platform, apiRoot.value, model)
+    return [{ url, label: '' }]
+  }
+  if (mode.value === 'ccswitch' && profile && canImportApplication(profile)) {
     try {
       const endpoint = new URL(connectionDeeplink(profile, '')).searchParams.get('endpoint')
       if (endpoint) return [{ url: endpoint, label: '' }]
@@ -459,8 +464,7 @@ watch([() => props.initialClient, () => props.show, () => props.keyRecord?.id, (
   codexAuthMode.value = 'api-key'
 }, { immediate: true })
 
-watch([requestedModel, activeApplication, codexManifestContext], () => { acceptDefault.value = false })
-watch(requestedModel, () => { selectedModels.value = {} })
+watch(() => props.initialModel, () => { selectedModels.value = {} })
 watch(codexManifestContext, () => {
   selectedModels.value = {}
   codexEfforts.value = {}
@@ -514,7 +518,7 @@ const setupSelection = computed(() => {
 const editedSelection = computed(() => {
   const next = setupSelection.value
   if (!next) return
-  const changedModel = selectedModels.value[next.client] || acceptDefault.value
+  const changedModel = selectedModels.value[next.client] !== undefined
   if (!changedModel && !chosenMode.value && next.client === props.initialClient) return
   return { ...next, model: changedModel || requestedModel.value ? next.model : undefined }
 })
@@ -659,14 +663,8 @@ function generateAnthropicFiles(baseUrl: string, apiKey: string): FileConfig[] {
     environment.CLAUDE_CODE_EFFORT_LEVEL = activeProfile.value.reasoningEffort
   }
   const shell = activeTab.value
-  const content = Object.entries(environment).map(([name, value]) => {
-    const literal = name === 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC' ? value : `"${value}"`
-    if (shell === 'powershell') return `$env:${name}=${literal}`
-    if (shell === 'cmd') return `set ${name}=${value}`
-    return `export ${name}=${literal}`
-  }).join('\n')
   return [
-    { path: shell === 'powershell' ? 'PowerShell' : shell === 'cmd' ? 'Command Prompt' : 'Terminal', content },
+    shellEnvironment(shell, environment),
     {
       path: shell === 'unix' ? '~/.claude/settings.json' : '%USERPROFILE%\\.claude\\settings.json',
       content: JSON.stringify({ $schema: 'https://json.schemastore.org/claude-code-settings.json', env: environment }, null, 2),
@@ -676,13 +674,9 @@ function generateAnthropicFiles(baseUrl: string, apiKey: string): FileConfig[] {
 }
 
 function generateGeminiCliContent(baseUrl: string, apiKey: string): FileConfig {
-  const environment = [['GOOGLE_GEMINI_BASE_URL', baseUrl], ['GEMINI_API_KEY', apiKey], ['GEMINI_MODEL', selectedModel.value]]
-  const note = `  # ${t('keys.useKeyModal.gemini.modelComment')}`
-  if (activeTab.value === 'cmd') return { path: 'Command Prompt', content: environment.map(([name, value]) => `set ${name}=${value}`).join('\n') }
-  const powershell = activeTab.value === 'powershell'
   return {
-    path: powershell ? 'PowerShell' : 'Terminal',
-    content: environment.map(([name, value]) => powershell ? `$env:${name}="${value}"` : `export ${name}="${value}"`).join('\n') + note
+    ...shellEnvironment(activeTab.value, { GOOGLE_GEMINI_BASE_URL: baseUrl, GEMINI_API_KEY: apiKey, GEMINI_MODEL: selectedModel.value }),
+    hint: t('keys.useKeyModal.gemini.modelComment')
   }
 }
 
@@ -720,7 +714,7 @@ env_key = "RITEL_API_KEY"${props.platform === 'openai' ? '\nhttp_headers = { "x-
 }
 
 function ritelEnvironmentFile(apiKey: string): FileConfig {
-  return { path: activeTab.value === 'windows' ? 'PowerShell' : 'Terminal', content: activeTab.value === 'windows' ? `$env:RITEL_API_KEY="${apiKey}"` : `export RITEL_API_KEY="${apiKey}"` }
+  return shellEnvironment(activeTab.value, { RITEL_API_KEY: apiKey })
 }
 
 function joinConfigPath(dir: string, file: string, windows: boolean): string {
@@ -744,10 +738,7 @@ env_key = "XAI_API_KEY"
 api_backend = "${backend}"${window ? `\ncontext_window = ${window}` : ''}`
   }).join('\n\n')
   return [
-    {
-      path: isWindows ? 'PowerShell' : 'Terminal',
-      content: isWindows ? `$env:GROK_MODELS_BASE_URL="${baseUrl}"\n$env:XAI_API_KEY="${apiKey}"` : `export GROK_MODELS_BASE_URL="${baseUrl}"\nexport XAI_API_KEY="${apiKey}"`
-    },
+    shellEnvironment(activeTab.value, { GROK_MODELS_BASE_URL: baseUrl, XAI_API_KEY: apiKey }),
     {
       path: joinConfigPath(configDir, 'config.toml', isWindows),
       content: `[endpoints]

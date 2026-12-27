@@ -103,6 +103,12 @@ export function ccSwitchModelOptions(platform: GroupPlatform, context?: CcSwitch
 export function selectCcSwitchModel(platform: GroupPlatform, app: CcsImportApp, context?: CcSwitchImportContext): { model: string; options: string[]; family: CcsModelFamily } {
   let options = ccSwitchModelOptions(platform, context)
   if (app === 'gemini' || app === 'agy') options = options.filter(id => id.startsWith('gemini-'))
+  // OpenCode needs Chat for Gemini. The isolated Antigravity route only supports
+  // Messages here. Keep the protocol error for keys with no compatible alternative.
+  if (platform === 'antigravity' && app === 'opencode') {
+    const compatible = options.filter(id => ccSwitchModelFamily(id) !== 'gemini')
+    if (compatible.length) options = compatible
+  }
   const available = new Set(options)
   const family = ccSwitchModelFamily(options[0] ?? '') ?? platformFamily(platform)
   let candidates = preferred[family]

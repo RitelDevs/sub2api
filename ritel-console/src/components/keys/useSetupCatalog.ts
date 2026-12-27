@@ -6,7 +6,10 @@ import { parseCcSwitchModels, type CcSwitchImportContext } from '@/utils/ccsMode
 import type { KeyConnectionProps } from './keyConnection'
 
 /** Each caller owns a short-lived catalog. Changing credentials invalidates even in-flight results. */
-export function useSetupCatalog(source: () => Pick<KeyConnectionProps, 'baseUrl' | 'apiKey' | 'platform'> & { id?: number } | undefined) {
+export function useSetupCatalog(
+  source: () => Pick<KeyConnectionProps, 'baseUrl' | 'apiKey' | 'platform'> & { id?: number } | undefined,
+  groupIds?: () => number[] | undefined,
+) {
   const selection = computed<ReturnType<typeof source>>(previous => {
     const next = source()
     // Updating a key's quotas or reasoning limits does not change its catalog identity.
@@ -20,7 +23,8 @@ export function useSetupCatalog(source: () => Pick<KeyConnectionProps, 'baseUrl'
     return { manifest, models: parseCcSwitchModels(manifest.content) }
   })
   const reload = () => selection.value ? request.load(true) : request.reset()
-  watch(selection, reload, { immediate: true })
+  // Extra groups contribute models. Recheck the same key without forgetting the user's explicit pick.
+  watch([selection, () => groupIds?.()?.join(',')], reload, { immediate: true })
   const state = computed(() => request.loading.value ? 'loading' : request.error.value ? 'error' : request.data.value ? 'ready' : 'idle')
   const manifest = computed(() => request.data.value?.manifest)
   const models = computed(() => request.data.value?.models ?? [])

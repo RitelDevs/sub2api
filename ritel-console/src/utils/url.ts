@@ -4,6 +4,11 @@ export function normalizeV1BaseUrl(baseUrl: string): string {
   return /\/v1$/i.test(trimmed) ? trimmed : `${trimmed}/v1`
 }
 
+// A Gemini deployment may publish its versioned base. Discovery and Codex use the sibling v1 route.
+export function normalizeCodexBaseUrl(baseUrl: string): string {
+  return normalizeV1BaseUrl(baseUrl.trim().replace(/\/v1beta\/*$/, '/v1'))
+}
+
 /**
  * 验证并规范化 URL
  * 默认只接受绝对 URL（以 http:// 或 https:// 开头），可按需允许相对路径

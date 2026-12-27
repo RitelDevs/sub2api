@@ -95,7 +95,7 @@ export function useSetupKeys() {
     })
     return key && key.id === id && matchesGroup(key) ? redactManagedKey(key) : null
   }
-  async function loadKeys() {
+  async function loadKeys(missingId?: number): Promise<void> {
     if (!authorized.value || route.path !== '/connect') return
     controller?.abort()
     controller = new AbortController()
@@ -109,6 +109,10 @@ export function useSetupKeys() {
       const configuration = settings.value ?? authAPI.getPublicSettings().catch(() => null)
       const result = await keysAPI.list(page.value, pageSize, { search: searched.value, group_id: groupHint.value }, { signal })
       if (signal.aborted) return
+      if (page.value > 1 && !result.items.length && result.total <= (page.value - 1) * pageSize) {
+        page.value = 1
+        return loadKeys(missingId)
+      }
       const preferred = returnId ? await readKey(returnId, signal) : null
       if (signal.aborted) return
       const publicSettings = await configuration
@@ -116,12 +120,12 @@ export function useSetupKeys() {
       if (!publicSettings) throw new Error('Missing connection settings')
       const rows = result.items.filter(matchesGroup).map(redactManagedKey)
       preferredKeyId = undefined
-      if (returnId) unavailableId.value = preferred ? undefined : returnId
+      if (returnId || missingId) unavailableId.value = preferred ? undefined : returnId ?? missingId
       keys.value = preferred ? [preferred, ...rows.filter(row => row.id !== preferred.id)] : rows
       total.value = result.total
       if (!returnId && (requireReturnKey.value || pinnedId.value)) mustChoose.value = true
       pinnedId.value = preferred?.id ?? null
-      requireReturnKey.value = !!returnId
+      requireReturnKey.value = !!returnId || !!missingId
       settings.value = publicSettings
       if (client.value === 'ccswitch' && !showSwitch.value) client.value = undefined
       if (returnId && !client.value) {
@@ -170,9 +174,15 @@ export function useSetupKeys() {
     }, { immediate: true })
   useConsoleResume(async () => {
     const signal = controller?.signal
-    if (!authorized.value || !settings.value || loading.value || loadError.value || refreshing.value || availableGroups.loading.value || !keys.value.length || !signal) return
+    if (!authorized.value || !settings.value || loading.value || loadError.value || refreshing.value || availableGroups.loading.value || !signal) return
     const previous = selectedKey.value
-    if (!previous) return availableGroups.load()
+    if (!previous) {
+      if (!hasAvailable.value && client.value) {
+        availableGroups.reset()
+        return loadKeys(unavailableId.value)
+      }
+      return availableGroups.load()
+    }
     // Access can change independently of the key's binding. Keep the guide only when both still match.
     pinnedId.value = previous.id
     requireReturnKey.value = true
@@ -180,8 +190,10 @@ export function useSetupKeys() {
     try {
       const [fresh] = await Promise.all([readKey(previous.id, signal), availableGroups.load()])
       if (signal.aborted || pinnedId.value !== previous.id) return
-      if (!fresh || fresh.group_id !== previous.group_id || fresh.key !== previous.key) pinnedId.value = null
-      keys.value = keys.value.flatMap(key => key.id !== previous.id ? [key] : fresh ? [fresh] : [])
+      // A replacement may already exist on another device. Never select it on the user's behalf.
+      if (!fresh) return loadKeys(previous.id)
+      if (fresh.group_id !== previous.group_id || fresh.key !== previous.key) pinnedId.value = null
+      keys.value = keys.value.map(key => key.id === previous.id ? fresh : key)
     } catch {
       if (signal.aborted || pinnedId.value !== previous.id) return
       preferredKeyId = previous.id

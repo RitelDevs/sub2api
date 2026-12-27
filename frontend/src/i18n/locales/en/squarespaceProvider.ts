@@ -1,97 +1,68 @@
 export default {
-  name: "Card / Squarespace",
-  field_orderScopeMode: "Merchant order claim scope",
-  scopeDedicated: "Dedicated balance top-up site service",
-  scopeFixedProduct: "Fixed top-up product ID (compatibility mode)",
-  orderScopeHint:
-    "Use dedicated-site mode when the entire Squarespace website is used only for this site balance top-ups. Fixed-product mode accepts only the verified top-up product.",
-  field_paymentPurpose: "Payment purpose",
-  purposeBalanceTopup: "This site balance top-ups only",
-  paymentPurposeHint:
-    "Dedicated-site payments are only for this site API balance top-ups. Merchant, service, GBP amount, and receipt email are still verified.",
-  field_expectedServiceName: "Order service name",
-  expectedServiceHint:
-    "Dedicated-site service orders must match the service name Pay in Squarespace records.",
-  validationScopeMode:
-    "Choose the dedicated top-up site service or fixed top-up product scope.",
-  validationDedicatedScope:
-    "Dedicated-site mode requires purpose balance_topup_only and service name Pay.",
-  field_productId: "Pay Link product ID",
-  productIdHint:
-    "Use the verified top-up product ID from merchant Pay Link and order records (24 hexadecimal characters). Only receipts for this product are accepted.",
-  validationProductId:
-    "The Pay Link product ID must contain exactly 24 hexadecimal characters.",
-  field_websiteId: "Squarespace website ID",
-  field_payLinkUrl: "Pay Link URL",
-  field_currency: "Payment currency",
-  field_referenceFieldLabel: "Top-up reference form field name",
-  field_paymentClaimMode: "Payment claim method",
-  claimModeReceiptOTP: "Receipt email verification (initial release)",
-  claimModeReference: "Payment form reference (requires configured field)",
-  claimModeHint:
-    "Initially use receipt email verification: the payer submits the receipt order number and verifies the receipt email to claim payment. Reference mode requires a mandatory text field on the payment page.",
-  guideReferenceSummary:
-    "Payment form reference mode: the payer enters the top-up reference on the Pay Link.",
-  guideReferenceNote:
-    "Use only after a required top-up reference field is configured on the Pay Link. The field name must match exactly. Payers enter the exact GBP amount and reference. Merchant authorization is imported securely on the server. Automatic refunds and Webhooks are unavailable.",
-  payLinkHint:
-    "Use an existing https://….squarespace.com/pay-link/… URL. The payer enters the quoted GBP amount.",
-  currencyHint:
-    "This channel accepts GBP only. Every payment method uses the same GBP retail price. Pricing reserve follows the pricing rules; actual gateway fees come from merchant reconciliation records.",
-  referenceHint:
-    "Must exactly match the required text field on the Pay Link. The payer enters the generated top-up reference to match the order.",
-  guideSummary:
-    "Accept payments through a Squarespace Pay Link, then verify the receipt email to claim the order.",
-  guideNote:
-    "Complete merchant authorization and order access before enabling this channel. Payers enter the exact GBP quote, submit the receipt order number, and verify the payment receipt email. This mode requires no top-up reference field or payer Squarespace authorization. Automatic refunds and Webhooks are unavailable.",
-  validationClaimMode:
-    "Choose receipt email verification or the configured payment form reference mode.",
-  validationPayLink:
-    "Use an HTTPS squarespace.com subdomain URL with a path starting with /pay-link/.",
+  name: 'Card / Squarespace',
+  field_orderScopeMode: 'Merchant order claim scope',
+  scopeDedicated: 'Dedicated balance top-up site service',
+  scopeFixedProduct: 'Fixed top-up product ID (compatibility mode)',
+  orderScopeHint: 'Use dedicated-site mode when the entire Squarespace website is used only for this site balance top-ups. Fixed-product mode accepts only the verified top-up product.',
+  field_paymentPurpose: 'Payment purpose',
+  purposeBalanceTopup: 'This site balance top-ups only',
+  paymentPurposeHint: 'Dedicated-site payments are only for this site API balance top-ups. Merchant, service, GBP amount, and receipt email are still verified.',
+  field_expectedServiceName: 'Order service name',
+  expectedServiceHint: 'Dedicated-site service orders must match the service name Pay in Squarespace records.',
+  validationScopeMode: 'Choose the dedicated top-up site service or fixed top-up product scope.',
+  validationDedicatedScope: 'Dedicated-site mode requires purpose balance_topup_only and service name Pay.',
+  field_productId: 'Pay Link product ID',
+  productIdHint: 'Use the verified top-up product ID from merchant Pay Link and order records (24 hexadecimal characters). Only receipts for this product are accepted.',
+  validationProductId: 'The Pay Link product ID must contain exactly 24 hexadecimal characters.',
+  field_websiteId: 'Squarespace website ID',
+  field_payLinkUrl: 'Pay Link URL',
+  field_currency: 'Payment currency',
+  field_referenceFieldLabel: 'Top-up reference form field name',
+  field_paymentClaimMode: 'Payment claim method',
+  claimModeReceiptOTP: 'Receipt email verification (initial release)',
+  claimModeReference: 'Payment form reference (requires configured field)',
+  claimModeHint: 'Initially use receipt email verification: the payer submits the receipt order number and verifies the receipt email to claim payment. Reference mode requires a mandatory text field on the payment page.',
+  guideReferenceSummary: 'Payment form reference mode: the payer enters the top-up reference on the Pay Link.',
+  guideReferenceNote: 'Use only after a required top-up reference field is configured on the Pay Link. The field name must match exactly. Payers enter the exact GBP amount and reference. Merchant authorization is imported securely on the server. Automatic refunds and Webhooks are unavailable.',
+  payLinkHint: 'Use an existing https://….squarespace.com/pay-link/… URL. The payer enters the quoted GBP amount.',
+  currencyHint: 'This channel accepts GBP only. Every payment method uses the same GBP retail price. Pricing reserve follows the pricing rules; actual gateway fees come from merchant reconciliation records.',
+  referenceHint: 'Must exactly match the required text field on the Pay Link. The payer enters the generated top-up reference to match the order.',
+  guideSummary: 'Accept payments through a Squarespace Pay Link, then verify the receipt email to claim the order.',
+  guideNote: 'Complete merchant authorization and order access before enabling this channel. Payers enter the exact GBP quote, submit the receipt order number, and verify the payment receipt email. This mode requires no top-up reference field or payer Squarespace authorization. Automatic refunds and Webhooks are unavailable.',
+  validationClaimMode: 'Choose receipt email verification or the configured payment form reference mode.',
+  validationPayLink: 'Use an HTTPS squarespace.com subdomain URL with a path starting with /pay-link/.',
   order: {
-    creditedUSD: "Credited balance (USD, historical quote)",
-    creditedSite: "Site credit (displayed in $)",
-    principalCNY: "Top-up principal (CNY)",
-    totalGBP: "Uniform retail price (GBP, reserve included)",
-    includedCostGBP: "Included pricing reserve (GBP)",
-    gatewayPaid: "Gateway payment amount",
+    creditedUSD: 'Credited balance (USD, historical quote)',
+    creditedSite: 'Site credit (displayed in $)',
+    principalCNY: 'Top-up principal (CNY)',
+    totalGBP: 'Uniform retail price (GBP, reserve included)',
+    includedCostGBP: 'Included pricing reserve (GBP)',
+    gatewayPaid: 'Gateway payment amount',
   },
   retail: {
-    title: "Uniform balance top-up retail pricing",
-    description:
-      "Price site credit in CNY principal, convert using GBP/CNY, and include the pricing reserve in the GBP total.",
-    creditPolicy:
-      "¥1 principal = $1 site credit. The $ display is a site credit unit. GBP/USD is used only for gateway settlement in USD; GBP/CNY sets the principal price.",
-    uniformPriceHint:
-      "Every payment method uses the same GBP retail price. Pricing reserve follows the pricing rules; actual gateway fees come from merchant reconciliation records. Site credit is the selected $ quantity, with ¥1 principal per $1 credit; legacy recharge multipliers and additional fees do not apply in this mode.",
-    costRate: "Included pricing reserve proportion (%)",
-    fixedCost: "Fixed pricing reserve per order (GBP)",
-    quoteTTL: "Quote lifetime (seconds)",
-    maxFXAge: "Maximum exchange-rate age (hours)",
-    fxSource: "Exchange-rate source",
-    fxManual: "Manual rates",
-    fxECB: "European Central Bank reference rates",
-    usdPerGBP: "Actual USD per £1 (USD gateway settlement)",
-    cnyPerGBP: "Actual CNY per £1 (principal pricing)",
-    fxAsOf: "Rate timestamp (RFC3339, including timezone)",
-    manualFXHint:
-      "Enter the actual observation time, such as 2026-09-30T00:00:00Z. Do not refresh the timestamp while retaining stale rates.",
-    ecbFXHint:
-      "Use the latest ECB reference rates. Weekends and holidays may have no update; the configured maximum age still applies.",
-    quoteFreshnessHint:
-      "Confirm rates are available before enabling. Missing or stale rates reject new quotes; confirmed orders retain their original amounts.",
-    validationCostRate:
-      "The pricing reserve proportion must be at least 0 and below 100%.",
-    validationFixedCost:
-      "Fixed pricing reserve must be between £0 and £100, with at most two decimal places.",
-    validationQuoteTTL:
-      "Quote lifetime must be an integer between 60 and 3600 seconds.",
-    validationFXAge:
-      "Rate lifetime must be an integer between 24 and 240 hours.",
-    validationFXSource: "Choose manual rates or ECB reference rates.",
-    validationFXRates:
-      "Manual rates require positive GBP/USD and GBP/CNY rates.",
-    validationFXAsOf:
-      "Enter a valid RFC3339 rate timestamp with Z or a timezone offset.",
+    title: 'Uniform balance top-up retail pricing',
+    description: 'Price site credit in CNY principal, convert using GBP/CNY, and include the pricing reserve in the GBP total.',
+    creditPolicy: '¥1 principal = $1 site credit. The $ display is a site credit unit. GBP/USD is used only for gateway settlement in USD; GBP/CNY sets the principal price.',
+    uniformPriceHint: 'Every payment method uses the same GBP retail price. Pricing reserve follows the pricing rules; actual gateway fees come from merchant reconciliation records. Site credit is the selected $ quantity, with ¥1 principal per $1 credit; legacy recharge multipliers and additional fees do not apply in this mode.',
+    costRate: 'Included pricing reserve proportion (%)',
+    fixedCost: 'Fixed pricing reserve per order (GBP)',
+    quoteTTL: 'Quote lifetime (seconds)',
+    maxFXAge: 'Maximum exchange-rate age (hours)',
+    fxSource: 'Exchange-rate source',
+    fxManual: 'Manual rates',
+    fxECB: 'European Central Bank reference rates',
+    usdPerGBP: 'Actual USD per £1 (USD gateway settlement)',
+    cnyPerGBP: 'Actual CNY per £1 (principal pricing)',
+    fxAsOf: 'Rate timestamp (RFC3339, including timezone)',
+    manualFXHint: 'Enter the actual observation time, such as 2026-09-30T00:00:00Z. Do not refresh the timestamp while retaining stale rates.',
+    ecbFXHint: 'Use the latest ECB reference rates. Weekends and holidays may have no update; the configured maximum age still applies.',
+    quoteFreshnessHint: 'Confirm rates are available before enabling. Missing or stale rates reject new quotes; confirmed orders retain their original amounts.',
+    validationCostRate: 'The pricing reserve proportion must be at least 0 and below 100%.',
+    validationFixedCost: 'Fixed pricing reserve must be between £0 and £100, with at most two decimal places.',
+    validationQuoteTTL: 'Quote lifetime must be an integer between 60 and 3600 seconds.',
+    validationFXAge: 'Rate lifetime must be an integer between 24 and 240 hours.',
+    validationFXSource: 'Choose manual rates or ECB reference rates.',
+    validationFXRates: 'Manual rates require positive GBP/USD and GBP/CNY rates.',
+    validationFXAsOf: 'Enter a valid RFC3339 rate timestamp with Z or a timezone offset.',
   },
-};
+}

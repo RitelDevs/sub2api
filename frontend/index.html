@@ -4,14 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="theme-color" content="#fff8f7" />
     <script nonce="__CSP_NONCE_VALUE__">
-      (() => {
-        let theme = 'system'
-        try { theme = localStorage.getItem('ritel-theme') || 'system' } catch {}
-        const dark = theme === 'dark' || (theme !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
-        document.documentElement.classList.toggle('dark', !!dark)
-        document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-        document.querySelector('meta[name="theme-color"]').content = dark ? '#191415' : '#fff8f7'
-      })()
+      window.RitelPreferencesConfig = { localeKeys: ['sub2api_locale'] }
+    </script>
+    <script nonce="__CSP_NONCE_VALUE__" src="/shared/preferences.js"></script>
+    <script nonce="__CSP_NONCE_VALUE__">
+      document.documentElement.style.colorScheme = document.documentElement.classList.contains('dark') ? 'dark' : 'light'
     </script>
     <script nonce="__CSP_NONCE_VALUE__">
       // The startup shell replaces this node synchronously. If it is still here

@@ -116,6 +116,27 @@ describe('Hong Kong locale selection', () => {
     expect(document.title).toBe('Localized page')
   })
 
+  it('honors a newer site preference even with blocked storage, without echoing it back', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    const set = vi.fn()
+    let receive!: (state: { theme: 'dark'; locale: 'zh-CN' | 'zh-HK' }) => void
+    window.RitelPreferences = {
+      get: () => ({ theme: 'dark', locale: 'zh-HK' }),
+      subscribe: listener => { receive = listener; return () => undefined },
+      set,
+    }
+    try {
+      const { getLocale, initI18n } = await import('../index')
+      await initI18n(['core'])
+      expect(getLocale()).toBe('zh-Hant-HK')
+      receive({ theme: 'dark', locale: 'zh-CN' })
+      await vi.waitFor(() => expect(getLocale()).toBe('zh'))
+      expect(set).not.toHaveBeenCalled()
+    } finally {
+      delete window.RitelPreferences
+    }
+  })
+
   it('keeps the selected Traditional glyphs across all Hong Kong messages', () => {
     const forbidden = /[户帐賬设录电说阅兑脱温税悦卧啓説閲]/u
     const inspect = (node: unknown, path: string): void => {

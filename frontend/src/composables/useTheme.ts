@@ -28,7 +28,7 @@ export function initializeTheme() {
   const onSystemChange = () => { if (preference.value === 'system') applyTheme() }
   if (typeof media?.addEventListener === 'function') media.addEventListener('change', onSystemChange)
   else media?.addListener?.(onSystemChange)
-  window.addEventListener('storage', event => {
+  if (!window.RitelPreferences) window.addEventListener('storage', event => {
     if (event.key !== THEME_STORAGE_KEY && event.key !== null) return
     preference.value = normalizeTheme(event.newValue)
     applyTheme()

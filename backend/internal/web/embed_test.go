@@ -448,7 +448,16 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 			server, err := NewFrontendServer(tt.provider)
 			require.NoError(t, err)
 			server.InvalidateCache()
-			require.Contains(t, string(server.baseHTML), "localStorage.getItem('ritel-theme')")
+			// A failed settings lookup must still serve the pre-paint script, not
+			// a 200 SPA fallback document in its place.
+			router := gin.New()
+			router.Use(server.Middleware())
+			asset := httptest.NewRecorder()
+			router.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, "/shared/preferences.js", nil))
+			require.Equal(t, http.StatusOK, asset.Code)
+			require.Contains(t, asset.Header().Get("Content-Type"), "javascript")
+			require.Contains(t, asset.Body.String(), "ritel-theme")
+			require.Contains(t, asset.Body.String(), "ritel_preferences")
 
 			for _, nonce := range []string{"first-fallback-nonce", "next-fallback-nonce"} {
 				w := httptest.NewRecorder()
@@ -462,7 +471,7 @@ func TestFrontendServer_ServeIndexHTML(t *testing.T) {
 				assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
 				assertNoStoreHTMLHeaders(t, w.Header())
 				assert.Contains(t, w.Body.String(), `<script nonce="`+nonce+`">`)
-				assert.Contains(t, w.Body.String(), "document.documentElement.classList.toggle('dark'")
+				assert.Contains(t, w.Body.String(), `<script nonce="`+nonce+`" src="/shared/preferences.js"></script>`)
 				assert.NotContains(t, w.Body.String(), NonceHTMLPlaceholder)
 				assert.NotContains(t, w.Body.String(), "window.__APP_CONFIG__")
 				assert.True(t, c.IsAborted())

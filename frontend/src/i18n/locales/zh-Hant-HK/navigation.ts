@@ -1,7 +1,7 @@
 // Route titles for feature search and the notification menu on personal pages.
 export default {
-  affiliate: { title: "邀請返利" },
-  apps: { grants: "已授權應用程式", managed: "應用程式託管" },
+  affiliate: { title: '邀請返利' },
+  apps: { grants: '已授權應用程式', managed: '應用程式託管' },
   usageDiscount: {
     distribution: "昨日消費分佈",
     topBand: "約在首 {percent}%",
@@ -10,19 +10,19 @@ export default {
     chartLegend: "柱：人數分佈 · 高亮：我的位置 · 點線：優惠級別走勢（示意）",
     chartAlt: "由低至高共 {total} 級，我在第 {bin} 級。",
     viewYesterday: "查看昨日排名",
-    rankSummary: "分組 #{group} · 我的昨日排名：第 {rank} 名",
-    siteRankSummary: "我的昨日全站排名：第 {rank} 名",
-    rateHint: "分組專屬倍率可在 API 密鑰頁查看。",
+    rankSummary: '分組 #{group} · 我的昨日排名：第 {rank} 名',
+    siteRankSummary: '我的昨日全站排名：第 {rank} 名',
+    rateHint: '分組專屬倍率可在 API 密鑰頁查看。',
   },
-  availableChannels: { title: "可用渠道" },
+  availableChannels: { title: '可用渠道' },
   companySites: { title: "分站中心" },
-  mcp: { title: "MCP 接入" },
-  modelPlaza: { title: "模型廣場" },
-  pelicanShowcase: { title: "鵜鶘測智" },
-  profile: { title: "個人設定" },
-  securityRecords: { title: "安全記錄" },
-  teams: { title: "團隊協作" },
-  videoTasks: { title: "視訊任務" },
+  mcp: { title: 'MCP 接入' },
+  modelPlaza: { title: '模型廣場' },
+  pelicanShowcase: { title: '鵜鶘測智' },
+  profile: { title: '個人設定' },
+  securityRecords: { title: '安全記錄' },
+  teams: { title: '團隊協作' },
+  videoTasks: { title: '視訊任務' },
   lottery: {
     title: "幸運抽獎",
     notifications: "通知",
@@ -32,4 +32,4 @@ export default {
     pendingPool: "有 {count} 次抽獎機會",
     paused: "抽獎已暫停",
   },
-};
+}

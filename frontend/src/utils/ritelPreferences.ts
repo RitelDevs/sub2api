@@ -6,66 +6,56 @@ export interface RitelSharedPreferences {
   locale: RitelSharedLocale
 }
 
+type Listener = (value: RitelSharedPreferences) => void
+
 declare global {
   interface Window {
     RitelPreferences?: {
-      get: () => RitelSharedPreferences & { resolvedTheme?: 'light' | 'dark'; resolvedLocale?: RitelSharedLocale }
-      set?: (patch: Partial<RitelSharedPreferences>) => unknown
-      subscribe?: (listener: (value: RitelSharedPreferences) => void) => () => void
+      get: () => RitelSharedPreferences
+      set: (patch: Partial<RitelSharedPreferences>) => void
+      subscribe: (listener: Listener) => () => void
     }
   }
 }
 
-export function normalizeSharedLocale(value: unknown): RitelSharedLocale | null {
-  if (typeof value !== 'string') return null
-  const parts = value.trim().toLowerCase().replace(/_/g, '-').split('-')
-  if (parts[0] === 'en') return 'en'
-  if (parts[0] !== 'zh') return null
+function normalizeLocale(value: string | null): RitelSharedLocale | null {
+  const parts = value?.trim().toLowerCase().replace(/_/g, '-').split('-')
+  if (parts?.[0] === 'en') return 'en'
+  if (parts?.[0] !== 'zh') return null
   if (parts.includes('hans')) return 'zh-CN'
   return parts.some(part => ['hant', 'hk', 'tw', 'mo'].includes(part)) ? 'zh-HK' : 'zh-CN'
 }
 
+export function consoleLocale(locale: RitelSharedLocale) {
+  return locale === 'zh-CN' ? 'zh' : locale === 'zh-HK' ? 'zh-Hant-HK' : 'en'
+}
+
+// The synchronous shared script owns cookie migration and tab synchronization.
+// Keep the console usable if a cached/offline page cannot load that script.
 export function readSharedPreferences(): RitelSharedPreferences {
-  const shared = typeof window !== 'undefined' ? window.RitelPreferences?.get?.() : undefined
-  if (shared) return { theme: shared.theme, locale: shared.locale }
+  if (typeof window !== 'undefined' && window.RitelPreferences) return window.RitelPreferences.get()
   let theme: RitelSharedTheme = 'system'
-  let locale: RitelSharedLocale = 'en'
   try {
-    const savedTheme = localStorage.getItem('ritel-theme')
-    if (savedTheme === 'light' || savedTheme === 'dark') theme = savedTheme
-    locale = normalizeSharedLocale(localStorage.getItem('ritel-language') || localStorage.getItem('sub2api_locale')) || locale
-  } catch {
-    // Storage can be unavailable in embedded documents.
-  }
-  return { theme, locale }
+    const saved = localStorage.getItem('ritel-theme')
+    if (saved === 'light' || saved === 'dark') theme = saved
+    const locale = normalizeLocale(localStorage.getItem('ritel-language')) ?? normalizeLocale(localStorage.getItem('sub2api_locale'))
+    if (locale) return { theme, locale }
+  } catch { /* Browser preferences remain available. */ }
+  const languages = navigator.languages?.length ? navigator.languages : [navigator.language]
+  return { theme, locale: languages.map(normalizeLocale).find(value => value !== null) ?? 'en' }
 }
 
 export function writeSharedPreferences(patch: Partial<RitelSharedPreferences>) {
-  if (typeof window !== 'undefined' && window.RitelPreferences?.set) {
-    window.RitelPreferences.set(patch)
-    return
-  }
-  let stored = true
+  if (window.RitelPreferences) return window.RitelPreferences.set(patch)
   try {
     if (patch.theme) localStorage.setItem('ritel-theme', patch.theme)
     if (patch.locale) {
-      const legacy = patch.locale === 'zh-HK' ? 'zh-Hant-HK' : patch.locale
-      localStorage.setItem('ritel-language', legacy)
-      localStorage.setItem('sub2api_locale', patch.locale === 'zh-HK' ? 'zh-Hant-HK' : patch.locale === 'zh-CN' ? 'zh' : patch.locale)
+      localStorage.setItem('ritel-language', patch.locale === 'zh-HK' ? 'zh-Hant-HK' : patch.locale)
+      localStorage.setItem('sub2api_locale', consoleLocale(patch.locale))
     }
-  } catch {
-    stored = false
-  }
-  if (stored) window.dispatchEvent(new CustomEvent('ritel:preferences', { detail: readSharedPreferences() }))
+  } catch { /* Keep the selection for this visit. */ }
 }
 
-export function subscribeSharedPreferences(listener: (value: RitelSharedPreferences) => void) {
-  if (typeof window === 'undefined') return () => undefined
-  const onPreference = (event: Event) => listener({ ...readSharedPreferences(), ...((event as CustomEvent<Partial<RitelSharedPreferences>>).detail || {}) })
-  window.addEventListener('ritel:preferences', onPreference)
-  const unsubscribeGlobal = window.RitelPreferences?.subscribe?.(listener)
-  return () => {
-    window.removeEventListener('ritel:preferences', onPreference)
-    unsubscribeGlobal?.()
-  }
+export function subscribeSharedPreferences(listener: Listener) {
+  return window.RitelPreferences?.subscribe(listener)
 }

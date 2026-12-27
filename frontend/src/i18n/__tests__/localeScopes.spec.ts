@@ -15,6 +15,9 @@ import hkConsole from '../locales/zh-Hant-HK/console'
 import enAdmin from '../locales/en/adminLazy'
 import zhAdmin from '../locales/zh/adminLazy'
 import hkAdmin from '../locales/zh-Hant-HK/adminLazy'
+import enSupplier from '../locales/en/supplier'
+import zhSupplier from '../locales/zh/supplier'
+import hkSupplier from '../locales/zh-Hant-HK/supplier'
 
 function leaves(value: Record<string, unknown>, prefix = ''): [string, unknown][] {
   return Object.entries(value).flatMap(([key, child]) => {
@@ -32,8 +35,38 @@ describe('locale scope loading', () => {
     for (const path of ['/dashboard', '/keys', '/usage']) {
       expect(resolveRouteLocaleScopes(path, false, false)).toEqual(['core', 'personal'])
       expect(resolveRouteLocaleScopes(path, true, false)).toEqual(['core', 'personal'])
-      expect(resolveRouteLocaleScopes(path, true, true)).toEqual(['core', 'console', 'admin'])
+      expect(resolveRouteLocaleScopes(path, true, true)).toEqual(['core', 'console', 'admin', 'supplier'])
     }
+  })
+
+  it('isolates the supplier portal and keeps its navigation label available across management pages', () => {
+    for (const path of ['/supplier', '/supplier/', '/supplier/accounts', '/supplier/usage', '/supplier/billing']) {
+      expect(resolveRouteLocaleScopes(path, false, false)).toEqual(['core', 'supplier'])
+      expect(resolveRouteLocaleScopes(path, true, false)).toEqual(['core', 'supplier'])
+    }
+    for (const path of ['/admin/suppliers', '/admin/accounts', '/admin/dashboard']) {
+      expect(resolveRouteLocaleScopes(path, true, true)).toEqual(['core', 'console', 'admin', 'supplier'])
+    }
+    expect(resolveRouteLocaleScopes('/admin/suppliers', false, false)).toContain('supplier')
+    expect(resolveRouteLocaleScopes('/supplier-tools', true, false)).toEqual(['core', 'console'])
+    expect(resolveRouteLocaleScopes('/my-sites/pricing', true, false)).toEqual(['core', 'console'])
+  })
+
+  it('loads the supplier portal on its own and includes it in complete loads', async () => {
+    const { i18n, loadLocaleScopes, loadLocaleMessages } = await import('../index')
+    const scopes = resolveRouteLocaleScopes('/supplier/accounts', true, false)
+    for (const [locale, supplier] of [['zh', zhSupplier], ['zh-Hant-HK', hkSupplier]] as const) {
+      await loadLocaleScopes(scopes, locale)
+      const messages = i18n.global.getLocaleMessage(locale)
+      expect(messages).toHaveProperty('supplierPortal', supplier.supplierPortal)
+      expect(messages).toHaveProperty('common.featureSearch.title')
+      expect(messages).toHaveProperty('consoleFields.mainRowColumns')
+      expect(messages).toHaveProperty('nav.logout')
+      expect(messages).not.toHaveProperty('companySites')
+      expect(messages).not.toHaveProperty('admin')
+    }
+    await loadLocaleMessages('en')
+    expect(i18n.global.getLocaleMessage('en')).toHaveProperty('supplierPortal', enSupplier.supplierPortal)
   })
 
   it('includes personal dialogs, search and filters in all languages without loading unrelated tools', () => {
@@ -63,9 +96,17 @@ describe('locale scope loading', () => {
   })
 
   it('preserves every catalogue leaf and all public and shared translations in every language', () => {
-    for (const [full, core, consoleMessages, admin] of [[en, enCore, enConsole, enAdmin], [zh, zhCore, zhConsole, zhAdmin], [hk, hkCore, hkConsole, hkAdmin]]) {
+    for (const [full, core, consoleMessages, admin, supplier] of [
+      [en, enCore, enConsole, enAdmin, enSupplier],
+      [zh, zhCore, zhConsole, zhAdmin, zhSupplier],
+      [hk, hkCore, hkConsole, hkAdmin, hkSupplier],
+    ] as const) {
       const complete = Object.fromEntries(leaves(full))
-      expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin)])).toEqual(complete)
+      expect(Object.fromEntries([...leaves(core), ...leaves(consoleMessages), ...leaves(admin), ...leaves(supplier)])).toEqual(complete)
+      for (const other of [core, consoleMessages, admin]) expect(other).not.toHaveProperty('supplierPortal')
+      for (const key of ['title', 'overview', 'accounts', 'usage', 'billing', 'pending', 'approved', 'rejected', 'adminTitle', 'suppliers', 'review', 'groups']) {
+        expect(supplier).toHaveProperty(`supplierPortal.${key}`, complete[`supplierPortal.${key}`])
+      }
       for (const [key, value] of leaves(core)) expect(complete[key], key).toEqual(value)
       expect(core).not.toHaveProperty('admin')
       expect(core).not.toHaveProperty('payment')
@@ -77,6 +118,16 @@ describe('locale scope loading', () => {
         expect(core).toHaveProperty(key, complete[key])
       }
       expect(consoleMessages).not.toHaveProperty('admin.accounts')
+      for (const key of ['companySites.wallet.refund_reversal', 'companySites.wallet.debt', 'affiliate.transfer.debt', 'channelConfig.low']) {
+        expect(consoleMessages).toHaveProperty(key, complete[key])
+      }
+      for (const key of [
+        'admin.users.reverseAffiliateRebate', 'admin.announcements.form.includeSubsites', 'admin.settings.reasoningEffortFallback.level',
+        'admin.accounts.autoAssignIpv6', 'admin.proxies.nativeIpv6.staticPool', 'priorityScheduling.economics.not_applicable',
+        'priorityScheduling.reasons.prior_pool_median', 'profitOps.cashFormula',
+      ]) {
+        expect(admin).toHaveProperty(key, complete[key])
+      }
       for (const feature of ['controlledExperiments', 'fundsLedger', 'priorityScheduling', 'profitOps', 'userRecharges']) {
         expect(consoleMessages).not.toHaveProperty(feature)
         expect(admin).toHaveProperty(`${feature}.title`)

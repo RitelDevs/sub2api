@@ -3,6 +3,7 @@ package provider
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -577,6 +578,10 @@ func (w *Wxpay) CancelPayment(ctx context.Context, tradeNo string) error {
 		OutTradeNo: core.String(tradeNo), Mchid: core.String(w.config["mchId"]),
 	})
 	if err != nil {
+		var apiErr *core.APIError
+		if errors.As(err, &apiErr) && (apiErr.Code == "ORDERCLOSED" || apiErr.Code == "ORDERNOTEXIST") {
+			return nil
+		}
 		return fmt.Errorf("wxpay cancel payment: %w", err)
 	}
 	return nil

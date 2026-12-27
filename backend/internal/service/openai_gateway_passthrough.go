@@ -2214,6 +2214,14 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffectsWithC
 		if !openAIStream403AccountFailure(payload, message) {
 			return statusCode, s.applyOpenAIStreamFailureTempUnschedRules(ctx, account, statusCode, payload, model)
 		}
+		// A stream terminal can legitimately include usage. Pass only the
+		// authoritative access-state error to account health. Do not relax
+		// the wallet guard for mixed HTTP bodies or infer a wallet rejection.
+		if account != nil && account.IsOpenAIApiKey() && gjson.GetBytes(payload, "type").String() == "response.failed" &&
+			gjson.GetBytes(payload, "response.status").String() == "failed" && !gjson.GetBytes(payload, "error").Exists() &&
+			isOpenAIUpstreamAccessStateCode(gjson.GetBytes(payload, "response.error.code").String()) && openAIEncryptedJSONUnambiguous(payload) {
+			payload = []byte(`{"error":` + gjson.GetBytes(payload, "response.error").Raw + `}`)
+		}
 		fallthrough
 	case http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusServiceUnavailable, 529:
 		accountHeaders := headers

@@ -225,12 +225,21 @@ func parseCodexDirectImagesResponse(body []byte) ([]openAIResponsesImageResult, 
 		return nil, upstreamErr
 	}
 	root := gjson.ParseBytes(body)
-	if upstreamErr := openAIImagesUpstreamErrorFromGJSON(root.Get("error"), ""); upstreamErr != nil {
-		return nil, upstreamErr
+	if problem := root.Get("error"); problem.Type != gjson.Null {
+		return nil, openAIImagesUpstreamErrorFromGJSON(problem, "")
 	}
 	var results []openAIResponsesImageResult
+	rejected := false
+	if rejectedOpenAIImageOutput(root) {
+		return nil, errRejectedImageOutput
+	}
 	for _, item := range root.Get("data").Array() {
-		result := strings.TrimSpace(item.Get("b64_json").String())
+		b64 := item.Get("b64_json")
+		if rejectedOpenAIImageOutput(item) || (b64.Type != gjson.Null && b64.Type != gjson.String) {
+			rejected = true
+			continue
+		}
+		result := strings.TrimSpace(b64.Str)
 		if result == "" {
 			continue
 		}
@@ -247,6 +256,9 @@ func parseCodexDirectImagesResponse(body []byte) ([]openAIResponsesImageResult, 
 		})
 	}
 	if len(results) == 0 {
+		if rejected {
+			return nil, errRejectedImageOutput
+		}
 		return nil, &OpenAIImagesUpstreamError{StatusCode: 502, ErrorType: "upstream_error", Message: "Images API returned no image output"}
 	}
 	reconcileOpenAIResponsesImageResultSizes(results, nil)
@@ -302,7 +314,10 @@ func (s *OpenAIGatewayService) handleCodexDirectImagesNonStreamingResponse(resp 
 		}
 		return OpenAIUsage{}, 0, nil, err
 	}
-	if delivery, ok := selectNativeImageData(c.Request.Context(), body, parsed, true); ok && delivery.count > 0 {
+	if delivery, ok := selectNativeImageData(c.Request.Context(), body, parsed, true); ok {
+		if delivery.count == 0 && delivery.rejected {
+			return OpenAIUsage{}, 0, nil, errRejectedImageOutput
+		}
 		body = delivery.body
 	}
 	results, err := parseCodexDirectImagesResponse(body)

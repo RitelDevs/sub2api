@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamstats"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/require"
 )
@@ -368,4 +369,50 @@ func TestCanCompressUpstreamRequestUpTo256MiB(t *testing.T) {
 	require.True(t, canCompressUpstreamRequest(newReq(120<<20)))
 	require.True(t, canCompressUpstreamRequest(newReq(256<<20)))
 	require.False(t, canCompressUpstreamRequest(newReq((256<<20)+1)))
+}
+
+func TestUpstreamRequestCompressionDispatchReadEvidence(t *testing.T) {
+	const origin = "https://fixture.invalid"
+	for _, mode := range []string{"off", "gzip", "zstd", "legacy"} {
+		for _, readCopy := range []bool{false, true} {
+			t.Run(mode+"/copy="+strconv.FormatBool(readCopy), func(t *testing.T) {
+				var consumed atomic.Bool
+				req := newGzipJSONRequest(t, "fixture.invalid", `{"input":"`+strings.Repeat("x", 32768)+`"}`)
+				req.URL.Scheme = "https"
+				transportdiag.ObserveRequestBody(req, &consumed)
+				s := newGzipTestService()
+				s.cfg.Gateway.OpenAICodexRequestCompression = "off"
+				encoding := mode
+				switch mode {
+				case "off":
+					encoding = ""
+				case "legacy":
+					s.cfg.Gateway.UpstreamGzipRequestHosts = []string{"fixture.invalid"}
+					encoding = "gzip"
+				default:
+					s.cfg.Gateway.UpstreamRequestCompression = []config.UpstreamRequestCompressionRule{{Origin: origin, Encoding: mode}}
+				}
+				wire := compressionTestTransport(func(r *http.Request) (*http.Response, error) {
+					defer r.Body.Close()
+					require.Equal(t, encoding, r.Header.Get("Content-Encoding"))
+					require.False(t, consumed.Load(), "local compression must not count as a send")
+					reader := r.Body
+					if readCopy {
+						var err error
+						reader, err = r.GetBody()
+						require.NoError(t, err)
+						defer reader.Close()
+					}
+					_, err := io.Copy(io.Discard, reader)
+					require.NoError(t, err)
+					return &http.Response{StatusCode: 200, Header: make(http.Header), Body: http.NoBody}, nil
+				})
+				client := s.httpClientWithGzip(&http.Client{Transport: wire})
+				resp, err := s.wrapUpstreamRequestCompression(client.Transport).RoundTrip(req)
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				require.True(t, consumed.Load(), "wire reads must veto retry")
+			})
+		}
+	}
 }

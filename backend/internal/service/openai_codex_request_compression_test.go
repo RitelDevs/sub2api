@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
@@ -203,4 +205,46 @@ func TestDoOpenAIUpstreamKeepsCodexBodyWhenAccountSwitchOff(t *testing.T) {
 
 	require.Empty(t, upstream.header.Get("Content-Encoding"))
 	require.Equal(t, body, upstream.body)
+}
+
+func TestCodexCompressionDispatchReadEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		read      string
+		wantRetry bool
+	}{
+		{"local_encoding", "", true},
+		{"wire_body", "body", false},
+		{"wire_copy", "copy", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			BeginResponsesReplayBudget(c, time.Now(), time.Minute)
+			upstream := &runtimeFallbackUpstream{do: func(r *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+				defer r.Body.Close()
+				require.Equal(t, "zstd", r.Header.Get("Content-Encoding"))
+				httptrace.ContextClientTrace(r.Context()).GetConn("fixture.invalid")
+				if tc.read != "" {
+					reader := r.Body
+					if tc.read == "copy" {
+						var err error
+						reader, err = r.GetBody()
+						require.NoError(t, err)
+						defer reader.Close()
+					}
+					_, err := io.Copy(io.Discard, reader)
+					require.NoError(t, err)
+				}
+				require.Equal(t, tc.wantRetry, TakeNestedResponsesRetry(r.Context()))
+				require.False(t, TakeNestedResponsesRetry(r.Context()))
+				return nil, io.ErrUnexpectedEOF
+			}}
+			svc := &OpenAIGatewayService{httpUpstream: upstream}
+			req := newCodexUpstreamTestRequest(t, chatgptCodexURL, []byte(`{"input":"fixture"}`))
+			_, err := svc.dispatchResponsesHTTP(c, req, "", codexCompressionEnabledAccount(), true)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.False(t, replayFor(c).take(false))
+		})
+	}
 }

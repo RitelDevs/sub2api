@@ -94,12 +94,13 @@ func TestBinancePostgresCustomerInstructionsWaitForAccountValidation(t *testing.
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			require.NoError(t, model.SaveRatePolicy(ctx, model.RatePolicy{Crypto: "USDT", Fiat: "CNY", Source: "manual", FixedRate: "6.6"}))
-			config := service.NewPaymentConfigService(client, binanceReadySettings{}, nil)
+			key := []byte(strings.Repeat("t", payment.AES256KeySize))
+			config := service.NewPaymentConfigService(client, binanceReadySettings{}, key)
 			_, err = config.CreateProviderInstance(ctx, service.CreateProviderInstanceRequest{ProviderKey: payment.TypeBinancePay, Name: "fixture", Enabled: true, SupportedTypes: []string{payment.TypeBinancePay}, Config: map[string]string{"apiKey": "fictional-key", "secretKey": "fictional-secret", "receiverId": "123", "currency": "CNY", "receiveLink": "https://app.binance.com/uni-qr/fixture"}})
 			require.NoError(t, err)
 			user, err := client.User.Create().SetEmail("ready@example.invalid").SetPasswordHash("fixture").Save(ctx)
 			require.NoError(t, err)
-			svc := service.NewPaymentService(client, payment.NewRegistry(), payment.NewDefaultLoadBalancer(client, nil), nil, nil, config, binanceReadyUsers{user: &service.User{ID: user.ID, Email: user.Email, Status: service.StatusActive}}, nil, nil)
+			svc := service.NewPaymentService(client, payment.NewRegistry(), payment.NewDefaultLoadBalancer(client, key), nil, nil, config, binanceReadyUsers{user: &service.User{ID: user.ID, Email: user.Email, Status: service.StatusActive}}, nil, nil)
 			h := NewPaymentHandler(svc, config)
 			router := gin.New()
 			router.Use(func(c *gin.Context) {
@@ -238,5 +239,15 @@ func TestBinancePostgresCustomerInstructionsWaitForAccountValidation(t *testing.
 				require.Nil(t, reloaded.PayURL)
 			}
 		})
+	}
+}
+
+func TestUIDTransferReadsWithholdStoredPayURL(t *testing.T) {
+	link := "https://checkout.example.invalid/old"
+	for _, method := range []string{payment.TypeBinancePay, payment.TypeOKXPay} {
+		order := &dbent.PaymentOrder{ID: 42, PaymentType: method, PayURL: &link, Status: service.OrderStatusPending}
+		require.Empty(t, sanitizePaymentOrderForResponse(order).PayURL)
+		require.Empty(t, buildPublicOrderResult(order).PayURL)
+		require.Equal(t, link, *order.PayURL)
 	}
 }

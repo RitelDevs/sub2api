@@ -259,6 +259,13 @@ jobs:
         run: |
           cd backend
           go test -tags=unit ./internal/service -run '^TestOKX' -count=1 -timeout=5m
+      - name: Payment confirmation and refund PostgreSQL concurrency regression
+        env:
+          COUPON_TEST_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/shadow_audit?sslmode=disable'
+          GOFLAGS: '-p=1'
+        run: |
+          cd backend
+          go test -tags=unit ./internal/service -run '^Test(RefundPostgres|CancelOrderPostgres|PaymentRestartPostgres|PaymentCoupon)' -count=1 -timeout=5m
       - name: Integration tests with timings
         env:
           PROMPT_AUDIT_TEST_POSTGRES_DSN: 'postgres://fixture:fixture@127.0.0.1:15432/shadow_audit?sslmode=disable'

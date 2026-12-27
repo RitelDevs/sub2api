@@ -37,7 +37,7 @@ func calculateGatewayRefundAmount(orderAmount, payAmount, refundAmount float64, 
 		return 0
 	}
 	fractionDigits := int32(payment.CurrencyMaxFractionDigits(currency))
-	if math.Abs(refundAmount-orderAmount) <= paymentAmountToleranceForCurrency(currency) {
+	if refundAmount == orderAmount {
 		return decimal.NewFromFloat(payAmount).Round(fractionDigits).InexactFloat64()
 	}
 	return decimal.NewFromFloat(payAmount).
@@ -45,4 +45,13 @@ func calculateGatewayRefundAmount(orderAmount, payAmount, refundAmount float64, 
 		Div(decimal.NewFromFloat(orderAmount)).
 		Round(fractionDigits).
 		InexactFloat64()
+}
+
+// Old pending orders without an attempt receipt were submitted using the payment
+// matching tolerance. Query those orders with their original gateway amount.
+func legacyGatewayRefundAmount(orderAmount, payAmount, refundAmount float64, currency string) float64 {
+	if refundAmount > 0 && math.Abs(refundAmount-orderAmount) <= paymentAmountToleranceForCurrency(currency) {
+		refundAmount = orderAmount
+	}
+	return calculateGatewayRefundAmount(orderAmount, payAmount, refundAmount, currency)
 }

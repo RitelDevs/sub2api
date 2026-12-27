@@ -41,7 +41,7 @@ type handoffOAuthLoopback struct {
 
 func TestOpenAIMainHistoryOAuthMetadata(t *testing.T) {
 	for _, stream := range []bool{false, true} {
-		for _, scenario := range []string{"root", "unnamed", "with_tools", "unowned", "different_session", "changed_metadata", "changed_payload", "current_unreadable", "mixed_unproven"} {
+		for _, scenario := range []string{"root", "unnamed", "with_tools", "unowned", "different_session", "changed_metadata", "changed_payload", "current_unreadable", "mixed_unproven", "mixed_empty"} {
 			t.Run(fmt.Sprintf("stream=%t/%s", stream, scenario), func(t *testing.T) {
 				const session = "main-history-fixture"
 				const message = `{"type":"agent_message","id":"amsg_history","internal_chat_message_metadata_passthrough":{"fixture":true},"author":"/root/review","recipient":"/root","content":[{"type":"input_text","text":"Message Type: MESSAGE\nTask name: /root\nSender: /root/review\nPayload:\n"},{"type":"encrypted_content","encrypted_content":"opaque-result-fixture"}]}`
@@ -93,6 +93,13 @@ func TestOpenAIMainHistoryOAuthMetadata(t *testing.T) {
 					history = strings.Replace(message, `"fixture":true`, `"fixture":false`, 1)
 				case "changed_payload":
 					history = strings.Replace(message, "opaque-result-fixture", "different-fixture", 1)
+				case "mixed_empty":
+					const blank = `{"type":"agent_message","author":"/root","recipient":"/root/review","content":[{"type":"input_text","text":"Message Type: NEW_TASK\nTask name: /root/review\nSender: /root\nPayload:\n"},{"type":"encrypted_content","encrypted_content":"unreadable-assignment"}]}`
+					status, answer = post(thread, "/root/review", history+","+blank)
+					require.Equal(t, http.StatusBadRequest, status, answer)
+					require.Equal(t, "encrypted_agent_recovery_readable_intent_missing", gjson.Get(answer, "error.code").String())
+					require.Len(t, sent, 1, "only the earlier, delivered message")
+					return
 				case "current_unreadable", "mixed_unproven":
 					if scenario == "mixed_unproven" {
 						history += "," + strings.Replace(message, "amsg_history", "amsg_unowned", 1) + "," + httpRebuildMessage("user", "Continue the main request")
@@ -313,38 +320,27 @@ func runHTTPAgentPayload(t *testing.T, stream bool, kind, scenario string) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	switch scenario {
-	case "handoff/wrong_payload", "handoff/wrong_session", "handoff/unmarked", "handoff/wrong_recipient", "handoff/wrong_namespace", "handoff/oauth_explicit_empty", "handoff/oauth_duplicate", "handoff/apikey_declared", "different_session":
-		// The opaque collaboration item is accompanied by a readable user
-		// message. Rebuild the provider input with the readable envelope and
-		// continue on a healthy route instead of refusing the main turn.
-		require.Equal(t, http.StatusOK, status, answer)
-		issue758CompletedResponse(t, answer, stream)
-		require.Len(t, sent, 2)
-		require.Contains(t, string(sent[1]), "An unrelated earlier request")
-		require.NotContains(t, string(sent[1]), "fixture-opaque-payload")
-	case "old_user":
-		require.Equal(t, http.StatusOK, status, answer)
-		issue758CompletedResponse(t, answer, stream)
-		require.Len(t, sent, 1)
-		require.NotContains(t, string(sent[0]), "fixture-opaque-payload")
-	case "instructions", "bare_unreadable":
+	case "handoff/wrong_payload", "handoff/wrong_session", "handoff/unmarked", "handoff/wrong_recipient", "handoff/wrong_namespace", "handoff/oauth_explicit_empty", "handoff/oauth_duplicate", "handoff/apikey_declared", "different_session", "old_user", "instructions", "bare_unreadable", "codex_empty_new_task":
+		prior := 0
+		if seedOwner {
+			prior = 1
+		}
 		if kind == "MESSAGE" {
 			require.Equal(t, http.StatusOK, status, answer)
 			issue758CompletedResponse(t, answer, stream)
-			require.Len(t, sent, 1)
-			require.NotContains(t, string(sent[0]), "fixture-opaque-payload")
-			break
+			require.Len(t, sent, prior+1)
+			require.NotContains(t, string(sent[prior]), "fixture-opaque-payload")
+			return
 		}
-		require.Equal(t, http.StatusUnprocessableEntity, status, "content type=%s, provider sends=%d, answer=%s", contentType, len(sent), answer)
+		require.Len(t, sent, prior, "a prior turn must not authorize an opaque assignment")
+		expected := http.StatusUnprocessableEntity
+		if collaboration || scenario == "codex_empty_new_task" {
+			expected = http.StatusBadRequest
+		}
+		require.Equal(t, expected, status, answer)
 		require.Contains(t, contentType, "application/json")
 		require.Equal(t, "encrypted_agent_recovery_readable_intent_missing", gjson.Get(answer, "error.code").String())
 		require.NotContains(t, answer, "fixture-opaque-payload")
-		require.Empty(t, sent)
-	case "codex_empty_new_task":
-		require.Equal(t, http.StatusBadRequest, status, answer)
-		require.Equal(t, "encrypted_agent_recovery_readable_intent_missing", gjson.Get(answer, "error.code").String())
-		require.NotContains(t, answer, "fixture-opaque-payload")
-		require.Empty(t, sent)
 	case "readable":
 		require.Equal(t, http.StatusOK, status, answer)
 		issue758CompletedResponse(t, answer, stream)
@@ -440,7 +436,7 @@ func TestOpenAIWSAgentPayloadIngress(t *testing.T) {
 				require.NotContains(t, string(oracle.frames[0]), "fixture-cipher-agent")
 				return
 			}
-			if scenario.name == "empty_task_envelope" || scenario.name == "codex_no_producer" || scenario.name == "empty_reply_envelope" {
+			if scenario.name == "empty_reply_envelope" {
 				require.Equal(t, "response.completed", event.Get("type").String(), event.Raw)
 				require.Len(t, oracle.frames, 1)
 				require.NotContains(t, string(oracle.frames[0]), "fixture-cipher-agent")
@@ -448,7 +444,12 @@ func TestOpenAIWSAgentPayloadIngress(t *testing.T) {
 			}
 			require.Equal(t, "error", event.Get("type").String(), event.Raw)
 			require.EqualValues(t, expectedStatus, event.Get("status").Int())
-			require.Equal(t, "encrypted_agent_recovery_readable_history_unsupported", event.Get("error.code").String())
+			code := "encrypted_agent_recovery_readable_intent_missing"
+			if scenario.name == "inline_image_output" {
+				code = "encrypted_agent_recovery_readable_history_unsupported"
+			}
+			require.Equal(t, code, event.Get("error.code").String())
+			require.Empty(t, harness.usageLogs)
 			require.Equal(t, "before_dispatch", event.Get("phase").String())
 			require.Equal(t, gjson.False, event.Get("request_written").Type)
 			require.Empty(t, oracle.frames)

@@ -489,3 +489,25 @@ func TestOpenAIStreamOAuthLike429GetsDeadlineWithoutImmediateRuntimeBlock(t *tes
 		})
 	}
 }
+
+func TestOpenAIStreamAPIKey403MixedTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name, payload string
+		want          int
+	}{
+		{"confirmed", `{"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":9},"error":{"code":"workspace_suspended","status_code":403}}}`, 1},
+		{"wallet", `{"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":9},"error":{"code":"insufficient_balance","status_code":403}}}`, 0},
+		{"conflict", `{"type":"response.failed","error":{"code":"forbidden","status_code":403},"response":{"status":"failed","error":{"code":"workspace_suspended","status_code":403}}}`, 0},
+		{"duplicate", `{"type":"response.failed","response":{"status":"failed","error":{"code":"workspace_suspended","code":"forbidden","status_code":403}}}`, 0},
+		{"completed", `{"type":"response.failed","response":{"status":"completed","error":{"code":"workspace_suspended","status_code":403}}}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &openAIStream403AccountRepo{}
+			svc := &OpenAIGatewayService{rateLimitService: &RateLimitService{accountRepo: repo}}
+			account := &Account{ID: 926, Platform: PlatformOpenAI, Type: AccountTypeAPIKey}
+			svc.handleOpenAIWSFailureAccountSideEffects(t.Context(), account, "gpt-5", nil, []byte(tc.payload))
+			require.Equal(t, tc.want, repo.setErrorCalls)
+			require.Equal(t, tc.want == 1, svc.isOpenAIAccountRuntimeBlocked(account))
+		})
+	}
+}

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -42,16 +41,6 @@ type ResponsesDispatch struct{ consumed atomic.Bool }
 func CurrentResponsesDispatch(ctx context.Context) *ResponsesDispatch {
 	d, _ := ctx.Value(dispatchKey{}).(*ResponsesDispatch)
 	return d
-}
-
-type observedReplayBody struct {
-	io.ReadCloser
-	d *ResponsesDispatch
-}
-
-func (r *observedReplayBody) Read(buf []byte) (int, error) {
-	r.d.consumed.Store(true)
-	return r.ReadCloser.Read(buf)
 }
 
 type responsesReplayBudget struct {
@@ -207,18 +196,7 @@ func (s *OpenAIGatewayService) dispatchResponsesHTTP(c *gin.Context, req *http.R
 	b.mu.Unlock()
 	ctx := WithHTTPUpstreamRedirectsDisabled(context.WithValue(req.Context(), replayKey{}, b))
 	req = tr.Request(req.WithContext(context.WithValue(ctx, dispatchKey{}, d)))
-	if req.Body != nil && req.Body != http.NoBody {
-		req.Body = &observedReplayBody{req.Body, d}
-	}
-	if get := req.GetBody; get != nil {
-		req.GetBody = func() (io.ReadCloser, error) {
-			body, err := get()
-			if err != nil || body == nil || body == http.NoBody {
-				return body, err
-			}
-			return &observedReplayBody{body, d}, nil
-		}
-	}
+	transportdiag.ObserveRequestBody(req, &d.consumed)
 
 	resp, err := send(req)
 	if resp != nil && resp.StatusCode != http.StatusOK {

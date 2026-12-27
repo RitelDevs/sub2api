@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/mihomo"
+	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -154,11 +154,7 @@ func replaceHTTPRequestJSONBody(req *http.Request, body []byte) {
 	if req == nil {
 		return
 	}
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	req.ContentLength = int64(len(body))
-	req.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(body)), nil
-	}
+	transportdiag.ReplaceBodyBytes(req, body, nil)
 }
 
 func snapshotHTTPRequestBody(req *http.Request) ([]byte, error) {
@@ -166,7 +162,7 @@ func snapshotHTTPRequestBody(req *http.Request) ([]byte, error) {
 		return nil, nil
 	}
 	if req.GetBody != nil {
-		body, err := req.GetBody()
+		body, err := transportdiag.LocalBodyCopy(req)
 		if err != nil {
 			return nil, err
 		}

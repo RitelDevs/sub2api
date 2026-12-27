@@ -227,6 +227,25 @@ func (s *PaymentService) validateRefundRequest(ctx context.Context, oid, uid int
 	return o, nil
 }
 
+// ProcessAdminRefund handles new approvals only. Recovery of previously submitted
+// attempts uses their saved amount and entitlement receipt, never a new approval.
+func (s *PaymentService) ProcessAdminRefund(ctx context.Context, oid int64, amount float64, reason string, force, deduct bool) (*RefundResult, error) {
+	// Both credited amount and refund_amount are stored with two decimals.
+	if _, err := payment.AmountToMinorUnit(strconv.FormatFloat(amount, 'f', -1, 64), "USD"); err != nil || amount <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_AMOUNT", "enter a positive refund amount with at most two decimal places")
+	}
+	plan, early, err := s.PrepareRefund(ctx, oid, amount, reason, force, deduct)
+	if err != nil || early != nil {
+		return early, err
+	}
+	// The existing plan deducts the entire term. A partial cash refund is not
+	// authority to take all of those days, even when force is requested.
+	if deduct && !IsRefundableRestartHold(plan.Order) && plan.Order.OrderType == payment.OrderTypeSubscription && amount < plan.Order.Amount {
+		return nil, refundNeedsReview("partial subscription refund requires an explicit entitlement decision")
+	}
+	return s.ExecuteRefund(ctx, plan)
+}
+
 func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float64, reason string, force, deduct bool) (*RefundPlan, *RefundResult, error) {
 	o, err := s.entClient.PaymentOrder.Get(ctx, oid)
 	if err != nil {
@@ -240,7 +259,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	// REFUND_PENDING 只能通过 QueryAndFinalizeRefund 收敛：重新发起会重复扣减并向网关重复退款。
 	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}
-	if !psSliceContains(ok, o.Status) {
+	if !psSliceContains(ok, o.Status) && !IsRefundableRestartHold(o) {
 		return nil, nil, infraerrors.BadRequest("INVALID_STATUS", "order status does not allow refund")
 	}
 	if err := checkRefundStart(ctx, s.entClient, o); err != nil {
@@ -259,23 +278,29 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	if !inst.RefundEnabled {
 		return nil, nil, infraerrors.Forbidden("REFUND_DISABLED", "refund is not enabled for this provider")
 	}
-	if math.IsNaN(amt) || math.IsInf(amt, 0) {
+	if amt < 0 || math.IsNaN(amt) || math.IsInf(amt, 0) {
 		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "invalid refund amount")
 	}
-	if amt <= 0 {
+	if amt == 0 {
 		amt = o.Amount
 	}
 	orderCurrency := PaymentOrderCurrency(o)
-	if amt-o.Amount > paymentAmountToleranceForCurrency(orderCurrency) {
+	if amt > o.Amount {
 		return nil, nil, infraerrors.BadRequest("REFUND_AMOUNT_EXCEEDED", "refund amount exceeds recharge")
 	}
 	ga := calculateGatewayRefundAmount(o.Amount, o.PayAmount, amt, orderCurrency)
+	if !isValidProviderAmount(ga) {
+		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "refund is below the gateway currency minimum")
+	}
 	rr := strings.TrimSpace(reason)
 	if rr == "" && o.RefundRequestReason != nil {
 		rr = *o.RefundRequestReason
 	}
 	if rr == "" {
 		rr = fmt.Sprintf("refund order:%d", o.ID)
+	}
+	if IsRefundableRestartHold(o) {
+		deduct = false
 	}
 	p := &RefundPlan{OrderID: oid, Order: o, RefundAmount: amt, GatewayAmount: ga, Reason: rr, Force: force, DeductBalance: deduct, DeductionType: payment.DeductionTypeNone}
 	if deduct {
@@ -395,7 +420,7 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 	if err != nil {
 		return nil, err
 	}
-	gatewayRefundAmount := calculateGatewayRefundAmount(o.Amount, o.PayAmount, o.RefundAmount, PaymentOrderCurrency(o))
+	gatewayRefundAmount := legacyGatewayRefundAmount(o.Amount, o.PayAmount, o.RefundAmount, PaymentOrderCurrency(o))
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	resp, err := queryProvider.QueryRefund(ctx, payment.RefundQueryRequest{
 		TradeNo:     o.PaymentTradeNo,
@@ -478,7 +503,7 @@ func (s *PaymentService) refundFinalizePlan(o *dbent.PaymentOrder) *RefundPlan {
 		OrderID:       o.ID,
 		Order:         o,
 		RefundAmount:  refundAmount,
-		GatewayAmount: calculateGatewayRefundAmount(o.Amount, o.PayAmount, refundAmount, PaymentOrderCurrency(o)),
+		GatewayAmount: legacyGatewayRefundAmount(o.Amount, o.PayAmount, refundAmount, PaymentOrderCurrency(o)),
 		Reason:        reason,
 		Force:         o.ForceRefund,
 		DeductBalance: true,

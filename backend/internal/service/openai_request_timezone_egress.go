@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -145,7 +145,7 @@ func BindOpenAIRequestTimezone(req *http.Request, proxy string) (*http.Request, 
 	if req.GetBody == nil || (req.Header.Get("Content-Type") != "" && !strings.HasPrefix(strings.ToLower(req.Header.Get("Content-Type")), "application/json")) {
 		return clone, nil
 	}
-	reader, err := req.GetBody()
+	reader, err := transportdiag.LocalBodyCopy(req)
 	if err != nil {
 		return nil, err
 	}
@@ -155,22 +155,8 @@ func BindOpenAIRequestTimezone(req *http.Request, proxy string) (*http.Request, 
 		return nil, err
 	}
 	body = normalizeOpenAIRequestLocaleTimezone(req.Context(), b.account, body, "http", name)
-	clone.Body = &requestTimezoneBody{Reader: bytes.NewReader(body), original: req.Body}
-	clone.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
-	clone.ContentLength = int64(len(body))
+	transportdiag.ReplaceBodyBytes(clone, body, req.Body)
 	return clone, nil
-}
-
-type requestTimezoneBody struct {
-	io.Reader
-	original io.Closer
-}
-
-func (b *requestTimezoneBody) Close() error {
-	if b.original != nil {
-		return b.original.Close()
-	}
-	return nil
 }
 
 // Keep the timezone headers alongside the existing client header allowlist only

@@ -9,7 +9,7 @@
         <button type="button" class="btn btn-primary" data-testid="continue-setup" aria-haspopup="dialog" @click="$emit('resume', nextKey.id)">
           {{ copy.steps }} <Icon name="arrowRight" aria-hidden="true" />
         </button>
-        <router-link :to="connection(nextKey.id)" class="btn btn-ghost" data-testid="change-app">{{ copy.changeApp }}</router-link>
+        <router-link v-if="hasConnect" :to="connection(nextKey.id)" class="btn btn-ghost" data-testid="change-app">{{ copy.changeApp }}</router-link>
       </div>
     </section>
 
@@ -26,10 +26,10 @@
         </div>
       </section>
       <div v-if="!quiet" class="readings" :aria-busy="states.stats === 'loading'">
-        <router-link v-for="item in readings" :key="item.key" :to="item.to" :data-metric="item.key" :title="item.title">
+        <component v-for="item in readings" :key="item.key" :is="item.to ? 'router-link' : 'div'" :to="item.to" :data-metric="item.key" :title="item.title">
           <span>{{ item.label }}</span>
           <strong class="metric-value ritel-number-display">{{ item.value }}</strong>
-        </router-link>
+        </component>
       </div>
     </div>
     <p v-if="stale || states.stats === 'error' || states.balance === 'error'" class="board-alert" role="alert">
@@ -43,23 +43,31 @@
     <section v-if="!firstKey" class="card card-body quotas" aria-labelledby="overview-quotas">
       <header>
         <AppHeading id="overview-quotas" as="h2" variant="section">{{ text.quotas }}</AppHeading>
-        <router-link to="/keys" class="btn btn-ghost btn-sm">{{ text.manage }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
+        <router-link v-if="hasKeys" to="/keys" class="btn btn-ghost btn-sm">{{ text.manage }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
       </header>
       <div v-if="states.keys === 'error'" class="board-error" role="alert">{{ text.error }}<button type="button" class="btn btn-secondary btn-sm" @click="$emit('retry-keys')">{{ copy.retry }}</button></div>
       <ul v-else-if="keys.length">
         <li v-for="row in quotaRows" :key="row.key.id">
-          <router-link :to="{ path: '/keys', query: { key: row.key.id } }" class="quota-row">
+          <component :is="hasKeys ? 'router-link' : 'div'" :to="hasKeys ? { path: '/keys', query: { key: row.key.id } } : undefined" class="quota-row">
             <BrandShape v-bind="markFor(row.key.name)" :size="42" aria-hidden="true"><Icon name="key" /></BrandShape>
             <span class="key-info">
-              <span class="key-line"><strong>{{ row.key.name }}</strong><small :class="{ 'is-issue': row.issue }">{{ row.label }}</small></span>
-              <QuotaBar v-if="row.percent !== null" :value="row.percent" :label="`${row.key.name} ${row.label}`" :tone="row.issue ? 'danger' : row.percent < 20 ? 'orange' : 'primary'" />
+              <span class="key-line">
+                <strong>{{ row.key.name }}</strong>
+                <StatusBadge v-if="row.issue" :status="row.issue" :tone="row.issue === 'inactive' ? 'neutral' : 'danger'" :label="row.label" />
+                <template v-else>
+                  <StatusBadge v-if="row.low" status="warning" :label="text.lowQuota" />
+                  <small>{{ row.label }}</small>
+                </template>
+              </span>
+              <QuotaBar v-if="row.percent !== null" :value="row.percent" :label="`${row.key.name} ${row.label}`" :tone="row.low ? 'orange' : 'primary'" />
+              <time v-if="row.reset" :datetime="row.reset">{{ t('dashboard.platformQuota.resetsAt', { time: formatTimestamp(row.reset) }) }}</time>
             </span>
-            <Icon name="chevronRight" size="sm" aria-hidden="true" />
-          </router-link>
+            <Icon v-if="hasKeys" name="chevronRight" size="sm" aria-hidden="true" />
+          </component>
         </li>
       </ul>
       <div v-else role="status" :aria-label="copy.loading" class="grid gap-6"><i v-for="n in 3" :key="n" class="skeleton h-11" /></div>
-      <router-link v-if="!starting && nextKey" :to="quiet ? connection(nextKey.id) : '/connect'" class="btn btn-tonal connect-action">
+      <router-link v-if="hasConnect && !starting && nextKey" :to="quiet ? connection(nextKey.id) : '/connect'" class="btn btn-tonal connect-action">
         <Icon name="link" aria-hidden="true" />{{ copy.connectApp }}
       </router-link>
     </section>
@@ -70,7 +78,7 @@
         <SegmentedControl v-model="range" :options="ranges" :label="text.range" />
         <p v-if="picked && states.trend === 'ready'" class="day-reading">
           <strong class="ritel-number-display">{{ money(picked.value) }}</strong><span>{{ picked.label }}</span>
-          <router-link :to="records(picked.key)" class="btn btn-ghost btn-sm">{{ copy.viewRequests }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
+          <router-link v-if="hasRecords" :to="records(picked.key)" class="btn btn-ghost btn-sm">{{ copy.viewRequests }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></router-link>
         </p>
       </header>
       <DayBars v-if="states.trend === 'ready'" ref="bars" v-model="selected" :points="points" :label="text.spending" :format="money" :height="152" />
@@ -80,10 +88,11 @@
       <details v-if="states.trend === 'ready'" class="activity">
         <summary><Icon name="calendar" size="sm" class="mr-2" aria-hidden="true" />{{ text.activitySummary(30, totalRequests.toLocaleString(locale)) }}</summary>
         <div class="activity-grid">
-          <router-link v-for="day in activity" :key="day.date" :to="records(day.date)" :data-level="day.level" :style="{ '--size': day.size }"
+          <component v-for="day in activity" :key="day.date" :is="hasRecords ? 'router-link' : 'span'" :to="hasRecords ? records(day.date) : undefined"
+            :role="hasRecords ? undefined : 'img'" :data-level="day.level" :style="{ '--size': day.size }"
             :title="text.dayRecords(day.label, day.requests.toLocaleString(locale))" :aria-label="text.dayRecords(day.label, day.requests.toLocaleString(locale))">
             <i aria-hidden="true" /><span>{{ Number(day.date.slice(-2)) }}</span>
-          </router-link>
+          </component>
         </div>
       </details>
     </section>
@@ -93,7 +102,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useConsoleDestination } from '@/navigation/consoleContext'
 import AppHeading from '@/components/common/AppHeading.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import DayBars from '@/components/brand/DayBars.vue'
 import BrandShape from '@/components/brand/BrandShape.vue'
 import { markFor } from '@/brand/shapes'
@@ -101,7 +112,8 @@ import Icon from '@/components/icons/Icon.vue'
 import { useOverviewCopy } from './overviewCopy'
 import QuotaBar from '@/components/brand/QuotaBar.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
-import { formatMoney } from '@/utils/consoleDisplay'
+import { formatMoney, formatTimestamp } from '@/utils/consoleDisplay'
+import { usageTone } from '@/features/user-keys/keyDraft'
 import { calendarDays, keyAccessIssue, overviewWords, spendingRanges, tightestQuota, type OverviewKey, type OverviewStates, type OverviewStats, type OverviewTrend, type SpendingRange } from './overview'
 
 const props = defineProps<{
@@ -109,9 +121,13 @@ const props = defineProps<{
   quiet: boolean; hasErrors: boolean; hideWallet: boolean; canTopUp: boolean; states: OverviewStates; stale: boolean
 }>()
 defineEmits<{ resume: [id: number]; 'retry-summary': []; 'retry-trend': []; 'retry-keys': [] }>()
-const { locale } = useI18n()
+const { locale, t } = useI18n()
 const copy = useOverviewCopy()
 const text = computed(() => overviewWords(locale.value))
+const hasAnalysis = useConsoleDestination('/usage?view=analysis', true)
+const hasRecords = useConsoleDestination('/usage?view=records', true)
+const hasKeys = useConsoleDestination('/keys', true)
+const hasConnect = useConsoleDestination('/connect', true)
 
 // 汉语按万、亿进位，英语按 K、M；都交给 Intl。
 const compact = computed(() => new Intl.NumberFormat(locale.value, { notation: 'compact', maximumSignificantDigits: 4 }))
@@ -122,9 +138,9 @@ const cost = computed(() => Number.isFinite(props.stats?.today_actual_cost) ? mo
 const records = (date: string) => ({ path: '/usage', query: { view: 'records', start_date: date, end_date: date } })
 const connection = (key: number) => ({ path: '/connect', query: { key } })
 const readings = computed(() => [
-  { key: 'cost', label: copy.value.cost, value: cost.value, to: '/usage?view=analysis&range=today' },
-  { key: 'requests', label: copy.value.requests, value: reading(props.stats?.today_requests), title: props.stats?.today_requests?.toLocaleString(locale.value), to: records(props.endDate) },
-  { key: 'tokens', label: copy.value.tokens, value: reading(props.stats?.today_tokens), title: props.stats?.today_tokens?.toLocaleString(locale.value), to: '/usage?view=analysis&range=today&metric=total_tokens' },
+  { key: 'cost', label: copy.value.cost, value: cost.value, to: hasAnalysis.value ? '/usage?view=analysis&range=today' : undefined },
+  { key: 'requests', label: copy.value.requests, value: reading(props.stats?.today_requests), title: props.stats?.today_requests?.toLocaleString(locale.value), to: hasRecords.value ? records(props.endDate) : undefined },
+  { key: 'tokens', label: copy.value.tokens, value: reading(props.stats?.today_tokens), title: props.stats?.today_tokens?.toLocaleString(locale.value), to: hasAnalysis.value ? '/usage?view=analysis&range=today&metric=total_tokens' : undefined },
 ])
 
 const range = ref<SpendingRange>(7)
@@ -146,11 +162,18 @@ const nextKey = computed(() => props.states.keys === 'ready' && props.keys.find(
 const starting = computed(() => props.quiet && !props.hasErrors && (firstKey.value || !!nextKey.value))
 const quotaRows = computed(() => props.keys.map(key => {
   const issue = keyAccessIssue(key, props.now)
-  const quota = tightestQuota(key, props.now)
-  if (issue) return { key, issue, percent: 0, label: text.value.issues[issue] }
-  if (typeof quota === 'string') return { key, issue, percent: null, label: quota === 'unlimited' ? text.value.noLimit : text.value.unknown }
-  return { key, issue, percent: quota.percent, label: [text.value.windows[quota.window], text.value.left(money(quota.left))].filter(Boolean).join(' ') }
-}))
+  const quota = issue ? null : tightestQuota(key, props.now)
+  const finite = quota && typeof quota !== 'string' ? quota : null
+  const percent = finite?.percent ?? null
+  const low = percent !== null && usageTone(100 - percent, 100) === 'orange'
+  const window = issue ?? (low && finite?.window)
+  const reset = window === '5h' || window === '1d' || window === '7d' ? key[`reset_${window}_at`] : null
+  const label = issue ? text.value.issues[issue]
+    : finite ? [text.value.windows[finite.window], text.value.left(money(finite.left))].filter(Boolean).join(' · ')
+    : quota === 'unlimited' ? text.value.noLimit : text.value.unknown
+  const priority = issue === 'inactive' ? 3 : issue ? 0 : low ? 1 : 2
+  return { key, issue, percent, low, label, priority, reset: reset && Date.parse(reset) > props.now ? reset : null }
+}).sort((a, b) => a.priority - b.priority))
 
 const month = computed(() => calendarDays(props.endDate, 30, props.trend ?? []))
 const totalRequests = computed(() => month.value.reduce((sum, day) => sum + day.requests, 0))
@@ -195,9 +218,9 @@ const activity = computed(() => {
 .wallet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wallet-second { background: var(--ritel-primary-mid); color: var(--ritel-on-primary-container); }
 .readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 14px; }
-.readings a { min-width: 0; display: grid; padding: 16px 6px; place-content: center; gap: 6px; border-radius: var(--ritel-radius-tile); }
+.readings > * { min-width: 0; display: grid; padding: 16px 6px; place-content: center; gap: 6px; border-radius: var(--ritel-radius-tile); }
 .readings a:hover { background: var(--ritel-surface-2); }
-.readings a span { font-weight: 500; color: var(--ritel-text-muted); }
+.readings span { font-weight: 500; color: var(--ritel-text-muted); }
 .metric-value { font-size: clamp(1.6rem, 2.55vw, 2.65rem); line-height: 1.25; overflow-wrap: anywhere; }
 .board-alert { grid-area: notice; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 12px 10px 24px; border-radius: var(--ritel-radius-menu); background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
 .board-error { display: flex; min-height: 140px; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
@@ -206,12 +229,13 @@ const activity = computed(() => {
 .quotas header, .spending header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .quotas header { margin-bottom: 10px; }
 .quota-row { display: flex; align-items: center; gap: 12px; min-height: 68px; margin-inline: -10px; padding: 10px; border-radius: var(--ritel-radius-tile); }
-.quota-row:hover { background: var(--ritel-surface-2); }
-.key-info { display: grid; flex: 1; min-width: 0; gap: 6px; }
-.key-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px; }
-.key-line strong { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.key-line small { color: var(--ritel-text-muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
-.key-line .is-issue { color: var(--ritel-danger); }
+a.quota-row:hover { background: var(--ritel-surface-2); }
+.key-info { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; gap: 6px; overflow-wrap: anywhere; }
+.key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.key-line strong { font-weight: 600; }
+.key-line .badge { white-space: normal; padding-inline: 9px; }
+.key-line small { margin-left: auto; }
+.key-line small, .key-info time { color: var(--ritel-text-muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
 .connect-action { margin-top: 16px; width: 100%; }
 .spending { grid-area: spending; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.4fr); gap: 12px 32px; align-items: center; }
 .spending header { flex-direction: column; align-items: flex-start; min-width: 0; }
@@ -224,7 +248,7 @@ const activity = computed(() => {
 .activity, .spending > p { grid-column: 1 / -1; }
 .activity summary { color: var(--ritel-text-muted); }
 .activity-grid { display: grid; grid-template-columns: repeat(15, 1fr); gap: 4px; margin-top: 10px; }
-.activity-grid a { display: grid; justify-items: center; gap: 4px; padding-block: 8px; border-radius: var(--ritel-radius-field); font-size: .875rem; }
+.activity-grid > * { display: grid; justify-items: center; gap: 4px; padding-block: 8px; border-radius: var(--ritel-radius-field); font-size: .875rem; }
 .activity-grid i { display: block; width: 32px; height: 32px; transform: scale(var(--size)); background: var(--ritel-blue-mid); clip-path: var(--ritel-shape-circle); }
 .activity-grid [data-level='0'] i { opacity: .55; }
 .activity-grid [data-level='2'] i { background: var(--ritel-blue); clip-path: var(--ritel-shape-cookie9); }
@@ -233,7 +257,7 @@ const activity = computed(() => {
 @media (max-width: 1140px) {
   .board { grid-template-columns: minmax(0, 1.3fr) minmax(315px, 1fr); column-gap: var(--ritel-gap); }
   .activity-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); }
-  .readings a span { font-size: .875rem; }
+  .readings span { font-size: .875rem; }
   .wallet-art { width: 130px; }
 }
 @media (max-width: 760px) {
@@ -248,8 +272,8 @@ const activity = computed(() => {
   .is-quiet.has-errors .recent-slot { grid-area: summary; }
   .is-quiet.has-errors .summary { grid-area: recent; }
   .readings { padding: 4px 6px; }
-  .readings a { align-content: end; justify-items: center; padding: 14px 2px; gap: 2px; text-align: center; }
-  .readings a span { font-size: .8125rem; }
+  .readings > * { align-content: end; justify-items: center; padding: 14px 2px; gap: 2px; text-align: center; }
+  .readings span { font-size: .8125rem; }
   .metric-value { font-size: clamp(1.125rem, 4.9vw, 1.625rem); }
   .spending header { flex-direction: row; align-items: center; }
   .spending :deep([role="radio"]) { padding-inline: 12px; }

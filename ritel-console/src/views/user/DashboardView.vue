@@ -12,7 +12,8 @@
           @retry-groups="loadGroups" @created="onKeyCreated" />
       </template>
       <template #recent>
-        <UserDashboardRecentUsage :today="endDate" :data="recentUsage" :errors="recentErrors" :first-failure="quiet && recentErrors.length > 0"
+        <UserDashboardRecentUsage :key="`${authStore.user?.id}:${authStore.sessionIdentity}`"
+          :today="endDate" :data="recentUsage" :errors="recentErrors" :first-failure="quiet && recentErrors.length > 0"
           :loading="recentLoading" :error="recentError" @retry="retryRecent" />
       </template>
     </OverviewBoard>
@@ -58,6 +59,7 @@ import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import FirstKey from '@/components/user/dashboard/FirstKey.vue'
 import OverviewBoard from '@/components/user/dashboard/OverviewBoard.vue'
 import { useOverviewCopy } from '@/components/user/dashboard/overviewCopy'
+import { overviewKeyName } from '@/components/user/dashboard/overviewRequests'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
 import { userGroupsAPI } from '@/api/groups'
 import type { ApiKey, Group, UsageLog, UserErrorRequest } from '@/types'
@@ -123,7 +125,7 @@ const setupGroupError = computed(() => {
   return ''
 })
 const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
-  id: key.id, name: key.name, status: key.status, expires_at: key.expires_at,
+  id: key.id, name: overviewKeyName(key.name, key.key?.trim()) || `#${key.id}`, status: key.status, expires_at: key.expires_at,
   canConnect: isConnectKeyUsable(key, now.value) && key.group?.platform !== 'typesafe' &&
     !states.groups.loading && !states.groups.error && hasAvailablePrimaryGroup(key, groupIds.value),
   quota: key.quota, quota_used: key.quota_used,

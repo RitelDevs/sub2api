@@ -1,5 +1,6 @@
-import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
+import { computed, nextTick, ref } from 'vue'
+import { ConsoleNavSourceKey } from '@/navigation/consoleContext'
 import { createI18n } from 'vue-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import enCore from '@/i18n/locales/en/core'
@@ -12,12 +13,13 @@ vi.mock('@/composables/useClipboard', () => ({ useClipboard: () => ({ copyToClip
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: {} }) }))
 enableAutoUnmount(afterEach)
 
-async function open(extra: Partial<UsageLog> = {}) {
+async function open(extra: Partial<UsageLog> = {}, paths = ref<string[]>([])) {
   const wrapper = mount(UsageReceiptDialog, {
     props: { detailsLink: () => '/usage' },
     global: {
       plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { ...enCore, ...en } } })],
-      stubs: { RouterLink: true, BaseDialog: { template: '<div><slot /></div>' } },
+      provide: { [ConsoleNavSourceKey as symbol]: { sections: computed(() => [{ tabs: paths.value.map(path => ({ path })) }]) } },
+      stubs: { RouterLink: RouterLinkStub, BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } },
     },
   })
   wrapper.vm.show({
@@ -31,6 +33,39 @@ async function open(extra: Partial<UsageLog> = {}) {
 }
 
 describe('request receipt', () => {
+  it('links the public request model and exact key only while their destinations are available', async () => {
+    const paths = ref(['/model-plaza?embedded=1', '/keys', '/usage?view=records'])
+    const wrapper = await open({ model: 'Vendor/X+1:rev', response_model: 'internal-name', api_key_id: 37,
+      api_key: { id: 37, name: 'Personal', key: 'private-fixture-91678' } as UsageLog['api_key'] }, paths)
+    const links = () => wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))
+    expect(links()).toEqual([
+      { path: '/model-plaza', query: { embedded: '1', model: 'Vendor/X+1:rev' } },
+      { path: '/keys', query: { key: 37 } },
+      '/usage',
+    ])
+    paths.value = []
+    await nextTick()
+    expect(links()).toEqual([])
+    expect(wrapper.text()).toContain('Personal')
+    expect(wrapper.text()).not.toContain('private-fixture-91678')
+  })
+
+  it('does not build a link from a mismatched key or an unsafe model hint', async () => {
+    const paths = ref(['/model-plaza?embedded=1', '/keys'])
+    const wrapper = await open({ api_key_id: 37, model: 'invalid#name',
+      api_key: { id: 38, name: 'Other' } as UsageLog['api_key'] }, paths)
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(0)
+  })
+
+  it('keeps private model values out of the receipt and price link', async () => {
+    const paths = ref(['/model-plaza?embedded=1'])
+    const wrapper = await open({ model: 'other/sk-private-receipt', response_model: 'vendor/private-91678',
+      api_key: { id: 37, key: 'private-91678' } as UsageLog['api_key'] }, paths)
+    expect(wrapper.findAllComponents(RouterLinkStub)).toHaveLength(0)
+    expect(wrapper.html()).not.toMatch(/sk-private-receipt|private-91678/)
+    expect(wrapper.get('header').text()).toContain('#18')
+  })
+
   it('counts image tokens only once and copies only the usage request ID', async () => {
     const wrapper = await open()
     expect(wrapper.get('.receipt-labels').text()).toContain('130')

@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import enDashboard from '@/i18n/locales/en/dashboard'
 import UserDashboardRecentUsage from '../UserDashboardRecentUsage.vue'
-import { overviewDuration, recentOverviewRequests } from '../overviewRequests'
+import { overviewDuration, recentOverviewRequests, requestModel } from '../overviewRequests'
 import type { UsageLog, UserErrorRequest } from '@/types'
 
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ cachedPublicSettings: {} }) }))
@@ -30,6 +30,77 @@ async function render(data: UsageLog[], errors: UserErrorRequest[] = [], locale 
 }
 
 describe('overview recent requests', () => {
+  it('accepts the public model directly from either kind of record and rejects a custom key inside it', () => {
+    expect(requestModel(usage(1, 1, { model: 'Vendor/X+1:rev' }))).toBe('Vendor/X+1:rev')
+    expect(requestModel(failure(2, 2))).toBe('failed-2')
+    expect(requestModel(usage(3, 3, { model: 'Vendor/custom-key-17', api_key: { key: 'custom-key-17' } as UsageLog['api_key'] }))).toBeUndefined()
+  })
+
+  it('keeps free text and key material out of error and receipt links, even for syntactically valid model IDs', async () => {
+    const raw = 'private-fixture-91678'
+    const alias = 'sk-another-private-4391'
+    const billed = usage(5, 5, { model: `Vendor/${raw}`, api_key_id: 23, api_key: { id: 23, name: alias, key: raw } as UsageLog['api_key'] })
+    const wrapper = await render([billed], [
+      { ...failure(1, 3), model: 'unvalidated text?key=value', category: 'custom-category' },
+      { ...failure(2, 4), model: `vendor/${alias}`, key_name: alias },
+    ])
+    const links = wrapper.findAll('[data-request] a').map(link => link.attributes('href'))
+    expect(links).toHaveLength(2)
+    expect(links.join(' ')).not.toMatch(/model=|custom-category|sk-another|unvalidated/)
+    expect(wrapper.html()).not.toMatch(/sk-another|unvalidated|private-fixture/)
+    expect(wrapper.get('[data-request="usage:5"]').text()).toContain('#23')
+    await wrapper.get('[data-request="usage:5"] button').trigger('click')
+    await flushPromises()
+    const receipt = dialog()!
+    expect(receipt.textContent).not.toContain(alias)
+    expect(receipt.querySelector('a[href^="/usage"]')!.getAttribute('href')).not.toMatch(/model=|private-fixture/)
+  })
+
+  it('identifies the key on each row and keeps only public, source-specific filters on drill-down', async () => {
+    const secret = 'sk-private-dashboard-1234'
+    const date = '2026-10-25T16:02:01'
+    const charge = usage(14, 2, {
+      created_at: date, user_id: 37, api_key_id: 802, model: 'model/a+b', request_id: 'private-reference',
+      api_key: { id: 802, user_id: 37, name: `Dev ${secret}`, key: secret } as UsageLog['api_key'],
+    })
+    const failed = { ...failure(14, 3), created_at: date, key_name: 'Old workspace', key_deleted: true, message: 'internal diagnostic' }
+    const wrapper = await render([charge, usage(15, 1, { api_key_id: 803 })], [failed])
+    const error = wrapper.get('[data-request="error:14"] a')
+    expect(error.text()).toContain('Old workspace')
+    expect(error.text()).toContain('Deleted')
+    expect(wrapper.get('[data-request="usage:15"]').text()).toContain('#803')
+    const billed = wrapper.get('[data-request="usage:14"] button')
+    expect(billed.text()).toContain('#802')
+    expect(wrapper.html()).not.toMatch(/sk-private|private-reference|internal diagnostic/)
+    const filters = (href: string) => Object.fromEntries(new URL(href, 'https://example.test').searchParams)
+    const common = { view: 'records', start_date: '2026-10-25', end_date: '2026-10-25' }
+    expect(filters(error.attributes('href'))).toEqual({ ...common, tab: 'errors', error_id: '14', model: 'failed-14', status_code: '429', category: 'rate_limit' })
+    await billed.trigger('click')
+    await flushPromises()
+    expect(filters(dialog()!.querySelector('a[href^="/usage"]')!.getAttribute('href')!)).toEqual({ ...common, usage_id: '14', api_key_id: '802', model: 'model/a+b' })
+  })
+
+  it.each([
+    ['deleted', undefined],
+    ['different ID', { id: 803, user_id: 37, name: 'Unrelated' }],
+    ['different owner', { id: 802, user_id: 38, name: 'Unrelated' }],
+  ] as const)('keeps historical usage reachable without a key filter for a %s key', async (_, attachment) => {
+    const row = usage(18, 4, { created_at: '2026-10-25T16:02:01', user_id: 37, api_key_id: 802, api_key: attachment as UsageLog['api_key'] })
+    const wrapper = await render([row])
+    const action = wrapper.get('[data-request="usage:18"] button')
+    await action.trigger('click')
+    await flushPromises()
+    const receipt = dialog()!
+    const link = receipt.querySelector<HTMLAnchorElement>('a[href^="/usage"]')!
+    expect(Object.fromEntries(new URL(link.href).searchParams)).toEqual({
+      view: 'records', usage_id: '18', model: 'model-18', start_date: '2026-10-25', end_date: '2026-10-25',
+    })
+    for (const text of [action.text(), receipt.textContent]) {
+      expect(text).toContain('#802')
+      expect(text).not.toContain('Unrelated')
+    }
+  })
+
   it('shows confirmed image failure reasons without treating uncharged or missing image results as failures', async () => {
     const base = { billing_mode: 'image', image_count: 0, total_cost: 0, actual_cost: 0 }
     const rows = [
@@ -53,7 +124,7 @@ describe('overview recent requests', () => {
     const row = usage(4, 8, {
       request_id: 'request-4',
       actual_cost: .00000014,
-      api_key: { name: 'Development', key: rawKey } as UsageLog['api_key'],
+      api_key_id: 802, api_key: { id: 802, name: 'Development', key: rawKey } as UsageLog['api_key'],
       upstream_response_model: 'private-upstream',
     })
     const wrapper = await render([row], [failure(4, 9)], 'zh-Hant-HK')
@@ -146,19 +217,38 @@ describe('overview recent requests', () => {
     expect(time.text()).toBe('10-25 16:02')
   })
 
-  it('shows the charge and duration, and links failures without inventing a cost', async () => {
+  it('shows actual charges and duration, and keeps the same failure link when filtered', async () => {
     const wrapper = await render([usage(4, 8)], [failure(4, 9)])
     const row = wrapper.get('[data-request="usage:4"]')
     expect(row.get('strong').text()).toBe('model-4')
     expect(row.get('[data-metric="duration"]').text()).toBe('1.23s')
     expect(row.get('[data-metric="cost"]').text()).toBe('$0.20')
+    expect(row.text()).toContain('Charged')
     expect(row.find('a').exists()).toBe(false)
     const failed = wrapper.get('[data-request="error:4"]')
     expect(failed.text()).toContain('Failed · 429')
     expect(failed.find('[data-metric]').exists()).toBe(false)
     expect(wrapper.get('header a[href="/usage?view=records"]').text()).toContain('All')
-    expect(wrapper.get('header .recent-help').attributes('href')).toBe(failed.get('a').attributes('href'))
     expect(failed.get('a').attributes('href')).toContain('error_id=4')
+    await wrapper.get('header button[aria-pressed="false"]').trigger('click')
+    expect(wrapper.get('[data-request] a').attributes('href')).toBe(failed.get('a').attributes('href'))
+    expect(wrapper.find('[data-metric="cost"]').exists()).toBe(false)
+  })
+
+  it('finds older failures before taking five, including only confirmed image failures with their own receipts', async () => {
+    const data = [usage(5, 10, { actual_cost: 0 }), usage(4, 9, { billing_mode: 'image', image_count: 0 }),
+      usage(3, 8), usage(2, 7), usage(1, 6, { image_failure_reason: 'request_failed', actual_cost: .001 })]
+    const wrapper = await render(data, [1, 2, 3, 4, 5].map(id => failure(id, id)))
+    const visible = () => wrapper.findAll('[data-request]').map(row => row.attributes('data-request'))
+    const toggle = wrapper.get('header button[aria-pressed]')
+    expect(toggle.text()).toContain('Failures only')
+    expect(visible()).toEqual(['usage:5', 'usage:4', 'usage:3', 'usage:2', 'usage:1'])
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(visible()).toEqual(['usage:1', 'error:5', 'error:4', 'error:3', 'error:2'])
+    expect(wrapper.get('[data-request="usage:1"] button').text()).toContain('$0.001')
+    await toggle.trigger('click')
+    expect(visible()).toEqual(['usage:5', 'usage:4', 'usage:3', 'usage:2', 'usage:1'])
   })
 
   it('explains failures after HTTP 200 and preserves the status filter', async () => {

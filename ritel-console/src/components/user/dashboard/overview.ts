@@ -64,6 +64,7 @@ export function keyAccessIssue(key: OverviewKey, now = Date.now()): 'inactive' |
 
 const en = {
   morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', all: 'All',
+  failuresOnly: 'Failures only', lowQuota: 'Low quota',
   redeem: 'Redeem',
   spending: 'Daily spending', range: 'Date range', days: (n: number) => `${n} days`, missingCost: 'Some daily charges are unavailable.',
   quotas: 'Key quota', manage: 'Manage', noLimit: 'No limit', unknown: 'Unavailable', left: (value: string) => `${value} left`,
@@ -74,6 +75,7 @@ const en = {
 }
 const zh: typeof en = {
   morning: '早上好', afternoon: '下午好', evening: '晚上好', all: '全部',
+  failuresOnly: '只看失败', lowQuota: '额度偏低',
   redeem: '兑换',
   spending: '每日消费', range: '日期范围', days: n => `${n} 天`, missingCost: '部分日期缺少实扣数据。',
   quotas: '密钥额度', manage: '管理', noLimit: '不限额', unknown: '暂无数据', left: value => `剩 ${value}`,
@@ -83,7 +85,7 @@ const zh: typeof en = {
   issues: { inactive: '已停用', expired: '已过期', total: '额度已用完', '5h': '5 小时额度已用完', '1d': '24 小时额度已用完', '7d': '7 天额度已用完' },
 }
 const hk: typeof en = {
-  ...zh, redeem: '兌換',
+  ...zh, redeem: '兌換', failuresOnly: '只看失敗', lowQuota: '額度偏低',
   spending: '每日消費', range: '日期範圍', missingCost: '部分日期缺少實扣資料。', quotas: '金鑰額度', noLimit: '不限額', unknown: '暫無資料', left: value => `剩 ${value}`,
   activitySummary: (n, count) => `${n} 天，${count} 次請求`, dayRecords: (day, count) => `${day}，${count} 次請求`, error: '未能載入這部分。', partial: '重新整理失敗，顯示的是上次的資料。',
   windows: { total: '', '5h': '5 小時', '1d': '24 小時', '7d': '7 天' },
@@ -93,8 +95,11 @@ export function overviewWords(locale: string) { return /^zh-(hant|tw|hk)/i.test(
 
 /** 卡片上只放一条额度：先看出问题的那条，没有问题就看剩得最少的那条。 */
 export function tightestQuota(key: OverviewKey, now = Date.now()) {
-  const readings = (['total', '7d', '1d', '5h'] as const).map(window => ({ window, reading: quotaReading(key, window, now) }))
+  // Older responses can omit entire windows. A declared limit with missing usage is still a limit.
+  const readings = (['total', '7d', '1d', '5h'] as const)
+    .filter(window => window === 'total' || key[`rate_limit_${window}`] !== undefined)
+    .map(window => ({ window, reading: quotaReading(key, window, now) }))
   const finite = readings.flatMap(({ window, reading }) => reading.kind === 'finite' ? [{ window, ...reading }] : [])
   if (finite.length) return finite.reduce((least, item) => item.percent < least.percent ? item : least)
-  return readings.some(item => item.reading.kind === 'unlimited') ? 'unlimited' as const : 'unknown' as const
+  return readings.every(item => item.reading.kind === 'unlimited') ? 'unlimited' as const : 'unknown' as const
 }

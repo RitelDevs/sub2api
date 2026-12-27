@@ -134,6 +134,7 @@ export default {
     "failed": "Failed"
   },
   "requestDetails": {
+    "currentPrices": "Current prices",
     "receipt": "Request receipt",
     "imageMinimumAdjustment": "Image minimum adjustment",
     "details": "Request details",

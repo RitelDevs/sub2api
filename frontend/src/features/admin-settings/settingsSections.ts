@@ -1,3 +1,4 @@
+import { retailPricingKeys } from './payment/retailPricingSettings'
 import { schedulerWeights } from './gateway/schedulerWeights'
 import type { UpdateSettingsRequest } from '@/api/admin/settings'
 import type { SettingsForm } from './settingsForm'
@@ -6,6 +7,24 @@ import type { SettingsTab } from '@/utils/settingsSearch'
 export const securitySwitchKeys = [
   'totp_enabled', 'passkey_enabled', 'session_binding_enabled', 'step_up_enabled',
 ] as const
+
+// Display defaults for partial GETs. Keep required fields and legacy compatibility payloads intact.
+export const optionalPreferences: ReadonlySet<string> = new Set([
+  'ccs_import_config', 'quick_key_default_groups',
+  'force_email_on_third_party_signup', 'default_platform_quotas',
+  'api_key_multi_group_enabled', 'api_key_group_quality_routing_enabled', 'api_key_group_failover_enabled',
+  'channel_monitor_show_quota', 'channel_monitor_hide_throughput', 'channel_monitor_hide_user_ranking',
+  'model_plaza_currency', 'model_plaza_usd_to_cny_rate',
+  'sidebar_hidden_menu_items', 'smart_ops_hidden_menu_items',
+  'reasoning_effort_fallback_enabled', 'reasoning_effort_fallback_default',
+  'account_scheduling_thresholds', 'openai_low_upstream_rate_priority_enabled', 'openai_oauth_scheduling_rate_multiplier',
+  'openai_advanced_scheduler_enabled', 'openai_advanced_scheduler_sticky_weighted_enabled',
+  'openai_advanced_scheduler_subscription_priority_enabled', ...schedulerWeights.map(field => field.key),
+  'catfk_enabled', 'catfk_shop_url', ...retailPricingKeys,
+  'payment_recharge_bonus_tiers', 'payment_recharge_bonus_mode', 'payment_recharge_bonus_notice',
+  'payment_alipay_force_qrcode', 'payment_alipay_mobile_precreate_deep_link',
+  'payment_visible_method_alipay_source', 'payment_visible_method_wxpay_source',
+] satisfies (keyof SettingsForm & keyof UpdateSettingsRequest)[])
 
 // Each field is listed once per tab. Only `direct` fields may pass through to the API.
 // `edited` includes transformed inputs and server readback (e.g. *_configured).
@@ -347,7 +366,7 @@ const fields = {
       'payment_min_amount',
       'payment_max_amount',
       'payment_daily_limit',
-      'balance_retail_pricing_enabled',
+      ...retailPricingKeys,
       'payment_balance_recharge_multiplier',
       'payment_subscription_usd_to_cny_rate',
       'payment_recharge_fee_rate',
@@ -360,14 +379,6 @@ const fields = {
       'payment_cancel_rate_limit_window',
       'payment_cancel_rate_limit_max',
       'payment_recharge_bonus_tiers',
-      'balance_retail_cost_rate',
-      'balance_retail_fixed_cost_gbp',
-      'balance_retail_quote_ttl_seconds',
-      'balance_retail_fx_source',
-      'balance_retail_fx_usd_per_gbp',
-      'balance_retail_fx_cny_per_gbp',
-      'balance_retail_fx_asof',
-      'balance_retail_fx_max_age_hours',
     ],
   },
   email: {

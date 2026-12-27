@@ -57,6 +57,7 @@ export default {
     manualFXHint: 'Enter the actual observation time, such as 2026-09-30T00:00:00Z. Do not refresh the timestamp while retaining stale rates.',
     ecbFXHint: 'Use the latest ECB reference rates. Weekends and holidays may have no update; the configured maximum age still applies.',
     quoteFreshnessHint: 'Confirm rates are available before enabling. Missing or stale rates reject new quotes; confirmed orders retain their original amounts.',
+    notConfirmed: 'The server did not confirm retail pricing. Your changes are still here. Try again.',
     validationCostRate: 'The pricing reserve proportion must be at least 0 and below 100%.',
     validationFixedCost: 'Fixed pricing reserve must be between £0 and £100, with at most two decimal places.',
     validationQuoteTTL: 'Quote lifetime must be an integer between 60 and 3600 seconds.',

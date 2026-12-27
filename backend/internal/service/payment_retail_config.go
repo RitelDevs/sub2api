@@ -2,11 +2,12 @@ package service
 
 import (
 	"encoding/json"
-	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 const (
@@ -53,6 +54,12 @@ func parseRetailPaymentConfig(cfg *PaymentConfig, vals map[string]string) {
 	cfg.BalanceRetailFXAsOf = strings.TrimSpace(vals[SettingBalanceRetailFXAsOf])
 	cfg.BalanceRetailFXMaxAgeHours = pcParseInt(vals[SettingBalanceRetailFXMaxAgeHours], 120)
 }
+
+// ValidateRetailPricing checks the same patch as UpdatePaymentConfig before a combined settings write.
+func (req UpdatePaymentConfigRequest) ValidateRetailPricing() error {
+	return retailPaymentConfigUpdates(req, make(map[string]string))
+}
+
 func retailPaymentConfigUpdates(req UpdatePaymentConfigRequest, m map[string]string) error {
 	bad := func(message string) error { return infraerrors.BadRequest("INVALID_RETAIL_PRICING_CONFIG", message) }
 	if req.MerchantTestUserIDs != nil {

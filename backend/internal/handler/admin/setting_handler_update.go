@@ -347,7 +347,8 @@ type UpdateSettingsRequest struct {
 	AccountQuotaNotifyEnabled       *bool                   `json:"account_quota_notify_enabled"`
 	AccountQuotaNotifyEmails        *[]dto.NotifyEmailEntry `json:"account_quota_notify_emails"`
 
-	// Payment configuration (integrated into settings, full replace)
+	// Payment configuration. Omitted fields retain their stored values.
+	dto.BalanceRetailSettings
 	PaymentEnabled                   *bool    `json:"payment_enabled"`
 	PaymentMinAmount                 *float64 `json:"payment_min_amount"`
 	PaymentMaxAmount                 *float64 `json:"payment_max_amount"`
@@ -601,6 +602,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	var req UpdateSettingsRequest
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if h.paymentConfigService == nil && req.hasBalanceRetailFields() {
+		response.ErrorFrom(c, service.ErrServiceUnavailable)
 		return
 	}
 	if raw, sent := sentFields[service.SettingKeyCCSImportConfig]; sent {
@@ -2876,26 +2881,20 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		},
 		ForceEmailOnThirdPartySignup: boolValueOrDefault(req.ForceEmailOnThirdPartySignup, previousAuthSourceDefaults.ForceEmailOnThirdPartySignup),
 	}
-	if err := h.settingService.UpdateSettingsWithAuthSourceDefaultsOmitting(c.Request.Context(), settings, authSourceDefaults, omitted, previousSettings); err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-	if h.opsService != nil {
-		h.opsService.SetMonitoringEnabled(settings.OpsMonitoringEnabled)
-	}
 
-	// Update OpenAI fast policy (stored under dedicated key, only when provided).
-	if req.OpenAIFastPolicySettings != nil {
-		if err := h.settingService.SetOpenAIFastPolicySettings(c.Request.Context(), openaiFastPolicySettingsFromDTO(req.OpenAIFastPolicySettings)); err != nil {
-			response.BadRequest(c, err.Error())
-			return
-		}
-	}
-
-	// Update payment configuration (integrated into system settings).
-	// Skip if no payment fields were provided (prevents accidental wipe).
+	// System and payment settings are written separately. Reject invalid retail input before either write.
+	var paymentReq *service.UpdatePaymentConfigRequest
 	if h.paymentConfigService != nil && hasPaymentFields(req) {
-		paymentReq := service.UpdatePaymentConfigRequest{
+		paymentReq = &service.UpdatePaymentConfigRequest{
+			BalanceRetailPricingEnabled:   req.BalanceRetailPricingEnabled,
+			BalanceRetailCostRate:         req.BalanceRetailCostRate,
+			BalanceRetailFixedCostGBP:     req.BalanceRetailFixedCostGBP,
+			BalanceRetailQuoteTTLSeconds:  req.BalanceRetailQuoteTTLSeconds,
+			BalanceRetailFXSource:         req.BalanceRetailFXSource,
+			BalanceRetailFXUSDPerGBP:      req.BalanceRetailFXUSDPerGBP,
+			BalanceRetailFXCNYPerGBP:      req.BalanceRetailFXCNYPerGBP,
+			BalanceRetailFXAsOf:           req.BalanceRetailFXAsOf,
+			BalanceRetailFXMaxAgeHours:    req.BalanceRetailFXMaxAgeHours,
 			Enabled:                       req.PaymentEnabled,
 			MinAmount:                     req.PaymentMinAmount,
 			MaxAmount:                     req.PaymentMaxAmount,
@@ -2925,7 +2924,30 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			AlipayForceQRCode:             req.PaymentAlipayForceQRCode,
 			AlipayMobilePrecreateDeepLink: req.PaymentAlipayMobilePrecreateDeepLink,
 		}
-		if err := h.paymentConfigService.UpdatePaymentConfig(c.Request.Context(), paymentReq); err != nil {
+		if err := paymentReq.ValidateRetailPricing(); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
+
+	if err := h.settingService.UpdateSettingsWithAuthSourceDefaultsOmitting(c.Request.Context(), settings, authSourceDefaults, omitted, previousSettings); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if h.opsService != nil {
+		h.opsService.SetMonitoringEnabled(settings.OpsMonitoringEnabled)
+	}
+
+	// Update OpenAI fast policy (stored under dedicated key, only when provided).
+	if req.OpenAIFastPolicySettings != nil {
+		if err := h.settingService.SetOpenAIFastPolicySettings(c.Request.Context(), openaiFastPolicySettingsFromDTO(req.OpenAIFastPolicySettings)); err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+	}
+
+	if paymentReq != nil {
+		if err := h.paymentConfigService.UpdatePaymentConfig(c.Request.Context(), *paymentReq); err != nil {
 			response.ErrorFrom(c, err)
 			return
 		}
@@ -2957,13 +2979,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		})
 	}
 
-	// Reload payment config for response
-	var updatedPaymentCfg *service.PaymentConfig
-	if h.paymentConfigService != nil {
-		updatedPaymentCfg, _ = h.paymentConfigService.GetPaymentConfig(c.Request.Context())
-	}
-	if updatedPaymentCfg == nil {
-		updatedPaymentCfg = &service.PaymentConfig{}
+	updatedPaymentCfg, retail, err := h.paymentSettings(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
 	passkeyConfigured, passkeyRPID, passkeyRPOrigins := h.settingService.PasskeyConfiguration()
 
@@ -3218,6 +3237,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SubscriptionExpiryNotifyEnabled:                        updatedSettings.SubscriptionExpiryNotifyEnabled,
 		AccountQuotaNotifyEnabled:                              updatedSettings.AccountQuotaNotifyEnabled,
 		AccountQuotaNotifyEmails:                               dto.NotifyEmailEntriesFromService(updatedSettings.AccountQuotaNotifyEmails),
+		BalanceRetailSettings:                                  retail,
 		PaymentEnabled:                                         updatedPaymentCfg.Enabled,
 		PaymentMinAmount:                                       updatedPaymentCfg.MinAmount,
 		PaymentMaxAmount:                                       updatedPaymentCfg.MaxAmount,
@@ -3338,7 +3358,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	response.Success(c, systemSettingsResponseData(payload, updatedAuthSourceDefaults))
 }
 
-// hasPaymentFields returns true if any payment-related field was explicitly provided.
 // mapDingTalkValidateError maps ValidateDingTalkConfig errors to machine-readable reason codes.
 func mapDingTalkValidateError(err error) string {
 	switch {
@@ -3351,8 +3370,14 @@ func mapDingTalkValidateError(err error) string {
 	}
 }
 
+func (req *UpdateSettingsRequest) hasBalanceRetailFields() bool {
+	return req.BalanceRetailSettings != (dto.BalanceRetailSettings{})
+}
+
+// hasPaymentFields returns true if any payment-related field was explicitly provided.
 func hasPaymentFields(req UpdateSettingsRequest) bool {
-	return req.PaymentEnabled != nil || req.PaymentMinAmount != nil ||
+	return req.hasBalanceRetailFields() ||
+		req.PaymentEnabled != nil || req.PaymentMinAmount != nil ||
 		req.PaymentMaxAmount != nil || req.PaymentDailyLimit != nil ||
 		req.PaymentOrderTimeoutMin != nil || req.PaymentMaxPendingOrders != nil ||
 		req.PaymentEnabledTypes != nil || req.PaymentBalanceDisabled != nil ||

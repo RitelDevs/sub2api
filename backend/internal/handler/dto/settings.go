@@ -29,6 +29,20 @@ type CustomEndpoint struct {
 	Description string `json:"description"`
 }
 
+// BalanceRetailSettings exposes only the pricing fields shared by admin settings GET and PUT.
+// Pointers preserve explicit false and zero while omitting unavailable settings.
+type BalanceRetailSettings struct {
+	BalanceRetailPricingEnabled  *bool    `json:"balance_retail_pricing_enabled,omitempty"`
+	BalanceRetailCostRate        *float64 `json:"balance_retail_cost_rate,omitempty"`
+	BalanceRetailFixedCostGBP    *float64 `json:"balance_retail_fixed_cost_gbp,omitempty"`
+	BalanceRetailQuoteTTLSeconds *int     `json:"balance_retail_quote_ttl_seconds,omitempty"`
+	BalanceRetailFXSource        *string  `json:"balance_retail_fx_source,omitempty"`
+	BalanceRetailFXUSDPerGBP     *float64 `json:"balance_retail_fx_usd_per_gbp,omitempty"`
+	BalanceRetailFXCNYPerGBP     *float64 `json:"balance_retail_fx_cny_per_gbp,omitempty"`
+	BalanceRetailFXAsOf          *string  `json:"balance_retail_fx_asof,omitempty"`
+	BalanceRetailFXMaxAgeHours   *int     `json:"balance_retail_fx_max_age_hours,omitempty"`
+}
+
 // SystemSettings represents the admin settings API response payload.
 type SystemSettings struct {
 	OpenAICodexTicketHarvestScope       service.CodexTicketHarvestScope `json:"openai_codex_ticket_harvest_scope"`
@@ -312,6 +326,7 @@ type SystemSettings struct {
 	OpenAIAdvancedSchedulerEffectiveWeightSessionSticky    string   `json:"openai_advanced_scheduler_effective_weight_session_sticky"`
 
 	// Payment configuration
+	BalanceRetailSettings
 	PaymentEnabled                   bool     `json:"payment_enabled"`
 	PaymentMinAmount                 float64  `json:"payment_min_amount"`
 	PaymentMaxAmount                 float64  `json:"payment_max_amount"`

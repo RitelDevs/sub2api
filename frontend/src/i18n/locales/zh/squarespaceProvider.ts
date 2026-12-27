@@ -57,6 +57,7 @@ export default {
     manualFXHint: '填写实际汇率观测时间，例如 2026-09-30T00:00:00Z；不要仅更新时间而沿用旧汇率。',
     ecbFXHint: '使用欧洲央行最新参考汇率。周末和假日可能无更新，以已配置的最长有效时间为准。',
     quoteFreshnessHint: '启用前确认汇率可用。汇率缺失或过期时会拒绝新报价，已确认订单保留创建时的金额。',
+    notConfirmed: '服务器未确认零售定价，已保留修改。请重试。',
     validationCostRate: '成本预留比例必须大于等于 0 且小于 100%。',
     validationFixedCost: '固定预留须在 £0–£100 之间，最多两位小数。',
     validationQuoteTTL: '报价有效期须为 60–3600 的整数秒。',

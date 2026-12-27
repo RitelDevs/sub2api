@@ -27,9 +27,11 @@ export const secretFields = new Set([
 
 // Hydrate a fresh form once. A later PUT response must only touch its own submitted fields.
 export function hydrateSettings(form: SettingsForm, settings: SystemSettings, t: Translate) {
+  const loaded = new Set<string>()
   for (const [key, value] of Object.entries(settings)) {
     if (!key.startsWith('openai_codex_ticket_') && value != null && !secretFields.has(key)) {
       (form as unknown as Record<string, unknown>)[key] = value
+      loaded.add(key)
     }
   }
   form.email_code_protection = { ...defaultEmailCodeProtection, ...settings.email_code_protection }
@@ -49,6 +51,7 @@ export function hydrateSettings(form: SettingsForm, settings: SystemSettings, t:
   // For this optional override, null explicitly selects per-account rates.
   if (settings.openai_oauth_scheduling_rate_multiplier === null) {
     form.openai_oauth_scheduling_rate_multiplier = null;
+    loaded.add('openai_oauth_scheduling_rate_multiplier')
   }
   form.channel_monitor_mode =
     settings.channel_monitor_mode === "v2" || settings.channel_monitor_mode === "v3"
@@ -143,4 +146,5 @@ export function hydrateSettings(form: SettingsForm, settings: SystemSettings, t:
   form.wechat_connect_scopes = defaultWeChatConnectScopesForMode(
     form.wechat_connect_mode,
   );
+  return loaded
 }

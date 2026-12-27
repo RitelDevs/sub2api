@@ -1,11 +1,16 @@
 package admin
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -126,4 +131,97 @@ func TestConsole9bFeatureAndPaymentPartitionsKeepOmittedConfig(t *testing.T) {
 	require.Equal(t, "6.00", repo.values[service.SettingRechargeFeeRate])
 	require.Equal(t, "12.50000000", repo.values[service.SettingKeyAuthSourceDefaultEmailBalance])
 	require.Equal(t, "stored-smtp-secret", repo.values[service.SettingKeySMTPPassword])
+}
+
+func doGetSettings(h *SettingHandler) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
+	h.GetSettings(c)
+	return rec
+}
+
+func TestSettingsBalanceRetailRoundTrip(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{
+		service.SettingMerchantTestUserIDs: "[41]",
+		service.SettingRechargeFeeRate:     "3.00",
+	})
+	h.paymentConfigService = service.NewPaymentConfigService(nil, repo, nil)
+	want := map[string]any{
+		"balance_retail_pricing_enabled":   true,
+		"balance_retail_cost_rate":         3.25,
+		"balance_retail_fixed_cost_gbp":    0.45,
+		"balance_retail_quote_ttl_seconds": 600.0,
+		"balance_retail_fx_source":         "ecb",
+		"balance_retail_fx_usd_per_gbp":    1.34,
+		"balance_retail_fx_cny_per_gbp":    9.6,
+		"balance_retail_fx_asof":           "2026-09-30T00:00:00Z",
+		"balance_retail_fx_max_age_hours":  72.0,
+	}
+	check := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct{ Data map[string]any }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		for key, value := range want {
+			require.Equal(t, value, body.Data[key], key)
+		}
+		require.NotContains(t, body.Data, "merchant_test_user_ids")
+		require.NotContains(t, body.Data, "merchant_test_access")
+	}
+	check(doUpdateSettings(t, h, want, nil))
+	check(doGetSettings(h))
+
+	want["balance_retail_pricing_enabled"] = false
+	want["balance_retail_fixed_cost_gbp"] = 0.0
+	check(doUpdateSettings(t, h, map[string]any{
+		"balance_retail_pricing_enabled": false, "balance_retail_fixed_cost_gbp": 0,
+		"merchant_test_user_ids": []int{99}, "recharge_fee_rate": 7,
+	}, nil))
+	check(doUpdateSettings(t, h, map[string]any{"payment_help_text": "unrelated"}, nil))
+	check(doGetSettings(h))
+	require.Equal(t, "false", repo.values[service.SettingBalanceRetailPricingEnabled])
+	require.Equal(t, "0", repo.values[service.SettingBalanceRetailFixedCostGBP])
+	require.Equal(t, "[41]", repo.values[service.SettingMerchantTestUserIDs])
+	require.Equal(t, "3.00", repo.values[service.SettingRechargeFeeRate])
+}
+
+func TestSettingsBalanceRetailInvalidPatchPreventsPartialWrite(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{service.SettingKeySiteName: "Original"})
+	h.paymentConfigService = service.NewPaymentConfigService(nil, repo, nil)
+	rec := doUpdateSettings(t, h, map[string]any{
+		"site_name": "Changed", "payment_help_text": "Changed", "balance_retail_fx_usd_per_gbp": 0,
+	}, nil)
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "INVALID_RETAIL_PRICING_CONFIG")
+	require.Equal(t, "Original", repo.values[service.SettingKeySiteName])
+	require.Empty(t, repo.lastUpdates)
+}
+
+type paymentReadFailure struct{ *settingHandlerRepoStub }
+
+func (paymentReadFailure) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return nil, errors.New("payment settings unavailable")
+}
+
+func TestSettingsBalanceRetailReadFailureNeverReturnsDefaults(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{service.SettingBalanceRetailPricingEnabled: "true"})
+	h.paymentConfigService = service.NewPaymentConfigService(nil, paymentReadFailure{repo}, nil)
+	t.Run("GET", func(t *testing.T) {
+		require.Equal(t, http.StatusInternalServerError, doGetSettings(h).Code)
+	})
+	t.Run("PUT readback", func(t *testing.T) {
+		rec := doUpdateSettings(t, h, map[string]any{"balance_retail_cost_rate": 0}, nil)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+}
+
+func TestSettingsBalanceRetailWithoutPaymentService(t *testing.T) {
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	rec := doGetSettings(h)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotContains(t, rec.Body.String(), `"balance_retail_`)
+	rec = doUpdateSettings(t, h, map[string]any{"balance_retail_pricing_enabled": false, "site_name": "Changed"}, nil)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Empty(t, repo.lastUpdates)
 }

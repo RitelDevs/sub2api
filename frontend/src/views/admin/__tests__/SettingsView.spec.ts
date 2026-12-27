@@ -1069,6 +1069,8 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).toHaveBeenCalledTimes(1);
     const payload = updateSettings.mock.calls[0][0];
     expect(payload.site_name).toBe('General draft');
+    expect(payload).not.toHaveProperty('ccs_import_config');
+    expect(payload).not.toHaveProperty('quick_key_default_groups');
     expect(payload).not.toHaveProperty('grok_default_text_model');
     expect(payload).not.toHaveProperty('google_oauth_client_secret');
     expect(vm.form.grok_default_text_model).toBe('grok-next');
@@ -1182,7 +1184,37 @@ describe("admin SettingsView payment visible method controls", () => {
 
   beforeEach(() => resetSettingsMocks());
 
+  it('omits unloaded key, monitor and plaza preferences until edited', async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, channel_monitor_enabled: true, channel_monitor_default_interval_seconds: 120 })
+    // An unrelated PUT can return preferences that were never loaded into this draft.
+    updateSettings.mockResolvedValueOnce({ excel_bps_enabled: false, api_key_multi_group_enabled: false })
+    settingsRoute.query = { tab: 'features' }
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="protocol-feature-switches"] input').setValue(false)
+    await submitTab(wrapper, 'features')
+    const submitted = updateSettings.mock.calls[0][0]
+    expect(submitted).toMatchObject({ excel_bps_enabled: false, payment_enabled: true, channel_monitor_default_interval_seconds: 120 })
+    const unloaded = [
+      'api_key_multi_group_enabled', 'api_key_group_quality_routing_enabled', 'api_key_group_failover_enabled',
+      'channel_monitor_show_quota', 'channel_monitor_hide_throughput', 'channel_monitor_hide_user_ranking',
+      'model_plaza_currency', 'model_plaza_usd_to_cny_rate',
+    ]
+    expect(unloaded.filter(key => key in submitted)).toEqual([])
+
+    const quota = wrapper.get('[aria-label="admin.settings.features.channelMonitor.showQuota"]')
+    for (const enabled of [true, false]) {
+      await quota.setValue(enabled)
+      await wrapper.get('#group-quality-routing').setValue(enabled)
+      await submitTab(wrapper, 'features')
+      const payload = updateSettings.mock.calls.at(-1)![0]
+      expect(payload).toMatchObject({ channel_monitor_show_quota: enabled, api_key_group_quality_routing_enabled: enabled })
+      expect(payload).not.toHaveProperty('api_key_multi_group_enabled')
+    }
+  })
+
   it('keeps cross-group failover opt-in and retains the choice while multi-group is disabled', async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, api_key_group_quality_routing_enabled: false })
     settingsRoute.hash = '#settings-section-api-key-group-failover'
     const wrapper = mountView()
     await flushPromises()
@@ -2284,6 +2316,45 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
+  it.each([false, true])('does not submit inactive manual rates when editing payment settings (retail enabled: %s)', async enabled => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse, payment_enabled: true,
+      balance_retail_pricing_enabled: enabled, balance_retail_cost_rate: 2,
+      balance_retail_fx_source: enabled ? 'ecb' : 'manual',
+      balance_retail_fx_usd_per_gbp: 0, balance_retail_fx_cny_per_gbp: 0, balance_retail_fx_asof: '',
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await submitTab(wrapper, 'payment');
+    const payload = updateSettings.mock.calls[0]?.[0];
+    expect(payload.balance_retail_pricing_enabled).toBe(enabled);
+    if (enabled) expect(payload.balance_retail_fx_source).toBe('ecb');
+    else expect(payload).not.toHaveProperty('balance_retail_cost_rate');
+    expect(payload).not.toHaveProperty('balance_retail_fx_usd_per_gbp');
+    expect(payload).not.toHaveProperty('balance_retail_fx_cny_per_gbp');
+    expect(payload).not.toHaveProperty('balance_retail_fx_asof');
+    wrapper.unmount();
+  });
+
+  it('keeps a retail edit pending until the server confirms the submitted value', async () => {
+    const settings = { ...baseSettingsResponse, payment_enabled: true, balance_retail_pricing_enabled: true,
+      balance_retail_quote_ttl_seconds: 900, balance_retail_fx_source: 'ecb' };
+    getSettings.mockResolvedValueOnce(settings);
+    updateSettings.mockResolvedValueOnce(settings);
+    const wrapper = mountView();
+    await flushPromises();
+    await openTab(wrapper, 'payment');
+    await wrapper.get('#retail-quote-ttl').setValue('600');
+    await submitTab(wrapper, 'payment');
+    expect(showError).toHaveBeenCalledWith('squarespaceProvider.retail.notConfirmed');
+    expect(showSuccess).not.toHaveBeenCalled();
+    expect(wrapper.get<HTMLInputElement>('#retail-quote-ttl').element.value).toBe('600');
+    await submitTab(wrapper, 'payment');
+    expect(updateSettings.mock.calls[1][0].balance_retail_quote_ttl_seconds).toBe(600);
+    expect(showSuccess).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it("rejects invalid manual retail rates before saving any settings", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
@@ -3319,6 +3390,9 @@ describe("admin SettingsView payment visible method controls", () => {
     });
     expect(payload).not.toHaveProperty('payment_visible_method_alipay_enabled');
     expect(payload).not.toHaveProperty('payment_visible_method_wxpay_enabled');
+    expect(payload).not.toHaveProperty('catfk_enabled');
+    expect(payload).not.toHaveProperty('payment_alipay_force_qrcode');
+    expect(payload).not.toHaveProperty('balance_retail_cost_rate');
   });
 
   it("keeps the two recharge thresholds independent of the default fee and payment source", async () => {
@@ -3958,6 +4032,28 @@ describe("admin SettingsView payment visible method controls", () => {
     });
   });
 
+  it('omits unloaded scheduling defaults but accepts an explicit zero rate', async () => {
+    const settings: Partial<typeof baseSettingsResponse> = { ...baseSettingsResponse }
+    delete settings.openai_oauth_scheduling_rate_multiplier
+    delete settings.openai_advanced_scheduler_enabled
+    delete settings.openai_advanced_scheduler_weight_load
+    getSettings.mockResolvedValueOnce(settings)
+    settingsRoute.query = { tab: 'gateway' }
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="openai-low-rate-priority-toggle"]').setValue(true)
+    await submitTab(wrapper, 'gateway')
+    const submitted = updateSettings.mock.calls[0][0]
+    expect(submitted.openai_low_upstream_rate_priority_enabled).toBe(true)
+    expect(submitted).not.toHaveProperty('openai_oauth_scheduling_rate_multiplier')
+    expect(submitted).not.toHaveProperty('openai_advanced_scheduler_enabled')
+    expect(submitted).not.toHaveProperty('openai_advanced_scheduler_weight_load')
+    expect(submitted).not.toHaveProperty('account_scheduling_thresholds')
+    await wrapper.get('[data-testid="openai-oauth-scheduling-rate-multiplier"]').setValue('0')
+    await submitTab(wrapper, 'gateway')
+    expect(updateSettings.mock.calls[1][0].openai_oauth_scheduling_rate_multiplier).toBe(0)
+  })
+
   it.each([false, true])("clears the OAuth rate without losing zero (weighted=%s)", async (weighted) => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
@@ -4285,6 +4381,27 @@ describe("admin SettingsView wechat connect controls", () => {
 
 describe("admin SettingsView platform quota matrix", () => {
   beforeEach(() => resetSettingsMocks());
+
+  it('keeps unloaded quotas and provider defaults out of an explicit signup change', async () => {
+    const settings: Partial<typeof baseSettingsResponse> = { ...baseSettingsResponse }
+    delete settings.default_platform_quotas
+    getSettings.mockResolvedValueOnce({ ...settings, auth_source_default_email_balance: 0 })
+    settingsRoute.query = { tab: 'users' }
+    const wrapper = mountView()
+    await flushPromises()
+    const signup = wrapper.get('[data-testid="auth-source-email-enabled"]')
+    await signup.setValue(true)
+    await submitTab(wrapper, 'users')
+    const submitted = updateSettings.mock.calls[0][0]
+    expect(submitted).toMatchObject({ default_balance: 0, auth_source_default_email_balance: 0, auth_source_default_email_grant_on_signup: true })
+    expect(submitted).not.toHaveProperty('default_platform_quotas')
+    expect(submitted).not.toHaveProperty('force_email_on_third_party_signup')
+    expect(submitted).not.toHaveProperty('auth_source_default_email_platform_quotas')
+    expect(submitted).not.toHaveProperty('auth_source_default_google_concurrency')
+    await signup.setValue(false)
+    await submitTab(wrapper, 'users')
+    expect(updateSettings.mock.calls[1][0].auth_source_default_email_grant_on_signup).toBe(false)
+  })
 
   it('labels each quota input with its platform and the matching visible period', async () => {
     const wrapper = mountView();

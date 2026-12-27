@@ -12,7 +12,7 @@ import { cloneDraft, sameDraft, SETTINGS_LEAVE_GUARD, useSettingsDrafts } from '
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import { useConfirmation } from '@/composables/useConfirmation'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { directSettings, securitySwitchKeys, SETTINGS_SECTION_FIELDS } from './settingsSections'
+import { directSettings, optionalPreferences, securitySwitchKeys, SETTINGS_SECTION_FIELDS } from './settingsSections'
 import { normalizeRegistrationEmailSuffixDomains } from '@/utils/registrationEmailPolicy'
 import { SETTINGS_TABS, type SettingsTab } from '@/utils/settingsSearch'
 import { useSettingsForm, type SettingsForm } from './settingsForm'
@@ -27,17 +27,12 @@ import { agreementPayload } from './general/agreementPayload'
 import { usersPayload } from './users/usersPayload'
 import { featuresPayload } from './features/featuresPayload'
 import { ticketConfigForEdit } from './features/supportTicketConfig'
+import { confirmedRetailPricing, retailPricingSettings } from './payment/retailPricingSettings'
 import { paymentPayload, paymentSources } from './payment/paymentPayload'
 import { gatewayPayload } from './gateway/gatewayPayload'
 import { fallbackEffort } from './gateway/reasoningEffortFallback'
 import { emailPayload } from './email/emailPayload'
 import { securityPayload } from './security/securityPayload'
-
-// A display default from an older response must not overwrite a preference the admin never edited.
-const optionalPreferences = [
-  'api_key_group_failover_enabled', 'sidebar_hidden_menu_items', 'smart_ops_hidden_menu_items',
-  'reasoning_effort_fallback_enabled', 'reasoning_effort_fallback_default',
-] as const
 
 export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   const { t } = useI18n()
@@ -57,7 +52,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   const drafts = useSettingsDrafts()
   const sectionSaving = ref<SettingsTab | null>(null)
   const saved = shallowRef<SettingsForm>()
-  let missingPreferences: (typeof optionalPreferences[number])[] = []
+  let loadedKeys = new Set<string>()
   const editors = shallowReactive<Partial<Record<SettingsTab, SettingsTabEditor>>>({})
   const { registrationEmailSuffixWhitelistDraft, forwardedClientIpHeaderDraft } = filters
 
@@ -94,8 +89,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
     loadFailed.value = false
     try {
       const settings = await adminAPI.settings.getSettings()
-      hydrateSettings(form, settings, t)
-      missingPreferences = optionalPreferences.filter(key => settings[key] == null)
+      loadedKeys = hydrateSettings(form, settings, t)
       Object.assign(authSourceDefaults, buildAuthSourceDefaultsState(settings))
       tablePageSizeOptionsInput.value = formatTablePageSizeOptions(form.table_page_size_options)
       gateway.reset(form, form as unknown as Record<string, unknown>)
@@ -125,13 +119,15 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       backup: () => ({}),
     }
     const payload = { ...directSettings(tab, snapshot), ...build[tab]() }
-    for (const key of missingPreferences) {
-      if (key in payload && sameDraft(snapshot[key], baseline[key])) delete payload[key]
-    }
     const allowed = SETTINGS_SECTION_FIELDS[tab]
-    return Object.fromEntries(Object.entries(payload).filter(([key, value]) =>
-      value !== undefined && (allowed.includes(key) || (tab === 'users' && key.startsWith('auth_source_default_')))
-    ))
+    // The tab snapshot also contains flattened auth-source defaults that aren't on the form.
+    const original = drafts.baseline<Record<string, unknown>>(tab)
+    return Object.fromEntries(Object.entries(payload).filter(([key, value]) => {
+      const sourceDefault = tab === 'users' && key.startsWith('auth_source_default_')
+      if (value === undefined || (!sourceDefault && !allowed.includes(key))) return false
+      if (!sourceDefault && !optionalPreferences.has(key)) return true
+      return loadedKeys.has(key) || !sameDraft(snapshot[key], original[key])
+    }))
   }
 
   // A full response can reflect changes from another admin. Do not absorb local drafts.
@@ -151,8 +147,13 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   function acceptMainResult(tab: SettingsTab, submitted: Record<string, unknown>, updated: SystemSettings, payload: UpdateSettingsRequest) {
     const result = cloneDraft(submitted)
     const response = updated as unknown as Record<string, unknown>
-    missingPreferences = missingPreferences.filter(key => !(key in payload))
+    if (tab === 'payment') {
+      const retail = confirmedRetailPricing(payload, updated, retailPricingSettings(saved.value!))
+      if (!retail) throw new InvalidSettings(t('squarespaceProvider.retail.notConfirmed'))
+      Object.assign(result, retail)
+    }
     for (const key of Object.keys(payload)) {
+      loadedKeys.add(key)
       if (secretFields.has(key)) result[key] = ''
       else if (response[key] !== undefined) result[key] = response[key]
     }

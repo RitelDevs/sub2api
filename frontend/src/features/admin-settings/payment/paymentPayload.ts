@@ -1,7 +1,7 @@
 import { normalizePaymentVisibleMethodSource, type SystemSettings, type UpdateSettingsRequest } from '@/api/admin/settings'
 import type { SettingsForm } from '../settingsForm'
 import { InvalidSettings, type Translate } from '../validation'
-import { retailPricingSettings } from './retailPricingSettings'
+import { retailPricingPatch, retailPricingSettings } from './retailPricingSettings'
 import { validateBalanceRetailSettings } from '@/components/payment/balanceRetailSettings'
 import { sanitizeRechargeBonusTiersForSubmit } from '@/utils/rechargeBonus'
 
@@ -31,6 +31,6 @@ export function paymentPayload(form: SettingsForm, t: Translate): UpdateSettings
     payment_recharge_bonus_tiers: sanitizeRechargeBonusTiersForSubmit(form.payment_recharge_bonus_tiers),
     payment_cancel_rate_limit_max: Number(form.payment_cancel_rate_limit_max) || 10,
     payment_cancel_rate_limit_window: Number(form.payment_cancel_rate_limit_window) || 1,
-    ...pricing,
+    ...retailPricingPatch(pricing),
   }
 }

@@ -105,6 +105,29 @@ func (h *SettingHandler) SetStepUpDeps(totpService *service.TotpService, userSer
 	h.userService = userService
 }
 
+// GET and PUT use the same readback. Without the optional service keep the legacy
+// payment response shape, but never advertise editable retail defaults.
+func (h *SettingHandler) paymentSettings(ctx context.Context) (*service.PaymentConfig, dto.BalanceRetailSettings, error) {
+	if h.paymentConfigService == nil {
+		return &service.PaymentConfig{}, dto.BalanceRetailSettings{}, nil
+	}
+	cfg, err := h.paymentConfigService.GetPaymentConfig(ctx)
+	if err != nil {
+		return nil, dto.BalanceRetailSettings{}, err
+	}
+	return cfg, dto.BalanceRetailSettings{
+		BalanceRetailPricingEnabled:  &cfg.BalanceRetailPricingEnabled,
+		BalanceRetailCostRate:        &cfg.BalanceRetailCostRate,
+		BalanceRetailFixedCostGBP:    &cfg.BalanceRetailFixedCostGBP,
+		BalanceRetailQuoteTTLSeconds: &cfg.BalanceRetailQuoteTTLSeconds,
+		BalanceRetailFXSource:        &cfg.BalanceRetailFXSource,
+		BalanceRetailFXUSDPerGBP:     &cfg.BalanceRetailFXUSDPerGBP,
+		BalanceRetailFXCNYPerGBP:     &cfg.BalanceRetailFXCNYPerGBP,
+		BalanceRetailFXAsOf:          &cfg.BalanceRetailFXAsOf,
+		BalanceRetailFXMaxAgeHours:   &cfg.BalanceRetailFXMaxAgeHours,
+	}, nil
+}
+
 // GetSettings 获取所有系统设置
 // GET /api/v1/admin/settings
 func (h *SettingHandler) GetSettings(c *gin.Context) {
@@ -129,13 +152,10 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		})
 	}
 
-	// Load payment config
-	var paymentCfg *service.PaymentConfig
-	if h.paymentConfigService != nil {
-		paymentCfg, _ = h.paymentConfigService.GetPaymentConfig(c.Request.Context())
-	}
-	if paymentCfg == nil {
-		paymentCfg = &service.PaymentConfig{}
+	paymentCfg, retail, err := h.paymentSettings(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
 	passkeyConfigured, passkeyRPID, passkeyRPOrigins := h.settingService.PasskeyConfiguration()
 
@@ -394,6 +414,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		SubscriptionExpiryNotifyEnabled:                        settings.SubscriptionExpiryNotifyEnabled,
 		AccountQuotaNotifyEnabled:                              settings.AccountQuotaNotifyEnabled,
 		AccountQuotaNotifyEmails:                               dto.NotifyEmailEntriesFromService(settings.AccountQuotaNotifyEmails),
+		BalanceRetailSettings:                                  retail,
 		PaymentEnabled:                                         paymentCfg.Enabled,
 		PaymentMinAmount:                                       paymentCfg.MinAmount,
 		PaymentMaxAmount:                                       paymentCfg.MaxAmount,

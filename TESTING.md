@@ -41,6 +41,18 @@ these variables. Report skips separately. Never use a production endpoint.
 - 原生登录模式用 `pnpm --dir ritel-console run build`，再在 `ritel-console/` 运行 `node scripts/verify-responsive-console.mjs dist`。浏览器复核三语、明暗、桌面和 390px。用隔离后端检查接入、密钥、工单、分站、供应商权限、退订、统计和超过一万行的 CSV。统计需点击真实入口，检查样本、零值、部分失败和重试。
 - 统一账号另用 `./ritel build --console-only`，在同级 `site-navigation` 用 `DASH_DIST` 指向该制品的 `dist/` 运行 `node tools/check-journeys.mjs`。模拟会话不能证明真实 OIDC、生产代理或蓝绿切换可用。
 
+### 接入应用与支付设置
+
+在 `ritel-console/` 使用本机已有的 Playwright 和 Chrome。若 Playwright 位于其他工作区，将 `PLAYWRIGHT_MODULE` 设为其绝对模块路径。可用 `BROWSER_EXECUTABLE` 指定 Chrome。原生与统一账号构建各跑一次，第二次用交付目录中的 `dist/` 替换下方路径。
+
+```sh
+node scripts/verify-connect-journey.mjs dist
+```
+
+脚本使用真实路由和模拟接口，拦截剪贴板和应用启动。检查手机接入链接、桌面新建和取消、主分组与额外分组、订阅到期、分站撤权、临时读错和请求记录详情。Magpie、CC Switch 与手动配置均不得自动调用客户端。真实客户端导入、登录和推理单独联验。
+
+支付变更运行 `pnpm exec vitest run src/views/admin/__tests__/SettingsView.spec.ts`。在隔离环境分别模拟系统设置已写而支付写入失败、写入后回读失败。核对重新读取不触发 PUT、补交仅携带尚未保存的编辑、放弃后不覆盖他人的修改。另查实际存储的变化，见[适配清单](docs/console-backlog.md)。
+
 Inspect actual UI interactions when changing them. Reuse previous evidence while
 its code and relevant conditions remain unchanged. Stop after the changed behavior
 and integration points have sufficient evidence; do not rerun whole suites merely

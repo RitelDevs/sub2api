@@ -417,6 +417,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	hasBoundSession := sessionKey != "" && sessionBoundAccountID > 0
 
 	if platform == service.PlatformGemini {
+		startRequestFailover(c, h.gatewayService, h.maxAccountSwitchesGemini, reqStream, SSEPingFormatClaude)
 		fs := NewFailoverState(h.maxAccountSwitchesGemini, hasBoundSession)
 		fs.SetBoundAccountID(sessionBoundAccountID)
 		stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)
@@ -606,7 +607,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 			}
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
-			writerSizeBeforeForward := c.Writer.Size()
+			writerSizeBeforeForward := writtenOutputSize(c)
 			attempt := h.networkChatAttempt(apiKey, subscription, account, channelMapping, reqModel, networkchat.Messages, reqStream)
 			attempt.forceCache = fs.ForceCacheBillingFor(account.ID)
 			result, err = forwardNetworkChat(attempt, requestCtx, c, body, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.ForwardResult, error) {
@@ -629,10 +630,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
 					// 流式内容已写入客户端，无法撤销，禁止 failover 以防止流拼接腐化
-					if c.Writer.Size() != writerSizeBeforeForward {
+					if writtenOutputSize(c) != writerSizeBeforeForward {
 						h.handleFailoverExhausted(c, failoverErr, service.PlatformGemini, true)
 						return
 					}
+					streamStarted = streamStarted || c.Writer.Written()
 					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 					switch action {
 					case FailoverContinue:
@@ -810,6 +812,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		}
 	}()
 
+	startRequestFailover(c, h.gatewayService, h.maxAccountSwitches, reqStream, SSEPingFormatClaude)
 	for {
 		fs := NewFailoverState(h.maxAccountSwitches, hasBoundSession)
 		fs.SetBoundAccountID(sessionBoundAccountID)
@@ -1319,7 +1322,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				h.handleStreamingAwareError(c, http.StatusBadGateway, "api_error", "Cannot begin Anthropic passthrough after the response has started", true)
 				return
 			}
-			writerSizeBeforeForward := c.Writer.Size()
+			writerSizeBeforeForward := writtenOutputSize(c)
 			var probeResponse *probePenaltyResponse
 			if account.ProbePenaltyMinimum() > 0 {
 				if !h.gatewayService.ProbePenaltySettlementEnabled() {
@@ -1607,10 +1610,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				var failoverErr *service.UpstreamFailoverError
 				if errors.As(err, &failoverErr) {
 					// 流式内容已写入客户端，无法撤销，禁止 failover 以防止流拼接腐化
-					if c.Writer.Size() != writerSizeBeforeForward {
+					if writtenOutputSize(c) != writerSizeBeforeForward {
 						h.handleFailoverExhausted(c, failoverErr, account.Platform, true)
 						return
 					}
+					streamStarted = streamStarted || c.Writer.Written()
 					action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 					switch action {
 					case FailoverContinue:
@@ -2725,7 +2729,7 @@ func gatewayForwardErrorAlreadyCommunicated(c *gin.Context, writerSizeBeforeForw
 	if err == nil || c == nil || c.Writer == nil {
 		return false
 	}
-	if c.Writer.Size() == writerSizeBeforeForward {
+	if writtenOutputSize(c) == writerSizeBeforeForward {
 		return false
 	}
 

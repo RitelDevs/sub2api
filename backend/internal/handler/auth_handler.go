@@ -51,6 +51,7 @@ func NewAuthHandler(cfg *config.Config, authService *service.AuthService, userSe
 
 // RegisterRequest represents the registration request payload
 type RegisterRequest struct {
+	SupplierInviteToken   string `json:"supplier_invite_token"`
 	Email                 string `json:"email" binding:"required,email"`
 	Password              string `json:"password" binding:"required,min=6"`
 	VerifyCode            string `json:"verify_code"`
@@ -195,7 +196,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	_, user, err := h.authService.RegisterWithVerification(
+	_, user, err := h.authService.RegisterWithSupplierInvite(
 		c.Request.Context(),
 		req.Email,
 		req.Password,
@@ -203,6 +204,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		req.PromoCode,
 		req.InvitationCode,
 		req.AffCode,
+		req.SupplierInviteToken,
 	)
 	if err != nil {
 		response.ErrorFrom(c, err)

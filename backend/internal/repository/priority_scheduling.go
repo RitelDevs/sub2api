@@ -9,8 +9,9 @@ import (
 	"github.com/lib/pq"
 )
 
-// Account-wide performance remains available for display. Every routing
-// metric and financial sample uses the request model/group/effort window.
+// Account-wide performance remains available for display (and for explicit
+// account-scope routing). Request-scoped performance and financial history use
+// the request model/group/effort window.
 func (r *usageLogRepository) ReadPrioritySchedulingSignals(ctx context.Context, query service.PrioritySchedulingQuery) (map[int64]service.PrioritySchedulingSignal, error) {
 	out := make(map[int64]service.PrioritySchedulingSignal, len(query.AccountIDs))
 	if len(query.AccountIDs) == 0 {

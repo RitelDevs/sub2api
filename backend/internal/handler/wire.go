@@ -65,7 +65,11 @@ func ProvideAdminHandlers(
 	settingService *service.SettingService,
 	openAIGatewayService *service.OpenAIGatewayService,
 	autoCredit service.AutoCreditRepository,
+	accountRepo service.AccountRepository,
 ) *AdminHandlers {
+	if members, ok := accountRepo.(service.ProviderAccountRepository); ok {
+		accountHandler.SetProviderAccounts(members)
+	}
 	userHandler.SetAutoCredit(autoCredit)
 	accountHandler.SetUpstreamBillingProbeService(upstreamBillingProbe)
 	accountHandler.SetOllamaCloudUsageService(ollamaCloudUsage)
@@ -235,11 +239,11 @@ func ProvideUserHandler(userService *service.UserService, authService *service.A
 
 // ProvideSupplierHandler shares the account and operations services between
 // the supplier portal and the admin review routes.
-func ProvideSupplierHandler(db *sql.DB, client *ent.Client, adminService service.AdminService,
+func ProvideSupplierHandler(db *sql.DB, client *ent.Client, settings *service.SettingService, adminService service.AdminService,
 	accounts service.AccountRepository, probe *service.AccountTestService,
 	concurrency *service.ConcurrencyService, ops service.OpsRepository) *SupplierHandler {
 	return &SupplierHandler{
-		db: db, client: client, admin: adminService, accounts: accounts,
+		db: db, client: client, settings: settings, admin: adminService, accounts: accounts,
 		probe: probe, concurrency: concurrency, ops: ops,
 	}
 }

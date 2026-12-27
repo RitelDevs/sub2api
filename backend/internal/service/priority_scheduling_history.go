@@ -192,7 +192,7 @@ func (s *OpenAIGatewayService) priorityHistory(req OpenAIAccountScheduleRequest,
 			value := *req.GroupID
 			group = &value
 		}
-		query := PrioritySchedulingQuery{LatencyPercentile: c.LatencyPercentile, LatencyMeasurement: c.LatencyMeasurement, TargetTTFTMs: c.TargetTTFTMs, AccountIDs: ids, Model: priorityHistoryModel(req), QualityModel: strings.TrimSpace(req.RequestedModel), GroupID: group, UsageUntil: now, UsageSince: now.Add(-time.Duration(c.WindowMinutes) * time.Minute), QualitySince: now.Add(-time.Duration(c.QualityMaxAgeHours) * time.Hour)}
+		query := PrioritySchedulingQuery{PerModel: c.perModel(), ErrorWindowMinutes: c.ErrorRateWindowMinutes, LatencyPercentile: c.LatencyPercentile, LatencyMeasurement: c.LatencyMeasurement, TargetTTFTMs: c.TargetTTFTMs, AccountIDs: ids, Model: priorityHistoryModel(req), QualityModel: strings.TrimSpace(req.RequestedModel), GroupID: group, UsageUntil: now, UsageSince: now.Add(-time.Duration(c.WindowMinutes) * time.Minute), QualitySince: now.Add(-time.Duration(c.QualityMaxAgeHours) * time.Hour)}
 		if req.ObservationEffortScoped {
 			value := req.ObservationEffort
 			query.ObservationEffort = &value
@@ -268,12 +268,18 @@ func (s *OpenAIGatewayService) priorityHistory(req OpenAIAccountScheduleRequest,
 			// A completed call may commit just after the previous read. Revisit
 			// cold accounts without billing hooks, synthetic samples or a query per
 			// completion. Two workers, 32 scopes and the global rolling launch budget bound SQL.
+			// Per model, some account is nearly always cold; only an entirely cold
+			// scope is worth the shorter interval.
 			ttl := priorityHistoryTTL
+			cold := 0
 			for _, signal := range entry.signals {
-				if signal.ScopedPerformance == nil || (max(max(signal.ScopedPerformance.TTFTSamples, signal.ScopedPerformance.TPSSamples), signal.ProfitSamples) < c.MinSamples) {
-					ttl = priorityHistoryColdTTL
-					break
+				metrics := signal.routingMetrics(c)
+				if metrics == nil || (max(max(metrics.TTFTSamples, metrics.TPSSamples), signal.ProfitSamples) < c.MinSamples) {
+					cold++
 				}
+			}
+			if cold > 0 && (!c.perModel() || cold == len(entry.signals)) {
+				ttl = priorityHistoryColdTTL
 			}
 			entry.expires = entry.observed.Add(ttl)
 		}()
@@ -334,6 +340,9 @@ func priorityHistoryKey(req OpenAIAccountScheduleRequest, c PrioritySchedulingCo
 
 // Include every scoring setting so stale scopes never mix targets or semantics.
 func priorityConfigRevision(c PrioritySchedulingConfig) string {
+	if c.PerformanceScope == "" {
+		c.PerformanceScope = PriorityPerformanceModel
+	}
 	b, _ := json.Marshal(c)
 	return fmt.Sprintf("%x", sha256.Sum256(b))[:16]
 }

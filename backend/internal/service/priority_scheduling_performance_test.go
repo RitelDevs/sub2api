@@ -64,6 +64,7 @@ func TestPriorityUnifiedPerformanceIgnoresLegacyMeasurements(t *testing.T) {
 
 func TestPriorityUnifiedPerformanceHTTPAndUnknownEvidence(t *testing.T) {
 	cfg := DefaultPrioritySchedulingConfig()
+	cfg.PerformanceScope = PriorityPerformanceAccount
 	cfg.ErrorRateWeight = 50
 	signal := performanceFixture(30, 4000, 0)
 	percent := 25.0
@@ -76,7 +77,7 @@ func TestPriorityUnifiedPerformanceHTTPAndUnknownEvidence(t *testing.T) {
 	require.Equal(t, int64(1), score.Failures)
 	cfg.ErrorRateWeight = 0
 	require.Equal(t, 1.0, scorePriorityCandidate(cfg, priorityCandidate(1, .9, 0), signal, time.Now()).ErrorPenalty)
-	signal.ScopedPerformance.AvgTPS = nil
+	signal.Performance.AvgTPS, signal.ScopedPerformance.AvgTPS = nil, nil
 	require.Contains(t, scorePriorityCandidate(cfg, priorityCandidate(1, .1, 0), signal, time.Now()).Reasons, "tps_insufficient")
 	signal.Performance.UpstreamError.Total = 0
 	require.Nil(t, scorePriorityCandidate(cfg, priorityCandidate(1, .1, 0), signal, time.Now()).ErrorRate)
@@ -126,6 +127,7 @@ func TestPriorityUnifiedPerformanceSnapshotOwnsMetricPointers(t *testing.T) {
 
 func TestPriorityStickyUsesCurrentRequestErrorEvidence(t *testing.T) {
 	cfg := DefaultPrioritySchedulingConfig()
+	cfg.PerformanceScope = PriorityPerformanceAccount
 	cfg.Enabled = true
 	signal := performanceFixture(30, 4000, 0)
 	percent := 50.0

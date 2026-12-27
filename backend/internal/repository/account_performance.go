@@ -15,6 +15,9 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// How many samples of one user may count towards a model's averages.
+const modelPerformanceUserSamples = 20
+
 type accountPerformanceRepository struct {
 	poolGuard *accountPoolErrorGuard
 	db        *sql.DB
@@ -55,9 +58,9 @@ func (r *accountPerformanceRepository) Stop() {
 // The trace start is the actual event time, not the asynchronous usage insert.
 // Normalize Z and nanoseconds before jsonpath .datetime(): PostgreSQL 14-16
 // needs an explicit UTC offset; all supported versions accept microseconds.
-const performanceMetricsSQL = `
+const performanceSourceSQL = `
 WITH source AS MATERIALIZED (
- SELECT u.account_id,u.output_tokens,u.duration_ms,u.first_token_ms,u.stream,
+ SELECT u.account_id,u.user_id,u.output_tokens,u.duration_ms,u.first_token_ms,u.stream,
   u.input_tokens,u.cache_read_tokens,u.cache_creation_tokens,
   (jsonb_path_query_first_tz(jsonb_build_object('at',
    regexp_replace(regexp_replace(d.started_at,'Z$','+00:00'),
@@ -82,7 +85,9 @@ WITH source AS MATERIALIZED (
  AND (NOT u.stream OR d.terminal='completed')
 ), successful AS (
  SELECT * FROM source WHERE event_at >= $2 AND event_at <= $3
-), usage AS (
+)`
+
+const performanceMetricsSQL = performanceSourceSQL + `, usage AS (
  SELECT account_id,
  AVG(output_tokens*1000.0/NULLIF(duration_ms,0)) FILTER(WHERE output_tokens>=2 AND duration_ms>0) AS tps,
  COUNT(*) FILTER(WHERE output_tokens>=2 AND duration_ms>0) AS tps_n,
@@ -93,7 +98,29 @@ WITH source AS MATERIALIZED (
  COUNT(*) FILTER(WHERE input_tokens>=0 AND cache_read_tokens>=0 AND cache_creation_tokens>=0
   AND input_tokens::numeric+cache_read_tokens+cache_creation_tokens>0) AS cache_n
  FROM successful GROUP BY account_id
-), rounds AS (
+), ` + performanceQualitySQL
+
+const cappedPerformanceUsageSQL = `, per_user AS (
+ SELECT account_id, user_id,
+ AVG(output_tokens*1000.0/NULLIF(duration_ms,0)) FILTER(WHERE output_tokens>=2 AND duration_ms>0) AS tps,
+ COUNT(*) FILTER(WHERE output_tokens>=2 AND duration_ms>0) AS tps_n,
+ AVG(first_token_ms) FILTER(WHERE stream AND first_token_ms>=0 AND first_token_ms<=duration_ms AND output_tokens>=2) AS ttft,
+ COUNT(*) FILTER(WHERE stream AND first_token_ms>=0 AND first_token_ms<=duration_ms AND output_tokens>=2) AS ttft_n,
+ AVG(100.0*cache_read_tokens/NULLIF(input_tokens::numeric+cache_read_tokens+cache_creation_tokens,0))
+  FILTER(WHERE input_tokens>=0 AND cache_read_tokens>=0 AND cache_creation_tokens>=0) AS cache_percent,
+ COUNT(*) FILTER(WHERE input_tokens>=0 AND cache_read_tokens>=0 AND cache_creation_tokens>=0
+  AND input_tokens::numeric+cache_read_tokens+cache_creation_tokens>0) AS cache_n
+ FROM successful GROUP BY account_id, user_id
+), usage AS (
+ SELECT account_id,
+  SUM(tps * LEAST(tps_n, CAP::bigint)) / NULLIF(SUM(LEAST(tps_n, CAP::bigint)), 0) AS tps, SUM(tps_n)::bigint AS tps_n,
+  SUM(ttft * LEAST(ttft_n, CAP::bigint)) / NULLIF(SUM(LEAST(ttft_n, CAP::bigint)), 0) AS ttft, SUM(ttft_n)::bigint AS ttft_n,
+  SUM(cache_percent * LEAST(cache_n, CAP::bigint)) / NULLIF(SUM(LEAST(cache_n, CAP::bigint)), 0) AS cache_percent, SUM(cache_n)::bigint AS cache_n
+ FROM per_user GROUP BY account_id
+), `
+
+// Quality rounds use their own completion evidence and judge the account, not a model.
+const performanceQualitySQL = `rounds AS (
  SELECT p.account_id,p.id,r.quality_round_id,
  bool_or(r.pelican_config @> '{"quality_429_streak":3,"quality_http_status":429}' OR r.quality_judgment->>'verdict'='incorrect' AND r.status='failed' AND r.error_message IN ('answer_mismatch','state_degraded')
     AND (COALESCE(r.pelican_config->>'question_kind','')<>'random_reasoning'
@@ -170,8 +197,37 @@ func readAccountPerformance(ctx context.Context, db sqlExecutor, ids []int64, no
 	return readAccountPerformanceWindow(ctx, db, ids, minutes, now, scope)
 }
 
+// readModelPerformance reads strict instrumented metrics for one public model
+// across all groups, capping each user's weight at modelPerformanceUserSamples.
+// Quality probes stay per account; errors use their own, shorter window.
+func readModelPerformance(ctx context.Context, db sqlExecutor, ids []int64, model string, errorMinutes int, now time.Time) (map[int64]service.AccountPerformance, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	minutes, err := readAccountPerformanceWindowMinutes(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	since := now.Add(-time.Duration(minutes) * time.Minute)
+	querySQL := strings.Replace(performanceSourceSQL,
+		"WHERE u.account_id=ANY($1) AND u.created_at >= $2",
+		"WHERE u.account_id=ANY($1) AND u.created_at >= $2 AND COALESCE(NULLIF(u.requested_model,''),u.model) = $4", 1) +
+		strings.ReplaceAll(cappedPerformanceUsageSQL, "CAP", "$5") + performanceQualitySQL
+	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), querySQL, pq.Array(ids), since, now, model, modelPerformanceUserSamples)
+	if err != nil {
+		return nil, err
+	}
+	if errorMinutes <= 0 {
+		errorMinutes = minutes
+	}
+	evidence := upstreamstats.Default.SnapshotModel(ids, model, now.Add(-time.Duration(errorMinutes)*time.Minute), now)
+	for id, m := range out {
+		m.UpstreamError = evidence[id]
+		out[id] = m
+	}
+	return out, nil
+}
+
 func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int64, minutes int, now time.Time, scopes ...*service.PrioritySchedulingQuery) (map[int64]service.AccountPerformance, error) {
-	out := make(map[int64]service.AccountPerformance, len(ids))
 	var scope *service.PrioritySchedulingQuery
 	if len(scopes) > 0 {
 		scope = scopes[0]
@@ -182,7 +238,7 @@ func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int
 	if scope != nil {
 		model := strings.TrimSpace(scope.Model)
 		if model == "" || scope.UsageSince.IsZero() || !scope.UsageSince.Before(now) {
-			return out, nil
+			return make(map[int64]service.AccountPerformance, len(ids)), nil
 		}
 		since = scope.UsageSince
 		effort := ""
@@ -197,7 +253,8 @@ func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int
 		if qualitySince.IsZero() {
 			qualitySince = since
 		}
-		args = []any{pq.Array(ids), since, now, model, scope.GroupID, effort, qualityModel, qualitySince}
+		args = []any{pq.Array(ids), since, now, model, scope.GroupID, effort, qualityModel, qualitySince, modelPerformanceUserSamples}
+		querySQL = performanceSourceSQL + strings.ReplaceAll(cappedPerformanceUsageSQL, "CAP", "$9") + performanceQualitySQL
 		querySQL = strings.Replace(querySQL,
 			"WHERE u.account_id=ANY($1) AND u.created_at >= $2",
 			`WHERE u.account_id=ANY($1) AND u.created_at >= $2 AND u.created_at <= $3
@@ -212,7 +269,25 @@ func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int
 		querySQL = strings.Replace(querySQL, "AND r.created_at >= $2", "AND r.created_at >= $8", 1)
 		querySQL = strings.Replace(querySQL, "HAVING MIN(r.started_at)>=$2", "HAVING MIN(r.started_at)>=$8", 1)
 	}
-	rows, err := db.QueryContext(ctx, querySQL, args...)
+	out, err := scanAccountPerformance(ctx, db, since, now, len(ids), querySQL, args...)
+	if err != nil {
+		return nil, err
+	}
+	if scope == nil {
+		// Account-wide monitoring keeps its shared response evidence. Request
+		// scheduling uses its separate model/group/effort attempt store.
+		evidence := upstreamstats.Default.Snapshot(ids, since, now)
+		for id, m := range out {
+			m.UpstreamError = evidence[id]
+			out[id] = m
+		}
+	}
+	return out, nil
+}
+
+func scanAccountPerformance(ctx context.Context, db sqlExecutor, since, now time.Time, size int, query string, args ...any) (map[int64]service.AccountPerformance, error) {
+	out := make(map[int64]service.AccountPerformance, size)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -229,20 +304,9 @@ func readAccountPerformanceWindow(ctx context.Context, db sqlExecutor, ids []int
 		m.WindowStart, m.WindowEnd = since, now
 		out[m.AccountID] = m
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if scope == nil {
-		// Account-wide monitoring keeps its shared response evidence. Request
-		// scheduling uses its separate model/group/effort attempt store.
-		evidence := upstreamstats.Default.Snapshot(ids, since, now)
-		for id, m := range out {
-			m.UpstreamError = evidence[id]
-			out[id] = m
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
+
 func (r *accountPerformanceRepository) Read(ctx context.Context, ids []int64, now time.Time) (map[int64]service.AccountPerformance, error) {
 	if r.display == nil {
 		return readAccountPerformance(ctx, r.db, ids, now)

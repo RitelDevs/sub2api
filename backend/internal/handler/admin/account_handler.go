@@ -53,6 +53,7 @@ func NewOAuthHandler(oauthService *service.OAuthService) *OAuthHandler {
 type AccountHandler struct {
 	acceptance              *service.AccountAcceptance
 	providerCatalog         *ChannelHandler
+	providerAccounts        service.ProviderAccountRepository
 	performance             *service.AccountPerformanceService
 	upstreamChannels        *service.ChannelService
 	adminService            service.AdminService

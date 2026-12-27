@@ -201,18 +201,21 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 			return markOpenAIResponseEgress(resp, req, target.proxyID), err
 		}
 	}
-	before := req.ContentLength
-	plain := strings.TrimSpace(req.Header.Get("Content-Encoding")) == ""
-	compressStart := time.Now()
-	if err := applyCodexRequestCompression(req, account); err != nil {
-		return nil, err
-	}
-	if timingTrace != nil {
-		elapsed := time.Since(compressStart)
-		id, leased := observedOpenAIUploadProxy(req, account.ID, target)
-		timingTrace.PrepareUpload(before, plain && req.Header.Get("Content-Encoding") == codexRequestContentEncoding, elapsed, id, leased)
-	}
-	resp, err = s.httpUpstream.Do(req, target.url, account.ID, account.Concurrency)
+	resp, err = sendWithFailover(req, account, func(attempt *http.Request) (*http.Response, error) {
+		// Compress last: the failover rules read the body.
+		before := attempt.ContentLength
+		plain := strings.TrimSpace(attempt.Header.Get("Content-Encoding")) == ""
+		compressStart := time.Now()
+		if err := applyCodexRequestCompression(attempt, account); err != nil {
+			return nil, err
+		}
+		if timingTrace != nil {
+			elapsed := time.Since(compressStart)
+			id, leased := observedOpenAIUploadProxy(attempt, account.ID, target)
+			timingTrace.PrepareUpload(before, plain && attempt.Header.Get("Content-Encoding") == codexRequestContentEncoding, elapsed, id, leased)
+		}
+		return s.httpUpstream.Do(attempt, target.url, account.ID, account.Concurrency)
+	})
 	APIKeyGroupFailoverFromContext(req.Context()).observeUpstreamResult(req.Context(), resp, err)
 	if options, ok := pelicanTestOptionsFromContext(req.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(req.Context()) {
 		// Fail-open ticket admission may still send natively. Check the final

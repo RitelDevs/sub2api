@@ -45,7 +45,7 @@ func TestSupplierWiringServesPortalAndProtectsAdminRoutes(t *testing.T) {
 
 	concurrency := service.NewConcurrencyService(supplierLoads{})
 	defer concurrency.StopAPIKeyQueue()
-	supplier := handler.ProvideSupplierHandler(db, nil, nil, nil, nil, concurrency, supplierTraffic{})
+	supplier := handler.ProvideSupplierHandler(db, nil, nil, nil, nil, nil, concurrency, supplierTraffic{})
 	// Exercise the same aggregate as the server. Both registrars skip nil suppliers.
 	h := handler.ProvideHandlers(
 		nil, nil, nil, nil, &handler.MCPOAuthHandler{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,

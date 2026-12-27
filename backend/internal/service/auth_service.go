@@ -39,6 +39,7 @@ var (
 	ErrRefreshTokenExpired          = infraerrors.Unauthorized("REFRESH_TOKEN_EXPIRED", "refresh token has expired")
 	ErrRefreshTokenReused           = infraerrors.Unauthorized("REFRESH_TOKEN_REUSED", "refresh token has been reused")
 	ErrEmailVerifyRequired          = infraerrors.BadRequest("EMAIL_VERIFY_REQUIRED", "email verification is required")
+	ErrEmailVerifyNotEnabled        = infraerrors.BadRequest("EMAIL_VERIFY_NOT_ENABLED", "email verification is not enabled")
 	ErrEmailSuffixNotAllowed        = infraerrors.BadRequest("EMAIL_SUFFIX_NOT_ALLOWED", "email suffix is not allowed")
 	ErrEmailDomainRegistrationLimit = infraerrors.BadRequest(
 		"EMAIL_DOMAIN_REGISTRATION_LIMIT",
@@ -179,6 +180,10 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (str
 
 // RegisterWithVerification 用户注册（支持邮件验证、优惠码、邀请码和邀请返利码），返回token和用户。
 func (s *AuthService) RegisterWithVerification(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string) (string, *User, error) {
+	return s.RegisterWithSupplierInvite(ctx, email, password, verifyCode, promoCode, invitationCode, affiliateCode, "")
+}
+
+func (s *AuthService) RegisterWithSupplierInvite(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode, supplierToken string) (string, *User, error) {
 	// 检查是否开放注册（默认关闭：settingService 未配置时不允许注册）
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		return "", nil, ErrRegDisabled
@@ -266,7 +271,14 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		Status:       StatusActive,
 	}
 
-	if err := s.createUserAndClaimInvitation(ctx, user, invitationRedeemCode, affiliateCode); err != nil {
+	if supplierToken != "" && s.settingService == nil {
+		return "", nil, ErrServiceUnavailable
+	}
+	grantSupplier, err := s.settingService.matchesSupplierInvite(ctx, supplierToken)
+	if err != nil || grantSupplier && s.entClient == nil {
+		return "", nil, ErrServiceUnavailable
+	}
+	if err := s.createSignupUserWithSupplier(ctx, user, invitationRedeemCode, affiliateCode, true, grantSupplier); err != nil {
 		// 优先检查邮箱冲突错误（竞态条件下可能发生）
 		switch {
 		case errors.Is(err, ErrEmailAliasNotAllowed):
@@ -324,6 +336,11 @@ func (s *AuthService) SendVerifyCode(ctx context.Context, email string, locale .
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		return ErrRegDisabled
 	}
+	// 注册不要求邮箱验证时，注册验证码没有用途，不得发信。
+	// 换绑邮箱、通知邮箱和 OAuth 补邮箱走各自的发码方法，不受此开关影响。
+	if !s.settingService.IsEmailVerifyEnabled(ctx) {
+		return ErrEmailVerifyNotEnabled
+	}
 
 	if isReservedEmail(email) {
 		return ErrEmailReserved
@@ -364,6 +381,10 @@ func (s *AuthService) SendVerifyCodeAsync(ctx context.Context, email string, loc
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		logger.LegacyPrintf("service.auth", "%s", "[Auth] Registration is disabled")
 		return nil, ErrRegDisabled
+	}
+	// 与 SendVerifyCode 一致：未开启邮箱验证时，在查重和入队之前拒绝。
+	if !s.settingService.IsEmailVerifyEnabled(ctx) {
+		return nil, ErrEmailVerifyNotEnabled
 	}
 
 	if isReservedEmail(email) {
@@ -1343,6 +1364,10 @@ func (s *AuthService) createUserAndClaimInvitation(ctx context.Context, user *Us
 }
 
 func (s *AuthService) createSignupUser(ctx context.Context, user *User, invitation *RedeemCode, affiliateCode string, guardEmail bool) error {
+	return s.createSignupUserWithSupplier(ctx, user, invitation, affiliateCode, guardEmail, false)
+}
+
+func (s *AuthService) createSignupUserWithSupplier(ctx context.Context, user *User, invitation *RedeemCode, affiliateCode string, guardEmail, grantSupplier bool) error {
 	commitUser := func(execCtx context.Context) error {
 		var err error
 		if guardEmail {
@@ -1353,6 +1378,15 @@ func (s *AuthService) createSignupUser(ctx context.Context, user *User, invitati
 		if err != nil {
 			return err
 		}
+		if grantSupplier {
+			tx := dbent.TxFromContext(execCtx)
+			if tx == nil {
+				return ErrServiceUnavailable
+			}
+			if err := setSupplierIdentity(execCtx, tx.Client(), user, true, "invite"); err != nil {
+				return err
+			}
+		}
 		if invitation != nil {
 			if err := s.redeemRepo.Use(execCtx, invitation.ID, user.ID); err != nil {
 				return ErrInvitationCodeInvalid
@@ -1361,6 +1395,9 @@ func (s *AuthService) createSignupUser(ctx context.Context, user *User, invitati
 		return s.bindSignupAffiliate(execCtx, user, affiliateCode)
 	}
 	if dbent.TxFromContext(ctx) != nil || s.entClient == nil {
+		if grantSupplier && dbent.TxFromContext(ctx) == nil {
+			return ErrServiceUnavailable
+		}
 		return commitUser(ctx)
 	}
 	tx, err := s.entClient.Tx(ctx)

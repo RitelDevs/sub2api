@@ -78,6 +78,7 @@ func TestPriorityAnalysisPostgresScopeWindowAndCompletePool(t *testing.T) {
 		return service.PrioritySchedulingScore{}
 	}
 	require.Equal(t, 1, find(got).ProfitSamples)
+	require.Equal(t, service.PriorityPerformanceModel, got.Snapshot.PerformanceScope)
 	require.Equal(t, 1, find(got).Samples)
 	require.Equal(t, 4, find(got).Performance.TTFTSamples, "the account display keeps its global window")
 	require.NotNil(t, find(got).SelectedTTFTMs)
@@ -103,8 +104,19 @@ func TestPriorityAnalysisPostgresScopeWindowAndCompletePool(t *testing.T) {
 	require.Equal(t, "ready", empty.Snapshot.HistoryStatus)
 	require.Zero(t, find(empty).ProfitSamples)
 	require.Zero(t, find(empty).Samples)
-	require.Nil(t, find(empty).SelectedTTFTMs)
+	require.Nil(t, find(empty).SelectedTTFTMs, "an unseen model must not inherit another model's latency")
 	require.Equal(t, displayMetrics(find(got).Performance), displayMetrics(find(empty).Performance), "the account display keeps its global evidence")
+
+	// The explicit account scope retains the original cross-model evidence.
+	shared := cfg
+	shared.PerformanceScope = service.PriorityPerformanceAccount
+	account, err := service.ReadPriorityAnalysis(ctx, accounts, usage, shared, q)
+	require.NoError(t, err)
+	require.Equal(t, service.PriorityPerformanceAccount, account.Snapshot.PerformanceScope)
+	require.Zero(t, find(account).ProfitSamples)
+	require.Equal(t, 4, find(account).Samples)
+	require.NotNil(t, find(account).SelectedTTFTMs)
+	require.InDelta(t, 5274.5, *find(account).SelectedTTFTMs, .01)
 	// Enforce a true read-only PostgreSQL session after fixture setup. No data
 	// mutator can hide behind a successful GET implementation in this assertion.
 	_, err = tx.ExecContext(ctx, `SET LOCAL transaction_read_only = on`)

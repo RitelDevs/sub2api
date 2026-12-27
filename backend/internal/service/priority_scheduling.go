@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamstats"
 )
 
 const prioritySchedulingSettingKey = "priority_scheduling_v1"
@@ -17,10 +19,17 @@ const (
 	PriorityLatencyStop         = "stop"
 )
 
+// Which requests an account's TTFT, TPS, cache and error rate are taken from.
+const (
+	PriorityPerformanceModel   = "model"   // only the requested model
+	PriorityPerformanceAccount = "account" // every model the account serves
+)
+
 // PrioritySchedulingConfig controls free OpenAI text selection and optional scoped
 // new-request stops. A stopped owner is rejected rather than reassigned.
 // Account eligibility, continuity, profit gates and concurrency acquisition stay authoritative.
 type PrioritySchedulingConfig struct {
+	PerformanceScope           string   `json:"performance_scope"`
 	CacheWeight                float64  `json:"cache_weight"`
 	ErrorRateWeight            float64  `json:"error_rate_weight"`
 	ErrorRateWindowMinutes     int      `json:"error_rate_window_minutes"`
@@ -51,10 +60,17 @@ type PrioritySchedulingConfig struct {
 }
 
 func DefaultPrioritySchedulingConfig() PrioritySchedulingConfig {
-	return PrioritySchedulingConfig{ErrorRateWeight: 25, ErrorRateWindowMinutes: 10, ErrorRatePriorSamples: 5, OAuthQuotaThreshold: 90, BalanceProtocols: true, Mode: "balanced", GroupIDs: []int64{}, Models: []string{}, WindowMinutes: 60, MinSamples: 5, TargetTTFTMs: 15000, TargetTPS: 30, LatencyPercentile: 90, LatencyMeasurement: "legacy_forward", LatencyPenaltyMode: PriorityLatencyDeprioritize, LatencyPenaltyMinutes: 10, MaxLoadPercent: 80, MinQualityPercent: 90, QualityMaxAgeHours: 24, QualityWeight: 30, LatencyWeight: 25, LoadWeight: 25, CostWeight: 20}
+	return PrioritySchedulingConfig{PerformanceScope: PriorityPerformanceModel, ErrorRateWeight: 25, ErrorRateWindowMinutes: 10, ErrorRatePriorSamples: 5, OAuthQuotaThreshold: 90, BalanceProtocols: true, Mode: "balanced", GroupIDs: []int64{}, Models: []string{}, WindowMinutes: 60, MinSamples: 5, TargetTTFTMs: 15000, TargetTPS: 30, LatencyPercentile: 90, LatencyMeasurement: "legacy_forward", LatencyPenaltyMode: PriorityLatencyDeprioritize, LatencyPenaltyMinutes: 10, MaxLoadPercent: 80, MinQualityPercent: 90, QualityMaxAgeHours: 24, QualityWeight: 30, LatencyWeight: 25, LoadWeight: 25, CostWeight: 20}
+}
+
+func (c PrioritySchedulingConfig) perModel() bool {
+	return c.PerformanceScope != PriorityPerformanceAccount
 }
 
 func ValidatePrioritySchedulingConfig(c PrioritySchedulingConfig) error {
+	if c.PerformanceScope != "" && c.PerformanceScope != PriorityPerformanceModel && c.PerformanceScope != PriorityPerformanceAccount {
+		return errors.New("performance scope must be model or account")
+	}
 	if math.IsNaN(c.TargetTPS) || math.IsInf(c.TargetTPS, 0) || c.TargetTPS < 0 || c.TargetTPS > 1e6 {
 		return errors.New("target TPS outside allowed range")
 	}
@@ -160,11 +176,17 @@ func (s *SettingService) GetPrioritySchedulingConfig(ctx context.Context) (Prior
 	if err = json.Unmarshal([]byte(raw), &c); err != nil {
 		return c, err
 	}
+	if c.PerformanceScope == "" {
+		c.PerformanceScope = PriorityPerformanceModel
+	}
 	return c, ValidatePrioritySchedulingConfig(c)
 }
 func (s *SettingService) SavePrioritySchedulingConfig(ctx context.Context, c PrioritySchedulingConfig) error {
 	if c.LatencyPenaltyMode == "" {
 		c.LatencyPenaltyMode = PriorityLatencyDeprioritize
+	}
+	if c.PerformanceScope == "" {
+		c.PerformanceScope = PriorityPerformanceModel
 	}
 	if err := ValidatePrioritySchedulingConfig(c); err != nil {
 		return err
@@ -260,6 +282,9 @@ type PrioritySchedulingSignal struct {
 }
 
 type PrioritySchedulingQuery struct {
+	// PerModel limits performance to Model, with errors over ErrorWindowMinutes.
+	PerModel           bool
+	ErrorWindowMinutes int
 	ObservationEffort  *string
 	LatencyPercentile  int
 	LatencyMeasurement string
@@ -313,6 +338,7 @@ type PrioritySchedulingScore struct {
 }
 type PrioritySchedulingSnapshot struct {
 	PerformanceSource  string                    `json:"performance_source"`
+	PerformanceScope   string                    `json:"performance_scope"`
 	LatencyPercentile  int                       `json:"latency_percentile"`
 	LatencyMeasurement string                    `json:"latency_measurement"`
 	LatencyPenaltyMode string                    `json:"latency_penalty_mode"`
@@ -345,11 +371,18 @@ const (
 
 type priorityDimensions [priorityDimensionCount]float64
 
+func (s PrioritySchedulingSignal) routingMetrics(c PrioritySchedulingConfig) *AccountPerformance {
+	if !c.perModel() {
+		return s.Performance
+	}
+	return s.ScopedPerformance
+}
+
 // Normalize a local copy of the signal so priors, scores and admission use
-// the same evidence. Account-wide performance is only for display.
+// the same evidence. Account-wide performance remains separate for display.
 func priorityMeasurements(c PrioritySchedulingConfig, item openAIAccountCandidateScore, signal *PrioritySchedulingSignal, now time.Time) priorityDimensions {
 	values := priorityDimensions{-1, -1, -1, -1}
-	metrics := signal.ScopedPerformance
+	metrics := signal.routingMetrics(c)
 	signal.QualitySamples, signal.QualityPassed = 0, 0
 	if item.account.IsOpenAIOAuth() && (item.priorityQualityCaptured || item.account.Extra[GatewayBorrowAccountQualityModeKey] == GatewayBorrowAccountQualityMode || signal.LatestQualityPassed != nil) {
 		passed, known := priorityOAuthQuality(item, *signal, now, time.Duration(c.QualityMaxAgeHours)*time.Hour)
@@ -386,7 +419,40 @@ func priorityMeasurements(c PrioritySchedulingConfig, item openAIAccountCandidat
 	return values
 }
 
-func priorityPoolPriors(c PrioritySchedulingConfig, pool []openAIAccountCandidateScore, signals map[int64]PrioritySchedulingSignal, now time.Time) priorityDimensions {
+func performanceUpstreamErrorRate(e upstreamstats.Evidence) *float64 {
+	if e.Source != "process_local_http_responses" || e.Total <= 0 || e.Failures < 0 || e.Failures > e.Total || !validPerformanceMetric(e.Percent) || *e.Percent > 100 {
+		return nil
+	}
+	value := float64(e.Failures) / float64(e.Total)
+	return &value
+}
+
+// priorityErrorRate is the upstream error rate that ranking may act on. One model
+// on one account sees few requests, so its first failure must not read as 100%:
+// the configured prior counts as that many earlier successes.
+func priorityErrorRate(c PrioritySchedulingConfig, metrics *AccountPerformance) *float64 {
+	if metrics == nil {
+		return nil
+	}
+	rate := performanceUpstreamErrorRate(metrics.UpstreamError)
+	if rate == nil || !c.perModel() {
+		return rate
+	}
+	smoothed := float64(metrics.UpstreamError.Failures) / float64(metrics.UpstreamError.Total+int64(max(0, c.ErrorRatePriorSamples)))
+	return &smoothed
+}
+
+// priorityModelCold reports an account with too few recent requests of this model
+// to be ranked on them.
+func priorityModelCold(c PrioritySchedulingConfig, metrics *AccountPerformance) bool {
+	return c.perModel() && metrics != nil && max(metrics.TTFTSamples, metrics.TPSSamples) < c.MinSamples
+}
+
+func priorityPoolPriors(c PrioritySchedulingConfig, pool []openAIAccountCandidateScore, signals map[int64]PrioritySchedulingSignal, at ...time.Time) priorityDimensions {
+	now := time.Now()
+	if len(at) > 0 {
+		now = at[0]
+	}
 	var known [priorityDimensionCount][]float64
 	for _, item := range pool {
 		signal := signals[item.account.ID]
@@ -412,7 +478,8 @@ func scorePriorityCandidate(c PrioritySchedulingConfig, item openAIAccountCandid
 	signal.Performance = cloneAccountPerformance(signal.Performance)
 	signal.Samples, signal.SelectedTTFTMs = 0, nil
 	signal.LatencyPercentile, signal.LatencyMeasurement = 0, "scoped_account_performance"
-	if metrics := signal.ScopedPerformance; metrics != nil {
+	metrics := signal.routingMetrics(c)
+	if metrics != nil {
 		signal.Samples, signal.SelectedTTFTMs = metrics.TTFTSamples, metrics.AvgTTFTMs
 	}
 	values := priorityMeasurements(c, item, &signal, now)
@@ -516,11 +583,26 @@ func scorePriorityCandidate(c PrioritySchedulingConfig, item openAIAccountCandid
 	out.PriorityErrorEvidence = item.priorityErrors
 	out.ErrorSamples = int(item.priorityErrors.Failures)
 	out.ErrorPenalty = 1
-	if c.ErrorRateWeight > 0 {
-		out.ErrorPenalty = priorityErrorPenalty(c, item.priorityErrors)
-		if item.priorityErrors.SmoothedRate > .2 {
-			degraded = true
-			out.Reasons = append(out.Reasons, "recent_errors")
+	if item.priorityErrors.ErrorRate != nil {
+		if c.ErrorRateWeight > 0 {
+			out.ErrorPenalty = priorityErrorPenalty(c, item.priorityErrors)
+			if item.priorityErrors.SmoothedRate > .2 {
+				degraded = true
+				out.Reasons = append(out.Reasons, "recent_errors")
+			}
+		}
+	} else if metrics != nil {
+		if rate := priorityErrorRate(c, metrics); rate != nil {
+			out.PriorityErrorEvidence = PriorityErrorEvidence{ErrorRate: performanceUpstreamErrorRate(metrics.UpstreamError), SmoothedRate: *rate, Failures: metrics.UpstreamError.Failures, Successes: metrics.UpstreamError.Total - metrics.UpstreamError.Failures, ObservedAt: metrics.WindowEnd, WindowMinutes: int(metrics.WindowEnd.Sub(metrics.WindowStart) / time.Minute)}
+			out.ErrorSamples = int(metrics.UpstreamError.Failures)
+			out.ErrorPenalty = math.Max(.1, 1-c.ErrorRateWeight/100**rate)
+			if c.ErrorRateWeight > 0 && *rate > .2 {
+				degraded = true
+				out.Reasons = append(out.Reasons, "recent_errors")
+			}
+		}
+		if c.perModel() {
+			out.WindowMinutes, out.PriorSamples = c.ErrorRateWindowMinutes, c.ErrorRatePriorSamples
 		}
 	}
 	out.Score = out.BaseScore * out.ErrorPenalty
@@ -638,6 +720,10 @@ func applyPriorityCandidate(c PrioritySchedulingConfig, item *openAIAccountCandi
 	}
 	item.priorityExploration = score.Tier == "insufficient" && explore && !item.priorityUnhealthy &&
 		item.loadKnown && score.LoadPercent != nil && *score.LoadPercent < c.MaxLoadPercent
+	item.priorityQualityReady = qualityReady
+	item.priorityTrial = priorityModelCold(c, score.routingMetrics(c)) && (qualityReady || score.QualitySamples == 0) &&
+		!item.priorityUnhealthy && !item.priorityLatencyPenalty && (item.account.IsOpenAIOAuth() || item.account.IsOpenAIApiKey()) &&
+		item.loadKnown && score.LoadPercent != nil && *score.LoadPercent < c.MaxLoadPercent && score.Waiting == 0
 	item.priorityOAuthSpare = priorityOAuthQuotaSpare(c, *item, score, now)
 	item.priorityAPIStandby = false
 	return score

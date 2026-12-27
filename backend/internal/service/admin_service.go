@@ -188,6 +188,7 @@ type CreateUserInput struct {
 }
 
 type UpdateUserInput struct {
+	Supplier         *bool
 	Email            string
 	Password         string
 	Username         *string

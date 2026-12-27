@@ -29,8 +29,8 @@ func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyForRequest(req OpenAIA
 			return "", 0, 0, false
 		}
 	}
-	if !req.ObservationEffortScoped {
-		return s.shouldEscapeStickyAccount(id, cfg)
+	if len(selected) > 0 && (!req.ObservationEffortScoped || !recordsPriorityAttempts(selected[0])) {
+		return s.shouldEscapeStickyAccount(selected[0], req, cfg)
 	}
 	if !cfg.enabled || s.stats == nil {
 		return "", 0, 0, false

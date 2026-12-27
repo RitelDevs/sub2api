@@ -12,7 +12,7 @@ import { cloneDraft, sameDraft, SETTINGS_LEAVE_GUARD, useSettingsDrafts } from '
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import { useConfirmation } from '@/composables/useConfirmation'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { directSettings, optionalPreferences, securitySwitchKeys, SETTINGS_SECTION_FIELDS } from './settingsSections'
+import { directSettings, sectionEdits, optionalPreferences, securitySwitchKeys, SETTINGS_SECTION_FIELDS } from './settingsSections'
 import { normalizeRegistrationEmailSuffixDomains } from '@/utils/registrationEmailPolicy'
 import { SETTINGS_TABS, type SettingsTab } from '@/utils/settingsSearch'
 import { useSettingsForm, type SettingsForm } from './settingsForm'
@@ -27,7 +27,7 @@ import { agreementPayload } from './general/agreementPayload'
 import { usersPayload } from './users/usersPayload'
 import { featuresPayload } from './features/featuresPayload'
 import { ticketConfigForEdit } from './features/supportTicketConfig'
-import { paymentEdits, usePaymentSave } from './payment/paymentSave'
+import { usePaymentSave } from './payment/paymentSave'
 import { paymentPayload } from './payment/paymentPayload'
 import { gatewayPayload } from './gateway/gatewayPayload'
 import { fallbackEffort } from './gateway/reasoningEffortFallback'
@@ -137,7 +137,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       if (!sourceDefault && !optionalPreferences.has(key)) return true
       return loadedKeys.has(key) || !sameDraft(snapshot[key], original[key])
     }))
-    return paymentEdits(tab, snapshot, original, allowedPayload)
+    return sectionEdits(tab, snapshot, original, allowedPayload)
   }
 
   // A full response can reflect changes from another admin. Do not absorb local drafts.
@@ -155,6 +155,9 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   }
 
   function acceptMainResult(tab: SettingsTab, submitted: Record<string, unknown>, updated: SystemSettings, payload: UpdateSettingsRequest) {
+    if (payload.paofu_ops_enabled !== undefined && updated.paofu_ops_enabled !== payload.paofu_ops_enabled) {
+      throw new InvalidSettings(t('admin.settings.features.supplierMenu.unconfirmed'))
+    }
     const result = cloneDraft(submitted)
     const response = updated as unknown as Record<string, unknown>
     for (const key of Object.keys(payload)) {
@@ -240,6 +243,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
         acceptMainResult(section, submitted, await updateSettings(payload), payload)
       }
       if (section === 'features') {
+        if (payload.paofu_ops_enabled !== undefined) adminSettingsStore.paofuOpsEnabled = saved.value!.paofu_ops_enabled
         if (payload.sidebar_hidden_menu_items) adminSettingsStore.sidebarHiddenMenuItems = [...saved.value!.sidebar_hidden_menu_items]
         if (payload.smart_ops_hidden_menu_items) adminSettingsStore.smartOpsHiddenMenuItems = [...saved.value!.smart_ops_hidden_menu_items]
       }

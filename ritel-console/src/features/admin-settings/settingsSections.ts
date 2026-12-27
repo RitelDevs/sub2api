@@ -1,3 +1,4 @@
+import { sameDraft } from '@/composables/useSettingsDrafts'
 import { retailPricingKeys } from './payment/retailPricingSettings'
 import { schedulerWeights } from './gateway/schedulerWeights'
 import type { UpdateSettingsRequest } from '@/api/admin/settings'
@@ -19,7 +20,7 @@ export const optionalPreferences: ReadonlySet<string> = new Set([
   'api_key_multi_group_enabled', 'api_key_group_quality_routing_enabled', 'api_key_group_failover_enabled',
   'channel_monitor_show_quota', 'channel_monitor_hide_throughput', 'channel_monitor_hide_user_ranking',
   'model_plaza_currency', 'model_plaza_usd_to_cny_rate',
-  'sidebar_hidden_menu_items', 'smart_ops_hidden_menu_items',
+  'sidebar_hidden_menu_items', 'smart_ops_hidden_menu_items', 'paofu_ops_enabled',
   'reasoning_effort_fallback_enabled', 'reasoning_effort_fallback_default',
   'account_scheduling_thresholds', 'openai_low_upstream_rate_priority_enabled', 'openai_oauth_scheduling_rate_multiplier',
   'openai_advanced_scheduler_enabled', 'openai_advanced_scheduler_sticky_weighted_enabled',
@@ -323,6 +324,7 @@ const fields = {
       'excel_bps_image_ttl_minutes',
     ],
     edited: [
+      'paofu_ops_enabled',
       'excel_bps_image_base_url',
       'channel_monitor_mode',
       'channel_monitor_default_interval_seconds',
@@ -420,4 +422,19 @@ export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = O
 
 export function directSettings(tab: SettingsTab, draft: Record<string, unknown>): UpdateSettingsRequest {
   return Object.fromEntries(fields[tab].direct.map(key => [key, draft[key]]))
+}
+
+type Snapshot = Record<string, unknown>
+
+// Compare input snapshots before serialization. Unloaded defaults and values
+// changed by another admin never become implicit edits on a later save.
+export function sectionEdits(tab: SettingsTab, submitted: Snapshot, baseline: Snapshot, payload: UpdateSettingsRequest) {
+  if (tab !== 'payment' && tab !== 'features') return payload
+  const modeChanged = tab === 'features' && billingModeKeys.some(key => submitted[key] !== baseline[key])
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => {
+    if (billingModeKeys.some(field => field === key)) return modeChanged
+    // Legacy feature updates include companion fields. New controls and billing changes use a patch.
+    return (tab === 'features' && !modeChanged && payload.paofu_ops_enabled === undefined) ||
+      !sameDraft(submitted[key], baseline[key])
+  }))
 }

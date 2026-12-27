@@ -41,6 +41,8 @@ export function featuresPayload(form: SettingsForm, t: Translate, saved: Setting
     affiliate_first_recharge_bonus: Math.min(1000, firstRechargeBonus),
     affiliate_first_recharge_min_amount: Math.min(100000000, firstRechargeMinAmount),
     cyber_session_block_ttl_seconds: Number(form.cyber_session_block_ttl_seconds) || 3600,
+    paofu_ops_enabled: typeof saved.paofu_ops_enabled === 'boolean' && saved.paofu_ops_enabled !== form.paofu_ops_enabled
+      ? form.paofu_ops_enabled : undefined,
     channel_monitor_mode: form.channel_monitor_mode === saved.channel_monitor_mode ? undefined : form.channel_monitor_mode,
     channel_monitor_default_interval_seconds: Number(form.channel_monitor_default_interval_seconds) || 60,
     channel_monitor_hide_throughput: Boolean(form.channel_monitor_hide_throughput),

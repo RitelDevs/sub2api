@@ -1,4 +1,5 @@
 import { computed, onMounted, ref } from 'vue'
+import { useRequestFailover } from './requestFailover'
 import { useSettingsResources } from '../../useSettingsResources'
 import { adminAPI } from '@/api'
 import type { BetaPolicySettings, OpenAIWebSocketIngressSettings } from '@/api/admin/settings'
@@ -51,10 +52,13 @@ export function useGatewayResources() {
   const performanceSettings = ref<InstanceType<typeof AccountPerformanceSettings>>()
   let batch: Promise<boolean> | undefined
 
-  const { source, dirty: anyDirty } = useSettingsResources(() => !!batch)
+  const resources = useSettingsResources(() => !!batch)
+  const { source, dirty: anyDirty } = resources
+  const { resource: requestFailover, validation, pending: pendingFailover } = useRequestFailover(resources)
   const { settings, accounts } = adminAPI
   // Declaration order is the write order. The displayed order is independent.
   const sources = {
+    requestFailover,
     headerTimeout: source('openaiResponseHeaderTimeout', {
       enabled: false, seconds: 20, image_group_ids: [], image_seconds: 180,
     }, async () => {
@@ -103,6 +107,7 @@ export function useGatewayResources() {
 
   // The page can interleave its own web search editor at the original boundary.
   async function commit(beforePerformance?: () => Promise<boolean>) {
+    if (validation.value) return false
     for (const item of ordered) {
       if ((item.dirty || item.saving) && !(await item.save())) return false
     }
@@ -116,7 +121,7 @@ export function useGatewayResources() {
     return batch
   }
 
-  return { sources, imageGroups, performanceSettings, dirty, save, discard }
+  return { sources, imageGroups, performanceSettings, pendingFailover, validation, dirty, save, discard }
 }
 
 export type GatewaySources = ReturnType<typeof useGatewayResources>['sources']

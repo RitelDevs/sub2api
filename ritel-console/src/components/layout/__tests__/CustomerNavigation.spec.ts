@@ -24,7 +24,7 @@ const app = reactive({
 })
 const admin = reactive({
   customMenuItems: [] as CustomMenuItem[], smartOpsHiddenMenuItems: [] as string[],
-  sidebarHiddenMenuItems: [] as string[], fetch: services.settings,
+  sidebarHiddenMenuItems: [] as string[], fetch: services.settings, paofuOpsEnabled: undefined as boolean | undefined,
 })
 vi.mock('@/stores', () => ({
   useAuthStore: () => auth, useAppStore: () => app, useAdminSettingsStore: () => admin,
@@ -286,6 +286,20 @@ describe('2027 console navigation', () => {
       expect(paths).not.toContain('/profile')
       if (role === 'observer') expect(paths).toEqual(backend ? ['/admin/accounts', '/usage?view=records'] : ['/admin/accounts'])
     } else if (backend) expect(directory()).toEqual([])
+  })
+
+  it('keeps legacy supplier management until an explicit menu preference is available', async () => {
+    auth.user.role = 'admin'
+    await setup('/admin/accounts')
+    try {
+      expect(directory()).toContain('/admin/suppliers')
+      admin.paofuOpsEnabled = false
+      await flushPromises()
+      expect(directory()).not.toContain('/admin/suppliers')
+      admin.paofuOpsEnabled = true
+      await flushPromises()
+      expect(directory()).toContain('/admin/suppliers')
+    } finally { admin.paofuOpsEnabled = undefined }
   })
 
   it('limits observer search by workspace and feature switches, and closes the drawer on selection', async () => {

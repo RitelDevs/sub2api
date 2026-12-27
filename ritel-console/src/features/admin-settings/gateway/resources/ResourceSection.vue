@@ -11,6 +11,7 @@ const props = defineProps<{
   source: GatewaySources[keyof GatewaySources]
   toggleTestId?: string
   card?: boolean
+  locked?: boolean
   loadError?: string
   retryTestId?: string
 }>()
@@ -21,7 +22,7 @@ const toggle = computed(() => 'enabled' in props.source.form ? props.source.form
 
 <template>
   <section :class="{ card, 'open-section': source.failed && !card }">
-    <fieldset class="min-w-0" :disabled="!source.ready" :aria-labelledby="id">
+    <fieldset class="min-w-0" :disabled="!source.ready || locked" :aria-labelledby="id">
       <div :class="{ 'open-settings-section': !card && !source.failed }">
         <div :class="{ 'px-6 py-4': card }">
           <AppHeading :id="id" variant="section" as="h2" tabindex="-1" class="text-ink">
@@ -44,6 +45,7 @@ const toggle = computed(() => 'enabled' in props.source.form ? props.source.form
         </div>
       </div>
     </fieldset>
+    <slot name="recovery" />
     <div v-if="source.failed" role="alert" class="mt-4 flex flex-wrap items-center justify-between gap-3" :class="{ 'px-6 pb-6': card }">
       <span>{{ loadError ? t(loadError) : `${title} · ${t('admin.settings.failedToLoad')}` }}</span>
       <button type="button" class="btn btn-secondary btn-sm" :aria-describedby="id" :data-testid="retryTestId" @click="source.load()">

@@ -10,6 +10,7 @@ const { settings, accounts, getAll, showError } = vi.hoisted(() => ({
     getOpenAIResponseHeaderTimeoutSettings: vi.fn(), updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
     getOverloadCooldownSettings: vi.fn(), updateOverloadCooldownSettings: vi.fn(),
     getRateLimit429CooldownSettings: vi.fn(), updateRateLimit429CooldownSettings: vi.fn(),
+    getRequestFailoverSettings: vi.fn(), updateRequestFailoverSettings: vi.fn(),
     getStreamTimeoutSettings: vi.fn(), updateStreamTimeoutSettings: vi.fn(),
     getRectifierSettings: vi.fn(), updateRectifierSettings: vi.fn(),
     getBetaPolicySettings: vi.fn(), updateBetaPolicySettings: vi.fn(),
@@ -40,6 +41,7 @@ beforeEach(() => {
   settings.getOpenAIResponseHeaderTimeoutSettings.mockResolvedValue({ enabled: false, seconds: 20 })
   settings.getOverloadCooldownSettings.mockResolvedValue({ enabled: true, cooldown_minutes: 10 })
   settings.getRateLimit429CooldownSettings.mockResolvedValue({ enabled: true, cooldown_seconds: 5 })
+  settings.getRequestFailoverSettings.mockRejectedValue({ status: 404 })
   settings.getStreamTimeoutSettings.mockResolvedValue({
     enabled: true, action: 'temp_unsched', temp_unsched_minutes: 5, threshold_count: 3, threshold_window_minutes: 10,
   })
@@ -69,6 +71,113 @@ async function open() {
 }
 
 describe('GatewayResources', () => {
+  it('saves only changed failover fields, including zero, and rechecks an uncertain write before retrying', async () => {
+    const initial = { enabled: true, first_output_seconds: 45, high_effort_first_output_seconds: 180, max_timeout_switches: 3 }
+    let saved = { ...initial }
+    settings.getRequestFailoverSettings.mockImplementation(async () => ({ ...saved }))
+    settings.updateRequestFailoverSettings.mockImplementation(async patch => {
+      saved = { ...saved, ...patch }
+      throw new Error('lost reply')
+    })
+    const { editor, input, byId } = await open()
+    await input('request-failover-switches').setValue('0')
+    saved.first_output_seconds = 60
+    await editor.save()
+    expect(settings.updateRequestFailoverSettings).toHaveBeenCalledWith({ max_timeout_switches: 0 })
+    expect(editor.dirty).toBe(true)
+    await editor.save()
+    expect(settings.updateRequestFailoverSettings).toHaveBeenCalledOnce()
+    expect(editor.dirty).toBe(false)
+    expect(input('request-failover-standard').element.value).toBe('60')
+    await byId('request-failover-enabled').trigger('click')
+    settings.updateRequestFailoverSettings.mockImplementation(async patch => (saved = { ...saved, ...patch }))
+    await editor.save()
+    expect(settings.updateRequestFailoverSettings).toHaveBeenLastCalledWith({ enabled: false })
+    expect(editor.dirty).toBe(false)
+  })
+
+  it('keeps edited waits visible and saves them when disabling failover', async () => {
+    let current = { enabled: true, first_output_seconds: 45, high_effort_first_output_seconds: 180, max_timeout_switches: 1 }
+    settings.getRequestFailoverSettings.mockImplementation(async () => current)
+    settings.updateRequestFailoverSettings.mockImplementation(async patch => (current = { ...current, ...patch }))
+    const { editor, input, byId } = await open()
+    await input('request-failover-standard').setValue(75)
+    await byId('request-failover-enabled').trigger('click')
+    expect(input('request-failover-standard').element.value).toBe('75')
+    expect(await editor.save()).toBe(true)
+    expect(settings.updateRequestFailoverSettings).toHaveBeenCalledWith({ enabled: false, first_output_seconds: 75 })
+  })
+
+  it('requires a read after a lost confirmation, including after discarding local edits', async () => {
+    const initial = { enabled: false, first_output_seconds: 45, high_effort_first_output_seconds: 180, max_timeout_switches: 1 }
+    settings.getRequestFailoverSettings.mockResolvedValueOnce(initial).mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ...initial, enabled: true })
+    const { editor, byId } = await open()
+    const toggle = byId('request-failover-enabled')
+    await toggle.trigger('click')
+    expect(await editor.save()).toBe(false)
+    expect(toggle.element.matches(':disabled')).toBe(true)
+    editor.discard()
+    await byId('request-failover-check').trigger('click')
+    await flushPromises()
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(toggle.element.matches(':disabled')).toBe(false)
+    expect(settings.updateRequestFailoverSettings).toHaveBeenCalledOnce()
+    expect(editor.dirty).toBe(false)
+  })
+
+  it('uses the observed values for discard after only part of a patch takes effect', async () => {
+    const initial = { enabled: true, first_output_seconds: 45, high_effort_first_output_seconds: 180, max_timeout_switches: 2 }
+    settings.getRequestFailoverSettings.mockResolvedValueOnce(initial).mockResolvedValueOnce(initial)
+      .mockResolvedValue({ ...initial, max_timeout_switches: 0 })
+    const { editor, input } = await open()
+    await input('request-failover-standard').setValue(60)
+    await input('request-failover-switches').setValue(0)
+    expect(await editor.save()).toBe(false)
+    expect(input('request-failover-standard').element.value).toBe('60')
+    editor.discard()
+    await flushPromises()
+    expect(input('request-failover-standard').element.value).toBe('45')
+    expect(input('request-failover-switches').element.value).toBe('0')
+  })
+
+  it('locks incomplete failover data and validates both waits before saving any gateway changes', async () => {
+    const initial = { enabled: false, first_output_seconds: 45, high_effort_first_output_seconds: 90, max_timeout_switches: 1 }
+    settings.getRequestFailoverSettings.mockResolvedValueOnce({ enabled: true }).mockResolvedValue(initial)
+    const { editor, byId, wrapper, input } = await open()
+    expect(wrapper.find('[data-testid=request-failover-enabled]').exists()).toBe(false)
+    await byId('request-failover-retry').trigger('click')
+    await flushPromises()
+    await byId('request-failover-enabled').trigger('click')
+    await input('overload-cooldown-minutes').setValue(30)
+    for (const [field, value, issue] of [['standard', '91', 'order'], ['standard', '4', 'timeRange'], ['extended', '1801', 'timeRange'], ['switches', '1.5', 'switchRange']]) {
+      const inputField = input(`request-failover-${field}`)
+      const original = inputField.element.value
+      await inputField.setValue(value)
+      expect(editor.validation).toBe(`admin.settings.requestFailover.${issue}`)
+      expect(await editor.save()).toBe(false)
+      await inputField.setValue(original)
+    }
+    expect(settings.updateRequestFailoverSettings).not.toHaveBeenCalled()
+    expect(settings.updateOverloadCooldownSettings).not.toHaveBeenCalled()
+    editor.discard()
+    expect(editor.dirty).toBe(false)
+  })
+
+  it('keeps a concurrent failover edit intact on conflict or mismatched readback', async () => {
+    const initial = { enabled: true, first_output_seconds: 45, high_effort_first_output_seconds: 180, max_timeout_switches: 2 }
+    settings.getRequestFailoverSettings.mockResolvedValueOnce(initial).mockResolvedValueOnce({ ...initial, first_output_seconds: 50 }).mockResolvedValue(initial)
+    const { editor, input } = await open()
+    await input('request-failover-standard').setValue(60)
+    expect(await editor.save()).toBe(false)
+    expect(settings.updateRequestFailoverSettings).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledWith('admin.settings.requestFailover.conflict')
+    expect(await editor.save()).toBe(false)
+    expect(showError).toHaveBeenCalledWith('admin.settings.requestFailover.mismatch')
+    expect(input('request-failover-standard').element.value).toBe('60')
+    expect(editor.dirty).toBe(true)
+  })
+
   it('loads once, keeps failed sources read-only and retries only their own requests', async () => {
     settings.getRateLimit429CooldownSettings.mockRejectedValueOnce(new Error('busy'))
     getAll.mockRejectedValueOnce(new Error('groups unavailable'))

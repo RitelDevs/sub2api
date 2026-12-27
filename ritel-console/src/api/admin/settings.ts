@@ -5,7 +5,7 @@ import type { PlazaCurrencySettings } from "@/api/modelPlaza";
  */
 
 import { apiClient } from "../client";
-import type { BalanceRetailSettings } from "./console.generated";
+import type { BalanceRetailSettings, RequestFailoverPatch, RequestFailoverSettings } from "./console.generated";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import type {
   AccountPlatform,
@@ -894,6 +894,7 @@ export interface SystemSettings extends BalanceRetailSettings {
   usage_show_cache_rate: boolean;
   usage_show_cache_rate_to_users: boolean;
   usage_show_upstream_response_model_to_users: boolean;
+  paofu_ops_enabled?: boolean;
   sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items: string[];
   request_capture_enabled: boolean;
@@ -1294,6 +1295,7 @@ export interface UpdateSettingsRequest extends BalanceRetailSettings {
   usage_show_cache_rate?: boolean;
   usage_show_cache_rate_to_users?: boolean;
   usage_show_upstream_response_model_to_users?: boolean;
+  paofu_ops_enabled?: boolean;
   sidebar_hidden_menu_items?: string[];
   smart_ops_hidden_menu_items?: string[];
   request_capture_enabled?: boolean;
@@ -1660,6 +1662,16 @@ export async function updateStreamTimeoutSettings(
   return data;
 }
 
+const requestFailoverPath = "/admin/settings/request-failover";
+
+export async function getRequestFailoverSettings(): Promise<RequestFailoverSettings> {
+  return (await apiClient.get<RequestFailoverSettings>(requestFailoverPath)).data;
+}
+
+export async function updateRequestFailoverSettings(patch: RequestFailoverPatch): Promise<RequestFailoverSettings> {
+  return (await apiClient.put<RequestFailoverSettings>(requestFailoverPath, patch)).data;
+}
+
 // ==================== OpenAI Response Header Timeout ====================
 
 export interface OpenAIResponseHeaderTimeoutSettings {
@@ -1939,6 +1951,8 @@ export const settingsAPI = {
   updateRateLimit429CooldownSettings,
   getPanelRateLimitSettings,
   updatePanelRateLimitSettings,
+  getRequestFailoverSettings,
+  updateRequestFailoverSettings,
   getStreamTimeoutSettings,
   updateStreamTimeoutSettings,
   getOpenAIResponseHeaderTimeoutSettings,

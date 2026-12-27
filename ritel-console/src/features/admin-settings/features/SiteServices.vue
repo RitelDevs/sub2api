@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { useAuthStore } from '@/stores'
 import SupportTicketSettings from './SupportTicketSettings.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
@@ -20,6 +23,7 @@ const props = defineProps<{ form: SettingsForm }>()
 const form = props.form
 const { t } = useI18n()
 const copy = useFeatureCopy()
+const auth = useAuthStore()
 const fieldLabelScope = useId()
 const billing = 'admin.settings.features.siteBillingMode'
 const siteBillingMode = computed<SiteBillingMode>({
@@ -43,6 +47,12 @@ const billingOptions = computed(() => SITE_BILLING_MODES.map(value => ({
         :hint="t('admin.settings.features.pluginManagement.enabledHint')"
       />
     </section>
+    <SwitchField
+      v-if="typeof form.paofu_ops_enabled === 'boolean'" id="supplier-ops-enabled" v-model="form.paofu_ops_enabled"
+      :label="t('admin.settings.features.supplierMenu.label')" :hint="t('admin.settings.features.supplierMenu.hint')"
+    >
+      <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.supplierOperations" :user-id="auth.user?.id" />
+    </SwitchField>
     <SupportTicketSettings v-model:enabled="form.support_ticket_enabled" v-model:config="form.support_ticket_config" />
   </SettingsSection>
 

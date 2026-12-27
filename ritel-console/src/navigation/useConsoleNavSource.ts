@@ -229,7 +229,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       },
       { ...translatedLink(ADMIN_LINKS.subscriptions, CreditCardIcon), hideInSimpleMode: true, featureFlag: flagSubscription },
       accountsItem.value,
-      { path: '/admin/suppliers', label: t('supplierPortal.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.supplierPortal },
+      { path: '/admin/suppliers', featureFlag: () => adminSettingsStore.paofuOpsEnabled !== false, label: t('supplierPortal.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.supplierPortal },
       { path: '/admin/media-generation', label: t('mediaGeneration.title'), icon: BatchImageIcon, noticeId: NEW_FEATURE_NOTICES.mediaGeneration },
       {
         path: SMART_OPS_GROUP.path,

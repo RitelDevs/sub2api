@@ -61,6 +61,7 @@ const {
   updateRateLimit429CooldownSettings,
   getPanelRateLimitSettings,
   updatePanelRateLimitSettings,
+  getRequestFailoverSettings,
   getStreamTimeoutSettings,
   getOpenAIResponseHeaderTimeoutSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
@@ -107,6 +108,7 @@ const {
     public_ip_rpm: 300,
   }),
   updatePanelRateLimitSettings: vi.fn().mockImplementation(async (payload) => payload),
+  getRequestFailoverSettings: vi.fn(),
   getStreamTimeoutSettings: vi.fn(),
   getOpenAIResponseHeaderTimeoutSettings: vi.fn(),
   updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
@@ -169,6 +171,7 @@ vi.mock("@/api", () => ({
       updateRateLimit429CooldownSettings,
       getPanelRateLimitSettings,
       updatePanelRateLimitSettings,
+      getRequestFailoverSettings,
       getStreamTimeoutSettings,
       getOpenAIResponseHeaderTimeoutSettings,
       updateOpenAIResponseHeaderTimeoutSettings,
@@ -710,6 +713,7 @@ function resetSettingsMocks(settings: Record<string, unknown> = {}) {
     cooldown_seconds: 5,
   });
   updateRateLimit429CooldownSettings.mockImplementation(async (payload) => payload);
+  getRequestFailoverSettings.mockReset().mockResolvedValue({ enabled: false, first_output_seconds: 30, high_effort_first_output_seconds: 120, max_timeout_switches: 2 });
   getStreamTimeoutSettings.mockResolvedValue({
     enabled: true,
     action: "temp_unsched",
@@ -1249,6 +1253,60 @@ describe("admin SettingsView payment visible method controls", () => {
     await reloaded.get('form').trigger('submit')
     await flushPromises()
     expect(updateSettings.mock.calls[1][0].api_key_group_failover_enabled).toBe(false)
+  })
+
+  it('only offers supplier operations on capable servers and saves an explicit off separately', async () => {
+    settingsRoute.hash = '#settings-section-smart-ops-sidebar'
+    resetSettingsMocks()
+    const previous = mountView()
+    await flushPromises()
+    expect(previous.find('#supplier-ops-enabled').exists()).toBe(false)
+    previous.unmount()
+    resetSettingsMocks({ paofu_ops_enabled: true })
+    const wrapper = mountView()
+    await flushPromises()
+    const toggle = wrapper.get<HTMLInputElement>('#supplier-ops-enabled')
+    expect(toggle.element.checked).toBe(true)
+    await toggle.setValue(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledWith({ paofu_ops_enabled: false })
+    expect(useAdminSettingsStore().paofuOpsEnabled).toBe(false)
+    const multi = wrapper.get<HTMLInputElement>('#api-key-multi-group-enabled')
+    await multi.setValue(!multi.element.checked)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+    expect(updateSettings.mock.lastCall![0]).not.toHaveProperty('paofu_ops_enabled')
+  })
+
+  it('isolates simultaneous supplier and multi-group changes from unchanged rebate settings', async () => {
+    settingsRoute.hash = '#settings-section-smart-ops-sidebar'
+    resetSettingsMocks({ paofu_ops_enabled: false, api_key_multi_group_enabled: true, affiliate_rebate_rate: 12 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('#supplier-ops-enabled').setValue(true)
+    await wrapper.get('#api-key-multi-group-enabled').setValue(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledWith({ paofu_ops_enabled: true, api_key_multi_group_enabled: false })
+  })
+
+  it('retains a supplier menu edit when the server omits its acknowledgement', async () => {
+    settingsRoute.hash = '#settings-section-smart-ops-sidebar'
+    resetSettingsMocks({ paofu_ops_enabled: false })
+    updateSettings.mockResolvedValueOnce({})
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('#supplier-ops-enabled').setValue(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('admin.settings.features.supplierMenu.unconfirmed')
+    expect(showSuccess).not.toHaveBeenCalled()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+    expect(useAdminSettingsStore().paofuOpsEnabled).toBe(true)
   })
 
   it('isolates sidebar drafts from gateway saves and applies only acknowledged visibility', async () => {

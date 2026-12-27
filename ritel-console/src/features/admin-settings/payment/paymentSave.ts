@@ -58,18 +58,6 @@ function configKey(key: string) {
   return isRetailPricingKey(key) ? key : configKeys[key]
 }
 
-// Compare input snapshots before serialization. Unloaded defaults and values
-// changed by another admin never become implicit edits on a later save.
-export function paymentEdits(tab: SettingsTab, submitted: Snapshot, baseline: Snapshot, payload: UpdateSettingsRequest) {
-  if (tab !== 'payment' && tab !== 'features') return payload
-  const modeChanged = tab === 'features' && billingModeKeys.some(key => submitted[key] !== baseline[key])
-  return Object.fromEntries(Object.entries(payload).filter(([key]) => {
-    if (billingModeKeys.some(field => field === key)) return modeChanged
-    // Keep the existing Features serializer when saving unrelated preferences.
-    return (tab === 'features' && !modeChanged) || !sameDraft(submitted[key], baseline[key])
-  }))
-}
-
 // Authorization and retail pre-validation run before either write. Other
 // errors (including payment validation after system settings) can be partial.
 function mayHaveSavedPayment(error: unknown) {

@@ -17,8 +17,15 @@ const (
 )
 
 func openAICodexAgentPayload(item gjson.Result) openAIAgentPayloadState {
+	state, _ := inspectOpenAICodexAgentPayload(item)
+	return state
+}
+
+// Read the fixed header and payload together. Text after the opaque part
+// cannot supply instructions for the current assignment.
+func inspectOpenAICodexAgentPayload(item gjson.Result) (state openAIAgentPayloadState, newTask bool) {
 	if item.Get("type").String() != "agent_message" {
-		return openAINoAgentPayload
+		return openAINoAgentPayload, false
 	}
 	content := item.Get("content")
 	opaque := item.Get("encrypted_content")
@@ -42,9 +49,11 @@ func openAICodexAgentPayload(item gjson.Result) openAIAgentPayloadState {
 	}
 	header, rest, _ := strings.Cut(strings.TrimSpace(visible.String()), "\n")
 	switch strings.TrimSpace(header) {
-	case "Message Type: NEW_TASK", "Message Type: MESSAGE":
+	case "Message Type: NEW_TASK":
+		newTask = true
+	case "Message Type: MESSAGE":
 	default:
-		return openAINoAgentPayload
+		return openAINoAgentPayload, false
 	}
 	for rest != "" {
 		line, tail, _ := strings.Cut(rest, "\n")
@@ -53,74 +62,22 @@ func openAICodexAgentPayload(item gjson.Result) openAIAgentPayloadState {
 				payload = tail
 			}
 			if openAI409ReadableString(payload) {
-				return openAIReadableAgentPayload
+				return openAIReadableAgentPayload, newTask
 			}
 			break
 		}
 		rest = tail
 	}
 	if hasCiphertext {
-		return openAIUnreadableAgentPayload
+		return openAIUnreadableAgentPayload, newTask
 	}
-	return openAINoAgentPayload
+	return openAINoAgentPayload, false
 }
 
 type openAIAgentTurn struct {
-	unreadable bool
-	readable   map[int]bool
-}
-
-// openAICurrentUnreadableAgent reports the opaque collaboration item that
-// currently terminates the readable turn. The returned kind is derived only
-// from its fixed header. Payload contents remain opaque.
-func openAICurrentUnreadableAgent(items []gjson.Result) (int, string, bool) {
-	for index := len(items) - 1; index >= 0; index-- {
-		item := items[index]
-		switch item.Get("type").String() {
-		case "", "message":
-			content := item.Get("content")
-			switch item.Get("role").String() {
-			case "user":
-				if openAI409IsRecoveredReasoningContext(content) || openAIAgentEnvironmentOnly(content) {
-					continue
-				}
-				if !openAI409EmptyTextPlaceholder(content) || openAI409ReadableText(item.Get("summary")) {
-					return 0, "", false
-				}
-			case "assistant":
-				status := item.Get("status")
-				completed := !status.Exists() || (status.Type == gjson.String && status.Str == "completed")
-				if completed && item.Get("phase").String() != "commentary" && openAI409ReadableText(content) {
-					return 0, "", false
-				}
-			}
-		case "agent_message":
-			if openAICodexAgentPayload(item) != openAIUnreadableAgentPayload {
-				continue
-			}
-			visible := ""
-			if content := item.Get("content"); content.Type == gjson.String {
-				visible = content.String()
-			} else {
-				content.ForEach(func(_, part gjson.Result) bool {
-					if text := part.Get("text"); text.Type == gjson.String {
-						visible += text.String()
-					}
-					return true
-				})
-			}
-			header, _, _ := strings.Cut(strings.TrimSpace(visible), "\n")
-			switch strings.TrimSpace(header) {
-			case "Message Type: NEW_TASK":
-				return index, "NEW_TASK", true
-			case "Message Type: MESSAGE":
-				return index, "MESSAGE", true
-			default:
-				return index, "", true
-			}
-		}
-	}
-	return 0, "", false
+	unreadable  bool
+	missingTask bool
+	readable    map[int]bool
 }
 
 func openAIAgentEnvironmentOnly(content gjson.Result) bool {
@@ -165,14 +122,28 @@ func openAICurrentAgentTurn(items []gjson.Result) openAIAgentTurn {
 				}
 			}
 		case "agent_message":
-			switch openAICodexAgentPayload(item) {
-			case openAIUnreadableAgentPayload:
-				return openAIAgentTurn{unreadable: true}
-			case openAIReadableAgentPayload:
-				if turn.readable == nil {
-					turn.readable = make(map[int]bool)
+			state, newTask := inspectOpenAICodexAgentPayload(item)
+			if state == openAINoAgentPayload {
+				continue
+			}
+			if state == openAIUnreadableAgentPayload {
+				turn.unreadable = true
+				if !newTask {
+					continue
 				}
-				turn.readable[index] = true
+				// An older request or a tool result is not an assignment. A
+				// verified owner may still consume the original native item.
+				if !openAI409ReadableText(item.Get("summary")) {
+					return openAIAgentTurn{unreadable: true, missingTask: true}
+				}
+			}
+
+			if turn.readable == nil {
+				turn.readable = make(map[int]bool)
+			}
+			turn.readable[index] = true
+			if newTask {
+				return turn
 			}
 		}
 	}

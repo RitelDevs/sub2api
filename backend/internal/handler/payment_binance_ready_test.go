@@ -241,3 +241,13 @@ func TestBinancePostgresCustomerInstructionsWaitForAccountValidation(t *testing.
 		})
 	}
 }
+
+func TestUIDTransferReadsWithholdStoredPayURL(t *testing.T) {
+	link := "https://checkout.example.invalid/old"
+	for _, method := range []string{payment.TypeBinancePay, payment.TypeOKXPay} {
+		order := &dbent.PaymentOrder{ID: 42, PaymentType: method, PayURL: &link, Status: service.OrderStatusPending}
+		require.Empty(t, sanitizePaymentOrderForResponse(order).PayURL)
+		require.Empty(t, buildPublicOrderResult(order).PayURL)
+		require.Equal(t, link, *order.PayURL)
+	}
+}

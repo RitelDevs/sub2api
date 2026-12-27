@@ -135,6 +135,10 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 	if err := s.requirePaymentOrderActive(ctx, o); err != nil {
 		return "", err
 	}
+	// Local payment evidence takes precedence over a stale provider response.
+	if o.PaidAt != nil || (fs == OrderStatusCancelled && strings.TrimSpace(o.PaymentTradeNo) == "" && strings.TrimSpace(o.PaymentType) == "") {
+		return s.currentCancellationResult(ctx, o.ID, fs)
+	}
 	if o.PaymentTradeNo != "" || o.PaymentType != "" {
 		embedded := psStringValue(o.ProviderKey) == payment.TypeBEpusdt &&
 			psSnapshotStringValue(o.ProviderSnapshot["collection_mode"]) == "embedded"

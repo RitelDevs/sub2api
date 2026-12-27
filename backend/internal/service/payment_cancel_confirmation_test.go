@@ -296,3 +296,22 @@ func TestCancelOrderSquarespaceReference(t *testing.T) {
 		})
 	}
 }
+
+func TestCancelOrderRequiresUsableReferenceAndRespectsReceipt(t *testing.T) {
+	ctx := t.Context()
+	svc, order, _ := newPaymentCancellationFixture(t, OrderStatusPending)
+	order = order.Update().ClearPaidAt().SetPaymentType("").SetPaymentTradeNo("").SaveX(ctx)
+	_, err := svc.AdminCancelOrder(ctx, order.ID)
+	require.Equal(t, "PAYMENT_STATUS_UNKNOWN", infraerrors.Reason(err))
+	order.Update().SetPaymentType(payment.TypeAlipay).SetPaidAt(time.Now()).ExecX(ctx)
+	svc.registry = payment.NewRegistry()
+	svc.providersLoaded = true
+	prov := &paymentOrderLifecycleQueryProvider{key: payment.TypeAlipay, resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusPending}}
+	svc.registry.Register(prov)
+	msg, err := svc.CancelOrder(ctx, order.ID, order.UserID)
+	require.NoError(t, err)
+	require.Equal(t, checkPaidResultAlreadyPaid, msg)
+	require.Zero(t, prov.queryCalls)
+	require.Zero(t, prov.cancelCalls)
+	require.Zero(t, paymentCancellationAuditCount(t, svc, order.ID, "ORDER_CANCELLED"))
+}

@@ -2,6 +2,7 @@ import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import EmailVerifyView from '@/views/auth/EmailVerifyView.vue'
+import { loadAffiliateReferralCode, storeAffiliateReferralCode } from '@/utils/oauthAffiliate'
 
 const {
   pushMock,
@@ -37,6 +38,7 @@ const {
   verifyActionMock: vi.fn(),
   reportFailureMock: vi.fn(),
   authStoreState: {
+    registrationPrefill: null as Record<string, string> | null,
     pendingAuthSession: null as null | {
       token: string
       token_field: 'pending_auth_token' | 'pending_oauth_token'
@@ -80,6 +82,7 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
+    set registrationPrefill(value) { authStoreState.registrationPrefill = value },
     pendingAuthSession: authStoreState.pendingAuthSession,
     register: (...args: any[]) => registerMock(...args),
     setToken: (...args: any[]) => setTokenMock(...args),
@@ -112,6 +115,8 @@ vi.mock('@/api/client', () => ({
 
 function mockPublicSettings(settings: Record<string, unknown> = {}) {
   getPublicSettingsMock.mockResolvedValue({
+    registration_enabled: true,
+    email_verify_enabled: true,
     turnstile_enabled: false,
     turnstile_site_key: '',
     site_name: 'Sub2API',
@@ -157,6 +162,7 @@ describe('EmailVerifyView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     authStoreState.pendingAuthSession = null
+    authStoreState.registrationPrefill = null
     sessionStorage.clear()
     localStorage.clear()
 
@@ -172,6 +178,65 @@ describe('EmailVerifyView', () => {
     expect(wrapper.text()).not.toContain('auth.sendCodeDesc')
     expect(wrapper.find('#code').exists()).toBe(false)
     expect(sendVerifyCodeMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('waits for settings and allows a retry without sending or registering on a failed read', async () => {
+    getPublicSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    saveRegisterData({ flow: 'native' })
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('auth.settingsLoadFailed')
+    expect(wrapper.find('#code').exists()).toBe(false)
+    expect(sendVerifyCodeMock).not.toHaveBeenCalled()
+    expect(registerMock).not.toHaveBeenCalled()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(sendVerifyCodeMock).toHaveBeenCalledOnce()
+    expect(wrapper.get('#code').attributes('required')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it.each(['settings', 'send'])('stops a stale native verification at %s and returns only the registration codes', async source => {
+    const codes = { supplier_invite_token: 'opaque', aff_code: 'ref', invitation_code: 'access', promo_code: 'discount' }
+    const redirect = '/app-oauth/authorize?state=opaque&client_id=editor'
+    saveRegisterData({ ...codes, flow: 'native', pending_redirect: redirect, turnstile_token: 'proof' })
+    if (source === 'settings') mockPublicSettings({ email_verify_enabled: false })
+    else sendVerifyCodeMock.mockRejectedValueOnce({ reason: 'EMAIL_VERIFY_NOT_ENABLED' })
+    const wrapper = await mountView()
+    expect(sendVerifyCodeMock).toHaveBeenCalledTimes(source === 'settings' ? 0 : 1)
+    expect(wrapper.text()).toContain('settingsChanged')
+    expect(wrapper.find('#code').exists()).toBe(false)
+    expect(registerMock).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('register_data')).toBeNull()
+    await wrapper.get('button').trigger('click')
+    expect(authStoreState.registrationPrefill).toEqual(codes)
+    expect(pushMock).toHaveBeenCalledWith({ path: '/register', query: { redirect } })
+    wrapper.unmount()
+  })
+
+  it('keeps a native invitation through resend and retry without inheriting a pending OAuth identity', async () => {
+    authStoreState.pendingAuthSession = { token: 'pending', token_field: 'pending_auth_token', provider: 'oidc', redirect: '/profile' }
+    const codes = { supplier_invite_token: 'invite-token', aff_code: 'ref', invitation_code: 'ACCESS', promo_code: 'BONUS' }
+    storeAffiliateReferralCode('ref')
+    saveRegisterData({ ...codes, flow: 'native' })
+    sendVerifyCodeMock.mockResolvedValue({ countdown: 0 })
+    registerMock.mockRejectedValueOnce(new Error('invalid code')).mockResolvedValueOnce({ supplier_id: 8 })
+    const wrapper = await mountView()
+    await wrapper.get('.verify-resend').trigger('click')
+    await flushPromises()
+    expect(sendPendingOAuthVerifyCodeMock).not.toHaveBeenCalled()
+    expect(sendVerifyCodeMock.mock.calls).toEqual([[{ email: 'fresh@example.com' }], [{ email: 'fresh@example.com' }]])
+    await submitCode(wrapper)
+    expect(loadAffiliateReferralCode()).toBe('ref')
+    expect(JSON.parse(sessionStorage.getItem('register_data')!)).toMatchObject(codes)
+    await submitCode(wrapper, '654321')
+    expect(registerMock).toHaveBeenLastCalledWith({
+      email: 'fresh@example.com', password: 'secret-123', verify_code: '654321', ...codes,
+    })
+    expect(apiClientPostMock).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('register_data')).toBeNull()
+    expect(loadAffiliateReferralCode()).toBe('')
+    expect(pushMock).toHaveBeenCalledWith('/dashboard')
     wrapper.unmount()
   })
 
@@ -454,13 +519,14 @@ describe('EmailVerifyView', () => {
   })
 
   it('submits pending auth account creation when session storage has no pending metadata but auth store does', async () => {
+    mockPublicSettings({ email_verify_enabled: false })
     authStoreState.pendingAuthSession = {
       token: 'pending-token-1',
       token_field: 'pending_auth_token',
       provider: 'wechat',
       redirect: '/profile',
     }
-    saveRegisterData({ aff_code: 'AFF123' })
+    saveRegisterData({ aff_code: 'AFF123', supplier_invite_token: 'native-only' })
     apiClientPostMock.mockResolvedValue({
       data: {
         access_token: 'oauth-access-token',
@@ -471,6 +537,8 @@ describe('EmailVerifyView', () => {
     })
 
     const wrapper = await mountView()
+    expect(sendPendingOAuthVerifyCodeMock).toHaveBeenCalledWith({ email: 'fresh@example.com', pending_auth_token: 'pending-token-1' })
+    expect(sendVerifyCodeMock).not.toHaveBeenCalled()
     await submitCode(wrapper)
 
     expect(apiClientPostMock).toHaveBeenCalledWith('/auth/oauth/pending/create-account', {

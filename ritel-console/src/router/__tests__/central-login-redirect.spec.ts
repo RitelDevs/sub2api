@@ -1,10 +1,14 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { NavigationGuard, RouteLocationNormalized } from 'vue-router'
+import { mount } from '@vue/test-utils'
+import { RouterView, type NavigationGuard, type RouteLocationNormalized, type RouteLocationRaw } from 'vue-router'
+import { i18n } from '@/i18n'
 
 const state = vi.hoisted(() => ({
   central: true,
+  backendModeEnabled: false,
   guard: null as NavigationGuard | null,
   auth: {
+    user: null as { supplier_id: number } | null,
     isAuthenticated: true,
     isAdmin: false,
     isObserver: false,
@@ -29,7 +33,8 @@ vi.mock('vue-router', async importOriginal => {
     },
   }
 })
-vi.mock('@/utils/accountConfig', () => ({
+vi.mock('@/utils/accountConfig', async importOriginal => ({
+  ...await importOriginal<typeof import('@/utils/accountConfig')>(),
   get centralAccountEnabled() { return state.central },
   accountOrigin: 'https://account.example.test',
   accountPageURL: vi.fn(),
@@ -41,17 +46,17 @@ vi.mock('@/utils/centralAccount', async importOriginal => ({
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => state.auth }))
 vi.mock('@/stores/app', () => ({
-  useAppStore: () => ({ siteName: 'Sub2API', cachedPublicSettings: null, backendModeEnabled: false }),
+  useAppStore: () => ({ siteName: 'Sub2API', cachedPublicSettings: null, backendModeEnabled: state.backendModeEnabled }),
 }))
 vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ customMenuItems: [] }) }))
 vi.mock('@/composables/useNavigationLoading', () => ({
   useNavigationLoadingState: () => ({ startNavigation: vi.fn(), endNavigation: vi.fn() }),
 }))
-vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: vi.fn() }))
+vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: () => ({ triggerPrefetch: vi.fn() }) }))
 
 let router: typeof import('@/router')['default']
-async function loginRedirect(redirect?: string | null | string[], path = '/login') {
-  const to = router.resolve({ path, query: redirect === undefined ? {} : { redirect } })
+async function visit(target: RouteLocationRaw) {
+  const to = router.resolve(target)
   const from = router.resolve('/usage')
   const next = vi.fn()
   await state.guard!(to as RouteLocationNormalized, from as RouteLocationNormalized, next)
@@ -59,13 +64,70 @@ async function loginRedirect(redirect?: string | null | string[], path = '/login
   return next
 }
 
+function loginRedirect(redirect?: string | null | string[], path = '/login') {
+  return visit({ path, query: redirect === undefined ? {} : { redirect } })
+}
+
 beforeAll(async () => { router = (await import('@/router')).default })
 beforeEach(() => {
   state.central = true
+  state.backendModeEnabled = false
+  state.auth.user = null
   state.auth.isAuthenticated = true
   state.auth.isAdmin = false
   state.auth.isObserver = false
   state.centralLogin.mockClear()
+  localStorage.clear()
+})
+
+describe('supplier invitation at the central account entry', () => {
+  it('renders the local notice without exposing the token or handing off other parameters', async () => {
+    state.auth.isAuthenticated = false
+    i18n.global.locale.value = 'zh'
+    await router.push('/ReGiStEr/?supplier_invite=opaque&aff=REF&invite=ONE&redirect=/keys%3Fsupplier_invite%3Dopaque#opaque')
+    expect(state.centralLogin).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe('/register?supplier_invite')
+    expect(router.currentRoute.value.redirectedFrom).toBeUndefined()
+    expect(router.options.history.location).toBe('/register?supplier_invite')
+    expect(localStorage.getItem('affiliate_referral_code')).toBeNull()
+
+    const wrapper = mount(RouterView, { global: {
+      plugins: [router, i18n], stubs: { AuthLayout: { template: '<main><slot /></main>' } },
+    } })
+    try {
+      expect(wrapper.get('[role="alert"]').text()).toContain('统一账号暂不支持供应商邀请')
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.html()).not.toContain('opaque')
+      expect(state.centralLogin).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    { path: '/register?supplier_invite=&redirect=/keys', signedIn: true, supplier: false, backend: false },
+    { path: '/REGISTER/?supplier_invite=a&supplier_invite=b&redirect=/supplier/usage', signedIn: true, supplier: true, backend: false },
+    { path: '/login?supplier_invite=opaque', signedIn: true, supplier: true, backend: true },
+    { path: '/register?supplier_invite=opaque', signedIn: false, supplier: false, backend: true },
+    { path: '/LOGIN/?redirect=%2FREGISTER%2F%3Fsupplier_invite%3Dopaque', signedIn: false, supplier: false, backend: false },
+  ])('keeps the invitation local for $path', async ({ path, signedIn, supplier, backend }) => {
+    state.auth.isAuthenticated = signedIn
+    state.auth.user = supplier ? { supplier_id: 7 } : null
+    state.backendModeEnabled = backend
+    const next = await visit(path)
+    const target = next.mock.calls[0][0]
+    expect(target).toMatchObject({ replace: true })
+    expect(router.resolve(target).fullPath).toBe('/register?supplier_invite')
+    expect(await visit(target)).toHaveBeenCalledWith()
+    expect(state.centralLogin).not.toHaveBeenCalled()
+  })
+
+  it('keeps the native invitation route intact', async () => {
+    state.central = false
+    state.auth.isAuthenticated = false
+    expect(await visit('/register?supplier_invite=native&aff=REF')).toHaveBeenCalledWith()
+    expect(state.centralLogin).not.toHaveBeenCalled()
+  })
 })
 
 describe('authenticated central login continuation', () => {
@@ -116,6 +178,20 @@ describe('authenticated central login continuation', () => {
 })
 
 describe('unchanged login branches', () => {
+  it.each(['/register', '/REGISTER/'])('preserves ordinary central registration and return paths at %s', async path => {
+    state.auth.isAuthenticated = false
+    const redirect = '/keys?group=2#new-key'
+    expect(await visit({ path, query: { redirect, promo: 'SAVE', aff_code: 'REF', invitation_code: 'ONE' } })).toHaveBeenCalledWith(false)
+    expect(state.centralLogin.mock.calls).toEqual([[redirect, {
+      mode: 'register', fields: { promo: 'SAVE', aff: 'REF', invite: 'ONE' },
+    }]])
+    state.auth.isAuthenticated = true
+    expect(await loginRedirect(redirect, path)).toHaveBeenCalledWith(redirect)
+    state.auth.user = { supplier_id: 7 }
+    expect(await loginRedirect('/supplier/usage', path)).toHaveBeenCalledWith('/supplier/usage')
+    expect(state.centralLogin).toHaveBeenCalledOnce()
+  })
+
   it('still delegates an unauthenticated central visitor to central login', async () => {
     state.auth.isAuthenticated = false
     expect(await loginRedirect('/keys?group=2#new-key')).toHaveBeenCalledWith(false)

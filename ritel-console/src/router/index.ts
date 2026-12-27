@@ -1094,6 +1094,16 @@ function isCentralAuthRoute(path: string): boolean {
   return path.startsWith('/auth/') || ['/login', '/register', '/forgot-password', '/reset-password', '/email-verify'].includes(path)
 }
 
+function hasSupplierInvitation(to: RouteLocationNormalized): boolean {
+  if (to.query.supplier_invite !== undefined) return true
+  // A login link can wrap a registration URL in its return path.
+  const redirect = to.query.redirect
+  if (typeof redirect !== 'string' || !redirect.startsWith('/') || redirect.startsWith('//')) return false
+  const path = redirect.split('#', 1)[0]
+  const queryStart = path.indexOf('?')
+  return queryStart >= 0 && new URLSearchParams(path.slice(queryStart)).has('supplier_invite')
+}
+
 router.beforeEach(async (to, _from, next) => {
   // 开始导航加载状态
   pendingNavigation = to
@@ -1121,6 +1131,22 @@ router.beforeEach(async (to, _from, next) => {
   }
   if (to.redirectedFrom) to.meta.initialProfile = entry.meta.initialProfile
 
+  const prepareLocale = () => prepareRouteLocale(resolveRouteLocaleScopes(
+    to.path, authStore.isAuthenticated, authStore.isAdmin || authStore.isObserver,
+  ))
+  const loginOrRegister = to.name === 'Login' || to.name === 'Register'
+  // The account center cannot redeem supplier invitations. Show only the public
+  // notice, before either signed-in redirects or the central login handoff.
+  if (centralAccountEnabled && loginOrRegister && hasSupplierInvitation(to)) {
+    if (to !== pendingNavigation) return next(false)
+    const notice = { name: 'Register', query: { supplier_invite: null }, replace: true }
+    if (to.fullPath !== router.resolve(notice).fullPath) return next(notice)
+    // Vue Router retains the original URL here even after replacing browser history.
+    to.redirectedFrom = undefined
+    await prepareLocale()
+    return next()
+  }
+
   const portal = to.name === 'SupplierPortal'
   const appStore = useAppStore()
   if (portal && centralAccountEnabled && authStore.isSessionPending) await authStore.initializeCentralAuth()
@@ -1129,14 +1155,14 @@ router.beforeEach(async (to, _from, next) => {
     if (appStore.backendModeEnabled) {
       if (to.name === 'Login') return next()
       if (to.meta.requiresAuth !== false || to.name === 'Register') return next('/login')
-    } else if (to.name === 'Login' || to.name === 'Register') {
+    } else if (loginOrRegister) {
       const target = typeof to.query.redirect === 'string' ? consoleReturnPath(to.query.redirect) : '/'
       return next(router.resolve(target).name === 'SupplierPortal' ? target : '/supplier')
     } else if (to.meta.requiresAuth !== false && !portal) return next('/supplier')
   }
 
   if (centralAccountEnabled) {
-    if (isCentralAuthRoute(to.path)) {
+    if (loginOrRegister || isCentralAuthRoute(to.path)) {
       const defaultPath = authStore.isAdmin ? '/admin/dashboard' : authStore.isObserver ? '/admin/accounts' : '/dashboard'
       const redirect = typeof to.query.redirect === 'string' ? to.query.redirect : undefined
       // A register continuation returns here after central auth. Never redirect
@@ -1148,7 +1174,7 @@ router.beforeEach(async (to, _from, next) => {
         next(returnPath === '/' || returnsToAuth ? defaultPath : returnPath)
         return
       }
-      if (to.path === '/register') {
+      if (to.name === 'Register') {
         const firstString = (value: unknown): string => {
           const first = Array.isArray(value) ? value[0] : value
           return typeof first === 'string' ? first : ''
@@ -1199,7 +1225,7 @@ router.beforeEach(async (to, _from, next) => {
   // Load translations before titles or component setup; console shared labels also
   // cover public payment/model pages. Existing chunk-error handling owns failures.
   if (to !== pendingNavigation) return next(false)
-  await prepareRouteLocale(resolveRouteLocaleScopes(to.path, authStore.isAuthenticated, authStore.isAdmin || authStore.isObserver))
+  await prepareLocale()
 
   // Check if route requires authentication
   const requiresAuth = to.meta.requiresAuth !== false // Default to true

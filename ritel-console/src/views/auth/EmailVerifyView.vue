@@ -4,6 +4,12 @@
       <button type="button" class="btn btn-primary btn-lg" @click="handleBack">{{ t('auth.backToRegistration') }}</button>
     </AuthOutcome>
 
+    <AuthSettingsError v-else-if="settingsFailed" @retry="prepareVerification" />
+    <AuthOutcome v-else-if="settingsChanged" live="alert" shape="burst" tone="orange" icon="exclamationTriangle"
+      :title="local('settingsChanged')" :text="local('reviewRegistration')">
+      <button type="button" class="btn btn-primary btn-lg" @click="handleBack">{{ t('auth.backToRegistration') }}</button>
+    </AuthOutcome>
+    <AuthOutcome v-else-if="!settingsLoaded" busy :title="t('common.loading')" />
     <template v-else>
       <AuthHead :title="t('auth.verifyYourEmail')">{{ codeSent ? t('auth.codeSentTo') : t('auth.sendCodeDesc') }} <strong><bdi>{{ email }}</bdi></strong></AuthHead>
       <form class="grid gap-5" @submit.prevent="handleVerify">
@@ -23,7 +29,7 @@
         >
           <template #aside>
             <span v-if="countdown > 0" class="tabular-nums text-ink-muted">{{ t('auth.resendCountdown', { countdown }) }}</span>
-            <button v-else type="button" class="verify-resend" :disabled="isSendingCode || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)" @click="handleResendCode">
+            <button v-else type="button" class="verify-resend" :disabled="isLoading || isSendingCode || (turnstileEnabled && showResendTurnstile && !resendTurnstileToken)" @click="handleResendCode">
               {{ isSendingCode ? t('auth.sendingCode') : t('auth.clickToResend') }}
             </button>
           </template>
@@ -64,11 +70,11 @@
           @error="onCreateAccountTurnstileError"
         />
 
-        <button type="submit" class="btn btn-primary btn-lg w-full" :disabled="isLoading || !verifyCode || (createAccountTurnstileRequired && !createAccountTurnstileToken)">
+        <button type="submit" class="btn btn-primary btn-lg w-full" :disabled="isLoading || isSendingCode || !verifyCode || (createAccountTurnstileRequired && !createAccountTurnstileToken)">
           <span v-if="isLoading" class="spinner" aria-hidden="true" />
           {{ isLoading ? t('auth.verifying') : t('auth.verifyAndCreate') }}
         </button>
-        <button type="button" class="btn btn-ghost" @click="handleBack">{{ t('auth.backToRegistration') }}</button>
+        <button type="button" class="btn btn-ghost" :disabled="isLoading" @click="handleBack">{{ t('auth.backToRegistration') }}</button>
       </form>
     </template>
   </AuthLayout>
@@ -76,21 +82,26 @@
 
 <script setup lang="ts">
 import { BRAND_NAME } from '@/utils/branding'
-import { computed, ref, onMounted, nextTick } from 'vue'
+import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { focusInvalidField, useValidationToast } from './formFeedback'
 import { retryEmailCodeAfter, useEmailCodeCooldown } from '@/composables/useEmailCodeCooldown'
 import { useRouter } from 'vue-router'
 import { registrationRedirect } from '@/utils/embedded-url'
+import { centralAccountEnabled } from '@/utils/accountConfig'
+import type { RegistrationCodes } from '@/types'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
 import AuthField from '@/components/auth/AuthField.vue'
 import AuthHead from '@/components/auth/AuthHead.vue'
 import AuthOutcome from '@/components/auth/AuthOutcome.vue'
+import AuthSettingsError from '@/components/auth/AuthSettingsError.vue'
+import { useAuthSettings } from '@/components/auth/useAuthSettings'
+import { registrationCodes } from '@/components/auth/nativeRegistration'
+import { useRegistrationCopy } from '@/components/auth/registrationCopy'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   persistOAuthTokenContext,
-  getPublicSettings,
   isOAuthLoginCompletion,
   type PendingOAuthSendVerifyCodeResponse,
   sendPendingOAuthVerifyCode,
@@ -112,6 +123,7 @@ import {
 } from '@/utils/oauthAffiliate'
 
 const { t, locale } = useI18n()
+const local = useRegistrationCopy()
 
 // ==================== Router & Stores ====================
 
@@ -150,9 +162,7 @@ const email = ref<string>('')
 const password = ref<string>('')
 const initialTurnstileToken = ref<string>('')
 const initialTencentCaptchaRandstr = ref<string>('')
-const promoCode = ref<string>('')
-const invitationCode = ref<string>('')
-const affCode = ref<string>('')
+const codes = ref<RegistrationCodes>({})
 const pendingAuthToken = ref<string>('')
 const pendingAuthTokenField = ref<PendingAuthTokenField>('pending_auth_token')
 const pendingProvider = ref<string>('')
@@ -162,6 +172,8 @@ const pendingAdoptionDecision = ref<{
   adoptAvatar?: boolean
 } | null>(null)
 const hasRegisterData = ref<boolean>(false)
+const settingsChanged = ref(false)
+let disposed = false
 
 // Public settings
 const turnstileEnabled = ref<boolean>(false)
@@ -220,7 +232,10 @@ useValidationToast(validationToastMessage)
 
 // ==================== Lifecycle ====================
 
+onUnmounted(() => { disposed = true })
+
 onMounted(async () => {
+  if (centralAccountEnabled) return
   const activePendingSession = authStore.pendingAuthSession as PendingAuthSessionSummary | null
 
   // Load registration data from sessionStorage
@@ -228,24 +243,31 @@ onMounted(async () => {
   if (registerDataStr) {
     try {
       const registerData = JSON.parse(registerDataStr)
-      email.value = registerData.email || ''
-      password.value = registerData.password || ''
+      if (typeof registerData.email !== 'string' || typeof registerData.password !== 'string') return
+      email.value = registerData.email
+      password.value = registerData.password
       initialTurnstileToken.value =
         registerData.tencent_captcha_ticket || registerData.turnstile_token || ''
       initialTencentCaptchaRandstr.value = registerData.tencent_captcha_randstr || ''
-      promoCode.value = registerData.promo_code || ''
-      invitationCode.value = registerData.invitation_code || ''
-      affCode.value = registerData.aff_code || loadAffiliateReferralCode()
-      pendingAuthToken.value = registerData.pending_auth_token || activePendingSession?.token || ''
-      pendingAuthTokenField.value = registerData.pending_auth_token_field || activePendingSession?.token_field || 'pending_auth_token'
-      pendingProvider.value = registerData.pending_provider || activePendingSession?.provider || ''
-      pendingRedirect.value = registerData.pending_redirect || activePendingSession?.redirect || ''
-      pendingAdoptionDecision.value = registerData.pending_adoption_decision
-        ? {
+      codes.value = registrationCodes(registerData)
+      // A new native draft owns its referral and redirect, even if an older OAuth session is still pending.
+      if (registerData.flow !== 'native' || registerData.pending_provider) {
+        const referral = codes.value.aff_code || loadAffiliateReferralCode()
+        if (referral) codes.value.aff_code = referral
+        pendingAuthToken.value = registerData.pending_auth_token || activePendingSession?.token || ''
+        const field = registerData.pending_auth_token_field || activePendingSession?.token_field
+        pendingAuthTokenField.value = field === 'pending_oauth_token' ? field : 'pending_auth_token'
+        pendingProvider.value = registerData.pending_provider || activePendingSession?.provider || ''
+        if (registerData.pending_adoption_decision) {
+          pendingAdoptionDecision.value = {
             adoptDisplayName: registerData.pending_adoption_decision.adopt_display_name === true,
-            adoptAvatar: registerData.pending_adoption_decision.adopt_avatar === true
+            adoptAvatar: registerData.pending_adoption_decision.adopt_avatar === true,
           }
-        : null
+        }
+      }
+      pendingRedirect.value = isPendingOAuthFlow()
+        ? registerData.pending_redirect || activePendingSession?.redirect || ''
+        : registrationRedirect(registerData.pending_redirect) || ''
       hasRegisterData.value = !!(email.value && password.value)
     } catch {
       hasRegisterData.value = false
@@ -257,31 +279,43 @@ onMounted(async () => {
     pendingRedirect.value = activePendingSession.redirect || ''
   }
 
-  // Load public settings
-  try {
-    const settings = await getPublicSettings()
-    turnstileEnabled.value = settings.turnstile_enabled
-    turnstileSiteKey.value = settings.turnstile_site_key || ''
-    tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
-    tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
-    tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
-    aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
-    aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
-    aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
-    aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-    registrationEmailSuffixWhitelist.value = normalizeRegistrationEmailSuffixWhitelist(
-      settings.registration_email_suffix_whitelist || []
-    )
-    emailDomainQuotaEnabled.value = settings.registration_email_domain_quota_enabled === true
-  } catch (error) {
-    console.error('Failed to load public settings:', error)
-  }
-
-  // Auto-send verification code if we have valid data
-  if (hasRegisterData.value) {
-    await sendCode()
-  }
+  if (hasRegisterData.value) await prepareVerification()
 })
+
+const { ready: settingsLoaded, failed: settingsFailed, load: loadSettings } = useAuthSettings(settings => {
+  if (!isPendingOAuthFlow() && (settings.email_verify_enabled === false || settings.registration_enabled === false)) {
+    requireRegistrationReview()
+    return
+  }
+  turnstileEnabled.value = settings.turnstile_enabled
+  turnstileSiteKey.value = settings.turnstile_site_key || ''
+  tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
+  tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
+  tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
+  aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
+  aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
+  aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
+  aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
+  registrationEmailSuffixWhitelist.value = normalizeRegistrationEmailSuffixWhitelist(
+    settings.registration_email_suffix_whitelist || []
+  )
+  emailDomainQuotaEnabled.value = settings.registration_email_domain_quota_enabled === true
+})
+
+async function prepareVerification() {
+  await loadSettings()
+  if (settingsLoaded.value && !settingsChanged.value && !disposed) await sendCode()
+}
+
+// A changed policy is not authorization to replay the password or skip a fresh captcha.
+function requireRegistrationReview() {
+  if (disposed) return
+  settingsChanged.value = true
+  password.value = ''
+  initialTurnstileToken.value = ''
+  initialTencentCaptchaRandstr.value = ''
+  sessionStorage.removeItem('register_data')
+}
 
 // ==================== Turnstile Handlers ====================
 
@@ -355,9 +389,7 @@ function isPendingOAuthFlow(): boolean {
 
 // 域名限量注册开启时交由后端按额度判定；pending OAuth / 换绑流程沿用后端策略，前端不预检。
 function shouldBypassRegistrationEmailPolicy(): boolean {
-  return (
-    emailDomainQuotaEnabled.value || isPendingOAuthFlow() || Boolean(pendingAuthToken.value.trim())
-  )
+  return emailDomainQuotaEnabled.value || isPendingOAuthFlow() || Boolean(pendingAuthToken.value.trim())
 }
 
 function resolvePendingOAuthCallbackRoute(provider: string): string {
@@ -411,7 +443,7 @@ async function sendCode(): Promise<void> {
 
     const requestPayload = {
       email: email.value,
-      [pendingAuthTokenField.value]: pendingAuthToken.value || undefined,
+      ...(isPendingOAuthFlow() ? { [pendingAuthTokenField.value]: pendingAuthToken.value || undefined } : {}),
       // 优先使用重发时新获取的 token（因为初始 token 可能已被使用）
       turnstile_token:
         turnstileEnabled.value || aliyunCaptchaEnabled.value
@@ -423,13 +455,16 @@ async function sendCode(): Promise<void> {
       tencent_captcha_randstr: tencentCaptchaEnabled.value
         ? resendTencentCaptchaRandstr.value || initialTencentCaptchaRandstr.value || undefined
         : undefined
-    } as Parameters<typeof sendVerifyCode>[0]
+    }
     captchaProofUsed = Boolean(
       requestPayload.turnstile_token || requestPayload.tencent_captcha_ticket
     )
+    // A reload during an in-flight send must not reuse a one-time challenge.
+    if (captchaProofUsed) clearStoredCaptchaProof()
     const response = isPendingOAuthFlow()
       ? await sendPendingOAuthVerifyCode(requestPayload)
       : await sendVerifyCode(requestPayload)
+    if (disposed) return
     requestSucceeded = true
 
     const pendingSendCodeSession = isPendingOAuthFlow()
@@ -452,6 +487,11 @@ async function sendCode(): Promise<void> {
 
     showResendTurnstile.value = false
   } catch (error: unknown) {
+    if (disposed) return
+    if (!isPendingOAuthFlow() && ['EMAIL_VERIFY_NOT_ENABLED', 'REGISTRATION_DISABLED'].includes(extractApiErrorCode(error) || '')) {
+      requireRegistrationReview()
+      return
+    }
     if (isCaptchaVerificationError(error)) {
       // The first request can fail before the resend challenge has mounted.
       if (turnstileEnabled.value) {
@@ -465,8 +505,7 @@ async function sendCode(): Promise<void> {
 
     appStore.showError(errorMessage.value)
   } finally {
-    if (captchaProofUsed) {
-      clearStoredCaptchaProof()
+    if (captchaProofUsed && !disposed) {
       initialTurnstileToken.value = ''
       initialTencentCaptchaRandstr.value = ''
       resendTurnstileToken.value = ''
@@ -498,6 +537,7 @@ function clearStoredCaptchaProof(): void {
 // ==================== Handlers ====================
 
 async function handleResendCode(): Promise<void> {
+  if (!settingsLoaded.value || settingsChanged.value || isLoading.value || isSendingCode.value || countdown.value > 0) return
   // Turnstile stays staged; Tencent is acquired from this action.
   if (turnstileEnabled.value && !showResendTurnstile.value) {
     showResendTurnstile.value = true
@@ -533,6 +573,7 @@ function validateForm(): boolean {
 }
 
 async function handleVerify(event?: Event): Promise<void> {
+  if (!settingsLoaded.value || settingsChanged.value || isLoading.value || isSendingCode.value) return
   errorMessage.value = ''
 
   if (!validateForm()) {
@@ -558,6 +599,7 @@ async function handleVerify(event?: Event): Promise<void> {
   isLoading.value = true
 
   try {
+    let supplierNotGranted = false
     if (isPendingOAuthFlow()) {
       const payload: Record<string, unknown> = {
         email: email.value,
@@ -573,10 +615,10 @@ async function handleVerify(event?: Event): Promise<void> {
               tencent_captcha_randstr: createAccountTencentCaptchaRandstr.value
           }
           : {}),
-        ...oauthAffiliatePayload(affCode.value || loadAffiliateReferralCode()),
+        ...oauthAffiliatePayload(codes.value.aff_code || loadAffiliateReferralCode()),
       }
-      if (invitationCode.value) {
-        payload.invitation_code = invitationCode.value
+      if (codes.value.invitation_code) {
+        payload.invitation_code = codes.value.invitation_code
       }
       if (pendingAdoptionDecision.value?.adoptDisplayName !== undefined) {
         payload.adopt_display_name = pendingAdoptionDecision.value.adoptDisplayName
@@ -604,7 +646,7 @@ async function handleVerify(event?: Event): Promise<void> {
       authStore.clearPendingAuthSession?.()
     } else {
       // Register with verification code
-      await authStore.register({
+      const user = await authStore.register({
         email: email.value,
         password: password.value,
         verify_code: verifyCode.value.trim(),
@@ -614,10 +656,9 @@ async function handleVerify(event?: Event): Promise<void> {
             : aliyunCaptchaEnabled.value ? initialTurnstileToken.value || undefined : undefined,
         tencent_captcha_ticket: tencentCaptchaEnabled.value ? initialTurnstileToken.value || undefined : undefined,
         tencent_captcha_randstr: tencentCaptchaEnabled.value ? initialTencentCaptchaRandstr.value || undefined : undefined,
-        promo_code: promoCode.value || undefined,
-        invitation_code: invitationCode.value || undefined,
-        ...(affCode.value ? { aff_code: affCode.value } : {})
+        ...codes.value,
       })
+      supplierNotGranted = Boolean(codes.value.supplier_invite_token && !user.supplier_id)
     }
 
     // Clear session data
@@ -625,7 +666,8 @@ async function handleVerify(event?: Event): Promise<void> {
     clearAllAffiliateReferralCodes()
 
     // Show success toast
-    appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
+    if (supplierNotGranted) appStore.showWarning(local('supplierNotGranted'))
+    else appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
 
     // Redirect to dashboard
     await router.push(pendingRedirect.value || '/dashboard')
@@ -647,6 +689,7 @@ async function handleVerify(event?: Event): Promise<void> {
 function handleBack(): void {
   // Clear session data
   sessionStorage.removeItem('register_data')
+  if (hasRegisterData.value && !isPendingOAuthFlow()) authStore.registrationPrefill = codes.value
 
   // Go back to registration
   const redirect = registrationRedirect(pendingRedirect.value)

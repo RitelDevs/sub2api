@@ -12,6 +12,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentauditlog"
+	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
@@ -261,11 +262,21 @@ func (s *PaymentService) holdRefundAttempt(ctx context.Context, a *refundAttempt
 	p := a.plan()
 	err := s.advanceRefund(ctx, a, refundHeld, func(ctx context.Context, tx *dbent.Tx, next *refundAttempt) error {
 		receipt, err := s.holdRefundEntitlement(ctx, tx, p)
+		if err == errRefundFromPriorTerm {
+			// No hold or submission occurred. Close this attempt atomically
+			// so retries cannot submit it and the order is not stranded.
+			next.Phase = refundCompensated
+			return tx.PaymentOrder.UpdateOneID(a.order.ID).Where(paymentorder.StatusEQ(OrderStatusRefunding)).
+				SetStatus(a.OriginalStatus).Exec(ctx)
+		}
 		next.Receipt = receipt
 		return err
 	})
 	if err != nil {
 		return err
+	}
+	if a.Phase == refundCompensated {
+		return refundNeedsReview(errRefundFromPriorTerm.Error())
 	}
 	s.invalidateRefundEntitlement(ctx, p, a.Receipt)
 	return nil

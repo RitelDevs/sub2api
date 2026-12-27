@@ -5,6 +5,7 @@ import type { PlazaCurrencySettings } from "@/api/modelPlaza";
  */
 
 import { apiClient } from "../client";
+import type { BalanceRetailSettings } from "./console.generated";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import type {
   AccountPlatform,
@@ -463,7 +464,7 @@ export interface EmailCodeProtection {
 /**
  * System settings interface
  */
-export interface SystemSettings {
+export interface SystemSettings extends BalanceRetailSettings {
   excel_bps_enabled: boolean;
   prism_browser_enabled: boolean;
   prism_browser_base_url: string;
@@ -788,15 +789,6 @@ export interface SystemSettings {
   payment_recharge_fee_rate: number;
   payment_recharge_fee_waiver_min: number;
   payment_usdt_recharge_fee_waiver_min: number;
-  balance_retail_pricing_enabled?: boolean;
-  balance_retail_cost_rate?: number;
-  balance_retail_fixed_cost_gbp?: number;
-  balance_retail_quote_ttl_seconds?: number;
-  balance_retail_fx_source?: string;
-  balance_retail_fx_usd_per_gbp?: number;
-  balance_retail_fx_cny_per_gbp?: number;
-  balance_retail_fx_asof?: string;
-  balance_retail_fx_max_age_hours?: number;
   payment_recharge_bonus_tiers?: RechargeBonusTier[];
   payment_recharge_bonus_mode?: string;
   payment_recharge_bonus_notice?: string;
@@ -925,7 +917,7 @@ export interface SystemSettings {
   excel_bps_image_ttl_minutes: number;
 }
 
-export interface UpdateSettingsRequest {
+export interface UpdateSettingsRequest extends BalanceRetailSettings {
   excel_bps_enabled?: boolean;
   prism_browser_enabled?: boolean;
   prism_browser_base_url?: string;
@@ -1212,15 +1204,6 @@ export interface UpdateSettingsRequest {
   payment_recharge_fee_rate?: number;
   payment_recharge_fee_waiver_min?: number;
   payment_usdt_recharge_fee_waiver_min?: number;
-  balance_retail_pricing_enabled?: boolean;
-  balance_retail_cost_rate?: number;
-  balance_retail_fixed_cost_gbp?: number;
-  balance_retail_quote_ttl_seconds?: number;
-  balance_retail_fx_source?: string;
-  balance_retail_fx_usd_per_gbp?: number;
-  balance_retail_fx_cny_per_gbp?: number;
-  balance_retail_fx_asof?: string;
-  balance_retail_fx_max_age_hours?: number;
   payment_recharge_bonus_tiers?: RechargeBonusTier[];
   payment_recharge_bonus_mode?: string;
   payment_recharge_bonus_notice?: string;

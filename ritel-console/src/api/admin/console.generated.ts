@@ -1,0 +1,35 @@
+// Generated from contracts/console.openapi.json by contracts/gen_console_types.py. Do not edit.
+
+export type RealtimeMetricStatus = "available" | "no_data" | "unavailable"
+
+export interface BalanceRetailSettings {
+  balance_retail_pricing_enabled?: boolean
+  balance_retail_cost_rate?: number
+  balance_retail_fixed_cost_gbp?: number
+  balance_retail_quote_ttl_seconds?: number
+  balance_retail_fx_source?: string
+  balance_retail_fx_usd_per_gbp?: number
+  balance_retail_fx_cny_per_gbp?: number
+  balance_retail_fx_asof?: string
+  balance_retail_fx_max_age_hours?: number
+}
+
+export interface RealtimeAvailability {
+  active_requests?: RealtimeMetricStatus
+  requests_per_minute?: RealtimeMetricStatus
+  average_response_time?: RealtimeMetricStatus
+  error_rate?: RealtimeMetricStatus
+}
+
+export interface DashboardRealtimeMetrics {
+  active_requests: number
+  requests_per_minute: number
+  average_response_time: number
+  error_rate: number
+  window_start?: string
+  window_end?: string
+  enabled?: boolean
+  available?: boolean
+  partial?: boolean
+  availability?: RealtimeAvailability
+}

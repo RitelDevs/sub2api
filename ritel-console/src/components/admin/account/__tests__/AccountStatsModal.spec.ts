@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AccountStatsModal from '../AccountStatsModal.vue'
-import usageChain from '@/components/account/__tests__/fixtures/issue1100-usage-chain.json'
+import usageChain from '../../../../../../contracts/fixtures/issue1100-usage-chain.json'
 import { useTheme } from '@/composables/useTheme'
 import { useThemeChartColors } from '@/composables/useThemeChartColors'
 import { getChartTheme } from '@/utils/chartTheme'

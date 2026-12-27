@@ -1,0 +1,170 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ritel.SI 控制台管理接口",
+    "version": "1.0.0",
+    "description": "仅覆盖管理员设置中的余额零售定价和仪表盘实时指标。设置对象允许包含其他分区的字段。"
+  },
+  "paths": {
+    "/api/v1/admin/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "summary": "读取系统设置",
+        "responses": {
+          "200": {
+            "description": "支付配置服务未接入时省略全部余额零售字段。",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SettingsResponse" } }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateSettings",
+        "summary": "更新已提交的设置并返回保存后的配置",
+        "requestBody": {
+          "required": true,
+          "description": "九个余额零售字段都可省略。省略保留原值，显式 false 关闭定价，费率和固定成本可写 0。未配置的手动汇率不要回传占位值 0。",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BalanceRetailSettings",
+                "properties": {
+                  "balance_retail_fx_source": { "enum": ["manual", "ecb"] },
+                  "balance_retail_fx_usd_per_gbp": { "exclusiveMinimum": 0 },
+                  "balance_retail_fx_cny_per_gbp": { "exclusiveMinimum": 0 },
+                  "balance_retail_fx_asof": { "anyOf": [{ "const": "" }, { "format": "date-time" }] }
+                },
+                "examples": [
+                  {
+                    "balance_retail_pricing_enabled": true,
+                    "balance_retail_cost_rate": 3.25,
+                    "balance_retail_fixed_cost_gbp": 0.45,
+                    "balance_retail_quote_ttl_seconds": 600,
+                    "balance_retail_fx_source": "ecb",
+                    "balance_retail_fx_usd_per_gbp": 1.34,
+                    "balance_retail_fx_cny_per_gbp": 9.6,
+                    "balance_retail_fx_asof": "2026-09-30T00:00:00Z",
+                    "balance_retail_fx_max_age_hours": 72
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "与 GET 相同。仅修改其他分区且未接入支付配置服务时也省略余额零售字段。",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SettingsResponse" } }
+            }
+          },
+          "400": {
+            "description": "请求无效。零售定价校验失败时 reason 为 INVALID_RETAIL_PRICING_CONFIG。",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SettingsError" } }
+            }
+          },
+          "503": {
+            "description": "未接入支付配置服务时提交余额零售字段，拒绝写入。",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SettingsError" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/dashboard/realtime": {
+      "get": {
+        "operationId": "getRealtimeMetrics",
+        "summary": "读取最近一分钟的实时指标",
+        "responses": {
+          "200": {
+            "description": "开关状态未知时省略 enabled，明确关闭时返回 false。",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RealtimeResponse" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SettingsResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": { "type": "integer", "const": 0 },
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/BalanceRetailSettings" }
+        }
+      },
+      "SettingsError": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "integer", "enum": [400, 503] },
+          "message": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      },
+      "BalanceRetailSettings": {
+        "type": "object",
+        "description": "GET 和 PUT 共用的可选字段。响应缺失表示未提供配置，不能据此写入默认值。客户端用省略表示不修改，不发送 null。",
+        "additionalProperties": true,
+        "properties": {
+          "balance_retail_pricing_enabled": { "type": "boolean" },
+          "balance_retail_cost_rate": { "type": "number", "minimum": 0, "exclusiveMaximum": 100, "multipleOf": 0.01, "description": "成本费率，单位为百分比。" },
+          "balance_retail_fixed_cost_gbp": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+          "balance_retail_quote_ttl_seconds": { "type": "integer", "minimum": 60, "maximum": 3600 },
+          "balance_retail_fx_source": { "type": "string", "description": "手动汇率 manual 或欧洲央行汇率 ecb。" },
+          "balance_retail_fx_usd_per_gbp": { "type": "number", "minimum": 0, "maximum": 1000000000, "description": "每英镑兑换的美元数，未设置时读回 0。" },
+          "balance_retail_fx_cny_per_gbp": { "type": "number", "minimum": 0, "maximum": 1000000000, "description": "每英镑兑换的人民币数，未设置时读回 0。" },
+          "balance_retail_fx_asof": { "type": "string", "description": "手动汇率的 RFC 3339 时间。空字符串表示未设置或主动清除。" },
+          "balance_retail_fx_max_age_hours": { "type": "integer", "minimum": 24, "maximum": 240 }
+        }
+      },
+      "RealtimeResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": { "type": "integer", "const": 0 },
+          "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/DashboardRealtimeMetrics" }
+        }
+      },
+      "DashboardRealtimeMetrics": {
+        "type": "object",
+        "description": "兼容只提供四个数值的旧响应。仅当 enabled 和 available 都为 true 且对应指标状态为 available 时展示数值，包括实测的 0。",
+        "required": ["active_requests", "requests_per_minute", "average_response_time", "error_rate"],
+        "properties": {
+          "active_requests": { "type": "integer", "minimum": 0 },
+          "requests_per_minute": { "type": "integer", "minimum": 0, "description": "过去 60 秒的请求结果数。" },
+          "average_response_time": { "type": "number", "minimum": 0, "description": "平均响应时间，单位为毫秒。" },
+          "error_rate": { "type": "number", "minimum": 0, "maximum": 1, "description": "SLA 错误请求占比。" },
+          "window_start": { "type": "string", "format": "date-time" },
+          "window_end": { "type": "string", "format": "date-time" },
+          "enabled": { "type": "boolean", "description": "省略表示无法确认监控开关，按不可用处理。只有 false 表示已关闭。" },
+          "available": { "type": "boolean", "description": "至少一个指标的数据源可用。" },
+          "partial": { "type": "boolean", "description": "部分数据源不可用时仍可读取其他指标。" },
+          "availability": { "$ref": "#/components/schemas/RealtimeAvailability" }
+        }
+      },
+      "RealtimeAvailability": {
+        "type": "object",
+        "properties": {
+          "active_requests": { "$ref": "#/components/schemas/RealtimeMetricStatus" },
+          "requests_per_minute": { "$ref": "#/components/schemas/RealtimeMetricStatus" },
+          "average_response_time": { "$ref": "#/components/schemas/RealtimeMetricStatus" },
+          "error_rate": { "$ref": "#/components/schemas/RealtimeMetricStatus" }
+        }
+      },
+      "RealtimeMetricStatus": {
+        "type": "string",
+        "description": "available 有读数，no_data 无样本，unavailable 无法读取。状态缺失也按不可用处理。",
+        "enum": ["available", "no_data", "unavailable"]
+      }
+    }
+  }
+}

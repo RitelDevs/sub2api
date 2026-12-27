@@ -11,7 +11,7 @@ import (
 )
 
 func TestAccountListStatsLifetimeWireZero(t *testing.T) {
-	raw, err := os.ReadFile("../../../frontend/src/components/account/__tests__/fixtures/lifetime-wire.json")
+	raw, err := os.ReadFile("../../../contracts/fixtures/lifetime-wire.json")
 	require.NoError(t, err)
 	var fixtures []struct {
 		Name string          `json:"name"`

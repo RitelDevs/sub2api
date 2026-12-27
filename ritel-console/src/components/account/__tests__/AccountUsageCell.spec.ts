@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import AccountUsageCell from '../AccountUsageCell.vue'
 import accountMessages from '@/i18n/locales/en/admin/accounts'
-import usageChain from './fixtures/issue1100-usage-chain.json'
+import usageChain from '../../../../../contracts/fixtures/issue1100-usage-chain.json'
 import type { Account, AccountUsageInfo } from '@/types'
 
 const { getUsage } = vi.hoisted(() => ({

@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import type { DashboardRealtimeMetrics, RealtimeAvailability } from './console.generated'
 import type {
   DashboardStats,
   TrendDataPoint,
@@ -25,25 +26,8 @@ export async function getStats(): Promise<DashboardStats> {
   return data
 }
 
-interface RealtimeValues {
-  active_requests: number
-  /** Ops outcomes in the last 60 seconds. Historical stats.rpm averages five minutes. */
-  requests_per_minute: number
-  average_response_time: number // milliseconds
-  error_rate: number // SLA fraction, 0–1
-}
-
-type RealtimeAvailability = 'available' | 'no_data' | 'unavailable'
-
 /** Older servers return only four placeholder numbers. Use readRealtimeMetric for display. */
-export interface DashboardRealtimeMetrics extends RealtimeValues {
-  window_start?: string
-  window_end?: string
-  enabled?: boolean
-  available?: boolean
-  partial?: boolean
-  availability?: Partial<Record<keyof RealtimeValues, RealtimeAvailability>>
-}
+export type { DashboardRealtimeMetrics } from './console.generated'
 
 type RealtimeReading =
   | { status: 'available'; value: number }
@@ -51,7 +35,7 @@ type RealtimeReading =
 
 export function readRealtimeMetric(
   sample: DashboardRealtimeMetrics | null | undefined,
-  key: keyof RealtimeValues
+  key: keyof RealtimeAvailability
 ): RealtimeReading {
   const unavailable = { status: 'unavailable', value: null } as const
   if (sample?.enabled === false) return { status: 'disabled', value: null }

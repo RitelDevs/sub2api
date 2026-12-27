@@ -104,7 +104,7 @@ func TestIssue1100AccountUsageChain(t *testing.T) {
 		Today   service.WindowStats
 		Summary usagestats.AccountUsageSummary
 	}
-	raw, err := os.ReadFile("../../../frontend/src/components/account/__tests__/fixtures/issue1100-usage-chain.json")
+	raw, err := os.ReadFile("../../../contracts/fixtures/issue1100-usage-chain.json")
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(raw, &contract))
 	ready.Data.UpdatedAt = nil

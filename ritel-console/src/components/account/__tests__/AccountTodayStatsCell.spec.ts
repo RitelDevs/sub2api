@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import AccountTodayStatsCell from '../AccountTodayStatsCell.vue'
-import lifetimeWire from './fixtures/lifetime-wire.json'
+import lifetimeWire from '../../../../../contracts/fixtures/lifetime-wire.json'
 import type { WindowStats } from '@/types'
 
 vi.mock('vue-i18n', async () => {

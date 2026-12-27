@@ -9,7 +9,6 @@ export default {
   chosenModel: 'Selected model',
   noGroupKey: 'This group has no compatible keys.',
   chooseKey: 'API key',
-  configure: 'Set up {client}',
   createKey: 'Create key',
   manual: 'Show setup steps',
   manualFallback: 'View guide',

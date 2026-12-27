@@ -1,3 +1,6 @@
+// User-visible categories supported by the error history filter. “other” has no reverse filter.
+export const errorCategories = ['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'transport_error', 'internal', 'cyber', 'session_blocked', 'session_identity']
+
 /**
  * 错误请求"分类"虚拟维度:phase + error type → 用户侧粗分类码。
  * 镜像后端 service.MapUserErrorCategory(backend/internal/service/ops_user_error.go),

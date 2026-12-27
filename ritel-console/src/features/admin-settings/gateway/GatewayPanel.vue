@@ -32,7 +32,7 @@ async function save() {
   return !dirty.value
 }
 function discard() { editors().forEach(editor => editor?.discard()) }
-defineExpose({ dirty, save, discard })
+defineExpose({ dirty, save, discard, validate: () => resources.value?.validation })
 </script>
 
 <template>

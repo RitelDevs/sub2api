@@ -53,6 +53,10 @@ const preferredModels: Record<CodexQuickConfigPlatform, string> = {
   composite: 'gpt-5.5'
 }
 
+/** The verified Codex picker takes precedence over legacy per-platform defaults. */
+export function resolveCodexQuickConfigModel(platform: CodexQuickConfigInput['platform'], selectedModel?: string): string {
+  return selectedModel?.trim() || preferredModels[platform ?? 'openai']
+}
 
 export function resolveSiteProviderName(siteName?: string): string {
   return siteName?.trim() || 'Sub2API'
@@ -87,9 +91,9 @@ function encodeUtf16LeBase64(value: string): string {
 
 export function buildCodexQuickConfigToml(input: CodexQuickConfigInput, includeLocalCatalogPath = true): string {
   const platform = input.platform || 'openai'
-  const selectedModel = platform === 'openai' ? input.model?.trim() : undefined
-  const model = selectedModel || preferredModels[platform] || preferredModels.openai
-  const effort = selectedModel && input.reasoningEffort && input.reasoningEffort !== 'none' ? input.reasoningEffort : null
+  const model = resolveCodexQuickConfigModel(platform, input.model)
+  const effort = input.model?.trim() && input.reasoningEffort && input.reasoningEffort !== 'none'
+    ? input.reasoningEffort : null
   const provider = 'ritel'
   const providerName = 'Ritel.SI API'
   const remoteCatalogUrl = platform === 'openai' && !input.modelCatalogContent ? input.modelCatalogUrl?.trim() : undefined

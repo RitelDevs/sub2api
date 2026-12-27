@@ -34,6 +34,7 @@ describe('mature provider operations', () => {
     await w.get('[data-testid="provider-save"]').trigger('submit')
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith('/admin/providers', expect.objectContaining({ name: 'New provider', base_url: 'https://new.example.invalid', site_type: 'sub2api' }))
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('max_concurrency')
     w.unmount()
   })
   it('keeps the edit draft on a revision conflict and does not retry writes', async () => {
@@ -48,6 +49,7 @@ describe('mature provider operations', () => {
     await flushPromises()
     expect(api.put).toHaveBeenCalledTimes(1)
     expect(api.put).toHaveBeenCalledWith('/admin/providers/7', expect.objectContaining({ revision: 3, account: 'legacy', user_id: '42' }))
+    expect(api.put.mock.calls[0][1]).not.toHaveProperty('max_concurrency')
     expect(w.get('[role="alert"]').text()).toContain('matureProviders.conflict')
     expect((w.get('[data-testid="provider-name"]').element as HTMLInputElement).value).toBe('My unsaved change')
     w.unmount()

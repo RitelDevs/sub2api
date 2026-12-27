@@ -155,16 +155,18 @@ export interface ActionCaptchaRequestProof extends Partial<TencentCaptchaRequest
   turnstile_token?: string
 }
 
-export interface RegisterRequest {
-  email: string
-  password: string
-  verify_code?: string
-  turnstile_token?: string
-  tencent_captcha_ticket?: string
-  tencent_captcha_randstr?: string
+export interface RegistrationCodes {
   promo_code?: string
   invitation_code?: string
   aff_code?: string
+  /** Native email signup only. Independent of the required invitation code. */
+  supplier_invite_token?: string
+}
+
+export interface RegisterRequest extends ActionCaptchaRequestProof, RegistrationCodes {
+  email: string
+  password: string
+  verify_code?: string
 }
 
 export interface AffiliateInvitee {

@@ -13,18 +13,41 @@ import RequestPolicies from './resources/RequestPolicies.vue'
 import ResourceNumber from './resources/ResourceNumber.vue'
 import ResourceSection from './resources/ResourceSection.vue'
 import UsageSchedule from './resources/UsageSchedule.vue'
+import { failoverInputs } from './resources/requestFailover'
 import { useGatewayResources } from './resources/useGatewayResources'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
-const { sources, imageGroups, performanceSettings, dirty, save, discard } = useGatewayResources()
-const { overload, rateLimit429, streamTimeout, headerTimeout, ingress } = sources
+const { sources, imageGroups, performanceSettings, pendingFailover, validation, dirty, save, discard } = useGatewayResources()
+const { requestFailover, overload, rateLimit429, streamTimeout, headerTimeout, ingress } = sources
 
-defineExpose({ dirty, save, discard })
+defineExpose({ dirty, save, discard, validation })
 </script>
 
 <template>
-  <SettingsGroup task="limits" :failed="overload.failed || rateLimit429.failed || streamTimeout.failed || headerTimeout.failed || ingress.failed">
+  <SettingsGroup task="limits" :failed="requestFailover.failed || overload.failed || rateLimit429.failed || streamTimeout.failed || headerTimeout.failed || ingress.failed">
+    <ResourceSection v-if="!requestFailover.unavailable" id="settings-section-request-failover" :source="requestFailover"
+      :locked="requestFailover.saving || !!pendingFailover" toggle-test-id="request-failover-enabled" retry-test-id="request-failover-retry" load-error="admin.settings.requestFailover.loadFailed">
+      <template #badge>
+        <NewFeatureBadge v-if="requestFailover.ready" :notice-id="NEW_FEATURE_NOTICES.requestFailover" :user-id="authStore.user?.id" />
+      </template>
+      <template #actions>
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <ResourceNumber v-for="field in failoverInputs" :id="`request-failover-${field.id}`" :key="field.key"
+            v-model="requestFailover.form[field.key]" :label="`${requestFailover.prefix}.${field.id}`" :min="field.min" :max="field.max" />
+        </div>
+        <p v-if="validation" class="input-error-text" role="alert">{{ validation }}</p>
+      </template>
+      <template #recovery>
+        <div v-if="pendingFailover && !requestFailover.saving" role="alert" class="flex flex-wrap items-center gap-3">
+          {{ t('admin.settings.requestFailover.unverified') }}
+          <button type="button" class="btn btn-secondary" data-testid="request-failover-check" @click="requestFailover.saveOnly()">
+            {{ t('admin.settings.requestFailover.recheck') }}
+          </button>
+        </div>
+      </template>
+    </ResourceSection>
+
     <ResourceSection id="settings-section-overload-cooldown" :source="overload">
       <ResourceNumber
         id="overload-cooldown-minutes"

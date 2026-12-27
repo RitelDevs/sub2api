@@ -3,38 +3,52 @@
  * Handles payment management operations for administrators
  */
 
-import type { CancellationResult, RefundApproval, RefundResult } from './console.generated'
+import type { BalanceRetailSettings, CancellationResult, RefundApproval, RefundResult } from './console.generated'
 import { apiClient } from '../client'
 import type {
   DashboardStats,
   PaymentOrder,
   AdminOrderDetail,
   PaymentChannel,
+  RechargeBonusTier,
   SubscriptionPlan,
   ProviderInstance
 } from '@/types/payment'
 import type { BasePaginationResponse } from '@/types'
 
 /** Admin-facing payment config returned by GET /admin/payment/config */
-export interface AdminPaymentConfig {
+export interface AdminPaymentConfig extends BalanceRetailSettings {
+  merchant_test_user_ids: number[] | null
+  merchant_test_access: boolean
   enabled: boolean
   min_amount: number
   max_amount: number
   daily_limit: number
   order_timeout_minutes: number
   max_pending_orders: number
-  enabled_payment_types: string[]
+  enabled_payment_types: string[] | null
   balance_disabled: boolean
   balance_recharge_multiplier: number
   subscription_usd_to_cny_rate: number
   recharge_fee_rate: number
   recharge_fee_waiver_min: number
   usdt_recharge_fee_waiver_min: number
+  recharge_bonus_tiers: RechargeBonusTier[] | null
+  recharge_bonus_mode: string
+  recharge_bonus_notice: string
   load_balance_strategy: string
   product_name_prefix: string
   product_name_suffix: string
   help_image_url: string
   help_text: string
+  stripe_publishable_key?: string
+  cancel_rate_limit_enabled: boolean
+  cancel_rate_limit_max: number
+  cancel_rate_limit_window: number
+  cancel_rate_limit_unit: string
+  cancel_rate_limit_window_mode: string
+  alipay_force_qrcode: boolean
+  alipay_mobile_precreate_deep_link: boolean
 }
 
 /** Fields accepted by PUT /admin/payment/config (all optional via pointer semantics) */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PriorityCandidate, PrioritySnapshot } from '@/api/admin/priorityScheduling'
+import { performanceScope, type PriorityCandidate, type PrioritySnapshot } from '@/api/admin/priorityScheduling'
 import AccountPerformanceCell from '@/components/account/AccountPerformanceCell.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -9,7 +9,8 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
-import { dimensions, tierStatus, tierTones } from '@/features/priority-scheduling/priorityDisplay'
+import { dimensions, measuredMinutes, performanceSource, tierStatus, tierTones } from '@/features/priority-scheduling/priorityDisplay'
+import PriorityPerformanceCell from '@/features/priority-scheduling/PriorityPerformanceCell.vue'
 import { useAuthStore } from '@/stores/auth'
 import { performanceWindowMinutes } from '@/types/accountPerformance'
 import { formatMoney, formatTimestamp } from '@/utils/consoleDisplay'
@@ -26,6 +27,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const auth = useAuthStore()
 const historical = computed(() => props.snapshot.selection_policy === 'read_only_analysis')
+const scope = computed(() => performanceScope(props.snapshot.performance_scope))
 const page = ref(1)
 const pageSize = ref(getPersistedPageSize())
 const sizes = computed(() => [...new Set([...getConfiguredTablePageSizeOptions(), pageSize.value])].sort((a, b) => a - b))
@@ -33,14 +35,26 @@ const rows = computed(() => props.snapshot.candidates
   .filter(row => !props.accountId || row.account_id === props.accountId)
   .sort((a, b) => b.score - a.score))
 const pageRows = computed(() => rows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
+const performanceColumn = computed(() => {
+  if (!scope.value) return t('accountPerformance.column', { minutes: performanceWindowMinutes(rows.value[0]?.performance) })
+  for (const row of rows.value) {
+    const minutes = measuredMinutes(row.performance)
+    if (minutes) return t(scope.value === 'model' ? 'priorityScheduling.performanceColumnModel' : 'accountPerformance.column', { minutes })
+  }
+  return t('priorityScheduling.performanceScope.speed')
+})
 const columns = computed(() => [
   { key: 'account', label: t('priorityScheduling.account'), weight: 1.5 },
   { key: 'tier', label: t('priorityScheduling.tier'), weight: 1.5 },
   { key: 'score', label: t('priorityScheduling.score'), width: 150 },
-  { key: 'performance', label: t('accountPerformance.column', { minutes: performanceWindowMinutes(rows.value[0]?.performance) }), width: 288 },
+  { key: 'performance', label: performanceColumn.value, width: scope.value ? 224 : 288 },
+  ...(scope.value ? [
+    { key: 'upstream', label: t('accountPerformance.upstreamErrorRate'), width: 172 },
+    { key: 'evidence', label: t('priorityScheduling.performanceScope.details'), primary: false },
+  ] : []),
   { key: 'load', label: t('priorityScheduling.load'), width: 116, primary: !historical.value },
-  { key: 'priority', label: t('priorityScheduling.priority'), width: 96 },
-  { key: 'rate', label: t('priorityScheduling.rate'), width: 116 },
+  { key: 'priority', label: t('priorityScheduling.priority'), width: 96, primary: !scope.value || historical.value },
+  { key: 'rate', label: t('priorityScheduling.rate'), width: 116, primary: !scope.value },
   { key: 'profit', label: t('priorityScheduling.profit'), weight: 1.5 },
   { key: 'details', label: t('priorityScheduling.dashboard.reasons'), primary: false },
 ])
@@ -94,6 +108,7 @@ watch(() => props.snapshot, async () => {
       <AppHeading variant="subsection">{{ groupName }} · {{ rows.length }}</AppHeading>
       <StatusBadge :status="historical ? 'analysis' : 'live'" :tone="historical ? 'info' : 'success'"
         :label="t(historical ? 'priorityScheduling.dashboard.analysis' : 'priorityScheduling.dashboard.live')" />
+      <span v-if="scope" class="text-sm text-muted">{{ performanceSource(snapshot, t) }}</span>
       <span data-testid="candidate-status" :role="snapshotError ? 'alert' : 'status'" class="text-sm"
         :class="snapshotError ? 'text-[var(--ritel-danger)]' : 'text-muted'">{{ t(`priorityScheduling.${status}`) }}</span>
       <label v-if="rows.length" class="ml-auto flex items-center gap-2 whitespace-nowrap text-sm sm:hidden">
@@ -137,11 +152,18 @@ watch(() => props.snapshot, async () => {
             <p v-if="hasDimensions(row)" class="cell-note tabular-nums">{{ scoreLabel(row, false) }}</p>
           </template>
           <template #cell-performance="{ row }">
-            <AccountPerformanceCell :metrics="row.performance" :unavailable="snapshotError" :can-configure="false" :notice-user-id="auth.user?.id" />
+            <PriorityPerformanceCell v-if="scope" :row="row" :scope="scope" part="speed" :unavailable="snapshotError" />
+            <AccountPerformanceCell v-else :metrics="row.performance" :unavailable="snapshotError" :can-configure="false" :notice-user-id="auth.user?.id" />
+          </template>
+          <template #cell-upstream="{ row }">
+            <PriorityPerformanceCell v-if="scope" :row="row" :scope="scope" part="errors" :unavailable="snapshotError" />
+          </template>
+          <template #cell-evidence="{ row }">
+            <PriorityPerformanceCell v-if="scope" :row="row" :scope="scope" part="details" :unavailable="snapshotError" />
           </template>
           <template #cell-load="{ row }">
             {{ row.load_percent == null ? '—' : `${row.load_percent}%` }}
-            <p class="cell-note">{{ row.samples }} {{ t('priorityScheduling.samples') }}</p>
+            <p v-if="!scope" class="cell-note">{{ row.samples }} {{ t('priorityScheduling.samples') }}</p>
           </template>
           <template #cell-priority="{ row }">
             {{ row.priority }}
@@ -176,8 +198,8 @@ watch(() => props.snapshot, async () => {
               <p>{{ t('priorityScheduling.baseScore') }} {{ row.base_score?.toFixed(1) ?? '—' }} · {{ t('priorityScheduling.errorPenalty') }} {{ row.error_penalty?.toFixed(3) ?? '—' }}</p>
               <p>{{ scoreLabel(row) }}</p>
               <template v-if="row.performance">
-                <p>{{ t('accountPerformance.samples', { tps: row.performance.tps_samples, ttft: row.performance.ttft_samples, quality: row.performance.quality_samples }) }}</p>
-                <p>{{ formatTimestamp(row.performance.window_start) }} – {{ formatTimestamp(row.performance.window_end) }}</p>
+                <p v-if="!scope">{{ t('accountPerformance.samples', { tps: row.performance.tps_samples, ttft: row.performance.ttft_samples, quality: row.performance.quality_samples }) }}</p>
+                <p v-if="!scope || measuredMinutes(row.performance)">{{ formatTimestamp(row.performance.window_start) }} – {{ formatTimestamp(row.performance.window_end) }}</p>
               </template>
               <p v-if="row.economics_source === 'usage'">{{ formatMoney(row.revenue) }} − {{ formatMoney(row.theoretical_cost) }}</p>
             </div>
@@ -193,7 +215,9 @@ watch(() => props.snapshot, async () => {
         <span>{{ snapshot.model }} · {{ formatTimestamp(snapshot.at) }}</span>
       </summary>
       <div class="space-y-2 pb-3 leading-6">
-        <p v-if="historical" data-testid="priority-analysis-notice">{{ t('priorityScheduling.analysis.notice') }}</p>
+        <p v-if="historical || scope" data-testid="priority-analysis-notice">
+          {{ t(scope === 'model' ? 'priorityScheduling.analysis.modelNotice' : 'priorityScheduling.analysis.notice') }}
+        </p>
         <p>{{ t(historical ? 'priorityScheduling.filters.analysisHint' : 'priorityScheduling.snapshotHint') }}</p>
         <p data-testid="priority-snapshot-at">
           {{ formatTimestamp(snapshot.at) }} · {{ t('priorityScheduling.model') }} {{ snapshot.model }} · {{ t('priorityScheduling.group') }} {{ snapshot.group_id ?? '—' }} ·
@@ -205,7 +229,8 @@ watch(() => props.snapshot, async () => {
         </p>
         <p v-if="snapshot.history_observed_at">{{ t('priorityScheduling.historyObservedAt') }} {{ formatTimestamp(snapshot.history_observed_at) }}</p>
         <p>
-          {{ t('priorityScheduling.performanceSource') }} · {{ t('priorityScheduling.window_minutes') }} {{ snapshot.window_minutes ?? '—' }} ·
+          <template v-if="!scope">{{ performanceSource(snapshot, t) }} · </template>
+          {{ t('priorityScheduling.window_minutes') }} {{ snapshot.window_minutes ?? '—' }} ·
           {{ t('priorityScheduling.configRevision') }} {{ snapshot.config_revision ?? '—' }}
           <template v-if="snapshot.history_window_end"> · {{ t('priorityScheduling.windowEnd') }} {{ formatTimestamp(snapshot.history_window_end) }}</template>
         </p>

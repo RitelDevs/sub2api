@@ -1,3 +1,4 @@
+import { ConsoleNavSourceKey } from './consoleContext'
 import { ADMIN_LINKS, adminOrdersAvailable, securityAuditItems } from './adminNavigation'
 import { supplierSections } from './supplierNavigation'
 import { SMART_OPS, SMART_OPS_GROUP } from '@/constants/smartOpsMenu'
@@ -6,7 +7,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { CustomMenuItem } from '@/types'
 import { getCustomMenuLabel } from '@/utils/customMenu'
 import { centralAccountEnabled } from '@/utils/accountConfig'
-import { computed, inject, provide, watch, type ComputedRef, type InjectionKey } from 'vue'
+import { computed, inject, provide, watch, type ComputedRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAdminSettingsStore, useAppStore, useAuthStore, useSupportTicketStore } from '@/stores'
@@ -67,8 +68,6 @@ export interface ConsoleNavSource {
   switchWorkspace: (value: string) => void
   handleNavigate: (path: string) => void
 }
-
-const ConsoleNavSourceKey: InjectionKey<ConsoleNavSource> = Symbol('consoleNavSource')
 
 export function provideConsoleNav({ deferMenu = false } = {}) {
   const { t, locale } = useI18n()
@@ -230,7 +229,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       },
       { ...translatedLink(ADMIN_LINKS.subscriptions, CreditCardIcon), hideInSimpleMode: true, featureFlag: flagSubscription },
       accountsItem.value,
-      { path: '/admin/suppliers', label: t('supplierPortal.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.supplierPortal },
+      { path: '/admin/suppliers', featureFlag: () => adminSettingsStore.paofuOpsEnabled !== false, label: t('supplierPortal.adminTitle'), icon: UsersIcon, noticeId: NEW_FEATURE_NOTICES.supplierPortal },
       { path: '/admin/media-generation', label: t('mediaGeneration.title'), icon: BatchImageIcon, noticeId: NEW_FEATURE_NOTICES.mediaGeneration },
       {
         path: SMART_OPS_GROUP.path,

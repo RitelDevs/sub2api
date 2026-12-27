@@ -1,23 +1,57 @@
 import type { UsageLog, UserErrorRequest } from '@/types'
-import { formatLocalDate } from '@/utils/dateRange'
-import { maskApiKey } from '@/utils/maskApiKey'
+import { readModelHint } from '@/data/connectHub'
+import { formatTimestamp } from '@/utils/consoleDisplay'
+import { containsApiKey, maskApiKey } from '@/utils/maskApiKey'
+import { errorCategories } from '@/utils/errorCategory'
 
 export type OverviewRequest =
   | { kind: 'usage'; key: string; record: UsageLog }
   | { kind: 'error'; key: string; record: UserErrorRequest }
 
+const publicId = (id: number) => Number.isSafeInteger(id) && id > 0 ? id : undefined
+
+export function requestModel(record: UsageLog | UserErrorRequest, model = record.model) {
+  const raw = 'api_key' in record ? record.api_key?.key?.trim() : undefined
+  return readModelHint(model, raw)
+}
+
+// Historical IDs survive soft deletion. The list filter requires a current key owned by the user.
+export function matchingKey(record: UsageLog) {
+  const key = record.api_key
+  if (key && publicId(key.id) && key.id === record.api_key_id && key.user_id === record.user_id) return key
+}
+
 export function requestLink(row: OverviewRequest) {
-  const timestamp = new Date(row.record.created_at)
-  const day = Number.isFinite(timestamp.getTime()) ? formatLocalDate(timestamp) : undefined
+  const day = formatTimestamp(row.record.created_at, true) || undefined
   const query = { view: 'records', start_date: day, end_date: day }
-  return { path: '/usage', query: row.kind === 'usage' ? { ...query, usage_id: row.record.id } : { ...query, tab: 'errors', status_code: row.record.status_code || undefined, model: row.record.model || undefined, error_id: row.record.id } }
+  const model = requestModel(row.record)
+  if (row.kind === 'usage') {
+    return { path: '/usage', query: { ...query, usage_id: publicId(row.record.id), api_key_id: matchingKey(row.record)?.id, model } }
+  }
+  // The error list supplies a display name, never a reliable key identifier.
+  const { id, status_code, category } = row.record
+  return { path: '/usage', query: {
+    ...query, tab: 'errors', status_code: publicId(status_code), model, error_id: publicId(id),
+    category: errorCategories.includes(category) ? category : undefined,
+  } }
+}
+
+export function overviewKeyName(name?: string, raw?: string) {
+  const label = name?.trim()
+  return label && !containsApiKey(label, raw) ? label : ''
+}
+
+export function requestKeyName(row: OverviewRequest) {
+  if (row.kind === 'error') return overviewKeyName(row.record.key_name)
+  const key = matchingKey(row.record)
+  return overviewKeyName(key?.name, key?.key?.trim()) || (row.record.api_key_id ? `#${row.record.api_key_id}` : '')
 }
 
 export function receiptKey(record: UsageLog): string {
-  const raw = record.api_key?.key?.trim()
+  const key = matchingKey(record)
+  const raw = key?.key?.trim()
   const masked = raw && raw.length > 4 ? maskApiKey(raw) : ''
-  const name = record.api_key?.name?.trim()
-  const label = name && (!raw || !name.includes(raw)) ? name : ''
+  const label = overviewKeyName(key?.name, raw)
   return [label, masked].filter(Boolean).join(' · ') || (record.api_key_id ? `#${record.api_key_id}` : '—')
 }
 

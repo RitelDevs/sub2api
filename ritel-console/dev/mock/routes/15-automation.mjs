@@ -4,7 +4,7 @@ import { ago, groups, models, paged } from '../fixtures.mjs'
 const accounts = ['Astra 主账号', 'Astra 备用', 'Terra 中转']
 let auto = { revision: '1', platform: 'openai', enabled: true, priority: 1, concurrency: 5, base_rpm: 200, load_factor: 1, group_ids: [10], selected_models: models.slice(0, 2), auto_proxy_enabled: false, static_proxy_ids: [], upgrade_enabled: true, upgrade_group_ids: [10], successes_per_step: 20, upgrade_step: 1, max_concurrency: 15, cooldown_seconds: 300 }
 const events = accounts.map((account_name, i) => ({ id: 10-i, account_id: 401+i, account_name, platform: 'openai', kind: ['concurrency_upgraded','initial_applied','failure_cooldown'][i], created_at: ago(i*45+4), details: { priority: 1, load_factor: 1, previous_concurrency: 5, concurrency: i ? 5 : 6, group_ids: [10], cooldown_seconds: 300 } }))
-let config = { enabled: true, mode: 'balanced', group_ids: [10], models: [models[0]], window_minutes: 60, min_samples: 5, target_ttft_ms: 3000, target_tps: 30, max_load_percent: 80, min_quality_percent: 90, quality_max_age_hours: 24, quality_weight: 30, latency_weight: 25, load_weight: 25, cost_weight: 20, error_rate_weight: 25, cache_weight: 15 }
+let config = { performance_scope: 'account', enabled: true, mode: 'balanced', group_ids: [10], models: [models[0]], window_minutes: 60, min_samples: 5, target_ttft_ms: 3000, target_tps: 30, max_load_percent: 80, min_quality_percent: 90, quality_max_age_hours: 24, quality_weight: 30, latency_weight: 25, load_weight: 25, cost_weight: 20, error_rate_weight: 25, cache_weight: 15 }
 const bindings = new Map()
 function analysis(query) {
   const common = { at: ago(0), model: query.get('model') || models[0], group_id: Number(query.get('group_id')) || null, config_revision: '1' }
@@ -13,7 +13,7 @@ function analysis(query) {
     const performance = { account_id, avg_tps: 56-i*8, avg_cache_percent: 87-i*7, cache_samples: samples, avg_ttft_ms: ttft, degradation_percent: i, tps_samples: samples, ttft_samples: samples, quality_samples: 20, config: {}, revision: 1, paused: false, pause_generation: 0, paused_at: null, reason: '', window_start: ago(60), window_end: ago(0), upstream_error: { source: 'process_local_http_responses', failures: i, total: samples, percent: i*100/samples, observed_since: ago(60), window_complete: true } }
     return { account_id, account_name, performance, score: 96-i*6, base_score: 96-i*5, tier: 'eligible', reasons: [], priority: 1, concurrency: 10, load_factor: 1, load_percent: 60-20*i, waiting: 0, rate: .1, revenue: 5, theoretical_cost: 1, profit: 4, margin: .8, economics_source: 'usage', profit_samples: samples, samples, p90_ttft_ms: ttft*2, quality_samples: 20, quality_passed: 20-i }
   })
-  const snapshot = { ...common, mode: config.mode, performance_source: 'account_performance', selection_policy: 'read_only_analysis', history_ready: true, history_status: 'ready', window_minutes: Number(query.get('minutes')) || 60, candidates }
+  const snapshot = { ...common, mode: config.mode, performance_scope: config.performance_scope, performance_source: 'account_performance', selection_policy: 'read_only_analysis', history_ready: true, history_status: 'ready', window_minutes: Number(query.get('minutes')) || 60, candidates }
   return { snapshot, latency: { ...common, bucket_minutes: 5, accounts: candidates.map(({account_id,account_name,samples,p90_ttft_ms}) => ({ account_id,account_name,samples,p90_ttft_ms,p50_ttft_ms:p90_ttft_ms/2,p99_ttft_ms:p90_ttft_ms*2,slow_samples:0,error_samples:0,error_rate:0,buckets:[] })) } }
 }
 

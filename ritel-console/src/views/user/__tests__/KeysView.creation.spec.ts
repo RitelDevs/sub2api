@@ -112,12 +112,27 @@ describe('Create a personal key from a model or client link', () => {
     expect(router.currentRoute.value.path).toBe('/connect')
   })
 
+  it.each(['manual', 'magpie'])('returns to the selected %s method with the new primary group', async tool => {
+    const { choose, save } = await render(`${link}&client=codex&tool=${tool}&group_id=7&model=org%2Forg%2Bv2`)
+    await choose('Project B')
+    expect(await save()).toEqual({ key: '91', client: 'codex', tool, group_id: '8', model: 'org/org+v2' })
+  })
+
   it('returns to setup without creating a key or carrying unrelated query parameters', async () => {
     const { view, router } = await render(`${link}&client=magpie&group_id=7&model=gpt-xxx&keep=yes`)
     await view.get('.key-back').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/connect')
     expect(router.currentRoute.value.query).toEqual({ client: 'magpie', group_id: '7', model: 'gpt-xxx' })
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('requires a fresh selection when leaving a replacement draft after changing groups', async () => {
+    const { view, router, choose } = await render(`${link}&client=codex&key=81&tool=manual&group_id=7&model=org%2Fv1`)
+    await choose('Project B')
+    await view.get('.key-back').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ client: 'codex', tool: 'manual', group_id: '8', pick: '1' })
     expect(api.create).not.toHaveBeenCalled()
   })
 
@@ -189,6 +204,21 @@ describe('Create a personal key from a model or client link', () => {
     api.create.mockResolvedValueOnce({ id: 92, group_id: 8 })
     const { save } = await render(`${link}&client=codex&group_id=7&model=gpt-xxx`)
     expect(await save()).toEqual({ key: '92', client: 'codex', model: 'gpt-xxx' })
+  })
+
+  it('keeps the name selection intact when pricing resolves between focus and typing', async () => {
+    let resolve!: (rows: typeof groups) => void
+    api.groups.mockReturnValueOnce(new Promise(done => { resolve = done }))
+    const { view, save } = await render(`${link}&client=codex&group_id=7`)
+    const name = view.get<HTMLInputElement>(formName).element
+    name.focus()
+    name.select()
+    resolve(groups)
+    await flushPromises()
+    name.setRangeText('My laptop')
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await save()
+    expect(api.create.mock.calls[0].slice(0, 2)).toEqual(['My laptop', 7])
   })
 
   it('does not let a previous catalog or late response restore a dismissed draft', async () => {

@@ -1,7 +1,7 @@
 <template>
   <FilterBar v-if="catalogTotal == null" :active="activeCount" :submittable="false" :resettable="false">
-    <SearchInput v-model="search" class="filter-bar-search" :label="searchLabel" :placeholder="searchLabel" />
-    <button v-if="activeCount || search.trim()" type="button" class="btn btn-ghost btn-sm" @click="$emit('reset')">{{ t('common.reset') }}</button>
+    <PlazaSearch v-model="search" :target="target" />
+    <button v-if="activeCount || (!target && search.trim())" type="button" class="btn btn-ghost btn-sm" @click="$emit('reset')">{{ t('common.reset') }}</button>
     <template #more>
       <div v-for="section in sections" :key="section.id" class="col-span-full grid min-w-0 gap-1.5 sm:col-span-1">
         <span class="text-sm text-ink-muted">{{ section.label }}</span>
@@ -44,13 +44,13 @@ import { useI18n } from 'vue-i18n'
 import FilterBar from '@/components/common/FilterBar.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Select from '@/components/common/Select.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
+import PlazaSearch from './PlazaSearch.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import type { GroupPlatform } from '@/types'
-import type { PlazaFilterSection } from './plazaCatalog'
+import type { PlazaFilterSection, PlazaTarget } from './plazaCatalog'
 import { useModelText } from './useModelText'
 
-const props = defineProps<{ sections: PlazaFilterSection[]; searchLabel?: string; catalogTotal?: number }>()
+const props = defineProps<{ sections: PlazaFilterSection[]; target?: PlazaTarget; catalogTotal?: number }>()
 defineEmits<{ reset: [] }>()
 const filters = defineModel<Record<string, string>>({ required: true })
 const search = defineModel<string>('search', { default: '' })

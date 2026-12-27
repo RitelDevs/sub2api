@@ -3,19 +3,11 @@ import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
 import { useAppStore } from '@/stores/app'
 import type { ApiKey } from '@/types'
-import type { ConnectClient } from '@/data/connectHub'
+import type { KeyCreationHints } from './setupNavigation'
 import { isPersonalKey } from './keyAccess'
 import type { KeySave } from './keyDraft'
 
 export type AfterCreate = 'connect' | 'copy'
-// URL hints belong to one draft, even after the one-time query has been consumed.
-export type KeyCreationHints = {
-  client?: ConnectClient
-  preferSwitch?: boolean
-  model?: string
-  groupId?: number
-  returnToConnect: boolean
-}
 type EditorSession = { revision: number; record?: ApiKey; hints?: KeyCreationHints }
 
 function persist(save: KeySave) {

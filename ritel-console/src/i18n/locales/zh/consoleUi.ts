@@ -134,6 +134,7 @@ export default {
     "failed": "失败"
   },
   "requestDetails": {
+    "currentPrices": "当前价格",
     "receipt": "请求回执",
     "imageMinimumAdjustment": "图片最低收费补差",
     "details": "请求详情",

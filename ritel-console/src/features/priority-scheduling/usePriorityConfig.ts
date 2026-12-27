@@ -1,5 +1,5 @@
-import { ref } from 'vue'
-import { getPriorityConfig, savePriorityConfig, type PrioritySchedulingConfig } from '@/api/admin/priorityScheduling'
+import { ref, shallowRef, watch } from 'vue'
+import { getPriorityConfig, performanceScope, savePriorityConfig, type PrioritySchedulingConfig } from '@/api/admin/priorityScheduling'
 
 export const presets = {
   cost: [20, 15, 20, 45],
@@ -23,7 +23,8 @@ export const advancedFields = [
   { key: 'error_rate_prior_samples', min: 1, max: 1000 },
 ] as const
 
-export type SchedulingDraft = Required<Omit<PrioritySchedulingConfig, 'mode' | 'group_ids' | 'models'>> & {
+export type SchedulingDraft = Required<Omit<PrioritySchedulingConfig, 'mode' | 'group_ids' | 'models' | 'performance_scope'>> & {
+  performance_scope?: PrioritySchedulingConfig['performance_scope']
   mode: keyof typeof presets | 'custom'
   groups: string
   modelsText: string
@@ -37,9 +38,11 @@ export function parseGroups(text: string) {
 }
 
 function hydrate(config: PrioritySchedulingConfig & { teams?: unknown }): SchedulingDraft {
-  const { teams: _legacyTeams, mode, group_ids, models, ...fields } = config
+  const { teams: _legacyTeams, mode, group_ids, models, performance_scope, ...fields } = config
+  const scope = performanceScope(performance_scope)
   return {
     ...fields,
+    ...(scope && { performance_scope: scope }),
     mode: mode === 'profit' ? 'cost' : mode === 'experience' ? 'quality' : mode,
     groups: (group_ids ?? []).join(', '),
     modelsText: (models ?? []).join('\n'),
@@ -65,36 +68,59 @@ export function usePriorityConfig() {
   const saving = ref(false)
   const error = ref('')
   const saved = ref(false)
-  let generation = 0
+  const pendingReadback = shallowRef<SchedulingDraft>()
+  let session = new AbortController()
+  watch(draft, () => { saved.value = false }, { deep: true, flush: 'sync' })
 
   function reset() {
-    generation++
+    session.abort()
+    session = new AbortController()
+    pendingReadback.value = undefined
     draft.value = null
     error.value = ''
     loading.value = saving.value = saved.value = false
   }
 
+  function accept(config: PrioritySchedulingConfig, submitted: SchedulingDraft) {
+    const next = hydrate(config)
+    const mismatch = submitted.performance_scope && next.performance_scope !== submitted.performance_scope
+    // Keep later edits, but never restore a field the server stopped supporting.
+    const edits = Object.entries(draft.value ?? {}).filter(([key, value]) =>
+      key in next && value !== submitted[key as keyof SchedulingDraft]
+    )
+    draft.value = { ...next, ...Object.fromEntries(edits) }
+    pendingReadback.value = undefined
+    if (mismatch) error.value = 'priorityScheduling.performanceScope.mismatch'
+    saved.value = !mismatch && !edits.length
+    return config
+  }
+
   async function load() {
     if (loading.value) return
-    const version = generation
+    const { signal } = session
     loading.value = true
     error.value = ''
     try {
-      const config = await getPriorityConfig()
-      if (version !== generation) return
+      const config = await getPriorityConfig(signal)
+      if (signal.aborted) return
+      if (pendingReadback.value) return accept(config, pendingReadback.value)
       draft.value = hydrate(config)
       return config
     } catch {
-      if (version !== generation) return
+      if (signal.aborted) return
+      if (pendingReadback.value) {
+        error.value = 'priorityScheduling.performanceScope.readbackFailed'
+        return
+      }
       error.value = 'priorityScheduling.error'
       return null
     } finally {
-      if (version === generation) loading.value = false
+      if (!signal.aborted) loading.value = false
     }
   }
 
   async function save() {
-    if (!draft.value || saving.value) return
+    if (!draft.value || saving.value || loading.value || pendingReadback.value) return
     saved.value = false
     const submitted = { ...draft.value }
     const { groups, modelsText, ...fields } = submitted
@@ -105,26 +131,21 @@ export function usePriorityConfig() {
       error.value = 'priorityScheduling.invalid'
       return
     }
-    const version = generation
+    const { signal } = session
     saving.value = true
     error.value = ''
     try {
-      const config = await savePriorityConfig({ ...fields, group_ids: ids, models })
-      if (version !== generation || !draft.value) return
-      // Only merge normalized values for fields untouched since this request started.
-      const current = draft.value
-      const edits = Object.fromEntries(Object.entries(current).filter(([key, value]) =>
-        value !== submitted[key as keyof SchedulingDraft]
-      ))
-      draft.value = { ...hydrate(config), ...edits }
-      saved.value = true
-      return config
+      const response = await savePriorityConfig({ ...fields, group_ids: ids, models })
+      if (signal.aborted) return
+      if (!submitted.performance_scope && !performanceScope(response?.performance_scope)) return accept(response, submitted)
+      pendingReadback.value = submitted
+      return await load()
     } catch {
-      if (version === generation) error.value = 'priorityScheduling.error'
+      if (!signal.aborted) error.value = 'priorityScheduling.error'
     } finally {
-      if (version === generation) saving.value = false
+      if (!signal.aborted) saving.value = false
     }
   }
 
-  return { draft, loading, saving, error, saved, load, save, reset }
+  return { draft, loading, saving, error, saved, pendingReadback, load, save, reset }
 }

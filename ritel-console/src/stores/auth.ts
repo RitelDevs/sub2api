@@ -15,6 +15,7 @@ import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/ap
 import type {
   User,
   LoginRequest,
+  RegistrationCodes,
   RegisterRequest,
   AuthResponse,
   ActionCaptchaRequestProof
@@ -102,6 +103,8 @@ export const useAuthStore = defineStore('auth', () => {
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
   const runMode = ref<'standard' | 'simple'>('standard')
   const pendingAuthSession = ref<PendingAuthSessionSummary | null>(null)
+  // One return from email verification. Keep invitation codes out of new URLs and persistent storage.
+  const registrationPrefill = ref<RegistrationCodes | null>(null)
   let refreshIntervalId: ReturnType<typeof setInterval> | null = null
   let tokenRefreshTimeoutId: ReturnType<typeof setTimeout> | null = null
   let authSessionGeneration = 0
@@ -454,6 +457,7 @@ export const useAuthStore = defineStore('auth', () => {
   function setAuthFromResponse(response: AuthResponse): void {
     authSessionGeneration += 1
     if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
+    registrationPrefill.value = null
     // Store token and user
     token.value = response.access_token
 
@@ -487,7 +491,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /**
    * User registration
-   * @param userData - Registration data (username, email, password)
+   * @param userData - Native email registration data
    * @returns Promise resolving to the newly registered and authenticated user
    * @throws Error if registration fails
    */
@@ -665,6 +669,7 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function clearAuth(options?: { preservePendingAuthSession?: boolean }): void {
     authSessionGeneration += 1
+    registrationPrefill.value = null
     // Stop auto-refresh
     stopAutoRefresh()
     // Stop token refresh
@@ -700,6 +705,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     sessionIdentity,
     runMode: readonly(runMode),
+    registrationPrefill,
     pendingAuthSession: readonly(pendingAuthSession),
 
     // Computed

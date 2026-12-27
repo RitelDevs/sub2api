@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia } from 'pinia'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { i18n, loadLocaleScopes } from '@/i18n'
 import { resolveRouteLocaleScopes } from '@/i18n/scopes'
 import SuppliersView from '../SuppliersView.vue'
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({
+  isAuthenticated: true, isAdmin: true, sessionIdentity: 'test', user: { id: 1, role: 'admin', status: 'active' },
+}) }))
 vi.mock('@/api/client', () => ({ default: { get, post, put } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><h1>Suppliers</h1><slot name="actions" /><slot /></main>' } }))
 
@@ -17,7 +21,7 @@ beforeEach(async () => {
   i18n.global.locale.value = 'en'
 })
 async function open() {
-  const view = mount(SuppliersView, { global: { plugins: [i18n] } })
+  const view = mount(SuppliersView, { global: { plugins: [createPinia(), i18n] } })
   await flushPromises()
   return view
 }

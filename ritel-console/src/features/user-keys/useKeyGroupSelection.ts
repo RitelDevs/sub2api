@@ -7,7 +7,7 @@ import { platformLabel } from '@/utils/platformColors'
 import { quickKeyPlatformBucket } from '@/utils/quickKeyGroups'
 import type { KeyDraft } from './keyDraft'
 import type { GroupPricing } from './useKeyCatalog'
-import type { KeyCreationHints } from './useKeyEditor'
+import type { KeyCreationHints } from './setupNavigation'
 
 type GroupInputs = {
   selectedKey?: ApiKey
@@ -30,8 +30,7 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
   // Connect configures the primary group. Extra bindings still use the account's full catalog.
   const compatible = computed(() => {
     if (!client) return groups.value
-    const importSettings = props.hints?.preferSwitch ? props.settings : undefined
-    return groups.value.filter(group => supportsConnectClient({ group }, client, importSettings))
+    return groups.value.filter(group => supportsConnectClient({ group }, client, props.hints?.tool, props.settings))
   })
   const primaryGroups = props.hints?.returnToConnect ? compatible : groups
   const providers = computed(() => KEY_GROUP_PROVIDERS.map(value => {
@@ -91,5 +90,6 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
     }
   }, { immediate: true })
 
-  return { groups, createProvider, providers, formGroupOptions, missingGroup, recommended, selectProvider, selectGroup }
+  const changedPrimary = computed(() => !!manualProvider.value && draft.value.group_id !== groupId)
+  return { groups, createProvider, providers, formGroupOptions, missingGroup, recommended, selectProvider, selectGroup, changedPrimary }
 }

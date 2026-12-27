@@ -5,13 +5,20 @@
     width="wide"
     @close="emit('close')"
   >
-    <div class="grid gap-5">
+    <p v-if="state === 'loading'" role="status">{{ kc.modelsLoading }}</p>
+    <div v-else-if="!modelVerified" class="flex flex-wrap items-center gap-3">
+      <p role="alert" class="input-error-text">{{ modelError }}</p>
+      <button v-if="needsCatalog" type="button" class="btn btn-secondary btn-sm" data-testid="quick-config-retry" @click="reload">
+        {{ kc.modelsRetry }}
+      </button>
+    </div>
+    <div v-else class="grid gap-5" :aria-busy="checkingAccess" :inert="checkingAccess">
       <div>
         <p>{{ t(isOpenAI ? 'keys.quickConfigureModal.openaiDescription' : 'keys.quickConfigureModal.description') }}</p>
         <p class="font-semibold">{{ t('keys.quickConfigureModal.warning') }}</p>
       </div>
-      <p v-if="selection" class="flex flex-wrap gap-1.5" data-testid="quick-config-selection">
-        <span class="badge badge-primary">{{ selection.model }}</span><span v-if="selection.reasoningEffort" class="badge badge-gray">{{ selection.reasoningEffort }}</span>
+      <p class="flex flex-wrap gap-1.5" data-testid="quick-config-selection">
+        <span class="badge badge-primary">{{ model }}</span><span v-if="selection?.reasoningEffort" class="badge badge-gray">{{ selection.reasoningEffort }}</span>
       </p>
 
       <div class="button-group justify-self-start" role="tablist">
@@ -34,9 +41,7 @@
           <input v-model="includeModelCatalog" type="checkbox" data-testid="quick-config-import-catalog" />
           <span class="min-w-0"><span class="block font-semibold">{{ t('keys.quickConfigureModal.importCatalog') }}</span><span class="text-ink-muted">{{ t('keys.quickConfigureModal.importCatalogHint') }}</span></span>
         </label>
-        <p v-if="includeModelCatalog && catalogState === 'loading'" data-testid="quick-config-catalog-loading" class="input-hint">{{ t('keys.quickConfigureModal.importCatalogLoading') }}</p>
-        <p v-else-if="includeModelCatalog && catalogState === 'ready'" data-testid="quick-config-catalog-ready" class="input-hint">{{ t('keys.quickConfigureModal.importCatalogReady', { count: catalogModelCount }) }}</p>
-        <p v-else-if="includeModelCatalog && catalogState === 'error'" data-testid="quick-config-catalog-error" class="input-error-text">{{ t('keys.quickConfigureModal.importCatalogError') }}</p>
+        <p v-if="includeModelCatalog && catalog" data-testid="quick-config-catalog-ready" class="input-hint">{{ t('keys.quickConfigureModal.importCatalogReady', { count: catalog.modelCount }) }}</p>
       </div>
 
       <div class="grid min-w-0 gap-2.5">
@@ -73,17 +78,21 @@ import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, OPENAI_CODEX_CATALOG_CLIENT_VERSION } from '@/api/codex'
+import { buildCodexModelCatalogUrl } from '@/api/codex'
+import { useSetupCatalog } from './useSetupCatalog'
 import type { CodexQuickConfigSelection } from './keyConnection'
 import { useKeyConnectionCopy } from './keyConnectionCopy'
+import { parseCcSwitchModels } from '@/utils/ccsModelSelection'
 import {
   buildMacLinuxCodexQuickConfigScript,
   buildWindowsCmdCodexQuickConfigScript,
+  resolveCodexQuickConfigModel,
   type CodexQuickConfigPlatform
 } from '@/utils/codexQuickConfig'
 
 const props = defineProps<{
   show: boolean
+  checkingAccess?: boolean
   apiKey: string
   baseUrl: string
   platform?: CodexQuickConfigPlatform | null
@@ -97,7 +106,6 @@ const kc = useKeyConnectionCopy()
 
 type TargetPlatform = 'unix' | 'windows'
 type CatalogMode = 'none' | 'remote' | 'file'
-type CatalogState = 'idle' | 'loading' | 'ready' | 'error'
 
 const detectPlatform = (): TargetPlatform => /windows/i.test(navigator.userAgent) ? 'windows' : 'unix'
 const activePlatform = ref<TargetPlatform>(detectPlatform())
@@ -105,32 +113,54 @@ const copied = ref(false)
 type ActionStatus = 'copySuccess' | 'downloadSuccess' | 'error' | null
 const actionStatus = ref<ActionStatus>(null)
 const isOpenAI = computed(() => !props.platform || props.platform === 'openai')
-const catalogOversized = computed(() => (props.selection?.catalog.responseBytes ?? 0) > 1024 * 1024)
-const defaultCatalogMode = computed(() => isOpenAI.value ? props.selection?.catalogMode ?? 'remote' : 'none')
+// Legacy routed shortcuts outside the Codex picker have no selection to reuse.
+const needsCatalog = computed(() => !isOpenAI.value && !props.selection)
+const { state, models, manifest, reload } = useSetupCatalog(() => {
+  if (!props.show || !needsCatalog.value || !props.platform || !props.apiKey.trim()) return
+  return { platform: props.platform, baseUrl: props.baseUrl, apiKey: props.apiKey }
+})
+const catalog = computed(() => needsCatalog.value ? manifest.value : props.selection?.catalog)
+const model = computed(() => resolveCodexQuickConfigModel(props.platform, props.selection?.model))
+const modelVerified = computed(() => {
+  const id = model.value
+  if (!props.show || !props.apiKey.trim() || !catalog.value || !id) return false
+  if (needsCatalog.value) return state.value === 'ready' && models.value.some(item => item.id === id)
+  if (props.selection?.model !== id || (isOpenAI.value && !id.startsWith('gpt-'))) return false
+  try {
+    return parseCcSwitchModels(catalog.value.content).some(item => item.id === id)
+  } catch {
+    return false
+  }
+})
+const modelError = computed(() => state.value === 'error' ? kc.value.modelsError
+  : catalog.value && model.value ? kc.value.unsupportedModel(model.value) : kc.value.modelsUnavailable)
+const catalogOversized = computed(() => (catalog.value?.responseBytes ?? 0) > 1024 * 1024)
+const defaultCatalogMode = computed<CatalogMode>(() => {
+  if (!isOpenAI.value) return props.selection?.catalogMode === 'file' ? 'file' : 'none'
+  return catalogOversized.value ? 'file' : props.selection?.catalogMode ?? 'remote'
+})
 const catalogMode = ref<CatalogMode>(defaultCatalogMode.value)
 const includeModelCatalog = computed({
   get: () => catalogMode.value === 'file',
   set: (enabled: boolean) => { catalogMode.value = enabled ? 'file' : 'none' }
 })
 const modelCatalogUrl = computed(() => buildCodexModelCatalogUrl(props.baseUrl))
-const catalogState = ref<CatalogState>('idle')
-const catalogContent = ref('')
-const catalogModelCount = ref(0)
-let catalogController: AbortController | null = null
-let catalogRequestID = 0
 
 const input = computed(() => ({
   apiKey: props.apiKey,
   baseUrl: props.baseUrl.trim() || window.location.origin,
   platform: props.platform,
   siteName: props.siteName,
-  model: props.selection?.model,
+  model: model.value,
   reasoningEffort: props.selection?.reasoningEffort,
   modelCatalogUrl: isOpenAI.value && catalogMode.value === 'remote' ? modelCatalogUrl.value : undefined,
-  modelCatalogContent: includeModelCatalog.value && catalogState.value === 'ready' ? catalogContent.value : undefined
+  modelCatalogContent: includeModelCatalog.value ? catalog.value?.content : undefined
 }))
 
-const script = computed(() => activePlatform.value === 'windows'
+const scriptReady = computed(() => !props.checkingAccess && modelVerified.value &&
+  !(catalogMode.value === 'remote' && catalogOversized.value) &&
+  !(catalogMode.value === 'none' && props.selection?.reasoningEffort === 'persistent'))
+const script = computed(() => !scriptReady.value ? '' : activePlatform.value === 'windows'
   ? buildWindowsCmdCodexQuickConfigScript(input.value)
   : buildMacLinuxCodexQuickConfigScript(input.value))
 
@@ -142,9 +172,7 @@ const runCommand = computed(() => activePlatform.value === 'windows'
   ? t('keys.quickConfigureModal.windowsRun')
   : `chmod +x ${fileName.value} && ./${fileName.value}`)
 
-const scriptReady = computed(() => !includeModelCatalog.value || catalogState.value === 'ready')
-
-watch(() => props.show, (show) => {
+watch([() => props.show, () => props.apiKey, () => props.baseUrl, () => props.platform, () => props.selection], ([show]) => {
   if (show) {
     activePlatform.value = detectPlatform()
     copied.value = false
@@ -152,49 +180,6 @@ watch(() => props.show, (show) => {
     catalogMode.value = defaultCatalogMode.value
   }
 })
-
-watch([() => props.show, includeModelCatalog, () => props.baseUrl, () => props.apiKey, () => props.selection], ([show, enabled]) => {
-  if (show && enabled) void loadCatalog()
-  else resetCatalog()
-}, { immediate: true })
-
-function resetCatalog() {
-  catalogController?.abort()
-  catalogController = null
-  catalogRequestID += 1
-  catalogState.value = 'idle'
-  catalogContent.value = ''
-  catalogModelCount.value = 0
-}
-
-async function loadCatalog() {
-  if (!includeModelCatalog.value || !props.apiKey) return
-  catalogController?.abort()
-  const controller = new AbortController()
-  const requestID = ++catalogRequestID
-  catalogController = controller
-  catalogState.value = 'loading'
-  try {
-    const result = props.selection?.catalog ?? await fetchCodexModelsManifest(
-      props.baseUrl,
-      props.apiKey,
-      controller.signal,
-      isOpenAI.value ? OPENAI_CODEX_CATALOG_CLIENT_VERSION : undefined
-    )
-    if (requestID !== catalogRequestID) return
-    catalogContent.value = result.content
-    catalogModelCount.value = result.modelCount
-    catalogState.value = 'ready'
-  } catch (error) {
-    const errorName = error && typeof error === 'object' && 'name' in error
-      ? String((error as { name?: unknown }).name || '')
-      : ''
-    if (requestID !== catalogRequestID || errorName === 'AbortError') return
-    catalogState.value = 'error'
-  } finally {
-    if (requestID === catalogRequestID) catalogController = null
-  }
-}
 
 async function copyScript() {
   if (!scriptReady.value) return

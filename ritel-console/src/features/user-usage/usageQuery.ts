@@ -16,6 +16,7 @@ export interface RecordSort {
 export interface UsageQuery {
   task: UsageTask
   metric: UsageMetric
+  breakdown: 'models' | 'groups'
   start: string
   end: string
   preset: string | null
@@ -60,6 +61,7 @@ export function readUsageQuery(location: LocationQuery | undefined, allowErrors:
   const sort = { sort_by: parsed.sortBy, sort_order: parsed.sortOrder }
   return {
     task, start, end, timezone: browserTimezone(),
+    breakdown: query.breakdown === 'groups' ? 'groups' : 'models',
     metric: chartMetrics.find(metric => metric === query.metric) ?? 'actual_cost',
     preset: range ? preset : parsed.customRange ? null : fallback,
     granularity: parsed.granularity ?? getGranularityForRange(start, end),
@@ -80,6 +82,7 @@ export function writeUsageQuery(state: UsageQuery) {
     sortBy: sort.sort_by, sortOrder: sort.sort_order, filters, category, statusCode: status_code,
   })
   if (state.preset) query.range = state.preset
+  query.breakdown = state.breakdown
   if (state.metric !== 'actual_cost') query.metric = state.metric
   return query
 }

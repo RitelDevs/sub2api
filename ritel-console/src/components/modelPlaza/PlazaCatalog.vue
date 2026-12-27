@@ -10,11 +10,11 @@
 
     <div ref="results" class="catalog-results">
       <FilterBar :active="filterCount" :submittable="false" :resettable="false">
-        <SearchInput v-model="search" class="filter-bar-search" :label="t('modelPlaza.catalog.search')" :placeholder="text('search')" />
+        <PlazaSearch v-model="search" :label="t('modelPlaza.catalog.search')" :target="target" />
         <button v-if="!desktop" type="button" class="btn btn-secondary" @click="showFilters = true">
           <Icon name="filter" size="sm" />{{ t('common.filter') }} {{ filterCount || '' }}
         </button>
-        <select v-model="sort" class="input" :aria-label="t('modelPlaza.catalog.sort')">
+        <select v-if="!compareInline" v-model="sort" class="input" :aria-label="t('modelPlaza.catalog.sort')">
           <option v-for="option in sorts" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
         <template v-if="desktop" #more>
@@ -23,7 +23,7 @@
           </aside>
         </template>
         <template #tools>
-          <SegmentedControl v-if="desktop" v-model="view" :options="layouts" :label="t('modelPlaza.catalog.layout')">
+          <SegmentedControl v-if="desktop && !compareInline" v-model="view" :options="layouts" :label="t('modelPlaza.catalog.layout')">
             <template #default="{ option }">
               <Icon :name="option.value === 'grid' ? 'grid' : 'menu'" size="md" aria-hidden="true" /><span class="sr-only">{{ option.label }}</span>
             </template>
@@ -38,13 +38,17 @@
         <button type="button" class="btn btn-ghost btn-sm" @click="reset">{{ t('common.reset') }}</button>
         <span v-if="priceSort">{{ text('priceOrder') }}</span>
       </div>
+      <template v-if="compareInline && filtered.length">
+        <PlazaModelDetails v-for="entry in filtered" :key="entry.key" :entry="entry" inline
+          :performance-enabled="performanceEnabled" :price-display="priceDisplay" :token-unit="unit" />
+      </template>
       <PlazaCatalogResults
-        v-if="filtered.length" :entries="visible" :view="desktop ? view : 'grid'" :unit="unit"
+        v-else-if="filtered.length" :entries="visible" :view="desktop ? view : 'grid'" :unit="unit"
         :price-display="priceDisplay" :performance-enabled="performanceEnabled" @open="openDetails"
       />
-      <EmptyState v-else icon="search" :title="t(entries.length || active ? 'modelPlaza.noSearchResult' : 'modelPlaza.catalog.empty')" />
+      <PlazaEmptyState v-else :search="search" :target="target" :only-available="!!excludedGroups?.length" :catalog-total="entries.length" />
       <Pagination
-        v-if="filtered.length > pageSize" :page="page" :page-size="pageSize" :total="filtered.length" :show-page-size-selector="false"
+        v-if="!compareInline && filtered.length > pageSize" :page="page" :page-size="pageSize" :total="filtered.length" :show-page-size-selector="false"
         @update:page="changePage"
       />
     </div>
@@ -54,6 +58,9 @@
         v-if="selected" :key="selected.key" :entry="selected" :initial-group="focusGroup"
         :performance-enabled="performanceEnabled" :price-display="priceDisplay" :token-unit="unit"
       />
+      <template v-if="target?.platform" #footer>
+        <button type="button" class="btn btn-secondary" @click="reset">{{ text('showAll') }}</button>
+      </template>
     </BaseDialog>
   </div>
 </template>
@@ -63,21 +70,30 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
+import PlazaEmptyState from './PlazaEmptyState.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import FilterBar from '@/components/common/FilterBar.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
+import PlazaSearch from './PlazaSearch.vue'
 import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { platformLabel } from '@/utils/platformColors'
+import type { ModelPlazaGroup } from '@/api/modelPlaza'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaCatalogResults from './PlazaCatalogResults.vue'
 import PlazaModelDetails from './PlazaModelDetails.vue'
 import { useModelText } from './useModelText'
-import { byTokenPrice, previewOffer, billingLabels, catalogGroups, catalogOptions, matchesModel, offerMode, type CatalogEntry, type PlazaFilterSection } from './plazaCatalog'
+import { byTokenPrice, previewOffer, billingLabels, catalogGroups, catalogOptions, matchesModel, offerMode, type CatalogEntry, type PlazaFilterSection, type PlazaTarget } from './plazaCatalog'
 
-const props = defineProps<{ target?: { name: string; platform: string }; entries: CatalogEntry[]; priceDisplay?: PlazaPriceDisplay; performanceEnabled?: boolean }>()
+const props = defineProps<{
+  target?: PlazaTarget
+  entries: CatalogEntry[]
+  excludedGroups?: ModelPlazaGroup[]
+  priceDisplay?: PlazaPriceDisplay
+  performanceEnabled?: boolean
+}>()
+const compareInline = computed(() => !!props.target && !props.target.platform)
+const emit = defineEmits<{ reset: [] }>()
 const search = defineModel<string>('search', { required: true })
 const { t } = useI18n()
 const text = useModelText()
@@ -106,9 +122,9 @@ function openDetails(entry: CatalogEntry, groupId?: number) {
 }
 
 const sections = computed<PlazaFilterSection[]>(() => [
-  { id: 'group', label: t('modelPlaza.filters.groupLabel'), options: catalogGroups(props.entries) },
-  { id: 'platform', label: t('modelPlaza.filters.platformLabel'), options: catalogOptions(props.entries, ({ model }) => [model.platform, platformLabel(model.platform)]) },
-  { id: 'billing', label: t('modelPlaza.catalog.billing'), options: catalogOptions(props.entries, offer => [offerMode(offer), t(billingLabels[offerMode(offer)])]) }
+  { id: 'group', label: t('modelPlaza.filters.groupLabel'), options: catalogGroups(props.entries, props.excludedGroups) },
+  { id: 'platform', label: t('modelPlaza.filters.platformLabel'), options: catalogOptions(props.entries, ({ model }) => [model.platform, platformLabel(model.platform)], props.excludedGroups) },
+  { id: 'billing', label: t('modelPlaza.catalog.billing'), options: catalogOptions(props.entries, offer => [offerMode(offer), t(billingLabels[offerMode(offer)])], props.excludedGroups) }
 ])
 
 const results = ref<HTMLElement>()
@@ -117,7 +133,7 @@ const page = ref(1)
 const defaults = { platform: '', group: '', billing: '' }
 const filters = ref<Record<string, string>>({ ...defaults })
 const filterCount = computed(() => Object.values(filters.value).filter(Boolean).length)
-const active = computed(() => filterCount.value > 0 || !!search.value.trim())
+const active = computed(() => filterCount.value > 0 || (!props.target && !!search.value.trim()))
 
 watch(sections, list => {
   for (const { id, options } of list) {
@@ -130,14 +146,19 @@ const applied = computed(() => sections.value.flatMap(({ id, options }) => {
   return choice ? [{ id, label: choice.label }] : []
 }))
 
-function reset() {
+function clearFilters() {
   sort.value = 'default'
   filters.value = { ...defaults }
+}
+watch(() => props.target, clearFilters)
+function reset() {
+  clearFilters()
   search.value = ''
+  emit('reset')
 }
 
 const filtered = computed(() => {
-  const q = search.value.trim().toLowerCase()
+  const q = props.target ? '' : search.value.trim().toLowerCase()
   const { platform, group, billing } = filters.value
   const matches: CatalogEntry[] = []
   for (const entry of props.entries) {
@@ -165,7 +186,7 @@ watch(filtered, () => {
 // A channel price link targets an exact API ID on one platform. Opening the
 // drawer never bypasses the current catalogue’s visibility or pricing filters.
 watch(() => props.target, target => {
-  if (!target) return
+  if (!target?.platform) return
   const entry = filtered.value.find(item => item.name === target.name && item.platform === target.platform)
   if (entry) openDetails(entry)
 }, { immediate: true, flush: 'post' })

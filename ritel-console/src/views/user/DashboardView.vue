@@ -1,5 +1,10 @@
 <template>
   <AppLayout :title="title">
+    <div v-if="authorized && requestedSetupId && states.groups.loading" role="status" class="skeleton h-11">{{ copy.loading }}</div>
+    <div v-if="authorized && recentKeys.length && setupGroupError" role="alert" class="mb-3 flex flex-wrap items-center gap-3">
+      <span class="input-error-text">{{ setupGroupError }}</span>
+      <button type="button" class="btn btn-secondary btn-sm" @click="loadGroups(requestedSetupId)">{{ copy.retry }}</button>
+    </div>
     <OverviewBoard v-if="authorized" :end-date="endDate" :now="now" :trend="displayTrend" :stats="stats" :balance="balance" :keys="quotaKeys" :hide-wallet="hideWallet"
       :quiet="quiet" :has-errors="recentErrors.length > 0" :can-top-up="!hideWallet && paymentEnabled" :states="boardStates" :stale="staleSummary" @retry-summary="retrySummary" @retry-trend="retryTrend" @retry-keys="loadKeys" @resume="resumeSetup">
       <template #first-key="{ onboarding }">
@@ -7,7 +12,8 @@
           @retry-groups="loadGroups" @created="onKeyCreated" />
       </template>
       <template #recent>
-        <UserDashboardRecentUsage :today="endDate" :data="recentUsage" :errors="recentErrors" :first-failure="quiet && recentErrors.length > 0"
+        <UserDashboardRecentUsage :key="`${authStore.user?.id}:${authStore.sessionIdentity}`"
+          :today="endDate" :data="recentUsage" :errors="recentErrors" :first-failure="quiet && recentErrors.length > 0"
           :loading="recentLoading" :error="recentError" @retry="retryRecent" />
       </template>
     </OverviewBoard>
@@ -23,7 +29,7 @@
       </router-link>
     </div>
     <!-- 建好第一把密钥后，“首把密钥”卡片会让位给额度列表，所以接入弹窗放在页面上。 -->
-    <UseKeyModal v-if="connecting" show :initial-client="quickClient(connecting.group?.platform)" :api-key="connecting.key" :key-record="connecting" :public-settings="appStore.cachedPublicSettings" :base-url="baseUrl" :platform="connecting.group?.platform ?? null" :allow-messages-dispatch="connecting.group?.allow_messages_dispatch" @close="connecting = null" />
+    <UseKeyModal v-if="connecting" show :checking-access="states.groups.loading" :initial-client="quickClient(connecting.group?.platform)" :api-key="connecting.key" :key-record="connecting" :public-settings="appStore.cachedPublicSettings" :base-url="baseUrl" :platform="connecting.group?.platform ?? null" :allow-messages-dispatch="connecting.group?.allow_messages_dispatch" @close="connecting = null" />
   </AppLayout>
 </template>
 
@@ -44,13 +50,16 @@ import { yesterdaySiteRankKey } from '@/navigation/consoleNavigation'
 import PrivateUsageRankStrip from '@/components/user/dashboard/PrivateUsageRankStrip.vue'
 import { keysAPI } from '@/api/keys'
 import { isConnectKeyUsable, quickClient } from '@/data/connectHub'
+import { availableSetupGroupIds, hasAvailablePrimaryGroup, requiresSetupGroup } from '@/features/user-keys/keyAccess'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import BrandShape from '@/components/brand/BrandShape.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
+import { useKeyConnectionCopy } from '@/components/keys/keyConnectionCopy'
 import FirstKey from '@/components/user/dashboard/FirstKey.vue'
 import OverviewBoard from '@/components/user/dashboard/OverviewBoard.vue'
 import { useOverviewCopy } from '@/components/user/dashboard/overviewCopy'
+import { overviewKeyName } from '@/components/user/dashboard/overviewRequests'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
 import { userGroupsAPI } from '@/api/groups'
 import type { ApiKey, Group, UsageLog, UserErrorRequest } from '@/types'
@@ -70,6 +79,7 @@ const trend = ref<OverviewTrend[] | null>(null)
 const paymentEnabled = computed(() => appStore.cachedPublicSettings?.payment_enabled !== false && appStore.cachedPublicSettings?.payment_balance_disabled !== true)
 const hideWallet = computed(() => Boolean(authStore.isSimpleMode || authStore.isObserver || appStore.backendModeEnabled))
 const copy = useOverviewCopy()
+const kc = useKeyConnectionCopy()
 const words = computed(() => overviewWords(locale.value))
 const title = computed(() => {
   const hour = new Date(now.value).getHours()
@@ -106,14 +116,23 @@ const balance = computed(() => {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 })
 const recentKeys = ref<ApiKey[]>([])
+const groups = ref<Group[]>([])
+const groupIds = computed(() => availableSetupGroupIds(groups.value))
+const requestedSetupId = ref<number>()
+const setupGroupError = computed(() => {
+  if (states.groups.error) return kc.value.groupReadError
+  if (requestedSetupId.value && !states.groups.loading) return kc.value.primaryUnavailable
+  return ''
+})
 const quotaKeys = computed<OverviewKey[]>(() => recentKeys.value.map(key => ({
-  id: key.id, name: key.name, canConnect: isConnectKeyUsable(key, now.value) && key.group?.platform !== 'typesafe', status: key.status, expires_at: key.expires_at,
+  id: key.id, name: overviewKeyName(key.name, key.key?.trim()) || `#${key.id}`, status: key.status, expires_at: key.expires_at,
+  canConnect: isConnectKeyUsable(key, now.value) && key.group?.platform !== 'typesafe' &&
+    !states.groups.loading && !states.groups.error && hasAvailablePrimaryGroup(key, groupIds.value),
   quota: key.quota, quota_used: key.quota_used,
   rate_limit_5h: key.rate_limit_5h, usage_5h: key.usage_5h, reset_5h_at: key.reset_5h_at,
   rate_limit_1d: key.rate_limit_1d, usage_1d: key.usage_1d, reset_1d_at: key.reset_1d_at,
   rate_limit_7d: key.rate_limit_7d, usage_7d: key.usage_7d, reset_7d_at: key.reset_7d_at,
 })))
-const groups = ref<Group[]>([])
 const connecting = ref<ApiKey | null>(null)
 const baseUrl = computed(() => appStore.cachedPublicSettings?.api_base_url || window.location.origin)
 const recentUsage = ref<UsageLog[]>([])
@@ -215,11 +234,36 @@ function retrySummary() {
   else if (summaryError.value) void loadStats(true)
   if (!hideWallet.value && states.balance.error && !centralChecking.value) void loadBalance()
 }
-const loadKeys = () => load('keys', signal => keysAPI.list(1, 4, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
-  recentKeys.value = data.items.slice(0, 4)
-  if (!recentKeys.value.length) void loadGroups()
+function loadKeys() {
+  // An open setup needs a fresh decision even if the recent list stalls or fails.
+  const rechecking = !!connecting.value && requiresSetupGroup(connecting.value)
+  if (rechecking) void loadGroups()
+  return load('keys', signal => keysAPI.list(1, 4, { sort_by: 'created_at', sort_order: 'desc' }, { signal }), data => {
+    recentKeys.value = data.items.slice(0, 4)
+    if (!rechecking && (!recentKeys.value.length || recentKeys.value.some(key => isConnectKeyUsable(key)))) void loadGroups()
+  })
+}
+function loadGroups(targetId?: number) {
+  requestedSetupId.value = targetId
+  return load('groups', userGroupsAPI.getAvailable, data => {
+    if (!Array.isArray(data)) throw new Error('Invalid group catalog')
+    groups.value = data
+    if (!targetId) return
+    const key = recentKeys.value.find(row => row.id === targetId)
+    if (key && isConnectKeyUsable(key) && hasAvailablePrimaryGroup(key, groupIds.value)) {
+      connecting.value = key
+      requestedSetupId.value = undefined
+    }
+  })
+}
+// Revalidation must not remount a valid panel or reopen one the user closed.
+watch([groupIds, () => states.groups.error], () => {
+  const key = connecting.value
+  if (!key || !requiresSetupGroup(key)) return
+  if (!states.groups.error && isConnectKeyUsable(key) && hasAvailablePrimaryGroup(key, groupIds.value)) return
+  requestedSetupId.value = key.id
+  connecting.value = null
 })
-const loadGroups = () => load('groups', userGroupsAPI.getAvailable, data => { groups.value = data })
 function loadTrend(force = false) {
   const current = new Date()
   const today = formatLocalDate(current)
@@ -296,18 +340,19 @@ function retryRecent() {
 }
 function resumeSetup(id: number) {
   const key = recentKeys.value.find(row => row.id === id)
-  if (key && isConnectKeyUsable(key)) connecting.value = key
-  else void loadKeys()
+  if (!key || !isConnectKeyUsable(key)) return void loadKeys()
+  void loadGroups(id)
 }
 function onKeyCreated(key: ApiKey) {
   if (!authorized.value) return
-  connecting.value = key
   // Invalidate an older list response before putting the successfully created key first.
   requests.get('keys')?.abort()
   states.keys.generation++
   states.keys.loading = false
   states.keys.error = false
   recentKeys.value = [key, ...recentKeys.value.filter(item => item.id !== key.id)].slice(0, 4)
+  if (requiresSetupGroup(key)) resumeSetup(key.id)
+  else connecting.value = key
   void loadStats()
 }
 function refreshReadings(force = false) {
@@ -327,16 +372,17 @@ function refreshAll(initialProfile?: typeof route.meta.initialProfile, force = f
     cancelSummaryFallback()
     return
   }
+  if (!requests.has('groups')) states.groups.loading = false
   void loadKeys()
   void loadRecent()
   void loadErrors()
   refreshReadings(force)
-  states.groups.loading = false
   if (hideWallet.value) states.balance.loading = false
   else void loadBalance(initialProfile)
 }
 watch([authorized, () => authStore.user?.id, () => authStore.sessionIdentity, hideWallet], () => {
   ownerGeneration++
+  requestedSetupId.value = undefined
   cancelRequests()
   // A destination with a different theme can invalidate this view before unmount.
   if (route.matched.at(-1) !== dashboardRecord) {
@@ -374,6 +420,7 @@ function syncClock(reason?: ConsoleResume) {
     refreshAll(centralChecking.value ? 'loaded' : undefined)
   } else {
     if (dayChanged) refreshReadings()
+    if (reason && connecting.value && requiresSetupGroup(connecting.value) && !states.groups.loading) void loadGroups()
     if (reason === 'online') {
       retrySummary()
       if (states.keys.error) void loadKeys()

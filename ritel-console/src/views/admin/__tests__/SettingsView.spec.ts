@@ -61,6 +61,7 @@ const {
   updateRateLimit429CooldownSettings,
   getPanelRateLimitSettings,
   updatePanelRateLimitSettings,
+  getRequestFailoverSettings,
   getStreamTimeoutSettings,
   getOpenAIResponseHeaderTimeoutSettings,
   updateOpenAIResponseHeaderTimeoutSettings,
@@ -81,6 +82,7 @@ const {
   getGroups,
   listProxies,
   getProviders,
+  getPaymentConfig,
   updateProvider,
   createProvider,
   deleteProvider,
@@ -106,6 +108,7 @@ const {
     public_ip_rpm: 300,
   }),
   updatePanelRateLimitSettings: vi.fn().mockImplementation(async (payload) => payload),
+  getRequestFailoverSettings: vi.fn(),
   getStreamTimeoutSettings: vi.fn(),
   getOpenAIResponseHeaderTimeoutSettings: vi.fn(),
   updateOpenAIResponseHeaderTimeoutSettings: vi.fn(),
@@ -133,6 +136,7 @@ const {
   getGroups: vi.fn(),
   listProxies: vi.fn(),
   getProviders: vi.fn(),
+  getPaymentConfig: vi.fn(),
   updateProvider: vi.fn(),
   createProvider: vi.fn(),
   deleteProvider: vi.fn(),
@@ -167,6 +171,7 @@ vi.mock("@/api", () => ({
       updateRateLimit429CooldownSettings,
       getPanelRateLimitSettings,
       updatePanelRateLimitSettings,
+      getRequestFailoverSettings,
       getStreamTimeoutSettings,
       getOpenAIResponseHeaderTimeoutSettings,
       updateOpenAIResponseHeaderTimeoutSettings,
@@ -196,6 +201,7 @@ vi.mock("@/api", () => ({
       list: listProxies,
     },
     payment: {
+      getConfig: getPaymentConfig,
       getProviders,
       updateProvider,
       createProvider,
@@ -674,7 +680,7 @@ function resetSettingsMocks(settings: Record<string, unknown> = {}) {
     updateRateLimit429CooldownSettings, getStreamTimeoutSettings, getRectifierSettings,
     getBetaPolicySettings, getUpstreamBillingProbeSettings, updateUpstreamBillingProbeSettings,
     getOllamaCloudUsageSettings, updateOllamaCloudUsageSettings, getGroups, listProxies,
-    getProviders, updateProvider, createProvider, deleteProvider, fetchPublicSettings,
+    getProviders, getPaymentConfig, updateProvider, createProvider, deleteProvider, fetchPublicSettings,
     adminSettingsFetch, showError, showSuccess,
   ].forEach(mock => mock.mockReset());
   localeRef.value = "zh-CN";
@@ -707,6 +713,7 @@ function resetSettingsMocks(settings: Record<string, unknown> = {}) {
     cooldown_seconds: 5,
   });
   updateRateLimit429CooldownSettings.mockImplementation(async (payload) => payload);
+  getRequestFailoverSettings.mockReset().mockResolvedValue({ enabled: false, first_output_seconds: 30, high_effort_first_output_seconds: 120, max_timeout_switches: 2 });
   getStreamTimeoutSettings.mockResolvedValue({
     enabled: true,
     action: "temp_unsched",
@@ -1194,7 +1201,9 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get('[data-testid="protocol-feature-switches"] input').setValue(false)
     await submitTab(wrapper, 'features')
     const submitted = updateSettings.mock.calls[0][0]
-    expect(submitted).toMatchObject({ excel_bps_enabled: false, payment_enabled: true, channel_monitor_default_interval_seconds: 120 })
+    expect(submitted).toMatchObject({ excel_bps_enabled: false, channel_monitor_default_interval_seconds: 120 })
+    expect(submitted).not.toHaveProperty('payment_enabled')
+    expect(submitted).not.toHaveProperty('payment_balance_disabled')
     const unloaded = [
       'api_key_multi_group_enabled', 'api_key_group_quality_routing_enabled', 'api_key_group_failover_enabled',
       'channel_monitor_show_quota', 'channel_monitor_hide_throughput', 'channel_monitor_hide_user_ranking',
@@ -1244,6 +1253,60 @@ describe("admin SettingsView payment visible method controls", () => {
     await reloaded.get('form').trigger('submit')
     await flushPromises()
     expect(updateSettings.mock.calls[1][0].api_key_group_failover_enabled).toBe(false)
+  })
+
+  it('only offers supplier operations on capable servers and saves an explicit off separately', async () => {
+    settingsRoute.hash = '#settings-section-smart-ops-sidebar'
+    resetSettingsMocks()
+    const previous = mountView()
+    await flushPromises()
+    expect(previous.find('#supplier-ops-enabled').exists()).toBe(false)
+    previous.unmount()
+    resetSettingsMocks({ paofu_ops_enabled: true })
+    const wrapper = mountView()
+    await flushPromises()
+    const toggle = wrapper.get<HTMLInputElement>('#supplier-ops-enabled')
+    expect(toggle.element.checked).toBe(true)
+    await toggle.setValue(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledWith({ paofu_ops_enabled: false })
+    expect(useAdminSettingsStore().paofuOpsEnabled).toBe(false)
+    const multi = wrapper.get<HTMLInputElement>('#api-key-multi-group-enabled')
+    await multi.setValue(!multi.element.checked)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+    expect(updateSettings.mock.lastCall![0]).not.toHaveProperty('paofu_ops_enabled')
+  })
+
+  it('isolates simultaneous supplier and multi-group changes from unchanged rebate settings', async () => {
+    settingsRoute.hash = '#settings-section-smart-ops-sidebar'
+    resetSettingsMocks({ paofu_ops_enabled: false, api_key_multi_group_enabled: true, affiliate_rebate_rate: 12 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('#supplier-ops-enabled').setValue(true)
+    await wrapper.get('#api-key-multi-group-enabled').setValue(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledWith({ paofu_ops_enabled: true, api_key_multi_group_enabled: false })
+  })
+
+  it('retains a supplier menu edit when the server omits its acknowledgement', async () => {
+    settingsRoute.hash = '#settings-section-smart-ops-sidebar'
+    resetSettingsMocks({ paofu_ops_enabled: false })
+    updateSettings.mockResolvedValueOnce({})
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('#supplier-ops-enabled').setValue(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(showError).toHaveBeenCalledWith('admin.settings.features.supplierMenu.unconfirmed')
+    expect(showSuccess).not.toHaveBeenCalled()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+    expect(useAdminSettingsStore().paofuOpsEnabled).toBe(true)
   })
 
   it('isolates sidebar drafts from gateway saves and applies only acknowledged visibility', async () => {
@@ -2275,7 +2338,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
 
   it("loads and saves uniform retail pricing without changing legacy settings", async () => {
-    getSettings.mockResolvedValueOnce({
+    const initial = {
       ...baseSettingsResponse,
       payment_enabled: true,
       payment_balance_recharge_multiplier: 1.5,
@@ -2289,7 +2352,11 @@ describe("admin SettingsView payment visible method controls", () => {
       balance_retail_fx_cny_per_gbp: 9.6,
       balance_retail_fx_asof: "2026-09-30T00:00:00Z",
       balance_retail_fx_max_age_hours: 120,
-    });
+    };
+    getSettings.mockResolvedValueOnce(initial);
+    const edits = { balance_retail_fixed_cost_gbp: 0, balance_retail_quote_ttl_seconds: 600 };
+    updateSettings.mockResolvedValueOnce({ ...initial, ...edits });
+    getPaymentConfig.mockResolvedValueOnce({ data: { ...edits, balance_retail_fx_source: 'manual', recharge_fee_rate: 3 } });
     const wrapper = mountView();
     await flushPromises();
     await openTab(wrapper, "payment");
@@ -2300,39 +2367,33 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get('#retail-fixed-cost').setValue('0');
     await wrapper.get('#retail-quote-ttl').setValue('600');
     await submitTab(wrapper, "payment");
-    expect(updateSettings.mock.calls[0]?.[0]).toMatchObject({
-      balance_retail_pricing_enabled: true,
-      balance_retail_cost_rate: 4,
-      balance_retail_fixed_cost_gbp: 0,
-      balance_retail_quote_ttl_seconds: 600,
-      balance_retail_fx_source: 'manual',
-      balance_retail_fx_usd_per_gbp: 1.34,
-      balance_retail_fx_cny_per_gbp: 9.6,
-      balance_retail_fx_asof: '2026-09-30T00:00:00Z',
-      balance_retail_fx_max_age_hours: 120,
-      payment_balance_recharge_multiplier: 1.5,
-      payment_recharge_fee_rate: 3,
-    });
+    expect(updateSettings.mock.calls[0]?.[0]).toEqual(edits);
+    expect(wrapper.get<HTMLInputElement>('#retail-fx-usd').element.value).toBe('1.34');
+    expect(wrapper.findComponent(PaymentProviderList).props('globalFeeRate')).toBe(3);
+    expect(showSuccess).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
 
-  it.each([false, true])('does not submit inactive manual rates when editing payment settings (retail enabled: %s)', async enabled => {
-    getSettings.mockResolvedValueOnce({
+  it.each([false, true])('omits edited manual rates when switching to off or ECB (retail enabled: %s)', async enabled => {
+    const initial = {
       ...baseSettingsResponse, payment_enabled: true,
-      balance_retail_pricing_enabled: enabled, balance_retail_cost_rate: 2,
-      balance_retail_fx_source: enabled ? 'ecb' : 'manual',
-      balance_retail_fx_usd_per_gbp: 0, balance_retail_fx_cny_per_gbp: 0, balance_retail_fx_asof: '',
-    });
+      balance_retail_pricing_enabled: true, balance_retail_cost_rate: 2, balance_retail_fx_source: 'manual',
+      balance_retail_fx_usd_per_gbp: 1.3, balance_retail_fx_cny_per_gbp: 9.6, balance_retail_fx_asof: '2026-09-30T00:00:00Z',
+    };
+    const change = enabled ? { balance_retail_fx_source: 'ecb' } : { balance_retail_pricing_enabled: false };
+    getSettings.mockResolvedValueOnce(initial);
+    updateSettings.mockResolvedValueOnce({ ...initial, ...change });
+    getPaymentConfig.mockResolvedValueOnce({ data: { ...initial, ...change } });
     const wrapper = mountView();
     await flushPromises();
+    await openTab(wrapper, 'payment');
+    await wrapper.get('#retail-fx-usd').setValue('1.5');
+    if (enabled) await wrapper.get('#retail-fx-source').setValue('ecb');
+    else await wrapper.get('[data-testid="balance-retail-settings"] input[type="checkbox"]').setValue(false);
     await submitTab(wrapper, 'payment');
-    const payload = updateSettings.mock.calls[0]?.[0];
-    expect(payload.balance_retail_pricing_enabled).toBe(enabled);
-    if (enabled) expect(payload.balance_retail_fx_source).toBe('ecb');
-    else expect(payload).not.toHaveProperty('balance_retail_cost_rate');
-    expect(payload).not.toHaveProperty('balance_retail_fx_usd_per_gbp');
-    expect(payload).not.toHaveProperty('balance_retail_fx_cny_per_gbp');
-    expect(payload).not.toHaveProperty('balance_retail_fx_asof');
+    expect(updateSettings.mock.calls[0][0]).toEqual(change);
+    expect(wrapper.find('#retail-fx-usd').exists()).toBe(false);
+    expect(showSuccess).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
 
@@ -2341,19 +2402,243 @@ describe("admin SettingsView payment visible method controls", () => {
       balance_retail_quote_ttl_seconds: 900, balance_retail_fx_source: 'ecb' };
     getSettings.mockResolvedValueOnce(settings);
     updateSettings.mockResolvedValueOnce(settings);
+    getPaymentConfig.mockResolvedValueOnce({ data: settings }).mockResolvedValueOnce({ data: { ...settings, balance_retail_quote_ttl_seconds: 600 } });
     const wrapper = mountView();
     await flushPromises();
     await openTab(wrapper, 'payment');
     await wrapper.get('#retail-quote-ttl').setValue('600');
     await submitTab(wrapper, 'payment');
     expect(showError).toHaveBeenCalledWith('squarespaceProvider.retail.notConfirmed');
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.settings.payment.notSaved');
     expect(showSuccess).not.toHaveBeenCalled();
     expect(wrapper.get<HTMLInputElement>('#retail-quote-ttl').element.value).toBe('600');
     await submitTab(wrapper, 'payment');
-    expect(updateSettings.mock.calls[1][0].balance_retail_quote_ttl_seconds).toBe(600);
+    expect(updateSettings.mock.calls[1][0]).toEqual({ balance_retail_quote_ttl_seconds: 600 });
     expect(showSuccess).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
+
+  it('retries only missing retail changes after a partial payment save and adopts untouched prices', async () => {
+    const initial = { ...baseSettingsResponse, catfk_enabled: false, balance_retail_pricing_enabled: true,
+      balance_retail_fx_source: 'ecb', balance_retail_cost_rate: 2, balance_retail_fixed_cost_gbp: 0.25, balance_retail_quote_ttl_seconds: 900 }
+    const partial = { ...initial, catfk_enabled: true, balance_retail_quote_ttl_seconds: 600, balance_retail_cost_rate: 3 }
+    const later = { ...partial, balance_retail_quote_ttl_seconds: 660 }
+    const saved = { ...later, balance_retail_fixed_cost_gbp: 0 }
+    getSettings.mockResolvedValueOnce(initial).mockResolvedValueOnce(partial).mockResolvedValue(later)
+    updateSettings.mockRejectedValueOnce({ status: 500 }).mockResolvedValue(saved)
+    getPaymentConfig.mockResolvedValueOnce({ data: partial }).mockResolvedValueOnce({ data: later }).mockResolvedValue({ data: saved })
+    const wrapper = mountView()
+    await flushPromises()
+    await openTab(wrapper, 'payment')
+    await wrapper.get('[data-testid="catfk-enabled-toggle"]').setValue(true)
+    await wrapper.get('#retail-quote-ttl').setValue('600')
+    await wrapper.get('#retail-fixed-cost').setValue('0')
+    await submitTab(wrapper, 'payment')
+    expect(updateSettings.mock.calls[0][0]).toEqual({ catfk_enabled: true, balance_retail_quote_ttl_seconds: 600, balance_retail_fixed_cost_gbp: 0 })
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(wrapper.get<HTMLInputElement>('#retail-cost-rate').element.value).toBe('3')
+    expect(wrapper.get<HTMLInputElement>('#retail-fixed-cost').element.value).toBe('0')
+    // After the TTL was confirmed, another admin changed it again.
+    await wrapper.get('[data-testid="recheck-payment"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('#retail-quote-ttl').element.value).toBe('660')
+    await submitTab(wrapper, 'payment')
+    expect(updateSettings.mock.calls[1][0]).toEqual({ balance_retail_fixed_cost_gbp: 0 })
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+    expect(showSuccess).toHaveBeenCalledOnce()
+  })
+
+  it('requires the payment config switch to agree even without retail settings', async () => {
+    const saved = { ...baseSettingsResponse, payment_enabled: false }
+    getSettings.mockResolvedValueOnce(baseSettingsResponse).mockResolvedValue(saved)
+    getPaymentConfig.mockResolvedValueOnce({ data: { enabled: true } })
+      .mockResolvedValueOnce({ data: {} }).mockResolvedValueOnce({ data: { enabled: false } })
+    settingsRoute.query = { tab: 'payment' }
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[aria-label="admin.settings.payment.enabled"]').setValue(false)
+    await submitTab(wrapper, 'payment')
+    const check = async () => {
+      expect(showSuccess).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="settings-save-bar"] .btn-primary').attributes('disabled')).toBeDefined()
+      await wrapper.get('[data-testid="recheck-payment"]').trigger('click')
+      await flushPromises()
+    }
+    await check()
+    await check()
+    expect(showSuccess).toHaveBeenCalledOnce()
+    expect(updateSettings.mock.calls).toEqual([[{ payment_enabled: false }]])
+  })
+
+  it('keeps the billing mode pair in Features across a payment retry', async () => {
+    const initial = { ...baseSettingsResponse, subscription_enabled: false, catfk_enabled: false,
+      balance_retail_pricing_enabled: true, balance_retail_fx_source: 'ecb', balance_retail_quote_ttl_seconds: 900 }
+    const partial = { ...initial, catfk_enabled: true }
+    getSettings.mockResolvedValueOnce(initial).mockResolvedValue(partial)
+    updateSettings.mockRejectedValueOnce({ status: 500 }).mockImplementation(async patch => ({ ...partial, ...patch }))
+    getPaymentConfig.mockResolvedValueOnce({ data: partial }).mockResolvedValueOnce({ data: { ...partial, balance_retail_quote_ttl_seconds: 600 } })
+      .mockResolvedValueOnce({ data: { balance_disabled: false } }).mockResolvedValueOnce({ data: { balance_disabled: true } })
+    settingsRoute.query = { tab: 'payment' }
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="catfk-enabled-toggle"]').setValue(true)
+    await wrapper.get('#retail-quote-ttl').setValue('600')
+    await submitTab(wrapper, 'payment')
+    await openTab(wrapper, 'features')
+    const mode = wrapper.get('[data-testid="settings-billing-mode-subscription_only"]')
+    await mode.trigger('click')
+    await submitTab(wrapper, 'payment')
+    expect(updateSettings.mock.calls[1][0]).toEqual({ balance_retail_quote_ttl_seconds: 600 })
+    expect(mode.attributes('aria-checked')).toBe('true')
+    await submitTab(wrapper, 'features')
+    expect(updateSettings.mock.calls[2][0]).toEqual({ payment_balance_disabled: true, subscription_enabled: true })
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.settings.payment.unverified')
+    getSettings.mockResolvedValueOnce({ ...partial, payment_balance_disabled: true, subscription_enabled: true })
+    await wrapper.get('[data-testid="recheck-payment"]').trigger('click')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledTimes(3)
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+  })
+
+  it('reads a cleared payment minimum as 1 while the maximum and daily limit stay unlimited', async () => {
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, payment_min_amount: 5, balance_retail_pricing_enabled: false })
+    updateSettings.mockResolvedValueOnce({ ...baseSettingsResponse, payment_max_amount: 0, payment_daily_limit: 0, balance_retail_pricing_enabled: false })
+    getPaymentConfig.mockResolvedValueOnce({ data: { min_amount: 1, max_amount: 0, daily_limit: 0, balance_retail_pricing_enabled: false } })
+    settingsRoute.query = { tab: 'payment' }
+    const wrapper = mountView()
+    await flushPromises()
+    const min = wrapper.get<HTMLInputElement>('#payment_min_amount')
+    await min.setValue('')
+    await wrapper.get('#payment_max_amount').setValue('0')
+    await wrapper.get('#payment_daily_limit').setValue('')
+    await submitTab(wrapper, 'payment')
+    expect(updateSettings.mock.calls[0][0]).toEqual({ payment_min_amount: 0, payment_max_amount: 0, payment_daily_limit: 0 })
+    expect(min.element.value).toBe('1')
+    expect(min.attributes('placeholder')).toBe('1')
+    expect(showSuccess).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+  })
+
+  it('rechecks both payment reads without replaying a write after a lost response', async () => {
+    const initial = { ...baseSettingsResponse, balance_retail_pricing_enabled: true, balance_retail_fx_source: 'manual',
+      balance_retail_fx_usd_per_gbp: 1.34, balance_retail_fx_cny_per_gbp: 9.6, balance_retail_fx_asof: '2026-09-30T00:00:00Z' }
+    const saved = { ...initial, payment_help_text: 'Card only', balance_retail_fx_usd_per_gbp: 1.4 }
+    getSettings.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(saved)
+    getPaymentConfig.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: { balance_retail_fx_usd_per_gbp: 1.34, help_text: 'Card only' } })
+      .mockResolvedValue({ data: { balance_retail_fx_usd_per_gbp: 1.4, help_text: 'Card only' } })
+    updateSettings.mockRejectedValueOnce({ status: 500 })
+    const wrapper = mountView()
+    await flushPromises()
+    await openTab(wrapper, 'payment')
+    await wrapper.get('#retail-fx-usd').setValue('1.4')
+    await wrapper.get('.payment-help textarea').setValue('Card only')
+    await submitTab(wrapper, 'payment')
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.settings.payment.unverified')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings).toHaveBeenCalledOnce()
+    const check = async () => {
+      await wrapper.get('[data-testid="recheck-payment"]').trigger('click')
+      await flushPromises()
+    }
+    await check()
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(wrapper.get<HTMLInputElement>('#retail-fx-usd').element.value).toBe('1.4')
+    await check()
+    expect(updateSettings).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+    expect(showSuccess).toHaveBeenCalledOnce()
+  })
+
+  it('keeps newer input and retries just the unconfirmed setting after retail is switched off', async () => {
+    const initial = { ...baseSettingsResponse, balance_retail_pricing_enabled: true, balance_retail_fx_source: 'ecb' }
+    const disabled = { ...initial, balance_retail_pricing_enabled: false }
+    getSettings.mockResolvedValueOnce(initial).mockResolvedValue({ ...disabled, payment_help_text: 'First draft' })
+    updateSettings.mockResolvedValueOnce({ balance_retail_pricing_enabled: false }).mockResolvedValue({ ...disabled, payment_help_text: 'Revised' })
+    getPaymentConfig.mockResolvedValueOnce({ data: { balance_retail_pricing_enabled: false } })
+      .mockResolvedValueOnce({ data: { balance_retail_pricing_enabled: false, help_text: 'First draft' } })
+      .mockResolvedValue({ data: { help_text: 'Revised' } })
+    const wrapper = mountView()
+    await flushPromises()
+    await openTab(wrapper, 'payment')
+    await wrapper.get('[data-testid="balance-retail-settings"] input[type="checkbox"]').setValue(false)
+    const help = wrapper.get<HTMLTextAreaElement>('.payment-help textarea')
+    await help.setValue('First draft')
+    await submitTab(wrapper, 'payment')
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(help.element.value).toBe('First draft')
+    await help.setValue('Revised')
+    await wrapper.get('[data-testid="recheck-payment"]').trigger('click')
+    await flushPromises()
+    expect(help.element.value).toBe('Revised')
+    await submitTab(wrapper, 'payment')
+    expect(updateSettings.mock.calls[1][0]).toEqual({ payment_help_text: 'Revised' })
+    expect(wrapper.find('#retail-quote-ttl').exists()).toBe(false)
+    expect(showSuccess).toHaveBeenCalledOnce()
+  })
+
+  it('discards only outstanding payment edits and keeps other tabs intact after a partial save', async () => {
+    const initial = { ...baseSettingsResponse, catfk_enabled: false, balance_retail_pricing_enabled: true,
+      balance_retail_fx_source: 'ecb', balance_retail_quote_ttl_seconds: 900 }
+    getSettings.mockResolvedValueOnce(initial)
+    updateSettings.mockResolvedValueOnce({ ...initial, catfk_enabled: true })
+    getPaymentConfig.mockResolvedValueOnce({ data: initial })
+    const wrapper = mountView()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.form.smtp_password = 'other-draft'
+    await openTab(wrapper, 'payment')
+    const catfk = wrapper.get<HTMLInputElement>('[data-testid="catfk-enabled-toggle"]')
+    await catfk.setValue(true)
+    const ttl = wrapper.get<HTMLInputElement>('#retail-quote-ttl')
+    await ttl.setValue('600')
+    await submitTab(wrapper, 'payment')
+    expect(wrapper.get('[role="alert"]').text()).toContain('admin.settings.payment.partial')
+    await wrapper.get('[data-testid="settings-save-bar"] .btn-secondary').trigger('click')
+    expect(catfk.element.checked).toBe(true)
+    expect(ttl.element.value).toBe('900')
+    expect(vm.form.smtp_password).toBe('other-draft')
+    expect(wrapper.find('[data-testid="recheck-payment"]').exists()).toBe(false)
+    expect(updateSettings).toHaveBeenCalledOnce()
+  })
+
+  it('does not replay a pending payment switch when saving an unrelated feature', async () => {
+    const initial = { ...baseSettingsResponse, balance_retail_pricing_enabled: true, balance_retail_fx_source: 'ecb',
+      balance_retail_quote_ttl_seconds: 900 }
+    getSettings.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('offline'))
+    getPaymentConfig.mockRejectedValueOnce(new Error('offline'))
+    updateSettings.mockRejectedValueOnce({ status: 500 })
+    const wrapper = mountView()
+    await flushPromises()
+    await openTab(wrapper, 'payment')
+    await wrapper.get('#retail-quote-ttl').setValue('600')
+    const enabled = wrapper.get<HTMLInputElement>('[aria-label="admin.settings.payment.enabled"]')
+    await enabled.setValue(false)
+    await submitTab(wrapper, 'payment')
+    await openTab(wrapper, 'features')
+    await wrapper.get('[data-testid="protocol-feature-switches"] input').setValue(false)
+    await submitTab(wrapper, 'features')
+    expect(updateSettings.mock.calls[1][0]).not.toHaveProperty('payment_enabled')
+    await openTab(wrapper, 'payment')
+    expect(enabled.element.checked).toBe(false)
+    expect(wrapper.get('[data-testid="recheck-payment"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="settings-save-bar"] .btn-secondary').trigger('click')
+    expect(updateSettings).toHaveBeenCalledTimes(2)
+    await openTab(wrapper, 'features')
+    await wrapper.get('[data-testid="protocol-feature-switches"] input').setValue(true)
+    await submitTab(wrapper, 'features')
+    expect(updateSettings.mock.calls[2][0]).not.toHaveProperty('payment_enabled')
+    await openTab(wrapper, 'payment')
+    await wrapper.get('.payment-help textarea').setValue('Card only')
+    getPaymentConfig.mockResolvedValueOnce({ data: { enabled: false, help_text: 'Card only', balance_retail_quote_ttl_seconds: 600 } })
+    updateSettings.mockResolvedValueOnce({ ...initial, payment_enabled: false, payment_help_text: 'Card only', balance_retail_quote_ttl_seconds: 600 })
+    await submitTab(wrapper, 'payment')
+    expect(updateSettings.mock.calls[3][0]).toEqual({ payment_help_text: 'Card only' })
+    expect(enabled.element.checked).toBe(false)
+    await enabled.setValue(true)
+    expect(wrapper.get<HTMLInputElement>('#retail-quote-ttl').element.value).toBe('600')
+  })
 
   it("rejects invalid manual retail rates before saving any settings", async () => {
     getSettings.mockResolvedValueOnce({
@@ -2513,9 +2798,8 @@ describe("admin SettingsView payment visible method controls", () => {
     await input.setValue(" https://catfk.com/shop/new ");
     await wrapper.get("form").trigger("submit.prevent");
     await flushPromises();
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      catfk_enabled: true, catfk_shop_url: "https://catfk.com/shop/new", payment_enabled: false,
-    }));
+    expect(updateSettings.mock.calls[0][0]).toEqual({ catfk_enabled: true, catfk_shop_url: "https://catfk.com/shop/new" });
+    expect(getPaymentConfig).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -2529,9 +2813,9 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get('[data-testid="catfk-enabled-toggle"]').setValue(false);
     await wrapper.get("form").trigger("submit.prevent");
     await flushPromises();
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      catfk_enabled: false, catfk_shop_url: shopURL,
-    }));
+    expect(updateSettings.mock.calls[0][0]).toEqual({ catfk_enabled: false });
+    await wrapper.get('[data-testid="catfk-enabled-toggle"]').setValue(true);
+    expect(wrapper.get<HTMLInputElement>('#catfk-shop-url').element.value).toBe(shopURL);
     wrapper.unmount();
   });
 
@@ -3299,23 +3583,23 @@ describe("admin SettingsView payment visible method controls", () => {
     const notice = wrapper.get('[data-testid="recharge-bonus-notice-input"]');
     expect((notice.element as HTMLTextAreaElement).value).toBe("满 100 送 20%");
     await notice.setValue("**新活动**");
-
+    const tiers = [
+      { min_amount: 100, bonus_percent: 20 },
+      { min_amount: 500, bonus_percent: 30 },
+      { min_amount: 1000, bonus_percent: 25 },
+    ];
+    getPaymentConfig.mockResolvedValueOnce({ data: {
+      recharge_bonus_tiers: tiers, recharge_bonus_mode: 'discount', recharge_bonus_notice: '**新活动**',
+    } });
     await submitTab(wrapper, "payment");
-
-    expect(updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        payment_recharge_bonus_tiers: [
-          { min_amount: 100, bonus_percent: 20 },
-          { min_amount: 500, bonus_percent: 30 },
-          { min_amount: 1000, bonus_percent: 25 },
-        ],
-        payment_recharge_bonus_mode: "discount",
-        payment_recharge_bonus_notice: "**新活动**",
-      }),
-    );
+    expect(updateSettings.mock.calls[0][0]).toEqual({
+      payment_recharge_bonus_tiers: tiers, payment_recharge_bonus_mode: 'discount', payment_recharge_bonus_notice: '**新活动**',
+    });
+    expect(showSuccess).toHaveBeenCalledOnce();
   });
 
   it("drops incomplete recharge bonus rows and submits an empty list when cleared", async () => {
+    getPaymentConfig.mockResolvedValueOnce({ data: { recharge_bonus_tiers: null } });
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       payment_recharge_bonus_tiers: [{ min_amount: 100, bonus_percent: 20 }],
@@ -3334,6 +3618,7 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({ payment_recharge_bonus_tiers: [] }),
     );
+    expect(showSuccess).toHaveBeenCalledOnce();
   });
 
   it("links payment guidance to README sections instead of removed payment docs", async () => {
@@ -3375,6 +3660,7 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("preserves normalized payment source settings when saving unrelated settings", async () => {
+    getPaymentConfig.mockResolvedValueOnce({ data: { help_text: ' (edited)' } });
     const wrapper = mountView();
 
     await flushPromises();
@@ -3384,18 +3670,14 @@ describe("admin SettingsView payment visible method controls", () => {
 
     expect(updateSettings).toHaveBeenCalledTimes(1);
     const payload = updateSettings.mock.calls[0]?.[0];
-    expect(payload).toMatchObject({
-      payment_visible_method_alipay_source: 'official_alipay',
-      payment_visible_method_wxpay_source: '',
-    });
-    expect(payload).not.toHaveProperty('payment_visible_method_alipay_enabled');
-    expect(payload).not.toHaveProperty('payment_visible_method_wxpay_enabled');
-    expect(payload).not.toHaveProperty('catfk_enabled');
-    expect(payload).not.toHaveProperty('payment_alipay_force_qrcode');
-    expect(payload).not.toHaveProperty('balance_retail_cost_rate');
+    expect(payload).toEqual({ payment_help_text: ' (edited)' });
+    expect(wrapper.get<HTMLSelectElement>('#payment-visible-alipay-source').element.value).toBe('official_alipay');
+    expect(wrapper.get<HTMLSelectElement>('#payment-visible-wxpay-source').element.value).toBe('');
+    expect(showSuccess).toHaveBeenCalledOnce();
   });
 
   it("keeps the two recharge thresholds independent of the default fee and payment source", async () => {
+    getPaymentConfig.mockResolvedValueOnce({ data: { usdt_recharge_fee_waiver_min: 0 } });
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse, payment_recharge_fee_rate: 2,
       payment_recharge_fee_waiver_min: 1000, payment_usdt_recharge_fee_waiver_min: 200,
@@ -3407,11 +3689,10 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get('[data-testid="usdt-waiver-min"]').setValue('0');
     await wrapper.find('form').trigger('submit.prevent');
     await flushPromises();
-    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      payment_recharge_fee_rate: 2,
-      payment_recharge_fee_waiver_min: 1000,
-      payment_usdt_recharge_fee_waiver_min: 0,
-    }));
+    expect(updateSettings.mock.calls[0][0]).toEqual({ payment_usdt_recharge_fee_waiver_min: 0 });
+    expect(wrapper.get<HTMLInputElement>('[data-testid="ordinary-waiver-min"]').element.value).toBe('1000');
+    expect(wrapper.findComponent(PaymentProviderList).props('globalFeeRate')).toBe(2);
+    expect(showSuccess).toHaveBeenCalledOnce();
   });
 
   it("saves Qufu only after an explicit source selection and retains the other method's source", async () => {
@@ -3427,10 +3708,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get('[data-testid="payment-visible-alipay-source"]').setValue('qufu_alipay');
     await wrapper.find('form').trigger('submit.prevent');
     await flushPromises();
-    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      payment_visible_method_alipay_source: 'qufu_alipay',
-      payment_visible_method_wxpay_source: 'easypay_wxpay',
-    }));
+    expect(updateSettings.mock.calls[0][0]).toEqual({ payment_visible_method_alipay_source: 'qufu_alipay' });
     expect(wrapper.get<HTMLSelectElement>('[data-testid="payment-visible-alipay-source"]').element.value).toBe('qufu_alipay');
     expect(wrapper.get<HTMLSelectElement>('[data-testid="payment-visible-wxpay-source"]').element.value).toBe('easypay_wxpay');
   });
@@ -3752,7 +4030,9 @@ describe("admin SettingsView payment visible method controls", () => {
 
   it('only disables payment instances after saving the type and retries only the failed instance', async () => {
     settingsRoute.query = { tab: 'payment' }
-    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, payment_enabled_types: ['bepusdt'] })
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, payment_enabled_types: ['bepusdt'] })
+    getPaymentConfig.mockResolvedValueOnce({ data: { enabled_payment_types: ['bepusdt'] } })
+      .mockResolvedValueOnce({ data: { enabled_payment_types: null } })
     getProviders.mockResolvedValueOnce({ data: [1, 2].map(id => ({ id, name: `instance-${id}`, enabled: true, provider_key: 'bepusdt' })) })
     updateProvider.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
     const wrapper = mountView()
@@ -4149,6 +4429,7 @@ describe("admin SettingsView payment visible method controls", () => {
   });
 
   it("uses saved global fees for providers until settings are successfully saved", async () => {
+    getPaymentConfig.mockResolvedValueOnce({ data: { recharge_fee_rate: 5 } });
     getSettings.mockResolvedValue({ ...baseSettingsResponse, payment_recharge_fee_rate: 2.5 });
     const wrapper = mountView();
     await flushPromises();

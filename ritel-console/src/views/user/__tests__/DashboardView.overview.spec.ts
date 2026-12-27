@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref, type Ref } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import DashboardView from '../DashboardView.vue'
+import { ConsoleNavSourceKey } from '@/navigation/consoleContext'
 import type { ApiKey, Group, PublicSettings } from '@/types'
 import { formatLocalDate } from '@/utils/dateRange'
 import { calendarDays, keyAccessIssue, overviewDates, quotaReading, tightestQuota } from '@/components/user/dashboard/overview'
@@ -26,10 +27,13 @@ function key(overrides: Partial<ApiKey> = {}): ApiKey {
 }
 const statistics = { total_api_keys: 1, active_api_keys: 1, today_requests: 4, today_tokens: 1800, today_actual_cost: 0.25 }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r }); return { promise, resolve } }
-async function render(url = '/dashboard') {
+async function render(paths?: Ref<string[]>) {
   const router = createRouter({ history: createMemoryHistory(), routes: ['/dashboard', '/usage', '/keys', '/purchase', '/billing', '/affiliate', '/connect'].map(path => ({ path, component: { template: '<div />' } })) })
-  await router.push(url); await router.isReady()
-  const wrapper = mount(DashboardView, { global: { plugins: [router] } })
+  await router.push('/dashboard'); await router.isReady()
+  const provide = paths && { [ConsoleNavSourceKey as symbol]: {
+    sections: computed(() => [{ tabs: paths.value.map(path => ({ path })) }]),
+  } }
+  const wrapper = mount(DashboardView, { global: { plugins: [router], provide } })
   await flushPromises()
   return wrapper
 }
@@ -58,6 +62,30 @@ const today = () => formatLocalDate(new Date())
 const point = (overrides = {}) => ({ date: today(), requests: 2, total_tokens: 20, actual_cost: .5, ...overrides })
 
 describe('overview readings', () => {
+  it('keeps charges, failures and daily readings when only analysis is visible, then follows the records tab independently', async () => {
+    const paths = ref(['/usage?view=analysis'])
+    api.errors.mockResolvedValue({ items: [{ id: 10, model: 'test', status_code: 429, created_at: '2026-10-25T09:00:00Z' }] })
+    const view = await render(paths)
+    expect(view.find('a[href*="view=records"]').exists()).toBe(false)
+    expect(view.get('[data-request="error:10"]').text()).toContain('429')
+    expect(view.find('[data-request="error:10"] button').exists()).toBe(false)
+    expect(view.get('[data-request="usage:9"] button').text()).toContain('$0.25')
+    expect(metric(view, 'requests')).toBe('4')
+    expect(view.findAll('.activity-grid [data-level]')).toHaveLength(30)
+    expect(view.findAll('a[href*="view=analysis"]')).toHaveLength(2)
+
+    paths.value = ['/usage?view=records']
+    await flushPromises()
+    expect(view.find('a[href*="view=analysis"]').exists()).toBe(false)
+    expect(metric(view, 'cost')).toBe('$0.25')
+    expect(metric(view, 'tokens')).toBe('1,800')
+    expect(view.get('.recent header a').attributes('href')).toBe('/usage?view=records')
+    expect(view.get('[data-request="error:10"] a').attributes('href')).toContain('error_id=10')
+    expect(view.get('[data-metric="requests"]').attributes('href')).toContain('view=records')
+    expect(view.get('.day-reading a').attributes('href')).toContain(`start_date=${today()}`)
+    expect(days(view)).toHaveLength(30)
+  })
+
   it('only presents current personal ranks returned on the existing summary, clearing them on account changes', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
@@ -322,6 +350,51 @@ describe('overview readings', () => {
     expect(api.recent.mock.calls[0]![1].signal.aborted).toBe(true)
     expect(api.listKeys.mock.calls[0]![3].signal.aborted).toBe(true)
   })
+  it('shows only permitted public response models and removes them when visibility is revoked', async () => {
+    const row = { model: 'public-input', created_at: '2026-10-25T12:00:00Z', api_key_id: 4, api_key: key() }
+    api.recent.mockResolvedValue({ total: 3, items: [
+      { ...row, id: 1, upstream_response_model: 'vendor/public-output' },
+      { ...row, id: 2, upstream_response_model: 'vendor/test-key' },
+      { ...row, id: 3, upstream_response_model: 'other/sk-sensitive-output' },
+    ] })
+    app.cachedPublicSettings.usage_show_upstream_response_model_to_users = true
+    const view = await render()
+    const recent = view.get('section[aria-labelledby="recent-title"]')
+    expect(recent.get('[data-request="usage:1"]').text()).toContain('vendor/public-output')
+    expect(recent.html()).not.toMatch(/test-key|sk-sensitive-output/)
+    app.cachedPublicSettings.usage_show_upstream_response_model_to_users = false
+    await flushPromises()
+    expect(recent.text()).not.toContain('vendor/public-output')
+    expect(recent.text()).toContain('public-input')
+  })
+  it('closes a previous account’s open receipt when the dashboard changes owners', async () => {
+    const view = await render()
+    await view.get('[data-request="usage:9"] button').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('gpt-test')
+    api.recent.mockResolvedValue({ items: [], total: 0 })
+    auth.user = { id: 2, balance: 19 }
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+  it('filters locally and restores recent charges as soon as error access is revoked', async () => {
+    api.errors.mockResolvedValue({ items: [{ id: 10, key_name: 'Hidden project', model: 'test', created_at: '2026-10-25T09:00:00Z', status_code: 429 }] })
+    const view = await render()
+    const filter = '.recent header button[aria-pressed]'
+    await view.get(filter).trigger('click')
+    expect(view.get('.recent').text()).toContain('Hidden project')
+    expect(view.find('[data-request="usage:9"]').exists()).toBe(false)
+    app.cachedPublicSettings.allow_user_view_error_requests = false
+    await flushPromises()
+    expect(view.find(filter).exists()).toBe(false)
+    expect(view.html()).not.toMatch(/Hidden project|error_id=10|tab=errors/)
+    expect(view.get('[data-request="usage:9"]').text()).toContain('$0.25')
+    expect(api.errors).toHaveBeenCalledOnce()
+    expect(api.recent).toHaveBeenCalledOnce()
+    app.cachedPublicSettings.allow_user_view_error_requests = true
+    await flushPromises()
+    expect(view.get(filter).attributes('aria-pressed')).toBe('false')
+  })
   it('shows requests while failures load and retries only the source that failed', async () => {
     const pending = deferred<void>()
     api.errors.mockImplementationOnce(async () => { await pending.promise; throw new Error('Unavailable') })
@@ -383,6 +456,60 @@ describe('overview readings', () => {
 })
 
 describe('key quota on the overview', () => {
+  it('keeps the quota readable and gates key management and app setup independently', async () => {
+    const paths = ref(['/connect'])
+    api.listKeys.mockResolvedValue({ items: [key({ quota: 12, quota_used: 3 })] })
+    const view = await render(paths)
+    expect(view.get('.quota-row').text()).toContain('$9.00 left')
+    expect(view.find('a[href^="/keys"]').exists()).toBe(false)
+    expect(view.find('a[href="/connect"]').exists()).toBe(true)
+    paths.value = ['/keys']
+    await flushPromises()
+    expect(view.find('a[href^="/connect"]').exists()).toBe(false)
+    expect(view.get('.quota-row').attributes('href')).toBe('/keys?key=4')
+    expect(view.find('a[href="/keys"]').exists()).toBe(true)
+  })
+
+  it('distinguishes a missing usage reading from zero use and from an unlimited key', async () => {
+    const limits = { quota: 0, rate_limit_5h: 0, rate_limit_1d: 0, rate_limit_7d: 0 }
+    api.listKeys.mockResolvedValue({ total: 4, items: [
+      key({ ...limits, id: 1, rate_limit_5h: 8 }),
+      key({ ...limits, id: 2, rate_limit_1d: 12, usage_1d: 0 }),
+      key({ ...limits, id: 3 }),
+      key({ ...limits, id: 4, rate_limit_7d: 30, usage_7d: -1 }),
+    ] })
+    const view = await render()
+    const row = (id: number) => view.get(`.quotas a[href="/keys?key=${id}"]`)
+    for (const id of [1, 4]) {
+      expect(row(id).text()).toContain('Unavailable')
+      expect(row(id).text()).not.toContain('No limit')
+      expect(row(id).find('[role="progressbar"]').exists()).toBe(false)
+    }
+    expect(row(2).text()).toContain('$12.00 left')
+    expect(row(3).text()).toContain('No limit')
+  })
+
+  it('puts blocked and low quotas first, shows the limiting window and never treats a disabled key as spent', async () => {
+    const reset = '2099-11-10T13:15:00'
+    api.listKeys.mockResolvedValue({ total: 4, items: [
+      key({ id: 1, name: 'Default' }),
+      key({ id: 2, name: 'Background', quota: 10, quota_used: 9, reset_5h_at: reset }),
+      key({ id: 3, name: 'Disabled test-key', status: 'inactive' }),
+      key({ id: 4, name: 'Batch', rate_limit_7d: 30, usage_7d: 30, reset_7d_at: reset }),
+    ] })
+    const view = await render()
+    const links = view.findAll('.quotas li a')
+    expect(links.map(item => item.attributes('href'))).toEqual(['/keys?key=4', '/keys?key=2', '/keys?key=1', '/keys?key=3'])
+    expect(links[0]!.text()).toContain('7-day limit reached')
+    expect(links[0]!.get('time').attributes('datetime')).toBe(reset)
+    expect(links[1]!.text()).toContain('Low quota')
+    expect(links[1]!.text()).toContain('$1.00 left')
+    expect(links[1]!.find('time').exists()).toBe(false)
+    expect(links[2]!.text()).toContain('No limit')
+    expect(links[3]!.text()).toContain('Disabled')
+    expect(links[3]!.find('[role="progressbar"]').exists()).toBe(false)
+    expect(view.html()).not.toContain('test-key')
+  })
   it('reads unlimited, unknown, reset and tightest limits', () => {
     expect(calendarDays('2028-03-01', 7, [point({ date: '2028-02-29' })]).map(day => day.requests)).toEqual([0, 0, 0, 0, 0, 2, 0])
     expect(quotaReading(key({ quota: 0 }), 'total')).toEqual({ kind: 'unlimited' })
@@ -401,8 +528,10 @@ describe('key quota on the overview', () => {
       const view = await render()
       expect(view.get('.quota-row').attributes('href')).toBe('/keys?key=4')
       expect(view.get('.quota-row').text()).toContain('5-hour limit reached')
+      expect(view.get('.quota-row time').attributes('datetime')).toBe(new Date(Date.now() + 2000).toISOString())
       await vi.advanceTimersByTimeAsync(2100)
       expect(view.get('.quota-row').text()).toContain('$8.00 left')
+      expect(view.find('.quota-row time').exists()).toBe(false)
       expect(view.html()).not.toContain('test-key')
       expect(api.listKeys).toHaveBeenCalledOnce()
     } finally { vi.useRealTimers() }
@@ -413,6 +542,76 @@ describe('overview journeys', () => {
   beforeEach(() => {
     api.recent.mockResolvedValue({ items: [], total: 0 })
     api.stats.mockResolvedValue({ ...statistics, today_requests: 0, today_actual_cost: 0, today_tokens: 0 })
+  })
+  it('keeps the local first-key flow without offering a hidden connect destination', async () => {
+    api.listKeys.mockResolvedValue({ items: [] })
+    const view = await render(ref(['/keys']))
+    expect(view.find('a[href^="/connect"]').exists()).toBe(false)
+    await view.get('[data-platform="openai"]').trigger('click')
+    await flushPromises()
+    expect(view.get('[data-test="use-dialog"]').text()).toContain('OpenAI Key')
+    expect(view.find('[data-testid="change-app"]').exists()).toBe(false)
+  })
+  it('checks a subscription before recommending it and rechecks the primary group on resume', async () => {
+    const plan = { ...group, subscription_type: 'subscription' as const }
+    api.listKeys.mockResolvedValue({ total: 1, items: [key({ group: plan, group_ids: [12, 13] })] })
+    api.groups.mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce([plan])
+      .mockResolvedValue([{ ...group, id: 13 }])
+    const view = await render()
+    expect(view.find('[data-testid="continue-setup"]').exists()).toBe(false)
+    expect(view.get('.quota-row').text()).toContain('Production')
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    await view.get('[data-testid="continue-setup"]').trigger('click')
+    await flushPromises()
+    expect(view.find('[data-test="use-dialog"]').exists()).toBe(false)
+    expect(view.find('[data-testid="continue-setup"]').exists()).toBe(false)
+    expect(view.get('[role="alert"]').text()).toContain('primary group is unavailable')
+  })
+  it('does not infer access to a public group from an active key or its secondary binding', async () => {
+    api.listKeys.mockResolvedValue({ total: 1, items: [key({ group_ids: [12, 13] })] })
+    api.groups.mockResolvedValue([{ ...group, id: 13 }])
+    const view = await render()
+    expect(view.find('[data-testid="continue-setup"]').exists()).toBe(false)
+    expect(view.find('[data-testid="change-app"]').exists()).toBe(false)
+    expect(view.get('.quota-row').text()).toContain('Production')
+  })
+  it('rechecks the open key after a long absence even if the recent list fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    try {
+      const view = await render()
+      await view.get('[data-testid="continue-setup"]').trigger('click')
+      await flushPromises()
+      expect(view.find('[data-test="use-dialog"]').exists()).toBe(true)
+      hidden.mockReturnValue(true); document.dispatchEvent(new Event('visibilitychange'))
+      vi.setSystemTime(Date.now() + 600_000)
+      api.listKeys.mockRejectedValueOnce(new Error('list unavailable'))
+      api.groups.mockResolvedValueOnce([])
+      hidden.mockReturnValue(false); document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(view.find('[data-test="use-dialog"]').exists()).toBe(false)
+      expect(view.text()).toContain('primary group is unavailable')
+    } finally { hidden.mockRestore(); vi.useRealTimers() }
+  })
+  it('rechecks an open setup on return and never reopens a dismissed dialog from a late read', async () => {
+    const view = await render()
+    await view.get('[data-testid="continue-setup"]').trigger('click')
+    await flushPromises()
+    expect(view.get('[data-test="use-dialog"]').text()).toContain('Production')
+    api.groups.mockResolvedValueOnce([])
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(view.find('[data-test="use-dialog"]').exists()).toBe(false)
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    const pending = deferred<Group[]>()
+    api.groups.mockReturnValueOnce(pending.promise)
+    window.dispatchEvent(new Event('focus'))
+    await view.get('[data-test="use-dialog"] button').trigger('click')
+    pending.resolve([group])
+    await flushPromises()
+    expect(view.find('[data-test="use-dialog"]').exists()).toBe(false)
   })
   it('starts with the app, then offers to resume exactly the new key without exposing its value', async () => {
     api.listKeys.mockResolvedValue({ total: 0, items: [] })

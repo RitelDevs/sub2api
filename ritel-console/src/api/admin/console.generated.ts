@@ -58,3 +58,46 @@ export interface RefundResult {
   balance_deducted?: number
   subscription_days_deducted?: number
 }
+
+export interface PriorityScopeFields {
+  performance_scope?: "account" | "model"
+}
+
+export interface ProviderMember {
+  id: number
+  name: string
+  platform: string
+  status: string
+  schedulable: boolean
+  concurrency: number
+  in_use: number
+  remote_group?: string
+  key_id?: string
+}
+
+export interface ProviderAccountResult {
+  index: number
+  status: "created" | "linked" | "member" | "failed"
+  account_id?: number
+  reason?: string
+}
+
+export interface SupplierInvite {
+  token: string
+  register_path: string
+}
+
+export interface SupplierImportResult {
+  id: number
+  review_status: "pending" | "approved"
+  schedulable: boolean
+}
+
+export interface RequestFailoverSettings {
+  enabled: boolean
+  first_output_seconds: number
+  high_effort_first_output_seconds: number
+  max_timeout_switches: number
+}
+
+export type RequestFailoverPatch = Partial<RequestFailoverSettings>

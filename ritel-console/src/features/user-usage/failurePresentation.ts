@@ -1,6 +1,6 @@
 import type { UserErrorRequest } from '@/types'
 import type { BadgeTone } from '@/components/common/StatusBadge.vue'
-import { errorCategories } from '@/views/user/usageLocation'
+import { errorCategories } from '@/utils/errorCategory'
 
 export function failurePresentation(row: UserErrorRequest, t: (key: string, values?: Record<string, string>) => string) {
   const code = row.status_code

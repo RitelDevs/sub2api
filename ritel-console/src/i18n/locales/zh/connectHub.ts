@@ -9,7 +9,6 @@ export default {
   chosenModel: '已选模型',
   noGroupKey: '这个分组还没有适用的密钥。',
   chooseKey: '使用密钥',
-  configure: '配置 {client}',
   createKey: '创建密钥',
   manual: '查看接入步骤',
   manualFallback: '查看教程',

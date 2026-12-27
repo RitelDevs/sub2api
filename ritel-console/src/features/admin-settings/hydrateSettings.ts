@@ -44,6 +44,7 @@ export function hydrateSettings(form: SettingsForm, settings: SystemSettings, t:
   form.login_agreement_documents = loginAgreementDocumentsForEdit(settings.login_agreement_documents, t)
   form.model_plaza_mode = settings.model_plaza_mode === 'v2' ? 'v2' : 'v1'
   form.model_plaza_performance_enabled = settings.model_plaza_performance_enabled === true
+  form.paofu_ops_enabled = typeof settings.paofu_ops_enabled === 'boolean' ? settings.paofu_ops_enabled : undefined
   form.sidebar_hidden_menu_items = [...(settings.sidebar_hidden_menu_items ?? [])]
   form.smart_ops_hidden_menu_items = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
   form.reasoning_effort_fallback_enabled = settings.reasoning_effort_fallback_enabled !== false

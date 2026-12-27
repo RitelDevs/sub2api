@@ -12,7 +12,7 @@ import { cloneDraft, sameDraft, SETTINGS_LEAVE_GUARD, useSettingsDrafts } from '
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import { useConfirmation } from '@/composables/useConfirmation'
 import { extractApiErrorMessage } from '@/utils/apiError'
-import { directSettings, optionalPreferences, securitySwitchKeys, SETTINGS_SECTION_FIELDS } from './settingsSections'
+import { directSettings, sectionEdits, optionalPreferences, securitySwitchKeys, SETTINGS_SECTION_FIELDS } from './settingsSections'
 import { normalizeRegistrationEmailSuffixDomains } from '@/utils/registrationEmailPolicy'
 import { SETTINGS_TABS, type SettingsTab } from '@/utils/settingsSearch'
 import { useSettingsForm, type SettingsForm } from './settingsForm'
@@ -27,8 +27,8 @@ import { agreementPayload } from './general/agreementPayload'
 import { usersPayload } from './users/usersPayload'
 import { featuresPayload } from './features/featuresPayload'
 import { ticketConfigForEdit } from './features/supportTicketConfig'
-import { confirmedRetailPricing, retailPricingSettings } from './payment/retailPricingSettings'
-import { paymentPayload, paymentSources } from './payment/paymentPayload'
+import { usePaymentSave } from './payment/paymentSave'
+import { paymentPayload } from './payment/paymentPayload'
 import { gatewayPayload } from './gateway/gatewayPayload'
 import { fallbackEffort } from './gateway/reasoningEffortFallback'
 import { emailPayload } from './email/emailPayload'
@@ -49,12 +49,21 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   const tablePageSizeOptionsInput = ref('')
   const smtpPasswordManuallyEdited = ref(false)
   const savedPaymentFeeRate = ref<number>()
+  const checkingPayment = ref(false)
   const drafts = useSettingsDrafts()
   const sectionSaving = ref<SettingsTab | null>(null)
   const saved = shallowRef<SettingsForm>()
   let loadedKeys = new Set<string>()
   const editors = shallowReactive<Partial<Record<SettingsTab, SettingsTabEditor>>>({})
   const { registrationEmailSuffixWhitelistDraft, forwardedClientIpHeaderDraft } = filters
+
+  const updateSettings = (payload: UpdateSettingsRequest) => settingsStepUp.run(() => adminAPI.settings.updateSettings(payload))
+  const payment = usePaymentSave(drafts, updateSettings, (observed, patch) => {
+    for (const key of Object.keys(observed)) loadedKeys.add(key)
+    Object.assign(saved.value!, cloneDraft(observed))
+    Object.assign(form, patch)
+    if (typeof observed.payment_recharge_fee_rate === 'number') savedPaymentFeeRate.value = observed.payment_recharge_fee_rate
+  }, t)
 
   function mainSnapshot(tab: SettingsTab) {
     const value: Record<string, unknown> = {}
@@ -122,12 +131,13 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
     const allowed = SETTINGS_SECTION_FIELDS[tab]
     // The tab snapshot also contains flattened auth-source defaults that aren't on the form.
     const original = drafts.baseline<Record<string, unknown>>(tab)
-    return Object.fromEntries(Object.entries(payload).filter(([key, value]) => {
+    const allowedPayload = Object.fromEntries(Object.entries(payload).filter(([key, value]) => {
       const sourceDefault = tab === 'users' && key.startsWith('auth_source_default_')
       if (value === undefined || (!sourceDefault && !allowed.includes(key))) return false
       if (!sourceDefault && !optionalPreferences.has(key)) return true
       return loadedKeys.has(key) || !sameDraft(snapshot[key], original[key])
     }))
+    return sectionEdits(tab, snapshot, original, allowedPayload)
   }
 
   // A full response can reflect changes from another admin. Do not absorb local drafts.
@@ -145,13 +155,11 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   }
 
   function acceptMainResult(tab: SettingsTab, submitted: Record<string, unknown>, updated: SystemSettings, payload: UpdateSettingsRequest) {
+    if (payload.paofu_ops_enabled !== undefined && updated.paofu_ops_enabled !== payload.paofu_ops_enabled) {
+      throw new InvalidSettings(t('admin.settings.features.supplierMenu.unconfirmed'))
+    }
     const result = cloneDraft(submitted)
     const response = updated as unknown as Record<string, unknown>
-    if (tab === 'payment') {
-      const retail = confirmedRetailPricing(payload, updated, retailPricingSettings(saved.value!))
-      if (!retail) throw new InvalidSettings(t('squarespaceProvider.retail.notConfirmed'))
-      Object.assign(result, retail)
-    }
     for (const key of Object.keys(payload)) {
       loadedKeys.add(key)
       if (secretFields.has(key)) result[key] = ''
@@ -173,7 +181,6 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       result.model_plaza_mode = updated.model_plaza_mode === 'v2' ? 'v2' : 'v1'
       result.model_plaza_performance_enabled = updated.model_plaza_performance_enabled === true
     }
-    if (tab === 'payment') Object.assign(result, paymentSources({ ...payload, ...updated }))
     if (tab === 'gateway' && payload.reasoning_effort_fallback_default !== undefined) {
       result.reasoning_effort_fallback_default = fallbackEffort(updated.reasoning_effort_fallback_default ?? payload.reasoning_effort_fallback_default)
     }
@@ -201,22 +208,48 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
     }
   }
 
+  async function refreshSettings() {
+    await appStore.fetchPublicSettings(true)
+    await adminSettingsStore.fetch(true)
+  }
+
+  async function recheckPayment() {
+    const tab = activeTab.value
+    if (!payment.issueFor(tab) || sectionSaving.value) return
+    sectionSaving.value = tab
+    checkingPayment.value = true
+    try {
+      if (!await payment.recheck(tab)) return
+      await refreshSettings()
+      if (!sectionDirty(tab)) appStore.showSuccess(t('admin.settings.settingsSaved'))
+    } finally {
+      checkingPayment.value = false
+      sectionSaving.value = null
+    }
+  }
+
   async function saveMain(section: SettingsTab) {
     try {
       const submitted = drafts.capture<Record<string, unknown>>(section)
       const payload = payloadFor(section, submitted)
-      if (!Object.keys(payload).length) { drafts.mark(section); return true }
-      const updated = await settingsStepUp.run(() => adminAPI.settings.updateSettings(payload))
-      acceptMainResult(section, submitted, updated, payload)
-      if (section === 'payment') savedPaymentFeeRate.value = updated.payment_recharge_fee_rate ?? savedPaymentFeeRate.value
+      if (!Object.keys(payload).length) {
+        if (section === 'payment') { payment.discard(section); drafts.discard(section) }
+        else drafts.mark(section)
+        return true
+      }
+      if (section === 'payment' || (section === 'features' && payload.payment_balance_disabled !== undefined)) {
+        await payment.save(section, submitted, payload)
+      } else {
+        acceptMainResult(section, submitted, await updateSettings(payload), payload)
+      }
       if (section === 'features') {
+        if (payload.paofu_ops_enabled !== undefined) adminSettingsStore.paofuOpsEnabled = saved.value!.paofu_ops_enabled
         if (payload.sidebar_hidden_menu_items) adminSettingsStore.sidebarHiddenMenuItems = [...saved.value!.sidebar_hidden_menu_items]
         if (payload.smart_ops_hidden_menu_items) adminSettingsStore.smartOpsHiddenMenuItems = [...saved.value!.smart_ops_hidden_menu_items]
       }
       if (section === 'general' && payload.custom_menu_items) adminSettingsStore.customMenuItems = cloneDraft(saved.value!.custom_menu_items)
       if (section === 'email') smtpPasswordManuallyEdited.value = false
-      await appStore.fetchPublicSettings(true)
-      await adminSettingsStore.fetch(true)
+      await refreshSettings()
       return true
     } catch (error) {
       if (error instanceof InvalidSettings) appStore.showError(error.message)
@@ -230,15 +263,20 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   }
 
   // Memoize each tab independently. Typing into a menu item should not serialize every other tab.
-  const status = new Map(SETTINGS_TABS.map(tab => [tab, computed(() => drafts.dirty(tab) || !!editors[tab]?.dirty)]))
+  const paymentIssue = computed(() => payment.issueFor(activeTab.value))
+  const status = new Map(SETTINGS_TABS.map(tab => [tab, computed(() =>
+    drafts.dirty(tab) || !!editors[tab]?.dirty || payment.issueFor(tab) === 'unverified',
+  )]))
   function sectionDirty(tab: SettingsTab) { return status.get(tab)!.value }
   function discardSection(tab: SettingsTab) {
     if (sectionSaving.value) return
+    payment.discard(tab)
     drafts.discard(tab)
     if (tab === 'email') smtpPasswordManuallyEdited.value = false
     editors[tab]?.discard?.()
   }
-  const cannotSave = (tab: SettingsTab) => !!editors[tab]?.busy || editors[tab]?.valid === false
+  const cannotSave = (tab: SettingsTab) => !!editors[tab]?.busy || editors[tab]?.valid === false ||
+    payment.issueFor(tab) === 'unverified'
   async function saveSection(tab: SettingsTab) {
     if (sectionSaving.value || loadFailed.value || loading.value || !sectionDirty(tab) || cannotSave(tab)) return
     sectionSaving.value = tab
@@ -277,6 +315,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   return {
     form, filters, gateway: gateway.edit, authSourceDefaults, tablePageSizeOptionsInput, smtpPasswordManuallyEdited, savedPaymentFeeRate,
     loading, loadFailed, loadSettings, editors, sectionDirty, cannotSave, sectionSaving, saveSection, discardSection,
+    paymentIssue, checkingPayment, recheckPayment,
     hasUnsavedSettings, leaveConfirmation, settingsStepUp,
   }
 }

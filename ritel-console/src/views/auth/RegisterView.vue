@@ -8,12 +8,20 @@
       </template>
     </AuthHead>
 
+    <p v-if="supplierInvite && settingsLoaded && registrationEnabled" role="status" class="card-tone-blue mb-6 rounded-[24px] px-5 py-4">
+      {{ local('supplierInvite') }}
+    </p>
+
     <div v-if="lotteryInviteNotice" role="status" class="card-tone-violet mb-6 rounded-[24px] px-5 py-4">
       <p v-if="lotteryInviteName" class="font-semibold">{{ lotteryInviteName }}</p>
       <p>{{ lotteryInviteNotice }}</p>
     </div>
 
-    <AuthSettingsError v-if="settingsFailed" @retry="loadSettings" />
+    <p v-if="centralAccountEnabled && route.query.supplier_invite !== undefined" role="alert" class="card-tone-orange rounded-[24px] px-5 py-4">
+      {{ local('centralSupplierInvite') }}
+    </p>
+    <router-link v-else-if="centralAccountEnabled" class="btn btn-primary btn-lg w-full" to="/register">{{ t('auth.continue') }}</router-link>
+    <AuthSettingsError v-else-if="settingsFailed" @retry="loadSettings" />
     <p v-else-if="!registrationEnabled && settingsLoaded" role="status" class="rounded-[24px] bg-surface-2 px-5 py-4">{{ t('auth.registrationDisabled') }}</p>
 
     <form v-else class="grid gap-4" @submit.prevent="handleRegister">
@@ -56,8 +64,8 @@
           <Icon v-else name="check" size="md" />
         </template>
       </AuthField>
-      <p v-if="invitationCodeEnabled && showBonus" data-testid="affiliate-signup-bonus" class="input-hint -mt-2">
-        {{ t('auth.affiliateSignupBonusHint', { amount: affiliateSignupBonus }) }}
+      <p v-if="invitationCodeEnabled && formData.aff_code && showBonus" data-testid="affiliate-signup-bonus" class="input-hint -mt-2">
+        {{ local('referralBonus', { amount: affiliateSignupBonus }) }}
       </p>
 
       <details v-if="optionalInvitation || promoCodeEnabled" ref="optionalCodes" class="registration-codes group" :open="prefilledCodes">
@@ -67,9 +75,9 @@
         </summary>
         <div class="mt-2 grid gap-4">
           <div v-if="optionalInvitation" data-testid="affiliate-invitation-field">
-            <AuthField id="affiliate_code" v-model="formData.aff_code" :label="t('auth.invitationCodeLabel')" optional autocomplete="off" :disabled="registrationActionDisabled" />
+            <AuthField id="affiliate_code" v-model="formData.aff_code" :label="local('referralCode')" optional autocomplete="off" :disabled="registrationActionDisabled" />
             <p v-if="showBonus" data-testid="affiliate-signup-bonus" class="input-hint">
-              {{ t('auth.affiliateSignupBonusHint', { amount: affiliateSignupBonus }) }}
+              {{ local('referralBonus', { amount: affiliateSignupBonus }) }}
             </p>
           </div>
           <AuthField
@@ -124,6 +132,8 @@
 
 <script setup lang="ts">
 import AuthSettingsError from '@/components/auth/AuthSettingsError.vue'
+import { useRegistrationCopy } from '@/components/auth/registrationCopy'
+import { codeValue, registrationCodes } from '@/components/auth/nativeRegistration'
 import { useAuthSettings } from '@/components/auth/useAuthSettings'
 import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
 
@@ -133,6 +143,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { focusInvalidField, useValidationToast } from './formFeedback'
 import { useI18n } from 'vue-i18n'
 import { registrationRedirect } from '@/utils/embedded-url'
+import { centralAccountEnabled } from '@/utils/accountConfig'
 import { AuthLayout } from '@/components/layout'
 import AuthField from '@/components/auth/AuthField.vue'
 import AuthHead from '@/components/auth/AuthHead.vue'
@@ -157,11 +168,11 @@ import {
 } from '@/utils/registrationEmailPolicy'
 import {
   clearAffiliateReferralCode,
-  loadAffiliateReferralCode,
   resolveAffiliateReferralCode
 } from '@/utils/oauthAffiliate'
 
 const { t, locale } = useI18n()
+const local = useRegistrationCopy()
 
 // ==================== Router & Stores ====================
 
@@ -169,6 +180,9 @@ const router = useRouter()
 const route = useRoute()
 const appRedirect = computed(() => registrationRedirect(route.query?.redirect))
 const authStore = useAuthStore()
+const prefill = authStore.registrationPrefill
+authStore.registrationPrefill = null
+const supplierInvite = computed(() => codeValue(route.query.supplier_invite ?? prefill?.supplier_invite_token))
 const lotteryVisitLoading = ref(false)
 const lotteryInviteNotice = ref(''), lotteryInviteName = ref('')
 const appStore = useAppStore()
@@ -179,8 +193,8 @@ const isLoading = ref<boolean>(false)
 const confirmPassword = ref('')
 
 // Public settings
-const registrationEnabled = ref<boolean>(true)
-const emailVerifyEnabled = ref<boolean>(false)
+const registrationEnabled = ref(false)
+const emailVerifyEnabled = ref(true)
 // Public settings are injected into the app store before Vue mounts. Use that
 // value for the first render so a disabled promo-code field never flashes
 // while the async settings request is still in flight. If injection is
@@ -192,12 +206,12 @@ const invitationCodeEnabled = ref<boolean>(false)
 const affiliateEnabled = ref<boolean>(false)
 const affiliateSignupBonus = ref<number>(0)
 const optionalInvitation = computed(() => affiliateEnabled.value && !invitationCodeEnabled.value)
-const showBonus = computed(() => affiliateEnabled.value && affiliateSignupBonus.value > 0)
+const showBonus = computed(() => settings.value?.affiliate_enabled === true && affiliateSignupBonus.value > 0)
 const optionalCodes = ref<HTMLDetailsElement | null>(null)
 const prefilledCodes = ref(false)
 const codesLabel = computed(() => {
-  if (optionalInvitation.value && promoCodeEnabled.value) return t('authEntry.optionalCodes')
-  return t(optionalInvitation.value ? 'auth.invitationCodeLabel' : 'auth.promoCodeLabel')
+  if (!optionalInvitation.value) return t('auth.promoCodeLabel')
+  return local(promoCodeEnabled.value ? 'optionalCodes' : 'referralCode')
 })
 const registrationEmailSuffixWhitelist = ref<string[]>([])
 // 域名限量注册开关：开启时非白名单域名可注册 1 个账户（由后端判定），前端不做白名单预检。
@@ -257,23 +271,22 @@ const registrationActionDisabled = computed(() => busy.value || agreement.requir
 
 useValidationToast(validationToastMessage)
 
-function syncAffiliateReferralCode(): string {
-  const code = resolveAffiliateReferralCode(route.query.aff, route.query.aff_code)
-  if (code) {
-    formData.aff_code = code
-    if (optionalInvitation.value) prefilledCodes.value = true
-  }
-  return code
+function syncAffiliateReferralCode(): void {
+  formData.aff_code = prefill && !route.query.aff && !route.query.aff_code
+    ? prefill.aff_code || '' : resolveAffiliateReferralCode(route.query.aff, route.query.aff_code)
+  if (formData.aff_code && optionalInvitation.value) prefilledCodes.value = true
 }
 
 // ==================== Lifecycle ====================
 
 const { settings, ready: settingsLoaded, failed: settingsFailed, load: loadSettings } = useAuthSettings(async settings => {
-  registrationEnabled.value = settings.registration_enabled
-  emailVerifyEnabled.value = settings.email_verify_enabled
-  promoCodeEnabled.value = settings.promo_code_enabled
-  invitationCodeEnabled.value = settings.invitation_code_enabled
-  affiliateEnabled.value = settings.affiliate_enabled || settings.agent_reseller_enabled === true
+  registrationEnabled.value = settings.registration_enabled === true
+  if (!registrationEnabled.value) return
+  // An old or incomplete settings response must never turn verification off.
+  emailVerifyEnabled.value = settings.email_verify_enabled !== false
+  promoCodeEnabled.value = settings.promo_code_enabled === true
+  invitationCodeEnabled.value = settings.invitation_code_enabled === true
+  affiliateEnabled.value = settings.affiliate_enabled === true || settings.agent_reseller_enabled === true
   affiliateSignupBonus.value = settings.affiliate_signup_bonus || 0
   captcha.configure(settings)
   registrationEmailSuffixWhitelist.value = normalizeRegistrationEmailSuffixWhitelist(
@@ -282,21 +295,22 @@ const { settings, ready: settingsLoaded, failed: settingsFailed, load: loadSetti
   emailDomainQuotaEnabled.value = settings.registration_email_domain_quota_enabled === true
   agreement.configure(settings)
 
-  // Read promo code from URL parameter only if promo code is enabled
-  if (promoCodeEnabled.value) {
-    const promoParam = typeof route.query.promo === 'string' ? route.query.promo.trim() : ''
-    if (promoParam) {
-      prefilledCodes.value = true
-      formData.promo_code = promoParam
-      // Validate the promo code from URL
-      await validatePromoCodeDebounced(promoParam)
-    }
-  }
   syncAffiliateReferralCode()
+  const { promo, invite, invitation_code } = route.query
+  const promoCode = promoCodeEnabled.value ? codeValue(promo ?? prefill?.promo_code) : ''
+  const invitation = invitationCodeEnabled.value
+    ? codeValue(invite) || codeValue(invitation_code) || codeValue(prefill?.invitation_code) : ''
+  formData.promo_code = promoCode
+  formData.invitation_code = invitation
+  if (promoCode) prefilledCodes.value = true
+  await Promise.all([
+    promoCode && validatePromoCodeDebounced(promoCode),
+    invitation && validateInvitationCodeDebounced(invitation),
+  ])
 })
 
 onMounted(async () => {
-  syncAffiliateReferralCode()
+  if (centralAccountEnabled) return
   await captureLotteryInvitation()
   await loadSettings()
 })
@@ -319,7 +333,7 @@ async function captureLotteryInvitation() {
 watch(
   () => [route.query.aff, route.query.aff_code],
   () => {
-    syncAffiliateReferralCode()
+    if (registrationEnabled.value) syncAffiliateReferralCode()
   }
 )
 
@@ -488,26 +502,36 @@ async function handleRegister(event: Event) {
   try {
     const proof = await captcha.formProof()
     if (!proof) return
-    const affCode = formData.aff_code.trim() || loadAffiliateReferralCode()
-    if (affCode) formData.aff_code = affCode
+    const codes = registrationCodes({
+      promo_code: formData.promo_code,
+      invitation_code: formData.invitation_code,
+      aff_code: formData.aff_code,
+      supplier_invite_token: supplierInvite.value,
+    })
     const registration = {
       email: formData.email,
       password: formData.password,
       ...proof,
-      promo_code: formData.promo_code.trim() || undefined,
-      invitation_code: formData.invitation_code.trim() || undefined,
-      ...(affCode ? { aff_code: affCode } : {})
+      ...codes,
     }
     if (emailVerifyEnabled.value) {
-      sessionStorage.setItem('register_data', JSON.stringify({ ...registration, pending_redirect: appRedirect.value }))
+      sessionStorage.setItem('register_data', JSON.stringify({ ...registration, flow: 'native', pending_redirect: appRedirect.value }))
       await router.push('/email-verify')
       return
     }
-    await authStore.register(registration)
+    const user = await authStore.register(registration)
+    sessionStorage.removeItem('register_data')
     clearAffiliateReferralCode()
-    appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: BRAND_NAME }))
+    if (codes.supplier_invite_token && !user.supplier_id) appStore.showWarning(local('supplierNotGranted'))
+    else appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: BRAND_NAME }))
     await router.push(appRedirect.value || '/dashboard')
   } catch (error) {
+    if (extractApiErrorCode(error) === 'EMAIL_VERIFY_REQUIRED') {
+      // Registration policy changed since this form opened. Ask for a fresh submission and captcha.
+      emailVerifyEnabled.value = true
+      appStore.showWarning(local('settingsChanged'))
+      return
+    }
     captcha.reportFailure(error)
     appStore.showError(buildRegistrationErrorMessage(error, t('auth.registrationFailed')))
   } finally {

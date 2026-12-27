@@ -5,7 +5,7 @@ import type { PrioritySchedulingDiffRow, PrioritySnapshot } from '@/api/admin/pr
 import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import { formatMs, tierStatus, tierTones } from './priorityDisplay'
+import { formatMs, performanceSource, tierStatus, tierTones } from './priorityDisplay'
 
 const props = defineProps<{
   before: PrioritySnapshot | null
@@ -31,6 +31,7 @@ const accounts = computed(() => props.changes.map(row => `${row.account_name} (#
     </header>
     <p class="text-sm text-muted" data-testid="recompute-scope">
       {{ t('priorityScheduling.recompute.scope', { model: before?.model ?? '—', group: before?.group_id ?? '—', accounts }) }}
+      <span v-if="before?.performance_scope">{{ performanceSource(before, t) }}</span>
     </p>
     <p class="text-sm text-muted">{{ t('priorityScheduling.recompute.hint') }}</p>
     <DataTable v-if="changes.length" :columns="columns" :data="changes" row-key="account_id" column-order-key="admin-priority-diff">

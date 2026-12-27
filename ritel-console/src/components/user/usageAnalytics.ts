@@ -46,30 +46,33 @@ export function usageBuckets(points: readonly UsageTrendPoint[], granularity: 'h
 const english = {
   count: (n: string) => `${n} ${n === '1' ? 'request' : 'requests'}`,
   records: 'Requests', analysis: 'Analysis',
-  total_tokens: 'Tokens', requests: 'Requests', actual_cost: 'Charged', cost: 'List price',
+  total_tokens: 'Tokens', requests: 'Requests', actual_cost: 'Charged', cost: 'Standard cost',
   metrics: 'Metric', chart: 'Trend', input: 'Input', output: 'Output', cache: 'Cache',
   cacheRead: 'read', cacheWrite: 'written', average: 'Average duration', open: 'View requests',
   distribution: 'Breakdown', models: 'Models', groups: 'Groups',
+  missingPrices: 'Some standard costs are missing. Shares are hidden.',
   empty: 'No usage in this period', loading: 'Loading usage…', failed: 'Couldn’t load usage.', retry: 'Retry',
   teamUsage: 'Team usage', more: 'Show all', less: 'Show fewer', moreFilters: 'More filters',
 }
 const simplified: typeof english = {
   count: n => `${n} 条`,
   records: '请求记录', analysis: '用量分析',
-  total_tokens: 'Token 用量', requests: '请求次数', actual_cost: '实际扣费', cost: '原价',
+  total_tokens: 'Token 用量', requests: '请求次数', actual_cost: '实际扣费', cost: '标准费用',
   metrics: '指标', chart: '用量走势', input: '输入', output: '输出', cache: '缓存',
   cacheRead: '读取', cacheWrite: '写入', average: '平均耗时', open: '查看请求',
   distribution: '用量分布', models: '模型', groups: '分组',
+  missingPrices: '部分标准费用缺失，暂不显示占比。',
   empty: '这段时间没有用量', loading: '正在读取用量…', failed: '用量没有加载出来。', retry: '重试',
   teamUsage: '团队用量', more: '显示全部', less: '收起', moreFilters: '更多筛选',
 }
 const traditional: typeof english = {
   count: n => `${n} 條`,
   records: '請求記錄', analysis: '用量分析',
-  total_tokens: 'Token 用量', requests: '請求次數', actual_cost: '實際扣費', cost: '原價',
+  total_tokens: 'Token 用量', requests: '請求次數', actual_cost: '實際扣費', cost: '標準費用',
   metrics: '指標', chart: '用量走勢', input: '輸入', output: '輸出', cache: '快取',
   cacheRead: '讀取', cacheWrite: '寫入', average: '平均耗時', open: '查看請求',
   distribution: '用量分佈', models: '模型', groups: '分組',
+  missingPrices: '部分標準費用缺失，暫不顯示佔比。',
   empty: '這段時間沒有用量', loading: '正在讀取用量…', failed: '用量未能載入。', retry: '重試',
   teamUsage: '團隊用量', more: '顯示全部', less: '收起', moreFilters: '更多篩選',
 }

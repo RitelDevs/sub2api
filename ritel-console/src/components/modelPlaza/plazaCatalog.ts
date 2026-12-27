@@ -5,6 +5,12 @@ import { formatPlazaPrice, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
 import { resolveIntervalPrices } from '@/utils/pricing'
 import { platformLabel } from '@/utils/platformColors'
 
+// Receipts identify a public model. Channel links also identify its platform.
+export interface PlazaTarget {
+  name: string
+  platform?: string
+}
+
 export interface PlazaOffer {
   group: ModelPlazaGroup
   model: PlazaModel
@@ -262,17 +268,19 @@ export interface PlazaFilterSection {
 }
 
 // 分组选择按生效倍率排序，图片和视频的独立倍率只用于具体报价。
-export function catalogGroups(entries: CatalogEntry[]) {
+export function catalogGroups(entries: CatalogEntry[], excluded: ModelPlazaGroup[] = []) {
   const groups = new Map<number, ModelPlazaGroup>()
   for (const entry of entries) {
     for (const { group } of entry.offers) groups.set(group.id, group)
   }
-  return [...groups.values()].map(group => ({ id: String(group.id), label: group.name, rate: effectiveRate(group) }))
+  // Keep a selected group identifiable when “Available only” excludes its quotes.
+  return [...groups.values(), ...excluded.filter(group => group.models.length)]
+    .map(group => ({ id: String(group.id), label: group.name, rate: effectiveRate(group), disabled: !groups.has(group.id) }))
     .sort((a, b) => a.rate - b.rate || a.label.localeCompare(b.label))
 }
 
 // Counts describe distinct models, not the number of quotes.
-export function catalogOptions(entries: CatalogEntry[], get: (offer: PlazaOffer) => [string, string]) {
+export function catalogOptions(entries: CatalogEntry[], get: (offer: PlazaOffer) => [string, string], excluded: ModelPlazaGroup[] = []) {
   const options = new Map<string, { id: string; label: string; count: number }>()
   for (const entry of entries) {
     for (const [id, label] of new Map(entry.offers.map(get))) {
@@ -281,5 +289,11 @@ export function catalogOptions(entries: CatalogEntry[], get: (offer: PlazaOffer)
       options.set(id, option)
     }
   }
-  return [...options.values()].sort((a, b) => b.count - a.count)
+  for (const group of excluded) {
+    for (const model of group.models) {
+      const [id, label] = get({ group, model })
+      if (!options.has(id)) options.set(id, { id, label, count: 0 })
+    }
+  }
+  return [...options.values()].map(option => ({ ...option, disabled: !option.count })).sort((a, b) => b.count - a.count)
 }

@@ -2,7 +2,7 @@
   <header class="usage-request">
     <BrandShape v-bind="markFor(model || String(id))" :size="40" aria-hidden="true"><ModelIcon :model="model || ''" size="19px" /></BrandShape>
     <div class="min-w-0">
-      <div class="request-model"><strong>{{ model || `#${id}` }}</strong><span v-if="group">{{ group }}</span></div>
+      <div class="request-model"><strong>{{ model || `#${id}` }}</strong><span v-if="group">{{ group }}</span><slot /></div>
       <time v-if="time" :datetime="createdAt">{{ time }} <span>{{ browserTimezone() }}</span></time>
     </div>
   </header>

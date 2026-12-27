@@ -25,7 +25,7 @@
       </component>
     </template>
     <p v-else class="py-4 text-ink-muted">{{ copy.noGroups }}</p>
-    <p v-if="createError" class="input-error-text" role="alert">{{ creationUnknown ? copy.createUnknown : copy.createFailed }} <router-link v-if="creationUnknown" to="/keys" class="font-semibold underline">{{ copy.manageKeys }}</router-link></p>
+    <p v-if="createError" class="input-error-text" role="alert">{{ creationUnknown ? copy.createUnknown : copy.createFailed }} <router-link v-if="creationUnknown && hasKeys" to="/keys" class="font-semibold underline">{{ copy.manageKeys }}</router-link></p>
   </section>
   <nav v-if="tools.length" :inert="!!creating" class="card setup-tools" aria-labelledby="setup-tools-title">
     <AppHeading id="setup-tools-title" as="h2" variant="section">{{ copy.setupTools }}</AppHeading>
@@ -52,6 +52,7 @@ import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 import { keysAPI } from '@/api/keys'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
+import { useConsoleDestination } from '@/navigation/consoleContext'
 import type { ApiKey, Group, GroupPlatform } from '@/types'
 import { useOverviewCopy } from './overviewCopy'
 import BrandShape from '@/components/brand/BrandShape.vue'
@@ -76,7 +77,9 @@ const platformIcon = (platform: GroupPlatform): GroupPlatform => platformBucket(
 const creationLabel = (platform: GroupPlatform) => platformBucket(platform) === 'domestic' ? copy.value.domestic : platformLabel(platform)
 // Defaults only select from the permission-filtered group list.
 const platformGroups = computed(() => selectQuickKeyGroups(props.groups, appStore.cachedPublicSettings?.quick_key_default_groups))
-const canNavigate = computed(() => !props.groupsLoading && !props.groupsError && !creationUnknown.value &&
+const hasKeys = useConsoleDestination('/keys', true)
+const hasConnect = useConsoleDestination('/connect', true)
+const canNavigate = computed(() => hasConnect.value && !props.groupsLoading && !props.groupsError && !creationUnknown.value &&
   platformGroups.value.some(group => group.platform !== 'typesafe'))
 const tools = computed(() => {
   if (!props.onboarding || !canNavigate.value) return []

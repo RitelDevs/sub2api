@@ -1,10 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RegisterView from '@/views/auth/RegisterView.vue'
+import { loadAffiliateReferralCode, storeAffiliateReferralCode } from '@/utils/oauthAffiliate'
 
 const {
   getPublicSettingsMock,
   validatePromoMock,
+  validateInvitationMock,
   registerMock,
   showErrorMock,
   pushMock,
@@ -14,6 +16,7 @@ const {
 } = vi.hoisted(() => ({
   getPublicSettingsMock: vi.fn(),
   validatePromoMock: vi.fn(),
+  validateInvitationMock: vi.fn(),
   registerMock: vi.fn(),
   showErrorMock: vi.fn(),
   pushMock: vi.fn(),
@@ -46,7 +49,9 @@ const publicSettings = {
   google_oauth_enabled: false
 }
 
-const routeQuery = vi.hoisted(() => ({} as { redirect?: string; promo?: string; aff?: string }))
+const routeQuery = vi.hoisted(() => ({} as Record<string, string | string[]>))
+const account = vi.hoisted(() => ({ central: false, registrationPrefill: null as Record<string, string> | null }))
+vi.mock('@/utils/accountConfig', () => ({ get centralAccountEnabled() { return account.central } }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
   useRoute: () => ({ query: routeQuery })
@@ -68,7 +73,11 @@ vi.mock('vue-i18n', () => ({
 }))
 
 vi.mock('@/stores', () => ({
-  useAuthStore: () => ({ register: (...args: unknown[]) => registerMock(...args) }),
+  useAuthStore: () => ({
+    register: (...args: unknown[]) => registerMock(...args),
+    get registrationPrefill() { return account.registrationPrefill },
+    set registrationPrefill(value) { account.registrationPrefill = value },
+  }),
   useAppStore: () => appStoreMock
 }))
 
@@ -77,6 +86,7 @@ vi.mock('@/api/auth', async () => {
   return {
     ...actual,
     validatePromoCode: validatePromoMock,
+    validateInvitationCode: validateInvitationMock,
     getPublicSettings: (...args: unknown[]) => getPublicSettingsMock(...args)
   }
 })
@@ -118,6 +128,8 @@ async function register(email?: string) {
 describe('RegisterView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    account.central = false
+    account.registrationPrefill = null
     appStoreMock.cachedPublicSettings = null
     localStorage.clear()
     for (const key of Object.keys(routeQuery)) Reflect.deleteProperty(routeQuery, key)
@@ -125,6 +137,7 @@ describe('RegisterView', () => {
     verifyActionMock.mockResolvedValue({ token: 'ticket', randstr: 'randstr' })
     getPublicSettingsMock.mockResolvedValue(publicSettings)
     registerMock.mockResolvedValue({})
+    validateInvitationMock.mockResolvedValue({ valid: true })
   })
 
   it.each([
@@ -146,14 +159,129 @@ describe('RegisterView', () => {
   it('expands prefilled codes and forwards them through email verification without the confirmation', async () => {
     routeQuery.promo = ' SAVE '
     routeQuery.aff = ' REFER '
-    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, promo_code_enabled: true, email_verify_enabled: true, turnstile_enabled: false })
+    routeQuery.supplier_invite = ' invited-token '
+    routeQuery.invitation_code = ' ACCESS '
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, promo_code_enabled: true, invitation_code_enabled: true, email_verify_enabled: true, turnstile_enabled: false })
     validatePromoMock.mockResolvedValueOnce({ valid: true, bonus_amount: 5 })
     const wrapper = await register()
     expect(wrapper.get<HTMLDetailsElement>('.registration-codes').element.open).toBe(true)
     expect(validatePromoMock).toHaveBeenCalledWith('SAVE')
+    expect(validateInvitationMock).toHaveBeenCalledWith('ACCESS')
+    expect(wrapper.text()).toContain('supplierInvite')
+    expect(wrapper.text()).not.toContain('invited-token')
     expect(JSON.parse(sessionStorage.getItem('register_data')!)).toEqual({
-      email: 'user@example.com', password: 'secret-123', aff_code: 'REFER', promo_code: 'SAVE'
+      flow: 'native', email: 'user@example.com', password: 'secret-123', aff_code: 'REFER', promo_code: 'SAVE',
+      invitation_code: 'ACCESS', supplier_invite_token: 'invited-token',
     })
+    expect(registerMock).not.toHaveBeenCalled()
+    expect(pushMock).toHaveBeenCalledWith('/email-verify')
+    expect(loadAffiliateReferralCode()).toBe('REFER')
+    wrapper.unmount()
+  })
+
+  it('keeps required invitations, affiliate referrals and supplier tokens independent on direct signup', async () => {
+    Object.assign(routeQuery, { invite: ' SINGLE ', invitation_code: 'old', aff_code: ' FRIEND ', supplier_invite: ' Case-Sensitive ', promo: 'off' })
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, invitation_code_enabled: true, turnstile_enabled: false })
+    registerMock.mockResolvedValueOnce({ supplier_id: 8 })
+    const wrapper = await register()
+    expect(validateInvitationMock.mock.calls).toEqual([['SINGLE']])
+    expect(validatePromoMock).not.toHaveBeenCalled()
+    expect(registerMock).toHaveBeenCalledWith({
+      email: 'user@example.com', password: 'secret-123', invitation_code: 'SINGLE', aff_code: 'FRIEND',
+      supplier_invite_token: 'Case-Sensitive',
+    })
+    expect(sessionStorage.getItem('register_data')).toBeNull()
+    expect(loadAffiliateReferralCode()).toBe('')
+    expect(appStoreMock.showWarning).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('does not accept a supplier invitation or referral as the mandatory one-time code', async () => {
+    Object.assign(routeQuery, { supplier_invite: 'supplier', aff: 'friend' })
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, invitation_code_enabled: true, turnstile_enabled: false })
+    const wrapper = await register()
+    expect(wrapper.get('#invitation_code-error').text()).toBe('auth.invitationCodeRequired')
+    expect(registerMock).not.toHaveBeenCalled()
+    expect(validateInvitationMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([undefined, null, 'false', 0])('never disables email verification for a non-boolean setting %j', async value => {
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, email_verify_enabled: value })
+    const wrapper = await register()
+    expect(registerMock).not.toHaveBeenCalled()
+    expect(pushMock).toHaveBeenCalledWith('/email-verify')
+    wrapper.unmount()
+  })
+
+  it('keeps the old referral fallback but ignores ambiguous supplier tokens and disabled invitation fields', async () => {
+    storeAffiliateReferralCode('STORED')
+    Object.assign(routeQuery, { supplier_invite: ['a', 'b'], supplier_invite_token: 'body-only', invite: 'access' })
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, affiliate_enabled: false, agent_reseller_enabled: true, affiliate_signup_bonus: 50 })
+    const wrapper = await register()
+    expect(wrapper.get<HTMLInputElement>('#affiliate_code').element.value).toBe('STORED')
+    expect(wrapper.find('[data-testid="affiliate-signup-bonus"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('supplierInvite')
+    expect(validateInvitationMock).not.toHaveBeenCalled()
+    expect(registerMock).toHaveBeenCalledWith({ email: 'user@example.com', password: 'secret-123', aff_code: 'STORED' })
+    wrapper.unmount()
+  })
+
+  it('reports a regular account when a supplier invitation was not granted', async () => {
+    routeQuery.supplier_invite = 'rotated'
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false })
+    const wrapper = await register()
+    expect(appStoreMock.showWarning).toHaveBeenCalledWith('supplierNotGranted')
+    expect(pushMock).toHaveBeenCalledWith('/dashboard')
+    expect(registerMock).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('does not open a native form or capture invitations in a central build', async () => {
+    account.central = true
+    Object.assign(routeQuery, { supplier_invite: 'opaque-token', aff: 'REF', invite: 'ACCEPT' })
+    const wrapper = mountRegister()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('centralSupplierInvite')
+    expect(wrapper.text()).not.toContain('opaque-token')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(getPublicSettingsMock).not.toHaveBeenCalled()
+    expect(loadAffiliateReferralCode()).toBe('')
+    wrapper.unmount()
+  })
+
+  it('restores codes once on return, revalidates the required invitation and keeps credentials empty', async () => {
+    account.registrationPrefill = { supplier_invite_token: 'opaque', invitation_code: 'USED', aff_code: 'FRIEND' }
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, invitation_code_enabled: true, turnstile_enabled: false })
+    validateInvitationMock.mockResolvedValueOnce({ valid: false })
+    const wrapper = mountRegister()
+    await flushPromises()
+    expect(account.registrationPrefill).toBeNull()
+    expect(wrapper.text()).toContain('supplierInvite')
+    expect(wrapper.get<HTMLInputElement>('#password').element.value).toBe('')
+    expect(wrapper.get<HTMLInputElement>('#invitation_code').element.value).toBe('USED')
+    expect(wrapper.get('#invitation_code-error').text()).toBe('auth.invitationCodeInvalid')
+    await submitForm(wrapper)
+    expect(registerMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('requires a new submission when the server turns verification on and respects a cleared referral', async () => {
+    routeQuery.aff = 'OLD'
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false })
+    registerMock.mockRejectedValueOnce({ reason: 'EMAIL_VERIFY_REQUIRED' })
+    const wrapper = mountRegister()
+    await flushPromises()
+    await wrapper.get('#affiliate_code').setValue('')
+    await submitForm(wrapper)
+    expect(registerMock.mock.calls[0][0]).not.toHaveProperty('aff_code')
+    expect(pushMock).not.toHaveBeenCalled()
+    expect(wrapper.get('button[type="submit"]').text()).toBe('auth.continue')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(registerMock).toHaveBeenCalledOnce()
+    expect(pushMock).toHaveBeenCalledWith('/email-verify')
+    expect(JSON.parse(sessionStorage.getItem('register_data')!)).not.toHaveProperty('aff_code')
     wrapper.unmount()
   })
 
@@ -322,6 +450,7 @@ describe('RegisterView', () => {
     await flushPromises()
 
     expect(JSON.parse(sessionStorage.getItem('register_data')!)).toEqual({
+      flow: 'native',
       email: 'user@example.com',
       password: 'secret-123'
     })

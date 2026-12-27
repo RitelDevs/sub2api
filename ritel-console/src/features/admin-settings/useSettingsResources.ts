@@ -4,6 +4,8 @@ import { cloneDraft, useSettingsDrafts } from '@/composables/useSettingsDrafts'
 import { useAppStore } from '@/stores'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
+export const unavailableResource = Symbol('unavailableResource')
+
 // Older responses omit image timeouts and can contain null pattern lists. Only
 // fields declared in the form belong in the draft or the next PUT.
 function readback<T extends object>(base: T, result: T): T {
@@ -29,13 +31,14 @@ export function useSettingsResources(isBatchSaving: () => boolean = () => false)
   function source<T extends object>(
     key: string,
     defaults: NoInfer<T>,
-    get: () => Promise<T>,
+    get: () => Promise<T | typeof unavailableResource>,
     update: (payload: T) => Promise<T>,
     serialize: (form: T) => T = value => value,
     verify?: (payload: T, result: T) => boolean,
   ) {
     const form = reactive(cloneDraft(defaults))
     const failed = ref(false)
+    const unavailable = ref(false)
     const saving = ref(false)
     const feedback = ref<'saved' | 'mismatch' | 'saveFailed'>()
     const ready = computed(() => drafts.has(key))
@@ -50,7 +53,10 @@ export function useSettingsResources(isBatchSaving: () => boolean = () => false)
       loading = true
       failed.value = false
       try {
-        Object.assign(form, readback(defaults, await get()))
+        const result = await get()
+        unavailable.value = result === unavailableResource
+        if (result === unavailableResource) return
+        Object.assign(form, readback(defaults, result))
         drafts.mark(key)
       } catch {
         failed.value = true
@@ -95,7 +101,7 @@ export function useSettingsResources(isBatchSaving: () => boolean = () => false)
     }
 
     return reactive({
-      prefix, form, failed, saving, ready, dirty, feedback, load, save, saveOnly,
+      prefix, form, failed, unavailable, saving, ready, dirty, feedback, load, save, saveOnly,
       discard() {
         feedback.value = undefined
         drafts.discard(key)
@@ -103,5 +109,5 @@ export function useSettingsResources(isBatchSaving: () => boolean = () => false)
     })
   }
 
-  return { source, dirty: drafts.anyDirty }
+  return { source, dirty: drafts.anyDirty, baseline: drafts.baseline, rebase: drafts.rebase }
 }

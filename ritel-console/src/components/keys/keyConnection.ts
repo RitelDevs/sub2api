@@ -1,4 +1,5 @@
 import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
+import type { SetupMode } from '@/data/connectHub'
 import type { CodexModelsManifestResult } from '@/api/codex'
 
 export interface CodexQuickConfigSelection {
@@ -19,7 +20,7 @@ export interface KeyConnectionProps {
   publicSettings?: PublicSettings | null
   initialClient?: string
   initialModel?: string
-  preferImport?: boolean
+  initialMode?: SetupMode
 }
 
 async function importPanel() {

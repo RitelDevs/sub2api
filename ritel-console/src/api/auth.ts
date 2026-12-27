@@ -167,10 +167,11 @@ export async function login2FA(request: TotpLogin2FARequest): Promise<AuthRespon
 
 /**
  * User registration
- * @param userData - Registration data (username, email, password)
+ * @param userData - Native email registration data
  * @returns Authentication response with token and user data
  */
 export async function register(userData: RegisterRequest): Promise<AuthResponse> {
+  if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
   const { data } = await apiClient.post<AuthResponse>('/auth/register', userData)
 
   // Store token and user data
@@ -471,7 +472,11 @@ export function resolveWeChatOAuthStartStrict(
 export async function sendVerifyCode(
   request: SendVerifyCodeRequest
 ): Promise<SendVerifyCodeResponse> {
-  const { data } = await apiClient.post<SendVerifyCodeResponse>('/auth/send-verify-code', request)
+  if (centralAccountEnabled) throw new Error('Sign in and manage credentials at the account center')
+  const { email, turnstile_token, tencent_captcha_ticket, tencent_captcha_randstr } = request
+  const { data } = await apiClient.post<SendVerifyCodeResponse>('/auth/send-verify-code', {
+    email, turnstile_token, tencent_captcha_ticket, tencent_captcha_randstr,
+  })
   return data
 }
 

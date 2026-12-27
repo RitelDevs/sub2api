@@ -30,16 +30,6 @@ export function retailPricingPatch(pricing: BalanceRetailSettingsValue): Partial
   }
 }
 
-/** The integrated settings endpoint returns the saved configuration, even for a partial update. */
-export function confirmedRetailPricing(
-  submitted: Partial<BalanceRetailSettingsValue>,
-  updated: Partial<BalanceRetailSettingsValue>,
-  baseline: BalanceRetailSettingsValue,
-) {
-  const result = { ...baseline }
-  for (const key of retailPricingKeys) {
-    if (submitted[key] !== undefined && updated[key] !== submitted[key]) return null
-    if (updated[key] != null) Object.assign(result, { [key]: updated[key] })
-  }
-  return result
+export function isRetailPricingKey(key: string): key is keyof BalanceRetailSettingsValue {
+  return Object.prototype.hasOwnProperty.call(DEFAULT_BALANCE_RETAIL_SETTINGS, key)
 }

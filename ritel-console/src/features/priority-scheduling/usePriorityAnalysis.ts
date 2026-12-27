@@ -2,8 +2,8 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getAll as getGroups } from '@/api/admin/groups'
 import {
-  getPriorityAnalysis, getPriorityModels, getPrioritySnapshot,
-  type PriorityAnalysisScope, type PrioritySchedulingConfig, type PrioritySnapshot,
+  getPriorityAnalysis, getPriorityModels, getPrioritySnapshot, performanceScope,
+  type PriorityAnalysisScope, type PriorityPerformanceScope, type PrioritySchedulingConfig, type PrioritySnapshot,
 } from '@/api/admin/priorityScheduling'
 
 const CONFIGURED = -1
@@ -32,7 +32,7 @@ export function matrixKey(snapshot: PrioritySnapshot) {
   return JSON.stringify([
     snapshot.group_id, snapshot.model, snapshot.window_minutes, snapshot.config_revision,
     snapshot.mode, snapshot.selection_policy, snapshot.min_samples, snapshot.latency_percentile,
-    snapshot.latency_measurement, snapshot.latency_penalty_mode,
+    snapshot.latency_measurement, snapshot.latency_penalty_mode, snapshot.performance_scope,
   ])
 }
 
@@ -53,6 +53,7 @@ export function usePriorityAnalysis(shouldPause: () => boolean) {
   const matrices = shallowRef<Matrix[]>([])
   const failedGroups = shallowRef<number[]>([])
   let savedModels: string[] = []
+  let savedPerformanceScope: PriorityPerformanceScope | undefined
   let needsDefaultGroup = true
   let settingDefaults = false
   let catalog: AbortController | undefined
@@ -163,7 +164,12 @@ export function usePriorityAnalysis(shouldPause: () => boolean) {
     const liveId = latest?.group_id ?? UNGROUPED
     if (latest && ids.includes(liveId) && matches(latest, query(liveId))) {
       const current = results.get(liveId)
-      if (!current || (latest.history_ready && latest.config_revision === current.config_revision)) results.set(liveId, latest)
+      // The last real selection keeps its original config even after a successful PUT.
+      const sameScope = current ? latest.performance_scope === current.performance_scope
+        : !savedPerformanceScope || latest.performance_scope === savedPerformanceScope
+      if (sameScope && (!current || (latest.history_ready && latest.config_revision === current.config_revision))) {
+        results.set(liveId, latest)
+      }
     }
     failedGroups.value = ids.filter(id => !results.has(id) && !previous.has(id))
     matrices.value = ids.flatMap(id => {
@@ -183,6 +189,7 @@ export function usePriorityAnalysis(shouldPause: () => boolean) {
   }
 
   async function initialize(config: PrioritySchedulingConfig | null) {
+    savedPerformanceScope = performanceScope(config?.performance_scope)
     savedGroups.value = [...new Set(config?.group_ids ?? [])]
     savedModels = config?.models ?? []
     financeMinutes.value = savedMinutes.value = config?.window_minutes ?? 60
@@ -192,12 +199,20 @@ export function usePriorityAnalysis(shouldPause: () => boolean) {
     void loadSnapshot(data.latest)
   }
 
+  function pauseForReadback(scope?: PriorityPerformanceScope) {
+    initialized.value = false
+    catalog?.abort()
+    invalidate(scope !== savedPerformanceScope)
+  }
+
   function applySaved(config: PrioritySchedulingConfig) {
     const groups = config.group_ids ?? []
+    const performance = performanceScope(config.performance_scope)
     const scopeChanged = JSON.stringify(savedGroups.value) !== JSON.stringify(groups)
     const followWindow = financeMinutes.value === savedMinutes.value
     initialized.value = false
-    invalidate(scopeChanged || (followWindow && config.window_minutes !== savedMinutes.value))
+    invalidate(scopeChanged || performance !== savedPerformanceScope || (followWindow && config.window_minutes !== savedMinutes.value))
+    savedPerformanceScope = performance
     savedGroups.value = groups
     savedModels = config.models ?? []
     savedMinutes.value = config.window_minutes
@@ -218,6 +233,7 @@ export function usePriorityAnalysis(shouldPause: () => boolean) {
     availableModels.value = []
     savedGroups.value = []
     savedModels = []
+    savedPerformanceScope = undefined
     needsDefaultGroup = true
     selectedModel.value = ''
     selectedGroup.value = UNGROUPED
@@ -239,6 +255,6 @@ export function usePriorityAnalysis(shouldPause: () => boolean) {
   return {
     initialized, selectedGroup, selectedModel, financeMinutes, autoRefresh, windowOptions, groupNames,
     groupName, modelOptions, groupOptions, catalogLoading, catalogError, refreshing, matrices, failedGroups,
-    initialize, applySaved, refresh, reset,
+    initialize, pauseForReadback, applySaved, refresh, reset,
   }
 }

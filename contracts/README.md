@@ -1,6 +1,24 @@
 # Ritel.SI 控制台接口契约
 
-[console.openapi.json](console.openapi.json) 是以下七个操作的 OpenAPI 3.1 契约。路径包含 `/api/v1`，`ritel-console` 的 `apiClient` 默认补上该前缀，并将成功响应的 `data` 解包给调用方。契约只描述下表中的字段，其他设置分区可以继续独立演进。
+[console.openapi.json](console.openapi.json) 使用 OpenAPI 3.1。`1.2.0` 共登记 28 个操作，仅约束本项目使用的字段。路径含 `/api/v1`，调用 `apiClient` 时省略前缀。有 `code` 的成功响应由客户端解包，供应商接口直接返回 JSON 或空响应。
+
+## v2.32.6 增量
+
+按 Ranxi `f66f69913` 的 handler、DTO 和路由核对。以下各项独立判断，不能用一个新接口推断另一个接口可用。
+
+| 入口 | 读写约定 |
+| --- | --- |
+| 原生注册 | `GET /settings/public` 仅在 `email_verify_enabled` 明确为 `false` 时允许直接 `POST /auth/register`。`supplier_invite` 只转为注册请求的 `supplier_invite_token`，与 `invitation_code`、`promo_code`、`aff_code` 独立。统一账号暂不支持，禁止把令牌交给登录或发码接口。 |
+| 优先调度 | `GET/PUT /admin/priority-scheduling/config` 随完整配置读写 `performance_scope`。新配置默认 `model`，`account` 使用账号统计。旧版缺失时省略。模型性能跨分组，质量按账号统计。分析和快照按结果中的范围展示。 |
+| 请求失败切换 | `GET/PUT /admin/settings/request-failover` 只发改动。默认关闭，普通和高思考等待各为 5 至 1800 秒，高思考不得更短。`max_timeout_switches` 取 0 到 5，0 仅关闭超时切换。保存前后均 GET，结果不明时只读核对。 |
+| 服务商共享并发 | `/admin/providers` 读到 `max_concurrency` 并确认 `GET /admin/providers/usage?ids=…` 后启用。读 `null` 表示不限，写 `0` 解除上限，省略保留。汇总 `in_use` 为 `null` 表示未知。`POST /admin/providers/{id}/accounts` 逐条核对 `index`，仅重试明确失败项。`DELETE …/accounts/{account_id}` 的 `removed` 返回账号 ID。 |
+| 供应商管理 | `GET/PUT /admin/settings` 的 `paofu_ops_enabled` 是菜单偏好，角色授权独立检查。旧版缺失保留基础管理。`GET /admin/suppliers` 的默认结算率为 `null` 表示未设置，0 仍可自动审批。`/admin/supplier-board` 返回分组及未入组账号。邀请链接按需读取，重置要求二次验证。 |
+| 自动入组 | `/admin/supplier-settings` 返回 `rules` 和 `overrides`，控制台读写完整规则，包括空前缀 `model_pattern`。空覆盖数组明确禁止自动入组。PUT 要求二次验证，整体替换后立即重评，返回 204，再 GET 核对。后端暂无版本锁，避免两人同时改同一份规则。 |
+| 供应商自助 | `GET /supplier/accounts` 优先使用可选 `supports_batch_import`。上游未提供该位时，只识别已核对的公开版本 `2.32.6` 及对应 Ritel 补丁号。未知版本保留单条导入。`POST /supplier/accounts` 单条直接提交对象，批量 `items` 最多 100 条，整批事务，201 回执与请求形状对应。按真实审批和调度状态展示，不自动重发。 |
+
+制品与目标仓的契约文件逐字节比对。保留 `1.1.0` 的目标仓继续搭配原 F 包。切换至 `1.2.0` 时先同步契约源、生成器和生成类型，再对真实合流提交复验。配对通过仅代表已执行的检查通过。
+
+## 既有支付和实时指标
 
 | 操作 | 兼容约定 |
 | --- | --- |
@@ -26,6 +44,6 @@ python3 contracts/gen_console_types.py --check
 (cd ritel-console && node node_modules/vitest/vitest.mjs run --no-cache --maxWorkers=1 --minWorkers=1 src/api/admin/__tests__/consoleContract.spec.ts src/api/admin/__tests__/dashboardRealtime.spec.ts)
 ```
 
-- 生成器只处理这几个操作用到的对象、基本类型和枚举。`SystemSettings` 与 `UpdateSettingsRequest` 继承生成的零售字段，`dashboard.ts` 复用并导出 `DashboardRealtimeMetrics`。数值范围和格式由契约及服务端校验。`--check` 只比较生成结果，文件缺失或过期会返回非零退出码。
+- 生成器处理已登记的基本类型、枚举和扁平对象，覆盖切换规则、性能范围、共享成员、逐条处理结果、邀请和供应商回执。`SystemSettings` 与 `UpdateSettingsRequest` 继承生成的零售字段，`dashboard.ts` 复用并导出 `DashboardRealtimeMetrics`。数值范围和格式由契约及服务端校验。`--check` 只比较生成结果，文件缺失或过期会返回非零退出码。
 - [Go 契约测试](../backend/internal/handler/admin/ritel_console_contract_test.go) 按操作从文档编译请求与响应 schema，复用内存设置夹具，检查 HTTP 响应、写入后回读和可选字段。使用 `-count=1` 保证只改仓库根目录的契约也会执行测试。
-- [控制台行为测试](../ritel-console/src/api/admin/__tests__/consoleContract.spec.ts) 用本地适配器替代网络，核对实际请求路径、方法、JSON、解包后的缺失值、取消结果与退款参数。运行上述命令只需要已有的 Go 模块缓存和 `ritel-console` 本地依赖。
+- [控制台行为测试](../ritel-console/src/api/admin/__tests__/consoleContract.spec.ts) 用本地适配器替代网络，核对实际请求路径、方法、JSON、解包后的缺失值、取消结果、退款参数、独立切换设置、调度快照、共享账号和两种供应商回执。运行上述命令只需要已有的 Go 模块缓存和 `ritel-console` 本地依赖。

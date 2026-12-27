@@ -7,19 +7,23 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import UsageRequestHeader from '@/features/user-usage/UsageRequestHeader.vue'
 import UsageRequestId from '@/features/user-usage/UsageRequestId.vue'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
+import { useConsoleDestination } from '@/navigation/consoleContext'
 import { useAppStore } from '@/stores/app'
 import type { UsageLog } from '@/types'
 import { customerCostSnapshot, customerCostsUnknown, modelSaleLines, type CostComponent } from '@/utils/customerCostDetails'
 import { imageFailureLabel, textInputTokens, textOutputTokens } from '@/utils/imageUsage'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { userVisibleUpstreamResponseModel } from '@/utils/upstreamResponseModel'
-import { overviewDuration, receiptKey, usageCharge } from './dashboard/overviewRequests'
+import { matchingKey, overviewDuration, receiptKey, requestModel, usageCharge } from './dashboard/overviewRequests'
 
 defineProps<{ detailsLink: (record: UsageLog) => RouteLocationRaw }>()
 const appStore = useAppStore()
 const { t, locale } = useI18n()
 const copy = computed(() => consoleUiMessages(locale?.value ?? 'en'))
 const record = shallowRef<UsageLog>()
+const hasPlaza = useConsoleDestination('/model-plaza?embedded=1')
+const hasKeys = useConsoleDestination('/keys')
+const hasRecords = useConsoleDestination('/usage?view=records', true)
 
 function show(row: UsageLog) { record.value = row }
 defineExpose({ show })
@@ -27,11 +31,22 @@ defineExpose({ show })
 const receipt = computed(() => {
   const row = record.value
   if (!row) return
-  const response = userVisibleUpstreamResponseModel(appStore.cachedPublicSettings, row)
-  const fields = [{ label: copy.value.dashboard.availableKey, value: receiptKey(row) }]
+  const response = requestModel(row, userVisibleUpstreamResponseModel(appStore.cachedPublicSettings, row))
+  const fallback = row.response_model && requestModel(row, row.response_model)
+  // A receipt describes a historical charge. Look up today's offers by the public
+  // request model only. Neither the response model nor an inferred platform belongs in the link.
+  const model = requestModel(row)
+  const prices = hasPlaza.value && model
+    ? { path: '/model-plaza', query: { embedded: '1', model } } : undefined
+  const key = matchingKey(row)
+  const keyLink = hasKeys.value && key && !key.pelican_self_test
+    ? { path: '/keys', query: { key: key.id } } : undefined
+  const fields: { label: string; value: string; to?: RouteLocationRaw }[] = [
+    { label: copy.value.dashboard.availableKey, value: receiptKey(row), to: keyLink },
+  ]
   if (response) fields.unshift({ label: t('usage.upstreamResponseModel'), value: response })
-  else if (row.response_model && row.response_model !== row.model) {
-    fields.unshift({ label: t('usage.responseModel'), value: row.response_model })
+  else if (fallback && fallback !== model) {
+    fields.unshift({ label: t('usage.responseModel'), value: fallback })
   }
   if (row.image_count > 0 && row.billing_mode !== 'video') {
     fields.push({ label: t('usage.imageCount'), value: String(row.image_count) })
@@ -74,14 +89,18 @@ const receipt = computed(() => {
   const counted = usage.reduce((sum, item) => sum + (item.tokens ?? 0), 0)
   const showMix = Number.isSafeInteger(totalTokens) && totalTokens > 0 && counted === totalTokens &&
     usage.every(({ tokens }) => tokens != null && Number.isSafeInteger(tokens) && tokens >= 0)
-  return { fields, usage, charges, unavailable, total: usageCharge(row.actual_cost), totalTokens: showMix ? totalTokens : null }
+  return { model, prices, fields, usage, charges, unavailable, total: usageCharge(row.actual_cost), totalTokens: showMix ? totalTokens : null }
 })
 </script>
 
 <template>
   <BaseDialog :show="Boolean(record)" :title="copy.requestDetails.receipt" width="narrow" close-on-click-outside @close="record = undefined">
     <article v-if="record && receipt" class="receipt">
-      <UsageRequestHeader :id="record.id" :model="record.model" :created-at="record.created_at" :group="record.group?.name" />
+      <UsageRequestHeader :id="record.id" :model="receipt.model || ''" :created-at="record.created_at" :group="record.group?.name">
+        <RouterLink v-if="receipt.prices" data-testid="receipt-prices" :to="receipt.prices" class="receipt-link" @click="record = undefined">
+          <Icon name="calculator" size="sm" aria-hidden="true" />{{ copy.requestDetails.currentPrices }}
+        </RouterLink>
+      </UsageRequestHeader>
       <footer class="card-tone-primary">
         <div>{{ copy.dashboard.actual }}<strong class="ritel-number-display">{{ receipt.total }}</strong></div>
         <span><Icon name="clock" size="sm" aria-hidden="true" /><span class="sr-only">{{ copy.requestStatus.duration }}</span>{{ overviewDuration(record.duration_ms) }}</span>
@@ -112,11 +131,19 @@ const receipt = computed(() => {
         </dl>
       </div>
       <dl class="receipt-fields">
-        <div v-for="field in receipt.fields" :key="field.label"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+        <div v-for="field in receipt.fields" :key="field.label">
+          <dt>{{ field.label }}</dt>
+          <dd>
+            <RouterLink v-if="field.to" data-testid="receipt-key" :to="field.to" class="receipt-link" @click="record = undefined">
+              {{ field.value }}<Icon name="chevronRight" size="sm" aria-hidden="true" />
+            </RouterLink>
+            <template v-else>{{ field.value }}</template>
+          </dd>
+        </div>
       </dl>
       <UsageRequestId :request-id="record.request_id" :record-id="record.id" class="receipt-reference" />
     </article>
-    <template #footer>
+    <template v-if="hasRecords" #footer>
       <RouterLink v-if="record" class="btn btn-primary" :to="detailsLink(record)" @click="record = undefined">
         {{ copy.requestDetails.details }}<Icon name="arrowRight" size="sm" aria-hidden="true" />
       </RouterLink>
@@ -136,6 +163,9 @@ const receipt = computed(() => {
 .receipt-warning svg { flex: none; }
 .receipt-charges { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .receipt section, .receipt-pricing, .receipt-fields { background: var(--ritel-surface-2); border-radius: 10px; }
+.receipt-link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--ritel-primary); font-weight: 600; }
+.receipt-link:hover { text-decoration: underline; }
+.receipt-link svg { flex: none; }
 .receipt-fields dt { flex-shrink: 0; max-width: 45%; }
 .receipt-fields { border-radius: 10px 10px 24px 24px; }
 .receipt dl > div, .receipt-labels { display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }

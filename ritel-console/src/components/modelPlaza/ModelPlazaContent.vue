@@ -21,7 +21,7 @@
       <p v-if="accessFailed" role="alert" class="text-sm text-ink-muted">
         {{ text('accessFailed') }} <button type="button" class="btn btn-ghost btn-sm" @click="$emit('retry')">{{ t('common.retry') }}</button>
       </p>
-      <button v-else-if="canLimit" type="button" class="chip" :aria-pressed="onlyAvailable" @click="onlyAvailable = !onlyAvailable">
+      <button v-else-if="unavailable.length" type="button" class="chip" :aria-pressed="onlyAvailable" @click="onlyAvailable = !onlyAvailable">
         {{ text('availableOnly') }}
       </button>
     </div>
@@ -32,12 +32,13 @@
     </EmptyState>
     <PlazaCatalog
       v-else-if="isCatalog" v-model:search="searchQuery" v-model:unit="unit"
-      :target="target" :entries="catalog" :price-display="priceDisplay" :performance-enabled="response?.performance_enabled"
+      :target="target" :entries="catalog" :excluded-groups="onlyAvailable ? unavailable : undefined"
+      :price-display="priceDisplay" :performance-enabled="response?.performance_enabled" @reset="reset"
     />
     <template v-else>
-      <PlazaFilterBar v-model="filters" v-model:search="searchQuery" :sections="sections" :search-label="text('search')" @reset="reset" />
+      <PlazaFilterBar v-model="filters" v-model:search="searchQuery" :target="target" :sections="sections" @reset="reset" />
       <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" :price-display="priceDisplay" />
-      <EmptyState v-if="!filteredGroups.length" icon="search" :title="searchQuery.trim() ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty')" />
+      <PlazaEmptyState v-if="!filteredGroups.length" :search="searchQuery" :target="target" :only-available="onlyAvailable" />
     </template>
   </div>
 </template>
@@ -50,6 +51,7 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import AppHeading from '@/components/common/AppHeading.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import PlazaEmptyState from './PlazaEmptyState.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
@@ -58,7 +60,7 @@ import { usePlazaGroupAccess } from './plazaAccess'
 import { useModelText } from './useModelText'
 import { platformLabel } from '@/utils/platformColors'
 import { hasPlazaCurrencyRates, type PlazaPriceDisplay } from '@/utils/plazaCurrency'
-import { buildCatalog, effectiveRate, isVisibleModel, matchesModel, type PlazaFilterSection } from './plazaCatalog'
+import { buildCatalog, effectiveRate, isVisibleModel, matchesModel, type PlazaFilterSection, type PlazaTarget } from './plazaCatalog'
 import type { ModelPlazaMode } from '@/types'
 
 const PlazaCatalog = defineAsyncComponent(() => import('./PlazaCatalog.vue'))
@@ -66,7 +68,7 @@ const PlazaCatalog = defineAsyncComponent(() => import('./PlazaCatalog.vue'))
 const props = defineProps<{
   loginTarget?: RouteLocationRaw
   accessFailed?: boolean
-  target?: { name: string; platform: string }
+  target?: PlazaTarget
   mode?: ModelPlazaMode
   response: ModelPlazaResponse | null
   loading: boolean
@@ -74,7 +76,7 @@ const props = defineProps<{
   /** 后台内嵌形态(AppLayout 内):标题由外壳显示。 */
   embedded?: boolean
 }>()
-defineEmits<{ retry: [] }>()
+const emit = defineEmits<{ retry: []; clearTarget: [] }>()
 
 const { t } = useI18n()
 const text = useModelText()
@@ -97,34 +99,39 @@ const currencyExplanation = computed(() => {
 })
 const exchangeRateLabel = computed(() => priceDisplay.value?.usdToCny.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 }))
 
-const searchQuery = ref('')
+const searchQuery = ref(props.target?.name ?? '')
 const target = ref(props.target)
-watch(() => props.target, value => {
-  target.value = value
-  searchQuery.value = value?.name ?? ''
-}, { immediate: true })
+watch([() => props.target?.name, () => props.target?.platform], () => {
+  // router.replace after a manual edit must not overwrite the new search.
+  if (!target.value && !props.target) return
+  target.value = props.target
+  searchQuery.value = props.target?.name ?? ''
+})
 watch(searchQuery, value => {
-  if (value !== target.value?.name) target.value = undefined
+  if (!target.value || value === target.value.name) return
+  target.value = undefined
+  emit('clearTarget')
 })
 const isCatalog = computed(() => props.mode === 'v2')
 // 原本就为空的分组在 V1 保留空状态。仅含隐藏模型的分组不参加筛选或统计。
 const visibleGroups = computed(() => (props.response?.groups ?? []).flatMap(group => {
   const exact = target.value
   if (!exact && group.models.every(isVisibleModel)) return [group]
-  const models = group.models.filter(model => isVisibleModel(model) && (!exact || (model.name === exact.name && model.platform === exact.platform)))
+  const models = group.models.filter(model => isVisibleModel(model) &&
+    (!exact || (model.name === exact.name && (!exact.platform || model.platform === exact.platform))))
   return models.length ? [{ ...group, models }] : []
 }))
 const available = usePlazaGroupAccess()
 const onlyAvailable = ref(false)
-const canLimit = computed(() => {
+const unavailable = computed(() => {
   const allowed = available?.value
-  return allowed && visibleGroups.value.some(group => !allowed.has(group.id))
+  return allowed ? visibleGroups.value.filter(group => !allowed.has(group.id)) : []
 })
 const groups = computed(() => {
   const allowed = available?.value
   return onlyAvailable.value && allowed ? visibleGroups.value.filter(group => allowed.has(group.id)) : visibleGroups.value
 })
-if (available) watch(available, () => { onlyAvailable.value = false })
+watch(unavailable, list => { if (!list.length) onlyAvailable.value = false })
 const hasTokens = computed(() => groups.value.some(g => g.models.some(m => m.tariff_mode !== 'expression' && m.pricing?.billing_mode === 'token')))
 const populatedGroupCount = computed(() => groups.value.filter(g => g.models.length).length)
 const catalog = computed(() => buildCatalog(groups.value))
@@ -137,8 +144,13 @@ const descriptionHtml = computed(() => {
 
 const noFilters = { platform: '', group: '', rate: '' }
 const filters = ref<Record<string, string>>({ ...noFilters })
-function reset() {
+function clearFilters() {
   filters.value = { ...noFilters }
+  onlyAvailable.value = false
+}
+watch(target, clearFilters)
+function reset() {
+  clearFilters()
   searchQuery.value = ''
 }
 const fits = (g: ModelPlazaGroup, { platform, group, rate }: Record<string, string>) =>
@@ -146,20 +158,20 @@ const fits = (g: ModelPlazaGroup, { platform, group, rate }: Record<string, stri
 /** 三个维度互相约束：和另外两维凑不出分组的选项置灰。 */
 const facet = (id: string, value: string) => !groups.value.some(g => fits(g, { ...filters.value, [id]: value }))
 const sections = computed<PlazaFilterSection[]>(() => [
-  { id: 'platform', label: t('modelPlaza.filters.platformLabel'), options: [...new Set(groups.value.map(g => g.platform).filter(Boolean))].sort().map(id => ({ id, label: platformLabel(id), disabled: facet('platform', id) })) },
-  { id: 'group', label: t('modelPlaza.filters.groupLabel'), options: groups.value.map(g => ({ id: String(g.id), label: g.name, disabled: facet('group', String(g.id)) })) },
-  { id: 'rate', label: t('modelPlaza.filters.rateLabel'), options: [...new Set(groups.value.map(effectiveRate))].sort((a, b) => a - b).map(rate => ({ id: String(rate), label: `${rate}×`, disabled: facet('rate', String(rate)) })) }
+  { id: 'platform', label: t('modelPlaza.filters.platformLabel'), options: [...new Set(visibleGroups.value.map(g => g.platform).filter(Boolean))].sort().map(id => ({ id, label: platformLabel(id), disabled: facet('platform', id) })) },
+  { id: 'group', label: t('modelPlaza.filters.groupLabel'), options: visibleGroups.value.map(g => ({ id: String(g.id), label: g.name, disabled: facet('group', String(g.id)) })) },
+  { id: 'rate', label: t('modelPlaza.filters.rateLabel'), options: [...new Set(visibleGroups.value.map(effectiveRate))].sort((a, b) => a - b).map(rate => ({ id: String(rate), label: `${rate}×`, disabled: facet('rate', String(rate)) })) }
 ])
 
-/** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
-watch(groups, list => {
+// Only a catalogue change can invalidate a choice. Availability is an additional filter.
+watch(visibleGroups, list => {
   if (filters.value.platform && !list.some(g => g.platform === filters.value.platform)) filters.value.platform = ''
   if (filters.value.group && !list.some(g => String(g.id) === filters.value.group)) filters.value.group = ''
   if (filters.value.rate && !list.some(g => String(effectiveRate(g)) === filters.value.rate)) filters.value.rate = ''
 })
 
 const filteredGroups = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
+  const q = target.value ? '' : searchQuery.value.trim().toLowerCase()
   const matches = groups.value.filter(g => fits(g, filters.value))
     .map(g => q && ![g.name, g.platform, platformLabel(g.platform)].some(value => value.toLowerCase().includes(q)) ? { ...g, models: g.models.filter(m => matchesModel(m, q)) } : g)
     .filter(g => !q || g.models.length > 0)

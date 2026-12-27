@@ -10,7 +10,7 @@ import {
 function poolKey(snapshot?: PrioritySnapshot | null) {
   if (!snapshot) return ''
   const ids = snapshot.candidates.map(row => row.account_id).sort((a, b) => a - b)
-  return JSON.stringify([snapshot.at, snapshot.model, snapshot.group_id, snapshot.config_revision, ids])
+  return JSON.stringify([snapshot.at, snapshot.model, snapshot.group_id, snapshot.config_revision, snapshot.performance_scope, ids])
 }
 function ready(snapshot?: PrioritySnapshot | null) {
   return snapshot?.history_status === 'ready' && snapshot.history_ready && !snapshot.history_error && !snapshot.history_refreshing

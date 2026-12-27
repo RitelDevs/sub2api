@@ -4,6 +4,10 @@
  * browser; use a new ID to announce the feature again in a later release.
  */
 export const NEW_FEATURE_NOTICES = {
+  supplierOperations: 'supplier-operations-v1',
+  providerSharing: 'provider-shared-concurrency-v1',
+  priorityPerformanceScope: 'priority-performance-scope-v1',
+  requestFailover: 'gateway-request-failover-v1',
   supplierPortal: 'supplier-portal-20261225',
   settingsFieldSearch: 'settings-field-search-v1',
   announcementSubsites: 'announcement-include-subsites-v1',

@@ -58,7 +58,13 @@
                 {{ t(`admin.settings.tabs.${tab.key}`) }}{{ sectionDirty(tab.key) && activeTab !== tab.key ? ` · ${t('consoleExperience.unsaved')}` : '' }}
               </option>
             </select>
-            <SettingsSaveBar :label="t(`admin.settings.tabs.${activeTab}`)" :dirty="sectionDirty(activeTab)" :busy="sectionSaving !== null" :disabled="!panels[activeTab] || cannotSave(activeTab)" @save="saveSection(activeTab)" @discard="discardSection(activeTab)" />
+            <SettingsSaveBar :label="t(`admin.settings.tabs.${activeTab}`)" :dirty="sectionDirty(activeTab)" :busy="sectionSaving !== null && !checkingPayment" :disabled="!panels[activeTab] || cannotSave(activeTab)" @save="saveSection(activeTab)" @discard="discardSection(activeTab)" />
+          </div>
+          <div v-if="paymentIssue" role="alert" class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-2 px-4 py-2 text-sm">
+            <span class="flex-1 basis-48">{{ t(`admin.settings.payment.${paymentIssue}`) }}</span>
+            <button type="button" class="btn btn-secondary btn-sm min-h-11" data-testid="recheck-payment" @click="recheckPayment">
+              {{ t(checkingPayment ? 'common.loading' : 'admin.settings.payment.recheck') }}
+            </button>
           </div>
         </div>
 
@@ -129,6 +135,7 @@ const { panels, failed, retry } = useSettingsPanels(activeTab)
 const {
   form, filters, gateway, authSourceDefaults, tablePageSizeOptionsInput, smtpPasswordManuallyEdited, savedPaymentFeeRate,
   loading, loadFailed, loadSettings, editors, sectionDirty, cannotSave, sectionSaving, saveSection, discardSection,
+  paymentIssue, checkingPayment, recheckPayment,
   hasUnsavedSettings, leaveConfirmation, settingsStepUp,
 } = useSettingsSession(activeTab)
 

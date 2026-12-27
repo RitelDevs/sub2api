@@ -11,7 +11,8 @@ import { useAppStore } from '@/stores/app'
 import type { UserErrorRequest } from '@/types'
 import { COMMON_ERROR_STATUS_CODES, formatErrorStatusLabel } from '@/utils/errorBadges'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
-import { errorCategories } from '@/views/user/usageLocation'
+import { containsApiKey } from '@/utils/maskApiKey'
+import { errorCategories } from '@/utils/errorCategory'
 import type { UsageFilterChange, UsagePeriod, UsageQuery } from './usageQuery'
 import type { UsageOptions } from './useUsageOptions'
 
@@ -52,7 +53,7 @@ const modelOptions = computed<SelectOption[]>(() => {
   if (filters.value.model) names.add(filters.value.model)
   return [
     ...(errors.value ? [] : [{ value: null, label: t('admin.usage.allModels') }]),
-    ...Array.from(names).filter(Boolean).sort().map(model => ({ value: model, label: model })),
+    ...Array.from(names).filter(model => model && !containsApiKey(model)).sort().map(model => ({ value: model, label: model })),
   ]
 })
 const categories = computed<SelectOption[]>(() => [
@@ -201,11 +202,15 @@ function retryOptions(event: MouseEvent) {
 .chip svg { flex: none; }
 .usage-filter-failure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 10px 8px 20px; border-radius: 24px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
 @media (max-width: 767px) {
-  .usage-window { flex: 1 1 90px; }
+  .usage-window { flex: 1 1 114px; }
   .usage-window :deep(.date-picker-trigger) { gap: 5px; padding-inline: 10px; font-size: .9375rem; }
   .usage-window.is-custom { flex-basis: 100%; }
   .usage-filters :deep(.filter-bar-toggle) { min-height: 44px; padding-inline: 14px; }
   .usage-filters :deep(.filter-bar-tools) { margin-left: auto; }
   .usage-filters :deep(.btn-icon) { width: 44px; height: 44px; min-height: 44px; }
+}
+@media (max-width: 379px) {
+  .usage-filters :deep(.filter-bar-toggle) { padding-inline: 10px; font-size: .875rem; }
+  .usage-filters :deep(.filter-bar-toggle svg), .usage-window :deep(.date-picker-icon) { display: none; }
 }
 </style>

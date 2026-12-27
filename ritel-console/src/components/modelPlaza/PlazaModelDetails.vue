@@ -10,8 +10,8 @@
       </div>
       <span class="inline-flex min-w-0 flex-wrap items-center gap-2 text-ink-muted">
         <PlazaModelIcon :platform="entry.platform" :icon="model.profile?.icon" size="md" />
-        {{ modelProvider(model) }} · {{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}
-        <code v-if="model.profile?.display_name" class="min-w-0 text-sm [overflow-wrap:anywhere]">{{ entry.name }}</code>
+        {{ inline ? platformLabel(entry.platform) : modelProvider(model) }} · {{ t('modelPlaza.catalog.offers', { count: entry.offers.length }) }}
+        <code v-if="inline || model.profile?.display_name" class="min-w-0 text-sm [overflow-wrap:anywhere]">{{ entry.name }}</code>
         <ModelCopyButton :name="entry.name" />
       </span>
     </div>
@@ -39,12 +39,14 @@ import ModelCopyButton from './ModelCopyButton.vue'
 import PlazaModelIcon from './PlazaModelIcon.vue'
 import PlazaModelProfile from './PlazaModelProfile.vue'
 import type { PlazaPriceDisplay } from '@/utils/plazaCurrency'
+import { platformLabel } from '@/utils/platformColors'
 import { modelProvider, type CatalogEntry } from './plazaCatalog'
 import PlazaPriceComparison from './PlazaPriceComparison.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 
 const props = defineProps<{
   entry: CatalogEntry
+  inline?: boolean
   initialGroup?: number
   priceDisplay?: PlazaPriceDisplay
   tokenUnit: '1K' | '1M'

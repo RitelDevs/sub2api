@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
-import { nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { createPinia } from 'pinia'
 
 import type { ApiKey, ApiKeyConcurrencySnapshot, Group } from '@/types'
@@ -55,6 +55,7 @@ const {
 const messages: Record<string, string> = {
   'common.actions': 'Actions',
   'consoleUi.navigation.connect': 'Connect an app',
+  'consoleUi.navigation.analysis': 'Usage analytics',
   'common.name': 'Name',
   'common.refresh': 'Refresh',
   'common.status': 'Status',
@@ -99,6 +100,8 @@ const messages: Record<string, string> = {
   'keys.total': 'Last 30 days',
   'keys.selectedPeriod': 'Selected period',
   'keys.quota': 'Quota',
+  'keys.dailyQuota': 'Daily quota',
+  'keys.dailyCap': '{amount} daily',
   'keys.dailyResetIn': 'Resets in {time}',
   'keys.resetDailyConfirm': 'Reset {name} (${used})?',
 }
@@ -137,6 +140,11 @@ vi.mock('@/stores/app', () => ({
 }))
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => reactive(auth) }))
+
+const destinations = reactive(new Set<string>())
+vi.mock('@/navigation/consoleContext', () => ({
+  useConsoleDestination: (path: string) => computed(() => destinations.has(path)),
+}))
 
 vi.mock('@/stores/onboarding', () => ({
   useOnboardingStore: () => ({
@@ -349,6 +357,13 @@ const setKeys = (...keys: ApiKey[]) => listKeys.mockResolvedValue({
   items: keys, total: keys.length, page: 1, page_size: 20, pages: 2,
 })
 
+function setConnectionKey(platform: Group['platform'] = 'openai') {
+  const group = { id: 42, name: 'Personal', platform, status: 'active', subscription_type: 'standard' } as Group
+  getAvailableGroups.mockResolvedValue([group])
+  setKeys({ ...createApiKey(), group_id: group.id, group })
+  return group
+}
+
 const submitKeyForm = async (wrapper: VueWrapper) => {
   await wrapper.get('#key-form').trigger('submit')
   await flushPromises()
@@ -379,6 +394,7 @@ describe('user KeysView column settings', () => {
     localStorage.clear()
 
     routeState.query = { view: 'table' }
+    destinations.add('/usage?view=analysis').add('/usage?view=records')
     routerPush.mockReset()
     routerReplace.mockReset()
     getKeyById.mockReset().mockResolvedValue(createApiKey())
@@ -436,6 +452,154 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     expect(wrapper.get('[data-testid="key-today-usage"]').text()).toBe('—')
     expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('—')
+    expect(wrapper.find('button[aria-label*="Usage analytics"]').exists()).toBe(false)
+  })
+
+  it('opens the exact table period or today independently and clears the request dates on reset', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 10, 9, 23))
+    setKeys({ ...createApiKey(), id: 37, name: 'Billing' })
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: {
+      37: { api_key_id: 37, today_actual_cost: 0, total_actual_cost: 123456789.0123 },
+    } })
+    const wrapper = await mountView()
+    const analysis = { view: 'analysis', api_key_id: '37' }
+    const period = wrapper.get('[data-test="key-details"] button[data-testid="key-period-analysis"]')
+    expect(period.text()).toBe('$123,456,789.0123')
+    await period.trigger('click')
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/usage', query: {
+      ...analysis, start_date: '2026-10-11', end_date: '2026-11-09',
+    } })
+    wrapper.getComponent(DateRangePicker).vm.$emit('change', {
+      startDate: '2026-10-05', endDate: '2026-10-06', preset: null,
+    })
+    await flushPromises()
+    const selected = wrapper.get('[data-test="key-usage"] button[data-testid="key-selected-analysis"]')
+    expect(selected.attributes('aria-label')).toContain('Selected period')
+    await selected.trigger('click')
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/usage', query: {
+      ...analysis, start_date: '2026-10-05', end_date: '2026-10-06',
+    } })
+    await getButtonByText(wrapper, '$0.00').trigger('click')
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/usage', query: {
+      ...analysis, start_date: '2026-11-09', end_date: '2026-11-09',
+    } })
+    wrapper.getComponent(DateRangePicker).vm.$emit('change', {
+      startDate: '2026-10-11', endDate: '2026-11-09', preset: '30days',
+    })
+    await flushPromises()
+    expect(wrapper.get('.filter-bar-count').text()).toBe('1')
+    await getButtonByText(wrapper, 'Requests').trigger('click')
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/usage', query: {
+      view: 'records', api_key_id: '37', start_date: '2026-10-11', end_date: '2026-11-09',
+    } })
+    await wrapper.get('.filter-bar-toggle').trigger('click')
+    await wrapper.get('.filter-bar-actions button').trigger('click')
+    await flushPromises()
+    await getButtonByText(wrapper, 'Requests').trigger('click')
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '37' } })
+  })
+
+  it('keeps selected spend and daily quota in the row and moves today’s charge and reset to details', async () => {
+    setKeys({ ...createApiKey(), rate_limit_1d: 10, usage_1d: 8 })
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: { 1: { today_actual_cost: 0.0072, total_actual_cost: 4.25 } } })
+    const wrapper = await mountView()
+    wrapper.getComponent(DateRangePicker).vm.$emit('change', {
+      startDate: '2026-10-05', endDate: '2026-10-06', preset: null,
+    })
+    await flushPromises()
+    const cell = wrapper.get('[data-test="key-usage"]')
+    expect(cell.get('button[data-testid="key-selected-analysis"]').text()).toBe('$4.25')
+    expect(cell.text()).toContain('$10.00')
+    expect(cell.text()).not.toContain('$0.0072')
+    const detail = wrapper.get('[data-test="key-details"]')
+    expect(detail.get('[role="timer"]').text()).toMatch(/\d\d:\d\d:\d\d/)
+    expect(detail.text()).toContain('$8.00')
+    await detail.get('button[data-testid="key-today-usage"]').trigger('click')
+    const day = formatDateLocalInput(new Date())
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: {
+      view: 'analysis', api_key_id: '1', start_date: day, end_date: day,
+    } })
+  })
+
+  it('opens today’s analysis for the clicked key without changing the inspected key', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 58))
+    routeState.query = {}
+    setKeys(createApiKey(), { ...createApiKey(), id: 37, name: 'Second' })
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: {
+      1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 18 },
+      37: { api_key_id: 37, today_actual_cost: 0.001, total_actual_cost: 35 },
+    } })
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, '$0.001').trigger('click')
+    expect(wrapper.get('.kw-credential-name').text()).toBe('test-key')
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/usage', query: {
+      view: 'analysis', api_key_id: '37', start_date: '2026-12-31', end_date: '2026-12-31',
+    } })
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    const detail = wrapper.get('[data-testid="key-detail-analysis"]')
+    expect(detail.text()).toBe('$0.00')
+    expect(detail.attributes('aria-label')).toContain('test-key')
+    await detail.trigger('click')
+    expect(routerPush).toHaveBeenLastCalledWith({ path: '/usage', query: {
+      view: 'analysis', api_key_id: '1', start_date: '2027-01-01', end_date: '2027-01-01',
+    } })
+  })
+
+  it('rolls spending dates before a manual read between local midnight and the first timer tick', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59, 750))
+    getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: { 1: { today_actual_cost: 4, total_actual_cost: 42 } } })
+      .mockResolvedValue({ stats: { 1: { today_actual_cost: 0.0072, total_actual_cost: 40 } } })
+    const wrapper = await mountView()
+    await vi.advanceTimersByTimeAsync(500)
+    await wrapper.get('button[title="Refresh"]').trigger('click')
+    await flushPromises()
+    await getButtonByText(wrapper, '$0.0072').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: {
+      view: 'analysis', api_key_id: '1', start_date: '2027-01-01', end_date: '2027-01-01',
+    } })
+    expect(getDashboardApiKeysUsage.mock.lastCall?.[1]).toMatchObject({ start_date: '2026-12-03', end_date: '2027-01-01' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(listKeys).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps amounts readable and requests available when analysis access is revoked', async () => {
+    routeState.query = {}
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: {
+      1: { api_key_id: 1, today_actual_cost: 1.25, total_actual_cost: 12 },
+    } })
+    const wrapper = await mountView()
+    const workbench = wrapper.getComponent({ name: 'KeyWorkbench' })
+    expect(wrapper.find('button[data-testid="key-detail-analysis"]').exists()).toBe(true)
+    destinations.delete('/usage?view=analysis')
+    workbench.vm.$emit('analysis', 1)
+    await nextTick()
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(wrapper.get('.kw-amount').text()).toBe('$1.25')
+    expect(wrapper.find('button[aria-label*="Usage analytics"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="key-requests"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: { view: 'records', api_key_id: '1' } })
+    await wrapper.get('.kw-mode').trigger('click')
+    expect(wrapper.find('button[aria-label*="Usage analytics"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('$12.0000')
+  })
+
+  it('hides table and workbench request shortcuts independently of analysis access', async () => {
+    destinations.delete('/usage?view=records')
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: { 1: { today_actual_cost: 1, total_actual_cost: 2 } } })
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="key-requests"]').exists()).toBe(false)
+    await wrapper.get('.kw-mode').trigger('click')
+    expect(wrapper.find('[data-testid="key-requests"]').exists()).toBe(false)
+    wrapper.getComponent({ name: 'KeyWorkbench' }).vm.$emit('usage', 1)
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(wrapper.get('button[data-testid="key-detail-analysis"]').text()).toBe('$1.00')
   })
 
   it('uses the existing connection and request actions in the workbench, and retains selection in full management', async () => {
@@ -505,12 +669,19 @@ describe('user KeysView column settings', () => {
   it('keeps app-managed keys read-only in the workspace and full table', async () => {
     routeState.query = {}
     setKeys({ ...createApiKey(), name: 'OAuth app', key: '' })
+    getDashboardApiKeysUsage.mockResolvedValue({ stats: {
+      1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 3 },
+    } })
     const wrapper = await mountView()
+    expect(wrapper.find('button[aria-label*="Usage analytics"]').exists()).toBe(false)
+    wrapper.getComponent({ name: 'KeyWorkbench' }).vm.$emit('analysis', 1)
+    expect(routerPush).not.toHaveBeenCalled()
     expect(wrapper.get('.kw-signature').text()).toContain('apps.managed')
     expect(wrapper.get('input[aria-label="Select OAuth app"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('.kw-row-connect').exists()).toBe(false)
     expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/settings/app-grants')
     await wrapper.get('.kw-mode').trigger('click')
+    expect(wrapper.find('button[aria-label*="Usage analytics"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="connect-key-row"]').exists()).toBe(false)
     expect(wrapper.find('.keys-status-switch').exists()).toBe(false)
     expect(wrapper.get('.keys-group-button').attributes('disabled')).toBeDefined()
@@ -542,7 +713,7 @@ describe('user KeysView column settings', () => {
     const actions = wrapper.get('.kw-detail-actions')
     expect(actions.findComponent(RouterLinkStub).exists()).toBe(false)
     expect(actions.findAll('button').map(button => button.text())).toEqual(['common.delete'])
-    for (const action of ['connect', 'edit', 'usage', 'copy', 'toggle-status', 'toggle-selection', 'remove']) workbench.vm.$emit(action, pelican.id)
+    for (const action of ['connect', 'edit', 'usage', 'analysis', 'copy', 'toggle-status', 'toggle-selection', 'remove']) workbench.vm.$emit(action, pelican.id)
     await nextTick()
     expect(workbench.props('selectedIds')).toEqual([])
     expect(openConfirmation()).toBeUndefined()
@@ -906,6 +1077,41 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
   })
 
+  it('checks the primary subscription before opening a directory key and retries failed reads', async () => {
+    routeState.query = { connect: '1', key: '73' }
+    const group = { id: 7, status: 'active', subscription_type: 'subscription', platform: 'openai' } as Group
+    getKeyById.mockResolvedValue({ ...createApiKey(), id: 73, group_id: 7, group_ids: [7, 8], group })
+    getAvailableGroups.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([{ ...group, id: 8 }])
+      .mockResolvedValueOnce([group])
+    const view = await mountView()
+    const modal = view.getComponent({ name: 'UseKeyModal' })
+    expect(modal.props('apiKey')).toBe('')
+    expect(view.get('[role="alert"]').text()).toContain('Could not load available groups')
+    await view.get('[data-test="retry-page"]').trigger('click')
+    await flushPromises()
+    expect(modal.props('show')).toBe(false)
+    expect(view.get('[role="alert"]').text()).toContain('primary group is unavailable')
+    await view.get('[data-test="retry-page"]').trigger('click')
+    await flushPromises()
+    expect(modal.props('keyRecord').id).toBe(73)
+  })
+
+  it('discards an outstanding primary group check when the user switches accounts', async () => {
+    const group = setConnectionKey()
+    const view = await mountView()
+    const pending = deferred<Group[]>()
+    getAvailableGroups.mockReturnValueOnce(pending.promise)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    const signal = getAvailableGroups.mock.lastCall![0]
+    expect(view.getComponent({ name: 'UseKeyModal' }).props('apiKey')).toBe('')
+    reactive(auth).user = { id: 42 }
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    pending.resolve([group])
+    await flushPromises()
+    expect(view.getComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
+  })
+
   it('returns to the chosen client with only the new key ID after creating from Connect', async () => {
     routeState.query = { create: '1', returnTo: 'connect', client: 'codex', preserved: 'yes' }
     getAvailableGroups.mockResolvedValue([{ id: 42, name: 'Everyday', platform: 'openai', status: 'active' }])
@@ -921,11 +1127,12 @@ describe('user KeysView column settings', () => {
   })
 
   it('navigates with only the saved ID and waits for an explicit action before opening setup', async () => {
+    const group = setConnectionKey()
     const saved = { ...createApiKey(), id: 27, group_id: 42, name: 'Created by server', key: 'sk-real-response' }
     createKey.mockResolvedValue(saved)
     const wrapper = await mountView()
     await fillNewKey(wrapper, 'New key')
-    setKeys(saved)
+    setKeys({ ...saved, group })
     await submitKeyForm(wrapper)
     expect(createKey).toHaveBeenCalledOnce()
     expect(copyToClipboard).not.toHaveBeenCalled()
@@ -1074,7 +1281,7 @@ describe('user KeysView column settings', () => {
   it('preserves metadata while native Claude follows client defaults', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ models: [{ slug: 'claude-opus-5-5' }] }) }))
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'Claude', platform: 'anthropic' } as Group })
+    setConnectionKey('anthropic')
     getPublicSettings.mockResolvedValue({
       api_base_url: 'https://api.example.com', site_name: 'Ritel SI',
       ccs_import_config: { profiles: [{
@@ -1099,7 +1306,7 @@ describe('user KeysView column settings', () => {
   it('offers every application tab and imports only the chosen app with the exact selected key', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6.1-sol' }] }) }))
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
+    setConnectionKey()
     getPublicSettings.mockResolvedValue({
       ccs_import_config: { profiles: [
         { id: 'claude', label: 'Claude Code', platform: 'openai', app: 'claude', parameters: { model: 'model-b' } },
@@ -1133,6 +1340,92 @@ describe('user KeysView column settings', () => {
     expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
   })
 
+  it('keeps an authorized quick setup on focus but withdraws the script if the primary group disappears', async () => {
+    const read = vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6-luna' }] }) })
+    vi.stubGlobal('fetch', read)
+    const group = setConnectionKey()
+    const view = await mountView(true)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await view.get('[data-testid="quick-config-button"]').trigger('click')
+    await flushPromises()
+    await view.get('[data-testid="quick-config-windows-tab"]').trigger('click')
+    const checking = deferred<Group[]>()
+    getAvailableGroups.mockReturnValueOnce(checking.promise)
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(view.get('[data-testid="quick-config-download"]').attributes('disabled')).toBeDefined()
+    expect(view.get('[data-testid="quick-config-copy"]').attributes('disabled')).toBeDefined()
+    checking.resolve([group])
+    await flushPromises()
+    expect(view.get('[data-testid="quick-config-download"]').attributes('disabled')).toBeUndefined()
+    expect(view.get('[data-testid="quick-config-windows-tab"]').attributes('aria-selected')).toBe('true')
+    getAvailableGroups.mockResolvedValue([])
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(view.find('[data-testid="quick-config-download"]').exists()).toBe(false)
+    expect(view.get('[role="alert"]').text()).toContain('primary group is unavailable')
+    expect(read).toHaveBeenCalledOnce()
+  })
+
+  it('blocks quick configuration until the selected key has a verified Codex model, including after a 403', async () => {
+    const pending = deferred<Response>()
+    const fetchModels = vi.fn().mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ok: true, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6-luna' }] }) })
+    vi.stubGlobal('fetch', fetchModels)
+    setConnectionKey()
+    const view = await mountView(true)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const quick = () => view.get<HTMLButtonElement>('[data-testid="quick-config-button"]')
+    expect(quick().element.disabled).toBe(true)
+    pending.resolve(new Response(null, { status: 403 }))
+    await flushPromises()
+    expect(quick().element.disabled).toBe(true)
+    expect(view.find('[data-testid="quick-config-download"]').exists()).toBe(false)
+    await view.get('[data-testid="models-retry"]').trigger('click')
+    await flushPromises()
+    expect(quick().element.disabled).toBe(false)
+    await quick().trigger('click')
+    await flushPromises()
+    expect(view.get('[data-testid="quick-config-selection"]').text()).toBe('gpt-6-luna')
+    expect(fetchModels).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a non-default routed Codex model and file catalog in both quick setup scripts', async () => {
+    const models = [{ slug: 'claude-opus-5-5' }, { slug: 'claude-sonnet-5-5' }]
+    const read = vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models }) })
+    vi.stubGlobal('fetch', read)
+    setConnectionKey('anthropic')
+    const view = await mountView(true)
+    await view.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await view.get('[data-app-tab="codex"]').trigger('click')
+    await view.get('[data-testid="application-model-picker"] input[value="claude-sonnet-5-5"]').setValue()
+    await view.get('[data-testid="codex-model-catalog-mode"]').setValue('file')
+    await view.get('[data-testid="quick-config-button"]').trigger('click')
+    await flushPromises()
+    expect(read).toHaveBeenCalledOnce()
+    expect(view.get('[data-testid="quick-config-selection"]').text()).toBe('claude-sonnet-5-5')
+    expect(view.get<HTMLInputElement>('[data-testid="quick-config-import-catalog"]').element.checked).toBe(true)
+    for (const target of ['unix', 'windows']) {
+      await view.get(`[data-testid="quick-config-${target}-tab"]`).trigger('click')
+      const script = view.get('pre').text()
+      const payload = target === 'unix' ? script.match(/PAYLOAD='([^']+)'/) : script.match(/\$configPayload = @\(\s*'([^']+)'/)
+      const config = atob(payload![1])
+      expect(config).toContain('model = "claude-sonnet-5-5"\nreview_model = "claude-sonnet-5-5"')
+      expect(config).not.toContain('service_tier')
+      expect(config).toContain('supports_websockets = false')
+    }
+    await view.get('[data-test="close-dialog"]').trigger('click')
+    await flushPromises()
+    expect(view.get('[data-app-tab="codex"]').attributes('aria-selected')).toBe('true')
+    expect(view.get<HTMLInputElement>('[data-testid="application-model-picker"] input:checked').element.value).toBe('claude-sonnet-5-5')
+  })
+
   it('passes the selected Codex effort and verified local catalog to both quick setup scripts', async () => {
     const models = [{ slug: 'gpt-6.2-sol' }, {
       slug: 'gpt-6.3-astra', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'persistent' }],
@@ -1140,7 +1433,7 @@ describe('user KeysView column settings', () => {
     }]
     const fetchModels = vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models }) })
     vi.stubGlobal('fetch', fetchModels)
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
+    setConnectionKey()
     getPublicSettings.mockResolvedValue({ api_base_url: 'https://api.example.com' })
     const wrapper = await mountView(true)
     await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
@@ -1165,16 +1458,20 @@ describe('user KeysView column settings', () => {
   })
 
   it('retains quick configuration and returns to the same direct connection modal', async () => {
-    setKeys({ ...createApiKey(), group: { id: 42, name: 'OpenAI', platform: 'openai' } as Group })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ models: [{ slug: 'gpt-6-luna' }] }) }))
+    setConnectionKey()
     const wrapper = await mountView(true)
     await wrapper.get('[data-testid="connect-key-row"]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
     await wrapper.get('[data-testid="quick-config-button"]').trigger('click')
+    await flushPromises()
     const quick = wrapper.findComponent({ name: 'CodexQuickConfigModal' })
     expect(quick.props('show')).toBe(true)
     expect(quick.props('apiKey')).toBe('sk-test-key')
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(false)
     quick.vm.$emit('close')
-    await nextTick()
+    await flushPromises()
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('show')).toBe(true)
     expect(wrapper.findComponent({ name: 'UseKeyModal' }).props('keyRecord').id).toBe(1)
   })
@@ -2231,7 +2528,7 @@ describe('user KeysView column settings', () => {
     }), expect.any(Object))
   })
 
-  it('offers calendar ranges without a 24-hour shortcut in the actual usage picker', async () => {
+  it('offers calendar dates without a 24-hour shortcut and carries the selection into requests', async () => {
     vi.useRealTimers()
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(new Date(2026, 10, 9, 15))
@@ -2252,6 +2549,16 @@ describe('user KeysView column settings', () => {
       startDate: '2026-11-08', endDate: '2026-11-09', preset: null
     }])
     expect(picker.get('.date-picker-trigger').text()).not.toContain('dates.last24Hours')
+    await getButtonByText(wrapper, 'Requests').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: {
+      view: 'records', api_key_id: '1', start_date: '2026-11-08', end_date: '2026-11-09',
+    } })
+    routerPush.mockClear()
+    await wrapper.get('.kw-mode').trigger('click')
+    await wrapper.get('[data-testid="key-requests"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/usage', query: {
+      view: 'records', api_key_id: '1', start_date: '2026-11-08', end_date: '2026-11-09',
+    } })
   })
 
   it('updates each key amount, ignores an older range response and shows failed usage as unavailable', async () => {
@@ -3283,6 +3590,9 @@ describe('user KeysView column settings', () => {
       const total = () => wrapper.findAll('[data-testid="key-total-usage"]').map(cell => cell.text())
       expect(today()).toEqual(['—', '$0.25', '$0.00', '—'])
       expect(total()).toEqual(['$8.2500', '—', '$0.0000', '—'])
+      const analysisIds = (testId: string) => wrapper.findAll(`button[data-testid="${testId}"]`).map(button => button.attributes('data-key-id'))
+      expect(analysisIds('key-today-usage')).toEqual(['2', '3'])
+      expect(analysisIds('key-period-analysis')).toEqual(['1', '3'])
       getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: {
         1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 8.25 },
         2: { api_key_id: 2, today_actual_cost: 0.25, total_actual_cost: 4 },
@@ -3296,6 +3606,23 @@ describe('user KeysView column settings', () => {
       expect(total()).toEqual(['$8.2500', '$4.0000', '$0.0000', '$2.0000'])
       expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
       expect(showError).not.toHaveBeenCalled()
+    })
+
+    it('keeps receipt precision for positive charges below one dollar across key views', async () => {
+      routeState.query = {}
+      getDashboardApiKeysUsage.mockResolvedValue({ stats: {
+        1: { api_key_id: 1, today_actual_cost: 0.0072, total_actual_cost: 0.99999999 },
+      } })
+      const wrapper = await mountView()
+      const amounts = (scope: string) => wrapper.findAll(`${scope} button[aria-label*="Usage analytics"]`).map(button => button.text())
+      expect(amounts('.key-workbench')).toEqual(['$0.0072', '$0.0072'])
+      await wrapper.get('.kw-mode').trigger('click')
+      wrapper.getComponent(DateRangePicker).vm.$emit('change', {
+        startDate: '2026-10-05', endDate: '2026-10-06', preset: null,
+      })
+      await flushPromises()
+      expect(amounts('[data-test="key-usage"]')).toEqual(['$0.99999999', '$0.0072'])
+      expect(wrapper.get('[data-testid="key-total-usage"]').text()).toBe('$0.99999999')
     })
 
     it('rejects invalid amounts while preserving sub-cent charges in the classic table', async () => {

@@ -33,8 +33,8 @@ export function useKeyUsage(keys: ComputedRef<Map<number, ApiKey>>, range: () =>
   function formatUsageCost(id: number, field: 'today_actual_cost' | 'total_actual_cost', digits = 4) {
     const value = usageStats.value[id]?.[field]
     if (!Number.isFinite(value)) return '—'
-    // Use receipt precision only when the normal display would round a charge to zero.
-    if (value > 0 && value < 0.5 / 10 ** digits) return usageCharge(value)
+    // Match usage analysis for sub-dollar charges, including amounts that round up to a cent.
+    if (value > 0 && value < 1) return usageCharge(value)
     return '$' + formatAmount(value, digits)
   }
 

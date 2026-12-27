@@ -10,6 +10,7 @@ export const useAdminSettingsStore = defineStore("adminSettings", () => {
     ...DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS,
   ]);
   const sidebarHiddenMenuItems = ref<string[]>([]);
+  const paofuOpsEnabled = ref<boolean>();
   const requestCaptureEnabled = ref(false);
   const loaded = ref(false);
   const loading = ref(false);
@@ -92,6 +93,7 @@ export const useAdminSettingsStore = defineStore("adminSettings", () => {
       sidebarHiddenMenuItems.value = [
         ...(settings.sidebar_hidden_menu_items ?? []),
       ];
+      paofuOpsEnabled.value = typeof settings.paofu_ops_enabled === "boolean" ? settings.paofu_ops_enabled : undefined;
       requestCaptureEnabled.value = settings.request_capture_enabled === true;
       opsMonitoringEnabled.value = settings.ops_monitoring_enabled ?? true;
       writeCachedBool(
@@ -184,6 +186,7 @@ export const useAdminSettingsStore = defineStore("adminSettings", () => {
   }
 
   return {
+    paofuOpsEnabled,
     smartOpsHiddenMenuItems,
     sidebarHiddenMenuItems,
     requestCaptureEnabled,

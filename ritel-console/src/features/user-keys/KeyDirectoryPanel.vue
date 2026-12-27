@@ -1,6 +1,24 @@
 <template>
   <UserKeyRiskNotices hide-when-empty class="keys-notices" />
 
+  <DefineCurrentUsage v-slot="{ row }">
+    <div class="usage-today">
+      <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="skeleton inline-block h-4 w-14" />
+      <span v-else class="key-spend" :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${periodLabel}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
+        <span class="text-ink-muted">{{ t('keys.today') }}</span>
+        <KeyUsageAmount class="font-semibold" data-testid="key-today-usage" :record="row" :period="workbenchCopy.spend"
+          :amount="formatUsageCost(row.id, 'today_actual_cost', 2)" :interactive="canAnalyze(row.id, 'today_actual_cost')"
+          @analyze="analyzeUsage($event, 'today_actual_cost')" />
+      </span>
+      <span v-if="row.rate_limit_1d > 0" class="daily-countdown" :title="dailyResetLabel" role="timer" :aria-label="dailyResetLabel">
+        <Icon name="clock" size="xs" aria-hidden="true" />{{ dailyCountdown }}
+      </span>
+    </div>
+    <KeyQuotaReading v-if="row.rate_limit_1d > 0" :used="row.usage_1d" :limit="row.rate_limit_1d" :label="t('keys.dailyQuota')" :digits="2" class="text-sm">
+      <template #notice><KeyDailyNotice /></template>
+    </KeyQuotaReading>
+  </DefineCurrentUsage>
+
   <TablePageLayout open class="keys-page">
     <template #filters>
       <div class="keys-filters" :class="{ 'is-table': table }">
@@ -20,7 +38,7 @@
             </label>
             <div v-if="table" class="keys-filter keys-date-range" data-test="key-usage-date-range">
               <span>{{ t('keys.usageDateRange') }} <NewFeatureBadge v-if="authStore.isAdmin" :notice-id="NEW_FEATURE_NOTICES.apiKeyUsageDateRange" :user-id="authStore.user?.id" /></span>
-              <DateRangePicker :start-date="usageStartDate" :end-date="usageEndDate" :preset="usagePreset" :show-last24-hours="false" :aria-label="t('keys.usageDateRange')" @change="onUsageDateRangeChange" />
+              <DateRangePicker :start-date="usageDates.start" :end-date="usageDates.end" :preset="usagePreset" :show-last24-hours="false" :aria-label="t('keys.usageDateRange')" @change="onUsageDateRangeChange" />
             </div>
             <TableSortControl v-else :columns="sortColumns" :sort-key="sortState.sort_by" :sort-order="sortState.sort_order"
               @select="handleSort($event, 'desc')" @toggle="handleSort(sortState.sort_by, sortState.sort_order === 'desc' ? 'asc' : 'desc')" />
@@ -51,11 +69,11 @@
     <template #table>
       <KeyWorkbench v-if="!table" :active-id="inspectedId" @update:active-id="inspect" :rows="workbenchRows" :linked="linkedRow"
         :selected-ids="selectedIds" :has-filters="hasWorkbenchFilters" :loading="loading" :loading-more="loadingMore || refreshing"
-        :has-more="hasMoreKeys" :load-error="Boolean(listError)"
+        :has-more="hasMoreKeys" :load-error="Boolean(listError)" :show-requests="requestsVisible"
         @toggle-selection="toggleWorkbenchSelection"
         @connect="onWorkbenchAction('connect', $event)" @copy="onWorkbenchAction('copy', $event)" @edit="onWorkbenchAction('edit', $event)"
-        @toggle-status="onWorkbenchAction('toggle-status', $event)" @usage="onWorkbenchAction('usage', $event)" @remove="onWorkbenchAction('remove', $event)"
-        @delete-pelican="onWorkbenchAction('delete-pelican', $event)"
+        @toggle-status="onWorkbenchAction('toggle-status', $event)" @usage="openRequests" @remove="onWorkbenchAction('remove', $event)"
+        @analysis="analyzeUsage($event, 'today_actual_cost')" @delete-pelican="onWorkbenchAction('delete-pelican', $event)"
         @clear-filters="clearWorkbenchFilters(); focusSearch()" @focus-search="focusSearch" @retry="retryKeys" @load-more="loadMoreKeys" @create="create()">
         <template #daily="{ row }">
           <div>
@@ -96,18 +114,18 @@
 
         <template #cell-usage="{ row }">
           <div class="key-usage-cell">
-            <div class="usage-today">
-              <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="skeleton inline-block h-4 w-14" />
-              <span v-else :title="Number.isFinite(usageStats[row.id]?.total_actual_cost) ? `${t('keys.selectedPeriod')}: ${formatUsageCost(row.id, 'total_actual_cost')}` : t('usage.statsUnavailable')">
-                <span class="text-ink-muted">{{ t('keys.today') }}</span> <strong class="font-semibold" data-testid="key-today-usage">{{ formatUsageCost(row.id, 'today_actual_cost', 2) }}</strong>
-              </span>
-              <span v-if="row.rate_limit_1d > 0" class="daily-countdown" :title="dailyResetLabel" role="timer" :aria-label="dailyResetLabel">
-                <Icon name="clock" size="xs" aria-hidden="true" />{{ dailyCountdown }}
-              </span>
+            <div v-if="(showSelectedPeriod || compactDaily(row)) && !pendingUsage.has(row.id)" class="key-spend" :title="periodDescription">
+              <Icon v-if="compactDaily(row)" name="calendar" size="sm" class="shrink-0 text-ink-muted" aria-hidden="true" />
+              <span class="text-ink-muted" :class="{ 'sr-only': compactDaily(row) }">{{ periodLabel }}</span>
+              <KeyUsageAmount class="font-semibold" data-testid="key-selected-analysis" :record="row" :period="periodDescription"
+                :amount="formatUsageCost(row.id, 'total_actual_cost', 2)" :interactive="canAnalyze(row.id, 'total_actual_cost')"
+                @analyze="analyzeUsage($event, 'total_actual_cost')" />
             </div>
-            <KeyQuotaReading v-if="row.rate_limit_1d > 0" :used="row.usage_1d" :limit="row.rate_limit_1d" :label="t('keys.dailyQuota')" :digits="2" class="text-sm">
-              <template #notice><KeyDailyNotice /></template>
-            </KeyQuotaReading>
+            <template v-if="compactDaily(row)">
+              <span v-if="pendingUsage.has(row.id)" data-test="usage-pending" class="skeleton inline-block h-4 w-14" />
+              <span class="cell-note">{{ t('keys.dailyCap', { amount: formatMoney(row.rate_limit_1d) }) }}</span>
+            </template>
+            <CurrentUsage v-else :row="row" />
           </div>
         </template>
 
@@ -155,7 +173,8 @@
             <button type="button" class="workspace-icon-action" :disabled="busyKeyIds.has(row.id)" aria-haspopup="dialog" :title="t('common.edit')" @click.stop="editKey(row)">
               <Icon name="edit" size="md" aria-hidden="true" /><span class="sr-only">{{ t('common.edit') }}</span>
             </button>
-            <button type="button" class="workspace-icon-action" :title="workbenchCopy.usage" @click.stop="emit('usage', row.id)">
+            <button v-if="requestsVisible" type="button" class="workspace-icon-action" data-testid="key-requests" :data-key-id="row.id" :title="workbenchCopy.usage"
+              :aria-label="`${workbenchCopy.usage} · ${row.name}`" @click.stop="openRequests(row.id)">
               <Icon name="document" size="md" aria-hidden="true" /><span class="sr-only">{{ workbenchCopy.usage }}</span>
             </button>
             <button v-if="canResetRate(row)" type="button" class="workspace-icon-action" data-testid="reset-key-rate-limit" :data-key-id="row.id" aria-haspopup="dialog"
@@ -178,11 +197,17 @@
               </dd>
             </div>
             <div>
-              <dt>{{ usagePreset === '30days' ? t('keys.total') : t('keys.selectedPeriod') }}</dt>
+              <dt>{{ periodLabel }}</dt>
               <dd data-testid="key-total-usage" :aria-busy="pendingUsage.has(row.id) || undefined">
                 <span v-if="pendingUsage.has(row.id)" class="skeleton inline-block h-4 w-14"><span class="sr-only">{{ t('common.loading') }}</span></span>
-                <template v-else>{{ formatUsageCost(row.id, 'total_actual_cost') }}</template>
+                <KeyUsageAmount v-else data-testid="key-period-analysis" :record="row" :period="periodDescription"
+                  :amount="formatUsageCost(row.id, 'total_actual_cost')" :interactive="canAnalyze(row.id, 'total_actual_cost')"
+                  @analyze="analyzeUsage($event, 'total_actual_cost')" />
               </dd>
+            </div>
+            <div v-if="compactDaily(row)">
+              <dt class="sr-only">{{ workbenchCopy.spend }}</dt>
+              <dd class="key-usage-cell"><CurrentUsage :row="row" /></dd>
             </div>
             <div><dt>{{ t('keys.quota') }}</dt><dd><KeyQuotaReading :used="row.quota_used" :limit="row.quota" /></dd></div>
           </dl>
@@ -205,7 +230,7 @@
     :settings="settings" :existing-names="existingNames"
     :submitting="saving" :group-pricing="session.hints ? editorPricing : pricing" :pricing-loading="pricingLoading" :multi-group-enabled="multiGroup"
     :settings-loading="settingsLoading" :queue-policy="queuePolicy" :policy-status="policyStatus"
-    @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @back="emit('setup', undefined, $event)" @reset="ask"
+    @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @back="emit('setup', $event.returnKeyId, $event)" @reset="ask"
     @retry="loadPricing" @retry-settings="loadSettings" @policy-updated="policyUpdated" />
   <BulkEditKeysModal :show="bulkOpen" :selected-keys="selectedApiKeys" :groups="groups" @close="bulkOpen = false" @updated="handleBulkUpdated">
     <template #daily-notice><KeyDailyNotice /></template>
@@ -217,8 +242,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { createReusableTemplate } from '@vueuse/core'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useConsoleDestination } from '@/navigation/consoleContext'
 import { firstManualClient } from '@/data/connectHub'
 import type { ApiKey } from '@/types'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
@@ -248,7 +275,8 @@ import { useKeyWorkspaceCopy } from '@/components/keys/keyWorkspaceCopy'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useTableColumns } from '@/composables/useTableColumns'
 import type { Column } from '@/components/common/types'
-import { formatTimestamp } from '@/utils/consoleDisplay'
+import { formatMoney, formatTimestamp } from '@/utils/consoleDisplay'
+import type { DateRange } from '@/utils/dateRange'
 import { maskApiKey } from '@/utils/maskApiKey'
 import KeyConcurrencyCell from './KeyConcurrencyCell.vue'
 import KeyConnectionDialogs, { type ConnectionRequest } from './KeyConnectionDialogs.vue'
@@ -256,20 +284,28 @@ import KeyEditor from './KeyEditor.vue'
 import KeyGroupMenu from './KeyGroupMenu.vue'
 import KeyDailyNotice from './KeyDailyNotice.vue'
 import KeyQuotaReading from './KeyQuotaReading.vue'
+import KeyUsageAmount from './KeyUsageAmount.vue'
 import { connectionStatus, dailyExhausted, isPersonalKey, isSwitchable, managedKeyLabel } from './keyAccess'
 import { hasRateLimit, rateLimits, usageTone } from './keyDraft'
 import { useKeyDirectory } from './useKeyDirectory'
 import { useKeyActions } from './useKeyActions'
 import { useKeyCatalog } from './useKeyCatalog'
 import { useKeyConcurrency } from './useKeyConcurrency'
-import { useKeyEditor, type KeyCreationHints } from './useKeyEditor'
+import { useKeyEditor } from './useKeyEditor'
+import type { KeyCreationHints } from './setupNavigation'
 import { useKeyWorkbench } from './useKeyWorkbench'
 
 export type KeyEntry = { kind: 'inspect' | 'edit'; id: number } | { kind: 'create'; hints?: KeyCreationHints } | { kind: 'connect'; id: number | null }
 const props = defineProps<{ table: boolean; entry?: KeyEntry }>()
-const emit = defineEmits<{ consume: []; showDirectory: []; usage: [id: number]; setup: [id: number | undefined, hints?: KeyCreationHints] }>()
+const emit = defineEmits<{
+  consume: []
+  showDirectory: []
+  usage: [id: number, view: 'analysis' | 'records', dates?: DateRange]
+  setup: [id: number | undefined, hints?: KeyCreationHints]
+}>()
 const { t, locale } = useI18n()
 const authStore = useAuthStore()
+const requestsVisible = useConsoleDestination('/usage?view=records')
 const workbenchCopy = computed(() => keyWorkbenchText(locale.value))
 const kw = useKeyWorkspaceCopy()
 const directory = useKeyDirectory()
@@ -279,8 +315,17 @@ const {
   clearWorkbenchFilters, handleSort, onGroupFilterChange, resetApiKeys,
   selectedIds, selectedApiKeys, canBulkEdit, clearSelection, handleSelectionChange, toggleWorkbenchSelection, handleBulkUpdated,
   now, dailyCountdown, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
-  usagePreset, usageStartDate, usageEndDate, onUsageDateRangeChange, inspectedId, inspect,
+  usagePreset, usageDates, requestDates, todayUsageDates, onUsageDateRangeChange, canAnalyze, inspectedId, inspect,
 } = directory
+const [DefineCurrentUsage, CurrentUsage] = createReusableTemplate<{ row: ApiKey }>({ inheritAttrs: false })
+const compactDaily = (row: ApiKey) => !!requestDates.value && row.rate_limit_1d > 0
+const showSelectedPeriod = computed(() => requestDates.value &&
+  (requestDates.value.start !== todayUsageDates.value.start || requestDates.value.end !== todayUsageDates.value.end))
+const periodLabel = computed(() => usagePreset.value === '30days' ? t('keys.total') : t('keys.selectedPeriod'))
+const periodDescription = computed(() => {
+  const { start, end } = usageDates.value
+  return `${periodLabel.value} · ${start === end ? start : `${start} – ${end}`}`
+})
 const dailyResetLabel = computed(() => t('keys.dailyResetIn', { time: dailyCountdown.value }))
 const existingNames = computed(() => new Set(apiKeys.value.map(key => key.name)))
 const canResetRate = (key: ApiKey) => rateLimits.some(({ field, usage }) => key[field] > 0 && key[usage] > 0)
@@ -298,7 +343,7 @@ const editor = useKeyEditor(loadApiKeys, (saved, action, hints) => {
   const defaultClient = firstManualClient(key.group)
   if (hints?.returnToConnect) {
     // The short Claude link only works when the hub infers Claude from the saved group.
-    const client = !hints.preferSwitch && hints.client === 'claude' && defaultClient === 'claude' ? undefined : hints.client
+    const client = !hints.tool && hints.client === 'claude' && defaultClient === 'claude' ? undefined : hints.client
     return emit('setup', key.id, { ...hints, client })
   }
   // Opening the setup dialog immediately would fetch the model catalog with the new secret.
@@ -347,7 +392,16 @@ function closeConnection() {
   connection.value = undefined
   if (props.entry?.kind === 'connect') emit('consume')
 }
-function onWorkbenchAction(action: 'connect' | 'copy' | 'edit' | 'toggle-status' | 'usage' | 'remove' | 'delete-pelican', id: number) {
+function analyzeUsage(id: number, field: 'today_actual_cost' | 'total_actual_cost') {
+  if (!canAnalyze(id, field)) return
+  emit('usage', id, 'analysis', field === 'today_actual_cost' ? todayUsageDates.value : usageDates.value)
+}
+function openRequests(id: number) {
+  const key = directory.findKey(id)
+  if (!requestsVisible.value || !key || key.pelican_self_test || (props.table && !isPersonalKey(key))) return
+  emit('usage', id, 'records', requestDates.value)
+}
+function onWorkbenchAction(action: 'connect' | 'copy' | 'edit' | 'toggle-status' | 'remove' | 'delete-pelican', id: number) {
   const key = directory.findKey(id)
   if (!key) return
   if (action === 'delete-pelican') {
@@ -356,7 +410,6 @@ function onWorkbenchAction(action: 'connect' | 'copy' | 'edit' | 'toggle-status'
   }
   if (key.pelican_self_test) return
   switch (action) {
-    case 'usage': return emit('usage', id)
     case 'edit': return editKey(key)
     case 'copy': return copyKey(key)
     case 'toggle-status': return toggleKeyStatus(key)
@@ -403,7 +456,7 @@ function ensurePricing() {
 }
 const activeSecondaryFilterCount = computed(() =>
   Number(filterGroupId.value !== '') + Number(!!filterStatus.value) + Number(props.table
-    ? usagePreset.value !== '30days' : sortState.value.sort_by !== 'usage' || sortState.value.sort_order !== 'desc')
+    ? !!requestDates.value : sortState.value.sort_by !== 'usage' || sortState.value.sort_order !== 'desc')
 )
 function refreshPage() {
   void loadApiKeys()
@@ -481,7 +534,14 @@ function formatResetTime(resetAt: string | null): string {
 .keys-key-copy > :not(:first-child) { flex: none; }
 .keys-key-copy:hover:not(:disabled) { color: var(--ritel-primary); }
 .keys-key-copy:disabled { opacity: .5; cursor: not-allowed; }
-.key-usage-cell { display: grid; min-width: 0; gap: 4px; font-variant-numeric: tabular-nums; }
+.key-usage-cell { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 4px; font-variant-numeric: tabular-nums; }
+.key-spend { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; min-width: 0; }
+.key-spend + .usage-today .key-spend { flex: auto; }
+.key-spend button { margin-inline-start: auto; text-align: right; }
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .key-spend { font-size: .8125rem; }
+  .key-spend button, .keys-usage-details button { min-height: 24px; }
+}
 .usage-today, .daily-countdown { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; }
 .daily-countdown { color: var(--ritel-muted); font-size: .8125rem; }
 .daily-exhausted { max-width: 100%; white-space: normal; }

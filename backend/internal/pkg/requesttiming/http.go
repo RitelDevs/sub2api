@@ -16,6 +16,7 @@ import (
 
 type attemptKey struct{}
 type Trace struct {
+	upload                   *Upload
 	c                        *Collector
 	index                    int
 	logicalResponse          bool
@@ -45,8 +46,13 @@ func StartTransport(req *http.Request) (*http.Request, *Trace) {
 		return req, nil
 	}
 	var accountID, proxyID int64
-	parent.update(func(a *Attempt) { accountID = a.AccountID; proxyID = a.ProxyID })
-	return startAttempt(req, accountID, proxyID, "http", parent.index+1)
+	var source *Upload
+	parent.update(func(a *Attempt) { accountID = a.AccountID; proxyID = a.ProxyID; source = parent.upload })
+	req, tr := startAttempt(req, accountID, proxyID, "http", parent.index+1)
+	if tr != nil {
+		tr.upload = source
+	}
+	return req, tr
 }
 func startAttempt(req *http.Request, accountID, proxyID int64, kind string, parent int) (*http.Request, *Trace) {
 	c := From(req.Context())
@@ -80,7 +86,12 @@ func (t *Trace) update(fn func(*Attempt)) {
 	}
 }
 func (t *Trace) mark(name string) {
-	t.update(func(a *Attempt) { a.Events[name] = t.c.offset(t.c.now()) })
+	t.update(func(a *Attempt) {
+		if _, repeated := a.Events[name]; repeated && a.Upload != nil && (name == "headers_written" || name == "request_written") {
+			a.Upload.Ambiguous = true
+		}
+		a.Events[name] = t.c.offset(t.c.now())
+	})
 }
 func (t *Trace) clientTrace() *httptrace.ClientTrace {
 	return &httptrace.ClientTrace{
@@ -124,6 +135,9 @@ func (t *Trace) Response(resp *http.Response, err error) {
 		}
 		if resp != nil {
 			a.Status = resp.StatusCode
+			if a.Upload != nil && resp.ProtoMajor > 0 {
+				a.Upload.HTTPMajor = resp.ProtoMajor
+			}
 			a.Route.ResponseFormat = transportdiag.ResponseFormat(resp.Header)
 			if a.Kind == "http" && a.Route.Endpoint == "responses" && a.Route.ResponseFormat != "json" {
 				a.ResponsesSSE = newResponsesSSE(resp.Header)

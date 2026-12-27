@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/klauspost/compress/zstd"
@@ -42,34 +43,52 @@ func (s *httpUpstreamService) wrapUpstreamRequestCompression(base http.RoundTrip
 		return &upstreamRequestCompressionTransport{base: base, cooldowns: &s.compressionCooldowns}
 	}
 	gateway := &s.cfg.Gateway
-	if gateway.OpenAICodexRequestCompression == "off" && len(gateway.UpstreamRequestCompression) == 0 {
-		return base
-	}
 	return &upstreamRequestCompressionTransport{base: base, rules: gateway.UpstreamRequestCompression, codexMode: gateway.OpenAICodexRequestCompression, cooldowns: &s.compressionCooldowns}
 }
 
 func (t *upstreamRequestCompressionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	start := time.Now()
+	send := func(wire *http.Request, decision string) (*http.Response, error) {
+		elapsed := time.Since(start)
+		if g, ok := t.base.(*upstreamRequestGzipTransport); ok {
+			return g.send(wire, decision, elapsed)
+		}
+		requesttiming.ObserveUpload(wire, decision, elapsed, "", 0)
+		return t.base.RoundTrip(wire)
+	}
+	if t.codexMode == "off" && len(t.rules) == 0 {
+		return send(req, "off")
+	}
 	if req.URL == nil || req.URL.Opaque != "" {
-		return t.base.RoundTrip(req)
+		return send(req, "invalid_url")
 	}
 	origin := req.URL.Scheme + "://" + req.URL.Host
 	coding := t.coding(req, origin)
-	if (coding != "zstd" && coding != "gzip") || !canCompressUpstreamRequest(req) {
-		return t.base.RoundTrip(req)
+	if coding == "off" {
+		return send(req, "off")
+	}
+	if coding != "zstd" && coding != "gzip" {
+		return send(req, "no_rule")
+	}
+	if !canCompressUpstreamRequest(req) {
+		return send(req, "ineligible")
 	}
 	key := strings.ToLower(origin) + " " + coding
 	if t.cooldowns != nil {
 		if entry, ok := t.cooldowns.Load(key); ok {
 			rejection, ok := entry.(compressionRejection)
 			if ok && rejection.path == req.URL.EscapedPath() && time.Now().Before(rejection.until) {
-				return t.base.RoundTrip(req)
+				return send(req, "cooldown")
 			}
 		}
 	}
 
 	var compressed bytes.Buffer
-	if !compressUpstreamRequestBody(req, coding, &compressed) || int64(compressed.Len()) >= req.ContentLength {
-		return t.base.RoundTrip(req)
+	if !compressUpstreamRequestBody(req, coding, &compressed) {
+		return send(req, "error")
+	}
+	if int64(compressed.Len()) >= req.ContentLength {
+		return send(req, "no_gain")
 	}
 
 	// Apply the encoding per physical send. Redirects and provider fallbacks
@@ -86,7 +105,7 @@ func (t *upstreamRequestCompressionTransport) RoundTrip(req *http.Request) (*htt
 		}
 	}
 	wire.Header.Set("Content-Encoding", coding)
-	resp, err := t.base.RoundTrip(wire)
+	resp, err := send(wire, "compressed")
 	if err == nil && resp != nil && resp.StatusCode == http.StatusUnsupportedMediaType {
 		// Keys are bounded by configured origins and the built-in Codex origin.
 		preferences := resp.Header.Values("Accept-Encoding")

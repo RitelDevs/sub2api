@@ -1518,6 +1518,9 @@ type GatewayConfig struct {
 	OpenAIUploadTimeoutSeconds int `mapstructure:"openai_upload_timeout_seconds"`
 	// Shared HTTP budget before the first complete model output event; zero disables it.
 	OpenAIPreOutputBudgetSeconds int `mapstructure:"openai_pre_output_budget_seconds"`
+	// Both settings must be positive. The window bounds new submissions, not active streams.
+	ResponsesRetryAPIKeyID      int64 `mapstructure:"responses_retry_api_key_id"`
+	ResponsesRetryWindowSeconds int   `mapstructure:"responses_retry_window_seconds"`
 	// OpenAIHighEffortFirstOutputTimeoutSeconds: high/xhigh/max 推理的首个语义输出超时（秒）。
 	// 0 表示回退到 OpenAIFirstOutputTimeoutSeconds。
 	OpenAIHighEffortFirstOutputTimeoutSeconds int `mapstructure:"openai_high_effort_first_output_timeout_seconds"`
@@ -3173,6 +3176,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.openai_plugin_sse_early_events_enabled", false)
 	viper.SetDefault("gateway.openai_upload_timeout_seconds", 0)
 	viper.SetDefault("gateway.openai_pre_output_budget_seconds", 0)
+	viper.SetDefault("gateway.responses_retry_api_key_id", 0)
+	viper.SetDefault("gateway.responses_retry_window_seconds", 0)
 	viper.SetDefault("gateway.openai_high_effort_first_output_timeout_seconds", 0)
 	viper.SetDefault("gateway.log_upstream_error_body", true)
 	viper.SetDefault("gateway.log_upstream_error_body_max_bytes", 2048)
@@ -4286,6 +4291,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.MaxSameAccountRetriesGemini < 0 || c.Gateway.MaxSameAccountRetriesGemini > 10 {
 		return fmt.Errorf("gateway.max_same_account_retries_gemini must be between 0-10")
+	}
+	if c.Gateway.ResponsesRetryAPIKeyID < 0 || c.Gateway.ResponsesRetryWindowSeconds < 0 || c.Gateway.ResponsesRetryWindowSeconds > 86400 || (c.Gateway.ResponsesRetryAPIKeyID == 0) != (c.Gateway.ResponsesRetryWindowSeconds == 0) {
+		return fmt.Errorf("gateway.responses_retry_api_key_id and gateway.responses_retry_window_seconds must both be disabled or positive with a window <= 86400")
 	}
 	if c.Gateway.OpenAIFirstOutputTimeoutSeconds < 0 || c.Gateway.OpenAIFirstOutputTimeoutSeconds > 600 ||
 		(c.Gateway.OpenAIFirstOutputTimeoutSeconds > 0 && c.Gateway.OpenAIFirstOutputTimeoutSeconds < 30) {

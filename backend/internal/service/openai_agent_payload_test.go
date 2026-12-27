@@ -16,40 +16,46 @@ const agentPayloadOnly = `{"type":"agent_message","content":[{"type":"input_text
 
 func TestOpenAIAgentPayloadOmission(t *testing.T) {
 	const oldTask = `{"role":"user","content":"Earlier unrelated user request"},`
-	const message = `{"type":"agent_message","content":"Message Type: MESSAGE\r\nPayload:\r\n  ","encrypted_content":"opaque-fixture"}`
+	const message = `{"type":"agent_message","content":"Message Type: MESSAGE\r\nTask name: /root/review\r\nSender: /root\nPayload:\r\n  ","encrypted_content":"opaque-fixture"}`
 	for _, sample := range []struct {
 		name, items string
+		changed     bool
 	}{
-		{"assignment", agentPayloadOnly},
-		{"old_user", oldTask + agentPayloadOnly},
-		{"reply", oldTask + message},
-		{"message_only", message},
-		{"summary_not_payload", oldTask + strings.Replace(message, `"content":`, `"summary":"separate summary","content":`, 1)},
-		{"metadata_tail", oldTask + agentPayloadOnly + `,{"type":"reasoning","summary":[]},{"type":"additional_tools","role":"developer","tools":[]},{"role":"user","content":"  "}`},
-		{"environment_tail", oldTask + agentPayloadOnly + `,{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n<cwd>/fixture</cwd>\n</environment_context>"}]}`},
-		{"commentary_tail", oldTask + agentPayloadOnly + `,{"type":"message","role":"assistant","phase":"commentary","content":"Checking the task"}`},
-		{"incomplete_tail", oldTask + agentPayloadOnly + `,{"type":"message","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"Partial response"}]}`},
-		{"failed_tail", oldTask + message + `,{"type":"message","role":"assistant","status":"failed","content":"Partial response"}`},
-		{"split_header", oldTask + strings.Replace(agentPayloadOnly, `Sender:`, `"},{"type":"input_text","text":"Sender:`, 1)},
-		{"marker", oldTask + strings.Replace(message, `Payload:\r\n`, `Payload:\r\n`+openAIHistoricalCiphertextOmitted, 1)},
-		{"opaque_before_suffix", oldTask + strings.TrimSuffix(agentPayloadOnly, `]}`) + `,{"type":"input_text","text":"then reply"}]}`},
-		{"two_inbox_items", oldTask + message + `,` + strings.Replace(agentPayloadOnly, `Payload:\n`, `Payload:\nA different message`, 1)},
+		{"assignment", agentPayloadOnly, false},
+		{"old_user", oldTask + agentPayloadOnly, true},
+		{"reply", oldTask + message, true},
+		{"message_only", message, true},
+		{"summary_not_payload", oldTask + strings.Replace(message, `"content":`, `"summary":"separate summary","content":`, 1), true},
+		{"metadata_tail", oldTask + agentPayloadOnly + `,{"type":"reasoning","summary":[]},{"type":"additional_tools","role":"developer","tools":[]},{"role":"user","content":"  "}`, true},
+		{"environment_tail", oldTask + agentPayloadOnly + `,{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n<cwd>/fixture</cwd>\n</environment_context>"}]}`, true},
+		{"commentary_tail", oldTask + agentPayloadOnly + `,{"type":"message","role":"assistant","phase":"commentary","content":"Checking the task"}`, true},
+		{"incomplete_tail", oldTask + agentPayloadOnly + `,{"type":"message","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"Partial response"}]}`, true},
+		{"failed_tail", oldTask + message + `,{"type":"message","role":"assistant","status":"failed","content":"Partial response"}`, true},
+		{"split_header", oldTask + strings.Replace(agentPayloadOnly, `Sender:`, `"},{"type":"input_text","text":"Sender:`, 1), true},
+		{"marker", oldTask + strings.Replace(message, `Payload:\r\n`, `Payload:\r\n`+openAIHistoricalCiphertextOmitted, 1), true},
+		{"opaque_before_suffix", oldTask + strings.TrimSuffix(agentPayloadOnly, `]}`) + `,{"type":"input_text","text":"then reply"}]}`, true},
+		{"two_inbox_items", oldTask + message + `,` + strings.Replace(agentPayloadOnly, `Payload:\n`, `Payload:\nA different message`, 1), true},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			body := []byte(fmt.Sprintf(`{"model":"gpt-6.3-astra","instructions":"General instructions","input":[%s]}`, sample.items))
 			original := append([]byte(nil), body...)
 			clean, changed := omitOpenAIHistoricalCiphertext(body)
-			require.False(t, changed)
+			require.Equal(t, sample.changed, changed)
+			if !sample.changed {
+				require.Equal(t, original, clean)
+			} else {
+				require.NotContains(t, string(clean), "opaque-fixture")
+				require.Contains(t, string(clean), "Historical encrypted content omitted")
+			}
+			clean, lossyChanged := discardOpenAIProviderHistory(body)
+			require.False(t, lossyChanged)
 			require.Equal(t, original, clean)
-			clean, changed = discardOpenAIProviderHistory(body)
-			require.False(t, changed)
+			clean, inspectChanged, _ := inspectOpenAI400HistoryOmission(body, true)
+			require.False(t, inspectChanged)
 			require.Equal(t, original, clean)
-			clean, changed, _ = inspectOpenAI400HistoryOmission(body, true)
-			require.False(t, changed)
-			require.Equal(t, original, clean)
-			require.Nil(t, openAIReadableShadowCandidate(body))
 			_, ready := openAIWSPlainItems(body)
 			require.False(t, ready)
+
 			cfg := &config.Config{}
 			cfg.Gateway.OpenAIWS.LossyHistoryRestartEnabled = true
 			cfg.Gateway.OpenAIWS.ClientHistoryRecoveryEnabled = true
@@ -58,15 +64,22 @@ func TestOpenAIAgentPayloadOmission(t *testing.T) {
 			client.Set("api_key", &APIKey{ID: 715, GroupID: int64Ptr(715)})
 			SetOpenAIHTTPResponseOwner(client, 715, 715)
 			ctx := svc.WithOpenAIAgentMessageRecovery(t.Context(), client, body, "fixture-session", "gpt-6.3-astra")
-			_, result, rebuilt, err := svc.PrepareOpenAI409ReadableContinuation(ctx, client, body, "fixture-session", "gpt-6.3-astra")
-			var refusal *OpenAIAgentRecoveryError
-			require.ErrorAs(t, err, &refusal)
-			require.Equal(t, http.StatusUnprocessableEntity, refusal.HTTPStatus())
-			require.Equal(t, "agent_payload_unreadable", refusal.InternalSubreason())
-			require.NotContains(t, refusal.ClientMessage(), "opaque-fixture")
-			require.False(t, rebuilt)
-			require.Equal(t, original, result)
-			require.Equal(t, original, body)
+			next, result, rebuilt, err := svc.PrepareOpenAI409ReadableContinuation(ctx, client, body, "fixture-session", "gpt-6.3-astra")
+			if !sample.changed {
+				var refusal *OpenAIAgentRecoveryError
+				require.ErrorAs(t, err, &refusal)
+				require.Equal(t, http.StatusUnprocessableEntity, refusal.HTTPStatus())
+				require.Equal(t, "empty_task", refusal.InternalSubreason())
+				require.False(t, rebuilt)
+				require.Equal(t, original, result)
+				require.Equal(t, original, body)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, rebuilt)
+			require.NotEqual(t, original, result)
+			require.NotEqual(t, original, next)
+			require.NotContains(t, string(result), "opaque-fixture")
 		})
 	}
 }
@@ -81,16 +94,17 @@ func TestOpenAIAgentPayloadAssistantBoundary(t *testing.T) {
 		name, items string
 		unreadable  bool
 		active      bool
+		changed     bool
 	}{
-		{"previous_complete", done + `,` + agentPayloadOnly + `,` + partial, true, false},
-		{"later_complete", agentPayloadOnly + `,` + partial + `,` + done, false, false},
-		{"previous_turn", agentPayloadOnly + `,` + done + `,` + partial, false, false},
-		{"new_user", agentPayloadOnly + `,` + partial + `,` + current, false, false},
-		{"new_user_before_partial", agentPayloadOnly + `,` + current + `,` + partial, false, false},
-		{"later_envelope", agentPayloadOnly + `,` + done + `,` + agentPayloadOnly + `,` + partial, true, false},
-		{"readable_current", readable + `,` + partial, false, true},
-		{"readable_after_previous", agentPayloadOnly + `,` + done + `,` + readable + `,` + partial, false, true},
-		{"same_turn_unreadable", agentPayloadOnly + `,` + partial + `,` + readable, true, false},
+		{"previous_complete", done + `,` + agentPayloadOnly + `,` + partial, true, false, true},
+		{"later_complete", agentPayloadOnly + `,` + partial + `,` + done, false, false, true},
+		{"previous_turn", agentPayloadOnly + `,` + done + `,` + partial, false, false, true},
+		{"new_user", agentPayloadOnly + `,` + partial + `,` + current, false, false, true},
+		{"new_user_before_partial", agentPayloadOnly + `,` + current + `,` + partial, false, false, true},
+		{"later_envelope", agentPayloadOnly + `,` + done + `,` + agentPayloadOnly + `,` + partial, true, false, true},
+		{"readable_current", readable + `,` + partial, false, true, true},
+		{"readable_after_previous", agentPayloadOnly + `,` + done + `,` + readable + `,` + partial, false, true, true},
+		{"same_turn_unreadable", agentPayloadOnly + `,` + partial + `,` + readable, true, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body := []byte(`{"input":[` + prior + test.items + `]}`)
@@ -98,8 +112,8 @@ func TestOpenAIAgentPayloadAssistantBoundary(t *testing.T) {
 			require.Equal(t, test.unreadable, turn.unreadable)
 			require.Equal(t, test.active, len(turn.readable) > 0)
 			clean, changed := omitOpenAIHistoricalCiphertext(body)
-			require.Equal(t, !test.unreadable, changed)
-			if test.unreadable {
+			require.Equal(t, test.changed, changed)
+			if !test.changed {
 				require.Equal(t, body, clean)
 			} else {
 				require.NotContains(t, string(clean), "opaque-fixture")
@@ -160,4 +174,18 @@ func TestOpenAIAgentPayloadUserBoundary(t *testing.T) {
 	require.Equal(t, "user", gjson.GetBytes(shadow.Input, "1.role").String())
 	require.Contains(t, string(shadow.Input), "actual payload")
 	require.NotContains(t, string(shadow.Input), "opaque-fixture")
+}
+
+func TestOpenAI409ReadableContextIncludesAssistantAndCompletedToolPair(t *testing.T) {
+	assistantOnly := []byte(`{"input":[{"type":"message","role":"assistant","status":"completed","content":"completed answer"},` + agentPayloadOnly + `]}`)
+	require.True(t, openAI409HasReadableIntent(assistantOnly))
+	clean, changed := omitOpenAIHistoricalCiphertext(assistantOnly)
+	require.True(t, changed)
+	require.NotContains(t, string(clean), "opaque-fixture")
+
+	toolPair := []byte(`{"input":[` + agentPayloadOnly + `,{"type":"function_call","name":"lookup","call_id":"call_1","arguments":"{}"},{"type":"function_call_output","call_id":"call_1","output":"already completed"}]}`)
+	require.True(t, openAI409HasReadableIntent(toolPair))
+	clean, changed = omitOpenAIHistoricalCiphertext(toolPair)
+	require.True(t, changed)
+	require.NotContains(t, string(clean), "opaque-fixture")
 }

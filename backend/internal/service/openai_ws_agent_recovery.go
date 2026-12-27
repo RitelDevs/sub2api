@@ -1208,13 +1208,15 @@ func openAIWSHistoryItems(body []byte, limit int, clientHistory bool) ([]json.Ra
 	input := gjson.GetBytes(body, "input")
 	var items []json.RawMessage
 	var turn openAIAgentTurn
+	allowOpaqueAgentEnvelope := false
 	if input.Type == gjson.String {
 		raw, _ := json.Marshal(map[string]any{"type": "message", "role": "user", "content": input.String()})
 		items = []json.RawMessage{raw}
 	} else if input.IsArray() {
 		original := input.Array()
 		turn = openAICurrentAgentTurn(original)
-		if turn.unreadable {
+		allowOpaqueAgentEnvelope = clientHistory && turn.unreadable && openAI409CanRebuildInput(body, input, original, turn)
+		if turn.unreadable && !allowOpaqueAgentEnvelope {
 			return nil, "agent_envelope_unreadable"
 		}
 		for _, item := range original {
@@ -1263,7 +1265,8 @@ func openAIWSHistoryItems(body []byte, limit int, clientHistory bool) ([]json.Ra
 				return nil, "serialization"
 			}
 		} else if kind == "agent_message" {
-			if !openAI409ReadableText(item.Get("content")) && !openAI409ReadableText(item.Get("summary")) {
+			readableEnvelope := openAI409ReadableText(item.Get("content")) || openAI409ReadableText(item.Get("summary"))
+			if !readableEnvelope && !allowOpaqueAgentEnvelope {
 				return nil, "agent_envelope_unreadable"
 			}
 			var envelope map[string]any

@@ -50,7 +50,66 @@ def unavailable_groups(key, group_ids):
     return sorted(remaining)
 
 
-def reconcile_account(account_id, key, state_dir, backup_dir):
+def restore_targets(marker, group_id):
+    target_groups = marker.get('ordered_group_ids', marker.get('group_ids'))
+    target_acl = marker.get('group_allowed_models')
+    if (not isinstance(target_groups, list) or group_id in target_groups
+            or any(type(i) is not int or i <= 0 for i in target_groups)
+            or len(set(target_groups)) != len(target_groups)
+            or set(target_groups) != set(marker.get('group_ids') or []) or not isinstance(target_acl, dict)
+            or any(str(i) not in {str(g) for g in target_groups} or not isinstance(models, list)
+                   or any(not isinstance(model, str) for model in models) for i, models in target_acl.items())):
+        raise ValueError('invalid saved isolation membership')
+    return target_groups, target_acl
+
+
+def membership_changed(observed, current):
+    return (sorted(observed.get('group_ids') or []) != sorted(current.get('group_ids') or [])
+            or acl(observed) != acl(current)
+            or (observed.get('extra') or {}).get(MARKER) != (current.get('extra') or {}).get(MARKER))
+
+
+def check_restore(observed, account, key, state_dir, result):
+    # Validate the isolation destination before publishing a healthy policy.
+    marker = (account.get('extra') or {}).get(MARKER)
+    group_id = json.loads((Path(state_dir) / 'quality-isolation.json').read_text())['group_id']
+    if type(group_id) is not int or group_id <= 0:
+        raise ValueError('invalid isolation group')
+    account_id = observed['id']
+    if account.get('id') != account_id or membership_changed(observed, account):
+        return {'id': account_id, 'skipped': 'concurrent_account_change'}
+    if marker is None:
+        if group_id in (account.get('group_ids') or []):
+            return {'id': account_id, 'skipped': 'isolation_marker_conflict'}
+        baseline = (account.get('extra') or {}).get('quality_candy') or {}
+        if baseline.get('state') == 'degraded' and not confirmed_restore(result):
+            return {'id': account_id, 'skipped': 'isolation_restore_needs_confirmation'}
+        return None
+    if (not isinstance(marker, dict) or marker.get('version') != 1
+            or marker.get('isolation_group_id') != group_id or account.get('group_ids') != [group_id] or acl(account)):
+        return {'id': account_id, 'skipped': 'isolation_membership_changed'}
+    if not confirmed_restore(result):
+        return {'id': account_id, 'skipped': 'isolation_restore_needs_confirmation'}
+    groups, _ = restore_targets(marker, group_id)
+    if not groups:
+        return {'id': account_id, 'skipped': 'isolation_marker_conflict'}
+    unavailable = unavailable_groups(key, groups)
+    if unavailable:
+        return {'id': account_id, 'skipped': 'isolation_groups_unavailable', 'group_ids': unavailable}
+    return None
+
+
+def confirmed_restore(result):
+    samples = result.get('samples') or []
+    correct = sum(s.get('class') == 'healthy' for s in samples)
+    return (result.get('state') == 'healthy' and result.get('total') == 4
+            and result.get('correct') == correct and correct >= 3 and not result.get('overloads')
+            and [s.get('number') for s in samples] == [1, 2, 3, 4]
+            and all(s.get('completed') is True and s.get('class') in ('healthy', 'degraded')
+                    and not s.get('overload_wrong_answer') for s in samples))
+
+
+def reconcile_account(account_id, key, state_dir, backup_dir, *, observed=None, restore_result=None):
     config = json.loads((Path(state_dir) / 'quality-isolation.json').read_text())
     group_id = config.get('group_id')
     if type(group_id) is not int or group_id <= 0:
@@ -65,6 +124,11 @@ def reconcile_account(account_id, key, state_dir, backup_dir):
     state = (extra.get('quality_candy') or {}).get('state')
     marker = extra.get(MARKER)
     groups = sorted(before.get('group_ids') or [])
+    if observed is not None:
+        if membership_changed(observed, before):
+            return {'id': account_id, 'skipped': 'concurrent_account_change'}
+        if marker is None and group_id in groups:
+            return {'id': account_id, 'skipped': 'isolation_marker_conflict'}
     if state == 'degraded':
         if marker is None:
             marker = {'version': 1, 'isolation_group_id': group_id,
@@ -81,15 +145,13 @@ def reconcile_account(account_id, key, state_dir, backup_dir):
         if (not isinstance(marker, dict) or marker.get('version') != 1
                 or marker.get('isolation_group_id') != group_id or groups != [group_id] or acl(before)):
             return {'id': account_id, 'skipped': 'isolation_membership_changed'}
-        target_groups = marker.get('ordered_group_ids', marker.get('group_ids'))
-        target_acl = marker.get('group_allowed_models')
-        if (not isinstance(target_groups, list) or group_id in target_groups
-                or any(type(i) is not int or i <= 0 for i in target_groups)
-                or len(set(target_groups)) != len(target_groups)
-                or set(target_groups) != set(marker.get('group_ids') or []) or not isinstance(target_acl, dict)
-                or any(str(i) not in {str(g) for g in target_groups} or not isinstance(models, list)
-                       or any(not isinstance(model, str) for model in models) for i, models in target_acl.items())):
-            raise ValueError('invalid saved isolation membership')
+        if restore_result is not None:
+            saved = extra.get('quality_candy') or {}
+            if (not confirmed_restore(restore_result) or restore_result.get('id') != account_id
+                    or not saved.get('run_id') or any(saved.get(k) != restore_result.get(k)
+                        for k in ('run_id', 'model', 'total', 'correct'))):
+                return {'id': account_id, 'skipped': 'isolation_restore_needs_confirmation'}
+        target_groups, target_acl = restore_targets(marker, group_id)
         extra.pop(MARKER)
     else:
         return {'id': account_id, 'skipped': 'no_isolation_transition'}

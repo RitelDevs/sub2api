@@ -169,6 +169,7 @@ func (s *OpenAIGatewayService) WithOpenAIAgentMessageRecovery(ctx context.Contex
 	}
 	if request.userID > 0 && !request.disableOwnerBinding && !request.disallowLearning {
 		request.agentName, request.handoffSession = codexHandoffIdentity(c, body)
+		request.diagnostics.hasAgentName = request.agentName != ""
 		request.captureCodexDeclarations(c, body)
 		if request.handoffSession != "" && openAIIdentityHeader(c, openAISessionIdentityHeaders).value == "" {
 			// A body-only session may be scheduled by a shared cache hint.

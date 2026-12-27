@@ -19,6 +19,7 @@ type Span struct {
 	Attempt int     `json:"attempt,omitempty"`
 }
 type Attempt struct {
+	Upload           *Upload             `json:"upload,omitempty"`
 	ContentEncoding  string              `json:"content_encoding,omitempty"`
 	AutoDecompressed bool                `json:"auto_decompressed,omitempty"`
 	Route            transportdiag.Route `json:"route"`
@@ -218,6 +219,10 @@ func (c *Collector) snapshot() Snapshot {
 	d.Attempts = append([]Attempt{}, d.Attempts...)
 	for i := range d.Attempts {
 		d.Attempts[i].Events = cloneEvents(d.Attempts[i].Events)
+		if u := d.Attempts[i].Upload; u != nil {
+			copyUpload := *u
+			d.Attempts[i].Upload = &copyUpload
+		}
 		if stream := d.Attempts[i].ResponsesSSE; stream != nil {
 			if _, parsed := d.Attempts[i].Events["sse_parsed_first"]; !parsed && d.Attempts[i].Route.ResponseFormat != "sse" {
 				d.Attempts[i].ResponsesSSE = nil

@@ -8,6 +8,9 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 )
 
 const (
@@ -29,7 +32,18 @@ type upstreamRequestGzipTransport struct {
 }
 
 func (t *upstreamRequestGzipTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	return t.base.RoundTrip(t.upstream.gzipUpstreamRequestBody(req))
+	return t.send(req, "unknown", 0)
+}
+
+func (t *upstreamRequestGzipTransport) send(req *http.Request, decision string, policy time.Duration) (*http.Response, error) {
+	start := time.Now()
+	wire := t.upstream.gzipUpstreamRequestBody(req)
+	legacy := "skipped"
+	if wire != req {
+		legacy = "gzip"
+	}
+	requesttiming.ObserveUpload(wire, decision, policy, legacy, time.Since(start))
+	return t.base.RoundTrip(wire)
 }
 
 // httpClientWithGzip wraps client with a gzip request-body transport when the

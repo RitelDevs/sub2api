@@ -540,6 +540,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			s.clearOpenAIProxyStreamDisconnect(account, resp)
 		}
 		if !evidence.noReplay && !sawTerminalEvent && !openAIStreamClientOutputStarted(c, clientOutputStarted) && !eventShouldFlush {
+			if s.denyReadReplay(c, account, resp, clientDisconnected) {
+				evidence.noReplay = true
+				return resultWithUsage(), s.interruptedResponses(c, account, false, upstreamRequestID, "OpenAI stream ended before a terminal event")
+			}
 			return resultWithUsage(), s.newOpenAIStreamFailoverError(
 				c,
 				account,
@@ -639,6 +643,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			msg := "OpenAI stream disconnected before completion"
 			if errText := strings.TrimSpace(scanErr.Error()); errText != "" {
 				msg += ": " + errText
+			}
+			if s.denyReadReplay(c, account, resp, clientDisconnected) {
+				evidence.noReplay = true
+				return resultWithUsage(), s.interruptedResponses(c, account, false, upstreamRequestID, msg), true
 			}
 			failoverErr := s.newOpenAIStreamFailoverError(c, account, false, upstreamRequestID, nil, msg)
 			// A reset/EOF before the first client byte is the shared-connection

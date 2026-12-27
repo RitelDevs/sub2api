@@ -953,6 +953,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 	reqStream := ingressFields.Stream
+	// A managed network tool plan may intentionally run a second model turn.
+	// It needs a separate budget per child, outside this single-turn experiment.
+	if reqStream && c.Request.Method == http.MethodPost && h.cfg != nil && h.cfg.Gateway.ResponsesRetryAPIKeyID > 0 &&
+		apiKey.ID == h.cfg.Gateway.ResponsesRetryAPIKeyID && h.cfg.Gateway.ResponsesRetryWindowSeconds > 0 &&
+		!h.cfg.Gateway.NetworkTools.ChatEnabledForKey(apiKey.ID) && c.Request.URL.Path == "/v1/responses" {
+		service.BeginResponsesReplayBudget(c, requestStart, time.Duration(h.cfg.Gateway.ResponsesRetryWindowSeconds)*time.Second)
+	}
 	if _, err := service.ValidateOpenAIServiceTierResult(ingressFields.ServiceTier); err != nil {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
@@ -1990,6 +1997,15 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					zap.Int64("account_id", account.ID),
 					zap.Error(err),
 				)
+				submitResponsesUsage(result)
+				return
+			}
+			if errors.Is(err, service.ErrOpenAIStreamOutcomeUnknown) || service.ResponsesReplayBlocked(c, err) {
+				if !c.Writer.Written() {
+					c.Header("X-Should-Retry", "false")
+				}
+				h.handleStreamingAwareErrorWithCode(c, http.StatusBadGateway, "upstream_error", "upstream_result_unknown",
+					service.ErrOpenAIStreamOutcomeUnknown.Error(), streamStarted || c.Writer.Written(), true)
 				submitResponsesUsage(result)
 				return
 			}

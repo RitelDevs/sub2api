@@ -70,6 +70,59 @@ type openAIAgentTurn struct {
 	readable   map[int]bool
 }
 
+// openAICurrentUnreadableAgent reports the opaque collaboration item that
+// currently terminates the readable turn. The returned kind is derived only
+// from its fixed header. Payload contents remain opaque.
+func openAICurrentUnreadableAgent(items []gjson.Result) (int, string, bool) {
+	for index := len(items) - 1; index >= 0; index-- {
+		item := items[index]
+		switch item.Get("type").String() {
+		case "", "message":
+			content := item.Get("content")
+			switch item.Get("role").String() {
+			case "user":
+				if openAI409IsRecoveredReasoningContext(content) || openAIAgentEnvironmentOnly(content) {
+					continue
+				}
+				if !openAI409EmptyTextPlaceholder(content) || openAI409ReadableText(item.Get("summary")) {
+					return 0, "", false
+				}
+			case "assistant":
+				status := item.Get("status")
+				completed := !status.Exists() || (status.Type == gjson.String && status.Str == "completed")
+				if completed && item.Get("phase").String() != "commentary" && openAI409ReadableText(content) {
+					return 0, "", false
+				}
+			}
+		case "agent_message":
+			if openAICodexAgentPayload(item) != openAIUnreadableAgentPayload {
+				continue
+			}
+			visible := ""
+			if content := item.Get("content"); content.Type == gjson.String {
+				visible = content.String()
+			} else {
+				content.ForEach(func(_, part gjson.Result) bool {
+					if text := part.Get("text"); text.Type == gjson.String {
+						visible += text.String()
+					}
+					return true
+				})
+			}
+			header, _, _ := strings.Cut(strings.TrimSpace(visible), "\n")
+			switch strings.TrimSpace(header) {
+			case "Message Type: NEW_TASK":
+				return index, "NEW_TASK", true
+			case "Message Type: MESSAGE":
+				return index, "MESSAGE", true
+			default:
+				return index, "", true
+			}
+		}
+	}
+	return 0, "", false
+}
+
 func openAIAgentEnvironmentOnly(content gjson.Result) bool {
 	if content.IsArray() {
 		parts := content.Array()

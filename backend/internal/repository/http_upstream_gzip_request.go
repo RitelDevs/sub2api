@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
+	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 )
 
 const (
@@ -89,7 +90,7 @@ func (s *httpUpstreamService) gzipUpstreamRequestBody(req *http.Request) *http.R
 	}
 	defer func() { <-upstreamGzipSlots }()
 
-	body, err := req.GetBody()
+	body, err := transportdiag.LocalBodyCopy(req)
 	if err != nil {
 		return req
 	}
@@ -124,11 +125,7 @@ func (s *httpUpstreamService) gzipUpstreamRequestBody(req *http.Request) *http.R
 		}
 	}
 	out.Header.Set("Content-Encoding", "gzip")
-	out.ContentLength = int64(buf.Len())
-	out.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(buf.Bytes())), nil
-	}
-	out.Body = io.NopCloser(bytes.NewReader(buf.Bytes()))
+	transportdiag.ReplaceBodyBytes(out, buf.Bytes(), nil)
 	_ = req.Body.Close() // the HTTP client will own and close the replacement
 
 	slog.Info("upstream_request_gzip_compressed",

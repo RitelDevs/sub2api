@@ -1,9 +1,17 @@
 <template>
   <AppLayout>
-    <template v-if="tab === 'overview'" #actions>
+    <template v-if="!expired && !denied && tab === 'overview'" #actions>
       <RefreshButton :spinning="loading" :disabled="loading" @click="load()" />
     </template>
-    <SupplierAccounts v-if="tab === 'accounts'" />
+    <div v-if="expired" role="alert" class="open-section flex flex-wrap items-center justify-between gap-3">
+      {{ copy('sessionChanged') }}
+      <button type="button" class="btn btn-secondary" @click="reload">{{ t('common.refresh') }}</button>
+    </div>
+    <SupplierAccounts v-else-if="tab === 'accounts'" :guard="guard" />
+    <div v-else-if="denied" role="alert" class="open-section flex flex-wrap items-center justify-between gap-3">
+      {{ copy('denied') }}
+      <button type="button" class="btn btn-secondary" :disabled="loading" @click="load()">{{ t('common.retry') }}</button>
+    </div>
     <template v-else>
       <div v-if="error" role="alert" class="open-section mb-4 flex flex-wrap items-center justify-between gap-3">
         {{ t('supplierPortal.error') }}
@@ -53,6 +61,7 @@ import { computed, reactive, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '@/api/client'
+import { supplierAccessDenied } from '@/api/supplier'
 import MetricTile from '@/components/brand/MetricTile.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -63,7 +72,9 @@ import RefreshButton from '@/components/common/RefreshButton.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import SupplierAccounts from '@/components/supplier/SupplierAccounts.vue'
-import { useDashboardRequest } from '@/composables/useDashboardRequest'
+import { useSupplierImportCopy } from '@/features/supplier/importCopy'
+import { useSupplierSession } from '@/features/supplier/useSupplierSession'
+import { useSupplierRequest } from '@/features/supplier/useSupplierRequest'
 import { supplierSection } from '@/navigation/supplierNavigation'
 import { formatAdaptiveMoney, formatTimestamp } from '@/utils/consoleDisplay'
 
@@ -74,6 +85,9 @@ interface Overview {
 interface RateChange { created_at: string; account_name: string; old_rate: number; new_rate: number }
 interface Report { day: string; account_name: string; model?: string; requests: number; accrued_amount: number }
 const { t } = useI18n()
+const copy = useSupplierImportCopy()
+const { expired, guard } = useSupplierSession()
+function reload() { window.location.reload() }
 const route = useRoute()
 const tab = computed(() => supplierSection(route.params.section))
 const platformColumns = computed(() => ['platform', 'rpm', 'concurrency', 'tpm'].map(key => ({ key, label: t(`supplierPortal.${key}`) })))
@@ -90,12 +104,17 @@ const reportColumns = computed(() => [
 ])
 let applied = { from: formatTimestamp(Date.now() - 29 * 86400000, true), to: formatTimestamp(Date.now(), true) }
 const dates = reactive({ ...applied })
-const { data, loading, error, load, reset } = useDashboardRequest(async signal => {
+const { data, loading, error, load, reset, denied, deny } = useSupplierRequest(guard, async signal => {
   const section = tab.value
   if (section === 'overview') {
+    // Promise.all stops reporting failures after the first rejection. Either read can revoke access.
+    const checkAccess = (error: unknown): never => {
+      if (!signal.aborted && supplierAccessDenied(error)) deny()
+      throw error
+    }
     const [overview, rates] = await Promise.all([
-      api.get<Overview>('/supplier/overview', { signal }),
-      api.get<{ items: RateChange[] }>('/supplier/rate-changes', { signal }),
+      api.get<Overview>('/supplier/overview', { signal }).catch(checkAccess),
+      api.get<{ items: RateChange[] }>('/supplier/rate-changes', { signal }).catch(checkAccess),
     ])
     return { section, ...overview.data, changes: rates.data.items } as const
   }
@@ -106,9 +125,9 @@ function applyDates() {
   applied = { ...dates }
   void load(true)
 }
-watch(tab, section => {
+watch([tab, expired], ([section, invalid]) => {
   Object.assign(dates, applied)
-  if (section === 'accounts') reset()
+  if (invalid || section === 'accounts') reset()
   else void load(true)
 }, { immediate: true })
 </script>

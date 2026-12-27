@@ -92,6 +92,26 @@ describe('Create a personal key from a model or client link', () => {
     expect(await save()).toEqual({ client: 'magpie', key: '91', group_id: '7' })
   })
 
+  it('keeps Claude Code when the saved group would otherwise open Codex', async () => {
+    api.groups.mockResolvedValue([{ ...groups.find(group => group.id === 7), allow_messages_dispatch: true }])
+    api.create.mockResolvedValue({ id: 91, group_id: 7 })
+    const { view, save } = await render(`${link}&group_id=7`)
+    expect(view.get('.modal-title').text()).toContain('Claude Code')
+    expect(await save()).toEqual({ key: '91', group_id: '7', client: 'claude' })
+  })
+
+  it('allows an import-only group for a linked CC Switch app without enabling manual setup', async () => {
+    const { view, save } = await render(`${link}&client=claude&tool=ccswitch&group_id=7`)
+    expect(view.get('#key-form-group').text()).toContain('Project A')
+    expect(await save()).toEqual({ key: '91', client: 'claude', tool: 'ccswitch', group_id: '7' })
+  })
+
+  it('preserves an explicit CC Switch choice when creating a replacement key from a desktop link', async () => {
+    const { save, router } = await render(`${link}&client=claude&tool=ccswitch&model=claude-sonnet-5-5`)
+    expect(await save()).toEqual({ key: '91', client: 'claude', tool: 'ccswitch', model: 'claude-sonnet-5-5' })
+    expect(router.currentRoute.value.path).toBe('/connect')
+  })
+
   it('returns to setup without creating a key or carrying unrelated query parameters', async () => {
     const { view, router } = await render(`${link}&client=magpie&group_id=7&model=gpt-xxx&keep=yes`)
     await view.get('.key-back').trigger('click')

@@ -20,6 +20,7 @@ export default {
   searchButton: 'Search',
   loading: 'Loading keys',
   missingKey: 'This key is unavailable. Choose another key.',
+  groupsLoadError: 'Could not load your groups.',
   loadError: 'Could not load your keys.',
   retry: 'Try again',
   empty: 'No matching keys.',

@@ -20,6 +20,7 @@ export default {
   searchButton: '搜尋',
   loading: '正在載入密鑰',
   missingKey: '這個密鑰無法使用，請換一個。',
+  groupsLoadError: '分組資料載入失敗。',
   loadError: '密鑰載入失敗。',
   retry: '重試',
   empty: '找不到相符的密鑰。',

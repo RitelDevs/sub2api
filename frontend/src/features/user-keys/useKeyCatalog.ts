@@ -32,7 +32,7 @@ export type GroupPricing = GroupData & { options: GroupOption[] }
 /** Publish pricing atomically. An editor can retry independently of list paging. */
 export function useKeyCatalog(inTable: () => boolean, editor: () => number | undefined, inBulk: () => boolean) {
   const app = useAppStore()
-  const { locale } = useI18n()
+  const { locale, t } = useI18n()
   const pricing = shallowRef<GroupPricing>()
   // Table pricing may predate this entry. Directed creation must wait for its own account lookup.
   const pricedRevision = shallowRef<number>()
@@ -42,6 +42,19 @@ export function useKeyCatalog(inTable: () => boolean, editor: () => number | und
   const settingsLoading = shallowRef(!settings.value)
   const multiGroup = computed(() => !!settings.value && !settingsLoading.value && settings.value.api_key_multi_group_enabled !== false)
   let disposed = false
+
+  const groupBadges = computed(() => new Map(pricing.value?.options.map(option => [option.value, option.badge])))
+  function groupName(group?: Group) {
+    return group ? keyGroupBadge(group).name : t('keys.noGroup')
+  }
+  function keyGroupBadge(group: Group) {
+    // Only a confirmed main site can fall back to the key's embedded base price.
+    return groupBadges.value.get(group.id) ?? {
+      name: group.name, platform: group.platform,
+      rateMultiplier: pricing.value && settings.value && !settings.value.subsite_id ? group.rate_multiplier : undefined,
+      userRateMultiplier: pricing.value?.rates[group.id],
+    }
+  }
 
   async function loadSettings() {
     settingsLoading.value = true
@@ -79,12 +92,17 @@ export function useKeyCatalog(inTable: () => boolean, editor: () => number | und
     }
   }
 
-  watch([inTable, editor, inBulk], (visible, previous) => {
-    if (!visible.some(Boolean)) request.value?.abort()
-    else if (visible.some((open, index) => open && open !== previous[index])) void loadPricing()
+  watch([inTable, editor, inBulk, () => settings.value?.subsite_id], ([table, revision, bulk, site], previous) => {
+    const visible = [table, revision, bulk]
+    if (visible.some((open, index) => open && open !== previous[index])) void loadPricing()
+    else if (!visible.some(Boolean)) {
+      // Subsite directories need local names. Reuse any pricing already loaded by the editor.
+      if (!site) request.value?.abort()
+      else if (!request.value && !pricing.value) void loadPricing()
+    }
   }, { immediate: true })
   onScopeDispose(() => { disposed = true; request.value?.abort() })
 
   return { pricing, editorPricing, pricingLoading: computed(() => !!request.value), loadPricing,
-    settings, settingsLoading, multiGroup, loadSettings }
+    groupName, keyGroupBadge, settings, settingsLoading, multiGroup, loadSettings }
 }

@@ -1,5 +1,6 @@
-import type { ApiKey, GroupPlatform } from '@/types'
+import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
 import { connectionStatus } from '@/features/user-keys/keyAccess'
+import { getCcSwitchApplicationProfiles } from '@/utils/ccswitchImport'
 import { setupTools, type SetupTool } from './setupTools'
 
 // These public IDs are also accepted by the key editor's return route.
@@ -16,6 +17,15 @@ export const MAIN_CLIENTS = Object.keys(setupTools) as SetupTool[]
 export const CONNECT_CLIENTS: ConnectClient[] = [...MAIN_CLIENTS, ...APPLICATION_IDS]
 export const isSetupTool = (id: ConnectClient): id is SetupTool => id in setupTools
 export const clientName = (id: ConnectClient) => isSetupTool(id) ? setupTools[id].name : APPLICATIONS[id]
+
+// Missing profiles use built-in defaults. An explicitly empty list disables import.
+export function offersCcSwitch(settings?: PublicSettings | null) {
+  return !!settings && !settings.hide_ccs_import_button && settings.ccs_import_config?.profiles?.length !== 0
+}
+
+export function linkedCcSwitch(client: ConnectClient | undefined, requested: unknown, tool: unknown) {
+  return !!client && !isSetupTool(client) && client === requested && tool === 'ccswitch'
+}
 
 // Only name an application when this group has a direct setup flow for it.
 export function quickClient(platform?: string) {
@@ -61,7 +71,7 @@ export function firstManualClient(group: ApiKey['group']): Application | undefin
     .find((id): id is Application => id in APPLICATIONS && (!group?.claude_code_only || id === 'claude'))
 }
 
-export function supportsConnectClient(key: Pick<ApiKey, 'group'>, client: ConnectClient): boolean {
+export function supportsConnectClient(key: Pick<ApiKey, 'group'>, client: ConnectClient, importSettings?: PublicSettings | null): boolean {
   const platform = key.group?.platform
   if (!platform || platform === 'typesafe') return false
   if (client === 'ccswitch') {
@@ -71,6 +81,13 @@ export function supportsConnectClient(key: Pick<ApiKey, 'group'>, client: Connec
   }
   if (key.group?.claude_code_only && client !== 'claude') return false
   if (client === 'magpie') return !!firstManualClient(key.group)
+  // A linked import can use a different protocol from the native commands.
+  // The panel still verifies the model against the selected key's live catalog.
+  if (importSettings && offersCcSwitch(importSettings) && !key.group?.claude_code_only) {
+    const app = client === 'grok' ? 'grokbuild' : client
+    return getCcSwitchApplicationProfiles(platform, importSettings.ccs_import_config)
+      .some(profile => profile.app === app && !profile.unavailableReason)
+  }
   if (client === 'agy') return ['gemini', 'antigravity', 'composite'].includes(platform)
   if (client === 'claude' || client === 'gemini') return manualClients(platform, key.group?.allow_messages_dispatch).includes(client)
   return true
@@ -81,7 +98,6 @@ export const nativePlatform: Partial<Record<ConnectClient, GroupPlatform>> = {
   agy: 'antigravity', grok: 'grok', dsh: 'deepseek', mcode: 'minimax', kimi: 'kimi',
 }
 
-export function suggestedKey(keys: ApiKey[], client: ConnectClient) {
-  const compatible = keys.filter(key => isConnectKeyUsable(key) && supportsConnectClient(key, client))
-  return compatible.find(key => key.group?.platform === nativePlatform[client]) ?? compatible[0]
+export function suggestedKey(eligibleKeys: ApiKey[], client: ConnectClient) {
+  return eligibleKeys.find(key => key.group?.platform === nativePlatform[client]) ?? eligibleKeys[0]
 }

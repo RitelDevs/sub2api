@@ -11,6 +11,7 @@ export type AfterCreate = 'connect' | 'copy'
 // URL hints belong to one draft, even after the one-time query has been consumed.
 export type KeyCreationHints = {
   client?: ConnectClient
+  preferSwitch?: boolean
   model?: string
   groupId?: number
   returnToConnect: boolean

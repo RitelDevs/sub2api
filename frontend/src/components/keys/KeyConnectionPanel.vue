@@ -196,7 +196,7 @@ import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { buildCodexModelCatalogUrl } from '@/api/codex'
 import { escapeTomlBasicString } from '@/utils/codexQuickConfig'
-import { APPLICATION_IDS, APPLICATIONS, manualClients, readModelHint } from '@/data/connectHub'
+import { APPLICATION_IDS, APPLICATIONS, manualClients, readModelHint, supportsConnectClient } from '@/data/connectHub'
 import { maskApiKey } from '@/utils/maskApiKey'
 import KeySetupSteps from './KeySetupSteps.vue'
 import SetupToolIcon from './SetupToolIcon.vue'
@@ -446,7 +446,9 @@ const activeLabel = computed(() => applicationTabs.value.find(tab => tab.id === 
 watch([() => props.initialClient, () => props.show, () => props.keyRecord?.id, clientTabs], () => {
   const id = props.initialClient
   const requested = applicationTabs.value.find(tab => tab.id === id)?.id
-  activeClientTab.value = requested && (!['claude', 'gemini'].includes(requested) || clientTabs.value.includes(requested))
+  const canResumeImport = requested && props.preferImport && props.keyRecord &&
+    supportsConnectClient(props.keyRecord, requested, props.publicSettings)
+  activeClientTab.value = requested && (canResumeImport || !['claude', 'gemini'].includes(requested) || clientTabs.value.includes(requested))
     ? requested : clientTabs.value[0] ?? applicationTabs.value[0]?.id ?? ''
   choosing.value = false
   codexAuthMode.value = 'api-key'

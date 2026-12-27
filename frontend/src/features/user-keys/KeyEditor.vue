@@ -43,7 +43,7 @@
         <p v-else-if="missingGroup" id="key-group-hint" class="input-error-text mt-2" role="alert" data-testid="key-group-unavailable">{{ workbenchCopy.groupUnavailable }}</p>
         <p v-else id="key-group-hint" :class="formData.group_id || !formGroupOptions.length ? 'sr-only' : 'input-hint'">
           {{ t('keys.groupPricingHint') }}
-          <span v-if="!multiGroupEnabled && settingsReady" data-testid="key-single-group-hint">{{ t('keys.singleGroupHint') }}</span>
+          <span v-if="!multiGroupEnabled && settings" data-testid="key-single-group-hint">{{ t('keys.singleGroupHint') }}</span>
         </p>
       </div>
       <label>
@@ -51,7 +51,7 @@
         <input ref="nameInput" v-model="formData.name" type="text" required class="input" :placeholder="t('keys.namePlaceholder')"
           data-testid="key-form-name" @input="customName = true" />
       </label>
-      <div v-if="!settingsReady && !settingsLoading" role="alert" class="input-error-text">
+      <div v-if="!settings && !settingsLoading" role="alert" class="input-error-text">
         {{ t('keys.magpieImport.settingsUnavailable') }}
         <button type="button" class="btn btn-secondary btn-sm" @click="emit('retrySettings')">{{ t('common.retry') }}</button>
       </div>
@@ -170,7 +170,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import type { ApiKey, ApiKeyConcurrencySnapshot } from '@/types'
+import type { ApiKey, ApiKeyConcurrencySnapshot, PublicSettings } from '@/types'
 import { clientName } from '@/data/connectHub'
 import { formatLocalMinute } from '@/utils/dateRange'
 import { formatMoney, formatTimestamp } from '@/utils/consoleDisplay'
@@ -203,13 +203,12 @@ import KeyDailyNotice from './KeyDailyNotice.vue'
 const props = defineProps<{
   selectedKey?: ApiKey
   hints?: KeyCreationHints
-  defaultGroups?: Record<string, number>
+  settings: PublicSettings | null
   existingNames: Set<string>
   submitting: boolean
   groupPricing?: GroupPricing
   pricingLoading: boolean
   multiGroupEnabled: boolean
-  settingsReady: boolean
   settingsLoading: boolean
   queuePolicy?: ApiKeyConcurrencySnapshot['queue_policy']
   policyStatus: PolicyStatus
@@ -238,7 +237,7 @@ const concurrencyInput = ref<HTMLInputElement>()
 const customName = ref(false)
 const expirationPreset = ref<number | null>(null)
 const submittedAction = ref<AfterCreate>()
-const submitDisabled = computed(() => props.submitting || !formData.value.group_id || !props.settingsReady ||
+const submitDisabled = computed(() => props.submitting || !formData.value.group_id || !props.settings ||
   props.settingsLoading || (!props.selectedKey && props.pricingLoading))
 watch(() => props.selectedKey?.status, (status, previous) => {
   if (formData.value.status === (previous === 'active' ? 'active' : 'inactive')) {
@@ -337,7 +336,7 @@ function reveal(field?: HTMLElement) {
   if (section) section.open = true
 }
 function handleSubmit(event: SubmitEvent) {
-  if (props.submitting || props.settingsLoading || !props.settingsReady) return
+  if (props.submitting || props.settingsLoading || !props.settings) return
   if (props.hints && (props.pricingLoading || !formGroupOptions.value.some(option => option.value === formData.value.group_id))) {
     app.showError(t('keys.groupRequired'))
     groupInput.value?.focus?.()

@@ -56,7 +56,7 @@ import type { ApiKey, Group, GroupPlatform } from '@/types'
 import { useOverviewCopy } from './overviewCopy'
 import BrandShape from '@/components/brand/BrandShape.vue'
 import { markFor } from '@/brand/shapes'
-import { APPLICATIONS, MAIN_CLIENTS, clientName, quickClient, supportsConnectClient } from '@/data/connectHub'
+import { APPLICATIONS, MAIN_CLIENTS, clientName, offersCcSwitch, quickClient, supportsConnectClient } from '@/data/connectHub'
 
 const props = defineProps<{ onboarding: boolean; groups: Group[]; groupsLoading: boolean; groupsError: boolean }>()
 const emit = defineEmits<{ retryGroups: []; created: [key: ApiKey] }>()
@@ -82,8 +82,8 @@ const tools = computed(() => {
   if (!props.onboarding || !canNavigate.value) return []
   const settings = appStore.cachedPublicSettings
   return MAIN_CLIENTS.filter(tool => {
-    if (tool === 'ccswitch' && (!settings || settings.hide_ccs_import_button || settings.ccs_import_config?.profiles?.length === 0)) return false
-    return platformGroups.value.some(group => supportsConnectClient({ group }, tool))
+    if (tool === 'ccswitch' && !offersCcSwitch(settings)) return false
+    return props.groups.some(group => group.status === 'active' && supportsConnectClient({ group }, tool))
   })
 })
 const sections = computed(() => {

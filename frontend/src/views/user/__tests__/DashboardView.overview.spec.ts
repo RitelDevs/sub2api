@@ -436,6 +436,17 @@ describe('overview journeys', () => {
     expect(view.html()).not.toContain('test-key')
     expect(view.find('#recent-title').exists()).toBe(false)
   })
+  it('offers Magpie when a second group supports it even if quick creation defaults to Claude only', async () => {
+    api.listKeys.mockResolvedValue({ total: 0, items: [] })
+    api.groups.mockResolvedValue([
+      { ...group, platform: 'anthropic', claude_code_only: true },
+      { ...group, id: 31, platform: 'anthropic', name: 'General' },
+    ])
+    const view = await render()
+    expect(setupLinks(view)).toEqual(['/connect?client=magpie', '/connect?client=ccswitch'])
+    expect(view.findAll('[data-platform="anthropic"]')).toHaveLength(1)
+    expect(api.createKey).not.toHaveBeenCalled()
+  })
   it('only offers tools compatible with the active groups and the current site settings', async () => {
     api.listKeys.mockResolvedValue({ total: 0, items: [] })
     api.groups.mockResolvedValueOnce([{ ...group, platform: 'anthropic', claude_code_only: true }, { ...group, id: 31, status: 'inactive' }])

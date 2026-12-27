@@ -1,7 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nativePlatform, supportsConnectClient } from '@/data/connectHub'
-import type { ApiKey, Group } from '@/types'
+import type { ApiKey, Group, PublicSettings } from '@/types'
 import { KEY_GROUP_PROVIDERS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import { platformLabel } from '@/utils/platformColors'
 import { quickKeyPlatformBucket } from '@/utils/quickKeyGroups'
@@ -12,7 +12,7 @@ import type { KeyCreationHints } from './useKeyEditor'
 type GroupInputs = {
   selectedKey?: ApiKey
   hints?: KeyCreationHints
-  defaultGroups?: Record<string, number>
+  settings: PublicSettings | null
   groupPricing?: GroupPricing
   pricingLoading: boolean
 }
@@ -28,7 +28,11 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
     return props.hints ? rows.filter(group => group.status === 'active' && Number.isSafeInteger(group.id) && group.id > 0) : rows
   })
   // Connect configures the primary group. Extra bindings still use the account's full catalog.
-  const compatible = computed(() => client ? groups.value.filter(group => supportsConnectClient({ group }, client)) : groups.value)
+  const compatible = computed(() => {
+    if (!client) return groups.value
+    const importSettings = props.hints?.preferSwitch ? props.settings : undefined
+    return groups.value.filter(group => supportsConnectClient({ group }, client, importSettings))
+  })
   const primaryGroups = props.hints?.returnToConnect ? compatible : groups
   const providers = computed(() => KEY_GROUP_PROVIDERS.map(value => {
     const platforms = new Set(primaryGroups.value.map(group => group.platform).filter(platform => getKeyGroupProvider(platform) === value))
@@ -37,7 +41,7 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
       ? platformLabel(only) : t(`keys.providers.${value}`)
     return { value, label, disabled: !platforms.size }
   }))
-  const configured = (group: Group) => props.defaultGroups?.[quickKeyPlatformBucket(group.platform)] === group.id
+  const configured = (group: Group) => props.settings?.quick_key_default_groups?.[quickKeyPlatformBucket(group.platform)] === group.id
   const requested = computed(() => groupId ? primaryGroups.value.find(group => group.id === groupId) : undefined)
   const missingGroup = computed(() => !!groupId && primaryGroups.value.length > 0 && !props.pricingLoading && !requested.value && !draft.value.group_id)
   const recommended = computed(() => {
@@ -71,7 +75,7 @@ export function useKeyGroupSelection(props: GroupInputs, draft: Ref<KeyDraft>) {
     draft.value.group_id = id
   }
 
-  watch([providerGroups, () => props.defaultGroups, recommended], ([choices]) => {
+  watch([providerGroups, () => props.settings?.quick_key_default_groups, recommended], ([choices]) => {
     if (props.selectedKey) return
     if (manualGroup) {
       if (!choices.some(group => group.id === draft.value.group_id)) draft.value.group_id = null

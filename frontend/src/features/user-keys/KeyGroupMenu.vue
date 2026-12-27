@@ -36,6 +36,7 @@ import type { GroupOption } from './useKeyCatalog'
 
 const props = defineProps<{
   record: ApiKey
+  name: string
   disabled: boolean
   multiGroup: boolean
   options?: GroupOption[]
@@ -44,7 +45,6 @@ const props = defineProps<{
 const emit = defineEmits<{ edit: []; refresh: []; select: [id: number] }>()
 const { t, locale } = useI18n()
 const menuId = useId()
-const name = computed(() => props.record.group?.name || t('keys.noGroup'))
 const multiple = computed(() => (props.record.group_ids?.length ?? 0) > 1)
 const search = ref<HTMLInputElement>()
 const query = ref('')

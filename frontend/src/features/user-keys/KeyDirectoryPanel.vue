@@ -84,7 +84,7 @@
         </template>
 
         <template #cell-group="{ row }">
-          <KeyGroupMenu :record="row" :options="pricing?.options" :loading="pricingLoading" :multi-group="multiGroup"
+          <KeyGroupMenu :record="row" :name="groupName(row.group)" :options="pricing?.options" :loading="pricingLoading" :multi-group="multiGroup"
             :disabled="!canManage(row) || settingsLoading" @refresh="loadPricing" @edit="editKey(row)"
             @select="changeGroup(row, $event, multiGroup)" />
         </template>
@@ -202,9 +202,9 @@
   </TablePageLayout>
 
   <KeyEditor v-if="session" :key="session.revision" :selected-key="session.record" :hints="session.hints"
-    :default-groups="settings?.quick_key_default_groups" :existing-names="existingNames"
+    :settings="settings" :existing-names="existingNames"
     :submitting="saving" :group-pricing="session.hints ? editorPricing : pricing" :pricing-loading="pricingLoading" :multi-group-enabled="multiGroup"
-    :settings-ready="!!settings" :settings-loading="settingsLoading" :queue-policy="queuePolicy" :policy-status="policyStatus"
+    :settings-loading="settingsLoading" :queue-policy="queuePolicy" :policy-status="policyStatus"
     @needs-policy="needsPolicy = $event" @save="editor.submit" @close="editor.close" @back="emit('setup', undefined, $event)" @reset="ask"
     @retry="loadPricing" @retry-settings="loadSettings" @policy-updated="policyUpdated" />
   <BulkEditKeysModal :show="bulkOpen" :selected-keys="selectedApiKeys" :groups="groups" @close="bulkOpen = false" @updated="handleBulkUpdated">
@@ -220,7 +220,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { firstManualClient } from '@/data/connectHub'
-import type { ApiKey, Group } from '@/types'
+import type { ApiKey } from '@/types'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -294,11 +294,16 @@ const { needsPolicy, concurrencyRows, queuePolicy, policyStatus } = useKeyConcur
 const bulkOpen = ref(false)
 const connection = shallowRef<ConnectionRequest>()
 const editor = useKeyEditor(loadApiKeys, (saved, action, hints) => {
-  if (hints?.returnToConnect) return emit('setup', saved.id, hints)
   const key = { ...saved, group: saved.group ?? groups.value.find(group => group.id === saved.group_id) }
+  const defaultClient = firstManualClient(key.group)
+  if (hints?.returnToConnect) {
+    // The short Claude link only works when the hub infers Claude from the saved group.
+    const client = !hints.preferSwitch && hints.client === 'claude' && defaultClient === 'claude' ? undefined : hints.client
+    return emit('setup', key.id, { ...hints, client })
+  }
   // Opening the setup dialog immediately would fetch the model catalog with the new secret.
   // The hub rechecks the ID first. Groups without a hub client can still use their detail actions.
-  const setup = action === 'connect' && !connectionStatus(key) && (!key.group || !!firstManualClient(key.group))
+  const setup = action === 'connect' && !connectionStatus(key) && (!key.group || !!defaultClient)
   if (!setup && props.table) emit('showDirectory')
   if (!setup || !props.table) directory.revealKey(key)
   if (setup) emit('setup', key.id, hints)
@@ -312,7 +317,6 @@ watch(() => session.value?.record && directory.findKey(session.value.record.id),
 const actions = useKeyActions(directory)
 const { busyKeyIds, copiedKeyId, copyKey, canManage, renameKey, toggleKeyStatus, changeGroup,
   ask, cancel, prompt, confirming, confirm } = actions
-const { workbenchRows, linkedRow } = useKeyWorkbench(directory, actions)
 
 function create() {
   directory.cancelInspection()
@@ -384,9 +388,10 @@ watch(() => props.entry, (entry, previous) => {
   emit('consume')
 }, { immediate: true })
 
-const { pricing, editorPricing, pricingLoading, loadPricing, settings, settingsLoading, multiGroup, loadSettings } = useKeyCatalog(
+const { pricing, editorPricing, pricingLoading, loadPricing, groupName, keyGroupBadge, settings, settingsLoading, multiGroup, loadSettings } = useKeyCatalog(
   () => props.table, () => session.value?.revision, () => bulkOpen.value,
 )
+const { workbenchRows, linkedRow } = useKeyWorkbench(directory, actions, groupName)
 const groups = computed(() => pricing.value?.groups ?? [])
 const teamKeysVisible = computed(() => settings.value?.teams_enabled === true && !authStore.isSimpleMode)
 const search = ref<InstanceType<typeof SearchInput>>()
@@ -402,11 +407,7 @@ const activeSecondaryFilterCount = computed(() =>
 )
 function refreshPage() {
   void loadApiKeys()
-  if (props.table || pricing.value) void loadPricing()
-}
-function keyGroupBadge(group: Group) {
-  return pricing.value?.options.find(option => option.value === group.id)?.badge
-    ?? { name: group.name, platform: group.platform, showRate: false }
+  if (props.table || settings.value?.subsite_id || pricing.value) void loadPricing()
 }
 // Filter dropdown options
 const groupFilterOptions = computed(() => [

@@ -11,6 +11,7 @@ import type { useKeyActions } from './useKeyActions'
 export function useKeyWorkbench(
   { apiKeys, linkedKey, formatUsageCost, pendingUsage, now }: Pick<KeyDirectory, 'apiKeys' | 'linkedKey' | 'formatUsageCost' | 'pendingUsage' | 'now'>,
   { busyKeyIds, copiedKeyId }: Pick<ReturnType<typeof useKeyActions>, 'busyKeyIds' | 'copiedKeyId'>,
+  groupName: (group: ApiKey['group']) => string,
 ) {
   const { t } = useI18n()
   // Keep directory rows stable across appends. Only mounted rows and the selected
@@ -32,7 +33,7 @@ export function useKeyWorkbench(
       get dailyLimit() { return key.rate_limit_1d },
       get dailyUsed() { return key.usage_1d },
       get dailyExhausted() { return dailyExhausted(key) },
-      get groupName() { return key.group?.name || t('keys.noGroup') },
+      get groupName() { return groupName(key.group) },
       get statusLabel() { return t(blocked.value || (dailyExhausted(key) ? 'keys.dailyExhausted' : `keys.status.${key.status}`)) },
       get active() { return !blocked.value && key.status === 'active' },
       get switchable() { return isSwitchable(key) && !blockedWhenActive() },

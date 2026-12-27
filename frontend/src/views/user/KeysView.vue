@@ -24,7 +24,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { keyWorkbenchText } from '@/components/keys/keyWorkbenchTypes'
-import { CONNECT_CLIENTS, readGroupHint, readModelHint } from '@/data/connectHub'
+import { CONNECT_CLIENTS, linkedCcSwitch, readGroupHint, readModelHint } from '@/data/connectHub'
 import type { KeyCreationHints } from '@/features/user-keys/useKeyEditor'
 import KeyDirectoryPanel, { type KeyEntry } from '@/features/user-keys/KeyDirectoryPanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -44,12 +44,13 @@ const entry = shallowRef<KeyEntry>()
 watch([
   () => route.query.create, () => route.query.connect, () => route.query.key_id ?? route.query.key,
   () => route.query.returnTo, () => route.query.client, () => route.query.edit,
-  () => readGroupHint(route.query.group_id), () => readModelHint(route.query.model),
-], ([create, connect, rawId, returnTo, requested, edit, groupId, model]) => {
+  () => readGroupHint(route.query.group_id), () => readModelHint(route.query.model), () => route.query.tool,
+], ([create, connect, rawId, returnTo, requested, edit, groupId, model, tool]) => {
   if (create === '1') {
     const returnToConnect = returnTo === 'connect'
     const client = CONNECT_CLIENTS.find(item => item === requested) ?? (returnToConnect ? 'claude' : undefined)
-    const hints = client || groupId || model ? { client, groupId, model, returnToConnect } : undefined
+    const preferSwitch = returnToConnect && linkedCcSwitch(client, requested, tool)
+    const hints = client || groupId || model ? { client, groupId, model, returnToConnect, preferSwitch } : undefined
     entry.value = { kind: 'create', hints }
     return
   }
@@ -71,6 +72,7 @@ function clearEntry() {
     delete query.model
     delete query.returnTo
     delete query.client
+    delete query.tool
   }
   delete query.create
   delete query.edit
@@ -86,7 +88,8 @@ function goToSetup(id: number | undefined, hints?: KeyCreationHints) {
   const { client, model, groupId } = hints ?? {}
   const query = {
     ...(id ? { key: String(id) } : {}),
-    ...(client && (!id || client !== 'claude') ? { client } : {}),
+    ...(client ? { client } : {}),
+    ...(hints?.preferSwitch ? { tool: 'ccswitch' } : {}),
     ...(model ? { model } : {}),
     ...(groupId ? { group_id: String(groupId) } : {}),
   }

@@ -20,6 +20,7 @@ export default {
   searchButton: '搜索',
   loading: '正在加载密钥',
   missingKey: '这个密钥不可用，请换一个。',
+  groupsLoadError: '分组信息加载失败。',
   loadError: '密钥加载失败。',
   retry: '重试',
   empty: '没找到匹配的密钥。',

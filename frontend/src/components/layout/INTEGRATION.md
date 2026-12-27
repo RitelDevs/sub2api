@@ -13,6 +13,7 @@ Define each permitted destination once in the navigation source. The personal an
 - On desktop the personal rail splits setup from key management and analysis from request history. The mobile dock groups both pairs. Use the account menu for personal settings and security records.
 - `ConsoleSectionTabs` adapts longer personal sections to a mobile selector when there are no badge controls. Personal usage and team details own their task switches to preserve filters and team context. Keep the observer workspace on its existing navigation.
 - Carry public IDs across steps. Validate a requested group against the account's available groups and a model against the selected key's catalog. A client hint never authorizes a key. If the specified group or model is unavailable, require a new choice before applying a different one.
+- Check linked CC Switch profiles separately from manual client support. Keep the same client, tool, primary group and model when returning from key creation. Use `supportsConnectClient` in the directory, editor and setup panel. Refresh eligibility for subscription groups before suggesting a key.
 
 `AppLayout` calls `provideConsoleNav()` once; descendants use `useConsoleNav()`. Workspace restoration stores only permitted structural route parameters, scoped by identity, role and run mode. A saved route must still be granted. Never store credentials or free-text filters there.
 

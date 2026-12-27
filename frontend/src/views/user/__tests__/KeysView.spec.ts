@@ -657,7 +657,8 @@ describe('user KeysView column settings', () => {
     expect(listKeys.mock.calls.map(call => call[2].search)).toEqual([undefined, 'test'])
   })
 
-  it.each(['workspace', 'table'])('loads pricing once when opening the create form over the %s view', async (view) => {
+  it.each([['workspace', null], ['table', null], ['workspace', 7]] as const)('loads pricing once when opening the create form over the %s view on site %s', async (view, subsite_id) => {
+    getPublicSettings.mockResolvedValue({ subsite_id })
     routeState.query = { view, create: '1', preserved: 'yes' }
     const wrapper = await mountView()
     expect(wrapper.find('#key-form').exists()).toBe(true)
@@ -2664,6 +2665,28 @@ describe('user KeysView column settings', () => {
       getUserGroupRates.mockResolvedValue({ 42: 1.3 })
     })
 
+    it('shows the subsite group and its local price consistently in the row and details', async () => {
+      getPublicSettings.mockResolvedValue({ subsite_id: 7 })
+      getAvailableGroups.mockResolvedValue([{ ...group, name: 'Local plan', rate_multiplier: 0.8 }])
+      getUserGroupRates.mockResolvedValue({ 42: 0.6 })
+      const wrapper = await mountView()
+      expect(wrapper.get('[data-test="key-details"]').text()).toContain('Local plan0.8x0.6x')
+      const trigger = wrapper.get('[data-test="key-group"] button')
+      expect(trigger.text()).toBe('Local plan')
+      expect(trigger.attributes('title')).toContain('Local plan')
+    })
+
+    it.each([
+      [7, {}, ''], [7, { 42: 0 }, '0x'], [null, {}, '0.3x'],
+    ] as const)('handles an empty group catalog on site %s with rates %j', async (subsite_id, rates, expected) => {
+      getPublicSettings.mockResolvedValue({ subsite_id })
+      getAvailableGroups.mockResolvedValue([])
+      getUserGroupRates.mockResolvedValue(rates)
+      const wrapper = await mountView()
+      expect(wrapper.get('[data-test="key-group"] button').text()).toBe(group.name)
+      expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toBe(group.name + expected)
+    })
+
     it('keeps the group name without quoting a default rate while personal pricing is unknown', async () => {
       const rates = deferred<Record<number, number>>()
       getUserGroupRates.mockReturnValueOnce(rates.promise)
@@ -2680,6 +2703,19 @@ describe('user KeysView column settings', () => {
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
       expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('0x')
+    })
+
+    it('uses the subsite alias on first opening the directory and after a catalog refresh', async () => {
+      routeState.query = {}
+      getPublicSettings.mockResolvedValue({ subsite_id: 7 })
+      getAvailableGroups.mockResolvedValue([{ ...group, name: 'Local plan' }])
+      const wrapper = await mountView()
+      expect(wrapper.get('.kw-row-group').text()).toBe('Local plan')
+      expect(wrapper.get('.kw-metadata').text()).toContain('Local plan')
+      getAvailableGroups.mockResolvedValue([])
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.kw-row-group').text()).toBe(group.name)
     })
 
     it('uses the key’s group name in the directory and loads pricing on entering each management view', async () => {

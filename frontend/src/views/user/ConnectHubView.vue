@@ -26,11 +26,11 @@
       </section>
 
       <div v-if="loading && !settings" role="status" class="skeleton h-14"><span class="sr-only">{{ t('connectHub.loading') }}</span></div>
-      <div v-if="error" role="alert" class="flex flex-wrap items-center gap-3">
-        <p class="input-error-text">{{ t('connectHub.loadError') }}</p>
-        <button type="button" class="btn btn-secondary" @click="loadKeys()">{{ t('connectHub.retry') }}</button>
+      <div v-if="keyError || availableGroups.error.value" role="alert" class="flex flex-wrap items-center gap-3">
+        <p class="input-error-text">{{ t(keyError ? 'connectHub.loadError' : 'connectHub.groupsLoadError') }}</p>
+        <button type="button" class="btn btn-secondary" @click="keyError ? loadKeys() : availableGroups.load()">{{ t('connectHub.retry') }}</button>
       </div>
-      <section v-else-if="client && settings" ref="setup" tabindex="-1" class="card card-body connect-setup" aria-labelledby="connect-key-heading" :aria-busy="loading">
+      <section v-if="client && settings && !error" ref="setup" tabindex="-1" class="card card-body connect-setup" aria-labelledby="connect-key-heading" :aria-busy="loading">
         <div class="flex flex-wrap items-center justify-between gap-1">
           <AppHeading id="connect-key-heading" as="h2" variant="section">{{ t('connectHub.configure', { client: clientName(client) }) }}</AppHeading>
           <RouterLink v-if="hasAvailable || searched" :to="createLink" class="btn btn-ghost btn-sm" data-testid="connect-create">
@@ -51,10 +51,10 @@
           </div>
           <div v-else-if="keys.length" class="key-row">
             <label for="connect-key" class="font-semibold">{{ t('connectHub.chooseKey') }}</label>
-            <select id="connect-key" v-model="selectedKeyId" class="input" @change="pinnedId = selectedKeyId" data-testid="connect-key-select">
+            <select id="connect-key" v-model="selectedKeyId" class="input" data-testid="connect-key-select">
               <option :value="null" disabled>{{ t('connectHub.selectKey') }}</option>
-              <option v-for="key in keys" :key="key.id" :value="key.id" :disabled="!isAvailable(key)">
-                {{ key.name }} · {{ key.group?.name || t('connectHub.noGroup') }}{{ isAvailable(key) ? '' : ` — ${t('connectHub.unavailable')}` }}
+              <option v-for="{ key, available } in keyOptions" :key="key.id" :value="key.id" :disabled="!available">
+                {{ key.name }} · {{ groupName(key) }}{{ available ? '' : ` — ${t('connectHub.unavailable')}` }}
               </option>
             </select>
             <button v-if="selectedKey && (client !== 'ccswitch' || modelHint || onPhone)" type="button" class="btn btn-primary" aria-haspopup="dialog" data-testid="connect-manual" @click="openManual">
@@ -73,7 +73,7 @@
               <Icon name="plus" size="sm" aria-hidden="true" />{{ t('connectHub.createKey') }}
             </RouterLink>
           </template>
-          <p v-if="selectedKey && (selectedKey.group_ids?.length || 0) > 1" class="text-ink-muted">{{ t('connectHub.multiGroup', { group: selectedKey.group?.name }) }}</p>
+          <p v-if="selectedKey && (selectedKey.group_ids?.length || 0) > 1" class="text-ink-muted">{{ t('connectHub.multiGroup', { group: groupName(selectedKey) }) }}</p>
           <template v-if="selectedKey && client === 'ccswitch' && !modelHint && !onPhone">
             <SegmentedControl v-if="selectedKey.group?.platform === 'antigravity' && !selectedKey.group.claude_code_only" v-model="ccClient" :options="ccClients" :label="t('connectHub.importClient')" />
             <div v-if="quickStatus" class="flex flex-wrap items-center gap-2">
@@ -121,11 +121,13 @@ import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import { keysAPI } from '@/api/keys'
+import { userGroupsAPI } from '@/api/groups'
 import { authAPI } from '@/api/auth'
+import { useDashboardRequest } from '@/composables/useDashboardRequest'
 import type { ApiKey, PublicSettings } from '@/types'
 import {
   APPLICATION_IDS, CONNECT_CLIENTS, MAIN_CLIENTS, clientName, firstManualClient, isConnectKeyUsable,
-  isSetupTool, readGroupHint, readModelHint, suggestedKey, supportsConnectClient, type Application, type ConnectClient,
+  isSetupTool, linkedCcSwitch, offersCcSwitch, readGroupHint, readModelHint, suggestedKey, supportsConnectClient, type Application, type ConnectClient,
 } from '@/data/connectHub'
 import { redactManagedKey } from '@/features/user-keys/keyAccess'
 import { buildCcSwitchImportDeeplink, getCcSwitchApplicationProfiles, type CcSwitchClientType } from '@/utils/ccswitchImport'
@@ -142,21 +144,26 @@ const groupHint = computed(() => readGroupHint(route.query.group_id))
 const modelHint = computed(() => readModelHint(route.query.model))
 const origin = window.location.origin
 const keys = shallowRef<ApiKey[]>([])
+const availableGroups = useDashboardRequest(async signal => new Map(
+  (await userGroupsAPI.getAvailable(signal)).map(group => [group.id, group.name]),
+))
+const groupName = ({ group }: ApiKey) => group ? availableGroups.data.value?.get(group.id) ?? group.name : t('connectHub.noGroup')
 const settings = shallowRef<PublicSettings | null>(null)
 const client = ref<ConnectClient>()
 const onPhone = needsDesktopLink()
-const preferSwitch = computed(() => client.value === 'ccswitch' ||
-  (route.query.tool === 'ccswitch' && route.query.client === client.value && showSwitch.value))
+const showSwitch = computed(() => offersCcSwitch(settings.value))
+const linkedSwitch = computed(() => showSwitch.value && linkedCcSwitch(client.value, route.query.client, route.query.tool))
+const preferSwitch = computed(() => client.value === 'ccswitch' || linkedSwitch.value)
 const more = ref<HTMLDetailsElement>()
 const setup = ref<HTMLElement>()
 const createLink = computed(() => ({
   path: '/keys',
   query: {
-    create: '1', returnTo: 'connect', client: client.value === 'claude' ? undefined : client.value,
+    create: '1', returnTo: 'connect', client: client.value === 'claude' && !linkedSwitch.value ? undefined : client.value,
+    tool: linkedSwitch.value ? 'ccswitch' : undefined,
     group_id: groupHint.value, model: modelHint.value,
   },
 }))
-const showSwitch = computed(() => !!settings.value && !settings.value.hide_ccs_import_button && settings.value.ccs_import_config?.profiles?.length !== 0)
 const mainClients = computed(() => MAIN_CLIENTS.filter(id => id !== 'ccswitch' || showSwitch.value))
 const mobile = useMediaQuery('(max-width: 767px)')
 const commonApps: Application[] = ['codex', 'claude', 'gemini', 'opencode']
@@ -164,15 +171,38 @@ const otherApps = APPLICATION_IDS.filter(id => !commonApps.includes(id))
 const extraApps = computed(() => mobile.value ? [...commonApps, ...otherApps] : otherApps)
 const selectedExtra = computed(() => extraApps.value.find(id => id === client.value))
 const ccClients: { value: CcSwitchClientType; label: string }[] = [{ value: 'claude', label: 'Claude Code' }, { value: 'gemini', label: 'Gemini CLI' }]
-const selectedKeyId = ref<number | null>(null)
 const pinnedId = ref<number | null>(null)
+const requireReturnKey = ref(false)
+const checkingKeys = ref(false)
+const keyError = ref(false)
+// Names are optional on subsites. Subscription access must be confirmed before setup.
+const needsSubscription = computed(() => keys.value.some(key => key.group?.subscription_type === 'subscription' && isConnectKeyUsable(key)))
+const loading = computed(() => checkingKeys.value || (needsSubscription.value && availableGroups.loading.value))
+const error = computed(() => keyError.value || (needsSubscription.value && availableGroups.error.value))
 // The list API also matches secondary groups. Setup always uses the primary group.
 const matchesGroup = (key: ApiKey) => !groupHint.value ||
   (key.group_id === groupHint.value && key.group?.id === groupHint.value)
-const isAvailable = (key: ApiKey) => !!client.value && matchesGroup(key) && isConnectKeyUsable(key) && supportsConnectClient(key, client.value)
-const hasAvailable = computed(() => keys.value.some(isAvailable))
-const selectedKey = computed(() => authorized.value && !loading.value && !error.value
-  ? keys.value.find(key => key.id === selectedKeyId.value && isAvailable(key)) : undefined)
+function isAvailable(key: ApiKey) {
+  if (!client.value || !matchesGroup(key) || !isConnectKeyUsable(key)) return false
+  if (key.group?.subscription_type === 'subscription' &&
+    (key.group_id !== key.group.id || !availableGroups.data.value?.has(key.group.id))) return false
+  return supportsConnectClient(key, client.value, linkedSwitch.value ? settings.value : undefined)
+}
+const keyOptions = computed(() => keys.value.map(key => ({ key, available: isAvailable(key) })))
+const eligibleKeys = computed(() => keyOptions.value.filter(option => option.available).map(option => option.key))
+const hasAvailable = computed(() => eligibleKeys.value.length > 0)
+const selectedKey = computed(() => {
+  if (!authorized.value || loading.value || error.value || !client.value) return
+  const pinned = eligibleKeys.value.find(key => key.id === pinnedId.value)
+  // Never silently substitute a different key for an explicit return link.
+  if (pinned || requireReturnKey.value) return pinned
+  return suggestedKey(eligibleKeys.value, client.value)
+})
+const selectedKeyId = computed({
+  get: () => selectedKey.value?.id ?? null,
+  set(id: number | null) { pinnedId.value = id; requireReturnKey.value = false },
+})
+const missingReturnKey = computed(() => requireReturnKey.value && !loading.value && !selectedKey.value)
 const showManual = ref(false)
 const ccClient = ref<CcSwitchClientType>('claude')
 const initialClient = computed(() => {
@@ -183,12 +213,9 @@ const initialClient = computed(() => {
 })
 const search = ref('')
 const searched = ref('')
-const missingReturnKey = ref(false)
 const page = ref(1)
 const pageSize = 20
 const total = ref(0)
-const loading = ref(false)
-const error = ref(false)
 let controller: AbortController | undefined
 let preferredKeyId: number | undefined
 
@@ -196,9 +223,7 @@ async function chooseClient(id: ConnectClient) {
   if (more.value) more.value.open = false
   if (client.value !== id) {
     client.value = id
-    missingReturnKey.value = false
-    const pinned = keys.value.find(key => key.id === pinnedId.value && isAvailable(key))
-    selectedKeyId.value = pinned?.id ?? suggestedKey(keys.value, id)?.id ?? null
+    requireReturnKey.value = false
   }
   await nextTick()
   setup.value?.focus({ preventScroll: true })
@@ -215,8 +240,8 @@ async function loadKeys() {
   controller = new AbortController()
   const { signal } = controller
   const returnId = preferredKeyId
-  loading.value = true
-  error.value = false
+  checkingKeys.value = true
+  keyError.value = false
   showManual.value = false
   try {
     const configuration = settings.value ?? authAPI.getPublicSettings().catch(() => null)
@@ -228,49 +253,46 @@ async function loadKeys() {
     const publicSettings = await configuration
     if (signal.aborted) return
     if (!publicSettings) throw new Error('Missing connection settings')
-    preferredKeyId = undefined
     const rows = result.items.filter(matchesGroup).map(redactManagedKey)
+    preferredKeyId = undefined
     keys.value = preferred ? [preferred, ...rows.filter(row => row.id !== preferred.id)] : rows
     total.value = result.total
     pinnedId.value = preferred?.id ?? null
+    requireReturnKey.value = !!returnId
     settings.value = publicSettings
     if (client.value === 'ccswitch' && !showSwitch.value) client.value = undefined
     if (returnId && !client.value) {
       client.value = firstManualClient(preferred?.group) ?? 'claude'
     }
-    // Never silently substitute a different key for an explicit selection.
-    missingReturnKey.value = !!returnId && (!preferred || !isAvailable(preferred))
-    const selected = preferred ?? (client.value && suggestedKey(keys.value, client.value))
-    selectedKeyId.value = missingReturnKey.value ? null : selected?.id ?? null
+    if (needsSubscription.value) void availableGroups.load(true)
+    else if (publicSettings.subsite_id && !availableGroups.data.value && !availableGroups.loading.value) void availableGroups.load()
   } catch {
     if (signal.aborted) return
     keys.value = []
-    selectedKeyId.value = null
-    error.value = true
+    keyError.value = true
   } finally {
-    if (!signal.aborted) loading.value = false
+    if (!signal.aborted) checkingKeys.value = false
   }
 }
 
 watch([client, selectedKeyId], () => {
   showManual.value = false
   ccClient.value = 'claude'
-  if (selectedKeyId.value) missingReturnKey.value = false
 })
 watch([authorized, () => auth.user?.id, () => auth.sessionIdentity, () => route.query.key, () => route.query.client, groupHint, modelHint, () => route.query.tool],
   ([ready, , , rawId, requested], previous) => {
     controller?.abort()
+    availableGroups.reset()
     keys.value = []
     settings.value = null
     pinnedId.value = null
-    selectedKeyId.value = null
+    requireReturnKey.value = false
     showManual.value = false
     page.value = 1
     search.value = ''
     searched.value = ''
-    missingReturnKey.value = false
-    loading.value = false
-    error.value = false
+    checkingKeys.value = false
+    keyError.value = false
     total.value = 0
     client.value = CONNECT_CLIENTS.find(id => id === requested)
     const id = typeof rawId === 'string' && /^\d+$/.test(rawId) ? Number(rawId) : 0

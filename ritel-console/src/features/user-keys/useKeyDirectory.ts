@@ -2,6 +2,7 @@ import { ref, computed, watch, onMounted, onScopeDispose } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { keysAPI } from '@/api'
+import { useConsoleDestination } from '@/navigation/consoleContext'
 import { useAppStore } from '@/stores/app'
 import { useConsoleResume } from '@/composables/useConsoleResume'
 import { useTableSelection } from '@/composables/useTableSelection'
@@ -34,24 +35,26 @@ export function useKeyDirectory() {
   const quotaDay = computed(() => beijingDay(now.value.getTime()))
   const dailyCountdown = computed(() => dailyResetCountdown(now.value.getTime()))
   const defaultUsageRange = getDatePresetRange('30days', now.value)!
-  let usageDay = defaultUsageRange.end
+  const usageDay = ref(defaultUsageRange.end)
   let usageTimezone = getBrowserTimeZone()
-  const usageEndDate = ref(defaultUsageRange.end)
-  const usageStartDate = ref(defaultUsageRange.start)
+  const usageDates = ref(defaultUsageRange)
+  // An explicitly applied 30-day filter also scopes requests. The initial default does not.
+  const usageDatesChosen = ref(false)
+  const requestDates = computed(() => usageDatesChosen.value ? usageDates.value : undefined)
   const usagePreset = ref<string | null>('30days')
   const onUsageDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
     if (!range.startDate || !range.endDate || range.startDate > range.endDate) {
       appStore.showError(t('keys.invalidUsageDateRange'))
       return
     }
-    usageStartDate.value = range.startDate
-    usageEndDate.value = range.endDate
+    usageDates.value = { start: range.startDate, end: range.endDate }
+    usageDatesChosen.value = true
     usagePreset.value = range.preset
     void resetApiKeys()
   }
 
   const keyPageSize = 50
-  const usageRange = () => ({ start_date: usageStartDate.value, end_date: usageEndDate.value, timezone: usageTimezone })
+  const usageRange = () => ({ start_date: usageDates.value.start, end_date: usageDates.value.end, timezone: usageTimezone })
 
   const inspectedId = ref<number | null>(null)
   const linkedKey = ref<ApiKey | null>(null)
@@ -75,6 +78,8 @@ export function useKeyDirectory() {
       return { ...result, items: result.items.map(redactManagedKey) }
     },
     onLoaded(keys, operation) {
+      // A list request can straddle midnight. Its ordering may use the old period.
+      if (refreshUsageCalendar()) return
       // A failed multi-page refresh keeps the previous rows and their amounts together.
       if (operation === 'refresh') usageStats.value = {}
       usage.load(operation === 'append' ? keys.map(key => key.id) : [...records.value.keys()])
@@ -90,7 +95,19 @@ export function useKeyDirectory() {
   })
   const findKey = (id: number) => records.value.get(id)
   const usage = useKeyUsage(records, usageRange)
-  const { usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost } = usage
+  const { usageStats, pendingUsage, failedUsage, formatUsageCost } = usage
+  function retryUsage() {
+    if (!refreshUsageCalendar()) usage.retryUsage()
+  }
+
+  const analysisVisible = useConsoleDestination('/usage?view=analysis')
+  function canAnalyze(id: number, field: 'today_actual_cost' | 'total_actual_cost') {
+    if (!analysisVisible.value || !Number.isSafeInteger(id) || id <= 0) return false
+    const key = findKey(id)
+    return !!key && isPersonalKey(key) && Number.isFinite(usageStats.value[id]?.[field])
+  }
+  // Match the published daily reading until the local calendar refresh replaces it.
+  const todayUsageDates = computed(() => ({ start: usageDay.value, end: usageDay.value }))
 
   const personalKeys = computed(() => apiKeys.value.filter(isPersonalKey))
   const { selectedIds, isSelected, setSelectedIds, toggle, clear: clearSelection, removeMany } = useTableSelection({
@@ -111,6 +128,8 @@ export function useKeyDirectory() {
   }
 
   async function updateKeyList(load: () => Promise<void>) {
+    // Manual refresh, sorting and pagination can precede the first timer tick of a new day.
+    if (syncUsageCalendar() && load !== resetKeys) load = refreshKeys
     // A draft typed during the debounce belongs to a new window, never to page N of the old one.
     if (filterSearch.value !== appliedSearch.value) {
       appliedSearch.value = filterSearch.value
@@ -130,19 +149,23 @@ export function useKeyDirectory() {
   }
   const loadApiKeys = () => updateKeyList(refreshKeys)
 
-  function refreshUsageCalendar() {
-    const today = formatDateLocalInput(now.value)
+  function syncUsageCalendar() {
+    const time = new Date()
+    const today = formatDateLocalInput(time)
     const timezone = getBrowserTimeZone()
-    if (today === usageDay && timezone === usageTimezone) return
-    usageDay = today
+    if (today === usageDay.value && timezone === usageTimezone) return false
+    usageDay.value = today
     usageTimezone = timezone
-    const preset = usagePreset.value && getDatePresetRange(usagePreset.value, now.value)
-    if (preset) {
-      usageStartDate.value = preset.start
-      usageEndDate.value = preset.end
-    }
+    const preset = usagePreset.value && getDatePresetRange(usagePreset.value, time)
+    if (preset) usageDates.value = preset
     // Even a fixed historical range includes a separate spending-today field.
+    usage.reset()
     usageStats.value = {}
+    return true
+  }
+
+  function refreshUsageCalendar() {
+    if (!syncUsageCalendar()) return false
     void loadApiKeys()
     return true
   }
@@ -197,7 +220,7 @@ export function useKeyDirectory() {
   function revealKey(key: ApiKey) {
     inspect(key.id)
     linkedKey.value = redactManagedKey(key)
-    if (linkedOutsideList() !== null && !loading.value && !refreshing.value) usage.load([key.id])
+    if (linkedOutsideList() !== null && !loading.value && !refreshing.value && !refreshUsageCalendar()) usage.load([key.id])
   }
 
   async function inspectLinkedKey(id: number) {
@@ -252,10 +275,9 @@ export function useKeyDirectory() {
     filterGroupId.value = ''
     filterStatus.value = ''
     sortState.value = { sort_by: 'usage', sort_order: 'desc' }
-    const range = getDatePresetRange('30days', now.value)!
     usagePreset.value = '30days'
-    usageStartDate.value = range.start
-    usageEndDate.value = range.end
+    usageDates.value = getDatePresetRange('30days')!
+    usageDatesChosen.value = false
     resetApiKeys()
   }
   const handleSort = (key: string, order: 'asc' | 'desc') => {
@@ -270,7 +292,7 @@ export function useKeyDirectory() {
     resetTimer = setInterval(() => {
       if (document.hidden || navigator.onLine === false) return
       const time = new Date()
-      if (++ticks % 5 === 0 || beijingDay(time.getTime()) !== quotaDay.value) refreshStats('tick')
+      if (++ticks % 5 === 0 || formatDateLocalInput(time) !== usageDay.value || beijingDay(time.getTime()) !== quotaDay.value) refreshStats('tick')
       else now.value = time
     }, 1000)
   })
@@ -285,7 +307,7 @@ export function useKeyDirectory() {
     applyPendingSearch, clearWorkbenchFilters, handleSort, onGroupFilterChange,
     selectedIds, selectedApiKeys, canBulkEdit, clearSelection, handleSelectionChange, toggleWorkbenchSelection, handleBulkUpdated,
     now, quotaDay, dailyCountdown, usageStats, pendingUsage, failedUsage, retryUsage, formatUsageCost,
-    usagePreset, usageStartDate, usageEndDate, onUsageDateRangeChange,
+    usagePreset, usageDates, requestDates, onUsageDateRangeChange, canAnalyze, todayUsageDates,
     inspectedId, linkedKey, inspect, revealKey, inspectLinkedKey, cancelInspection, findKey, replaceKey, removeKey,
   }
 }

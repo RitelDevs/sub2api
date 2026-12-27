@@ -12,7 +12,7 @@
       </template>
     </template>
     <KeyDirectoryPanel v-if="authorized" ref="panel" :key="`${auth.user?.id}:${auth.sessionIdentity}`" :table="table" :entry="entry"
-      @consume="clearEntry" @show-directory="table = false" @usage="viewRequests" @setup="goToSetup" />
+      @consume="clearEntry" @show-directory="table = false" @usage="viewUsage" @setup="goToSetup" />
     <div v-else-if="auth.isSessionPending" role="status" class="skeleton h-20">{{ t('common.loading') }}</div>
   </AppLayout>
 </template>
@@ -27,6 +27,7 @@ import { keyWorkbenchText } from '@/components/keys/keyWorkbenchTypes'
 import { readCreationHints, setupQuery, type KeyCreationHints } from '@/features/user-keys/setupNavigation'
 import KeyDirectoryPanel, { type KeyEntry } from '@/features/user-keys/KeyDirectoryPanel.vue'
 import { useAuthStore } from '@/stores/auth'
+import type { DateRange } from '@/utils/dateRange'
 
 const { t, locale } = useI18n()
 const copy = computed(() => keyWorkbenchText(locale.value))
@@ -77,8 +78,9 @@ function clearEntry() {
   delete query.key_id
   void router.replace({ path: route.path, query, hash: route.hash })
 }
-function viewRequests(id: number) {
-  void router.push({ path: '/usage', query: { view: 'records', api_key_id: String(id) } })
+function viewUsage(id: number, view: 'analysis' | 'records', dates?: DateRange) {
+  const period = dates && { start_date: dates.start, end_date: dates.end }
+  void router.push({ path: '/usage', query: { view, api_key_id: String(id), ...period } })
 }
 function goToSetup(id: number | undefined, hints?: KeyCreationHints) {
   const target = { path: '/connect', query: setupQuery(hints, id) }

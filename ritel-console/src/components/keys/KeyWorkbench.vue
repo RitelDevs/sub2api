@@ -27,7 +27,8 @@
                 <span class="kw-row-spend" :title="copy.spend" :aria-busy="item.usagePending || undefined">
                   <span class="sr-only">{{ copy.spend }} </span>
                   <span v-if="item.usagePending" class="kw-spend-placeholder skeleton"><span class="sr-only">{{ t('common.loading') }}</span></span>
-                  <template v-else>{{ item.usageLabel ?? '—' }}</template>
+                  <KeyUsageAmount v-else data-testid="key-row-analysis" :record="item" :period="copy.spend"
+                    :amount="item.usageLabel" :interactive="item.canAnalyze" @analyze="emit('analysis', $event)" />
                 </span>
                 <div v-if="!item.managed" class="kw-shortcuts" @click.stop>
                   <button type="button" class="btn btn-ghost btn-sm btn-icon kw-row-connect" :disabled="!item.active || item.busy" aria-haspopup="dialog"
@@ -94,19 +95,20 @@
           </template>
         </div>
         <div class="kw-metrics">
-          <div class="kw-spent">
+          <div class="kw-spent" :class="{ 'is-wide': (focused.usageLabel?.length ?? 0) > 9 }">
             <span>{{ copy.spend }}</span>
             <strong class="kw-amount ritel-number-display" :aria-busy="focused.usagePending || undefined">
               <span v-if="focused.usagePending" class="kw-spend-placeholder skeleton"><span class="sr-only">{{ t('common.loading') }}</span></span>
-              <template v-else>{{ focused.usageLabel }}</template>
+              <KeyUsageAmount v-else data-testid="key-detail-analysis" :record="focused" :period="copy.spend"
+                :amount="focused.usageLabel" :interactive="focused.canAnalyze" @analyze="emit('analysis', $event)" />
             </strong>
           </div>
           <KeyQuotaGauge :used="focused.quotaUsed" :limit="focused.quotaLimit" />
           <div v-if="focused.dailyLimit > 0" class="col-span-full"><slot name="daily" :row="focused" /></div>
         </div>
-        <div v-if="focused.managed !== 'pelican'" class="kw-more">
+        <div v-if="!focused.managed || (focused.managed === 'app' && showRequests)" class="kw-more">
           <button v-if="!focused.managed && (focused.active || focused.switchable)" type="button" class="btn btn-ghost btn-sm" :disabled="focused.busy" aria-haspopup="dialog" @click="emit('edit', focused.id)"><Icon name="edit" size="sm" aria-hidden="true" />{{ copy.edit }}</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-testid="key-requests" @click="emit('usage', focused.id)"><Icon name="document" size="sm" aria-hidden="true" />{{ copy.usage }}</button>
+          <button v-if="showRequests" type="button" class="btn btn-ghost btn-sm" data-testid="key-requests" :data-key-id="focused.id" @click="emit('usage', focused.id)"><Icon name="document" size="sm" aria-hidden="true" />{{ copy.usage }}</button>
           <button v-if="!focused.managed && focused.switchable && focused.active" type="button" class="btn btn-ghost btn-sm" :disabled="focused.busy" data-testid="toggle-key-status" @click="emit('toggle-status', focused.id)"><Icon name="ban" size="sm" aria-hidden="true" />{{ copy.disable }}</button>
           <button v-if="!focused.managed" type="button" class="btn btn-danger btn-sm ml-auto" :disabled="focused.busy" data-testid="delete-key" aria-haspopup="dialog" @click="emit('remove', focused.id)"><Icon name="trash" size="sm" aria-hidden="true" />{{ copy.remove }}</button>
         </div>
@@ -131,6 +133,7 @@ import DocumentRows from '@/components/common/DocumentRows.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
+import KeyUsageAmount from '@/features/user-keys/KeyUsageAmount.vue'
 import KeyQuotaGauge from './KeyQuotaGauge.vue'
 import { keyWorkbenchText, type KeyWorkbenchRow } from './keyWorkbenchTypes'
 
@@ -140,6 +143,7 @@ const props = defineProps<{
   linked?: KeyWorkbenchRow | null
   activeId: number | null
   selectedIds: number[]
+  showRequests?: boolean
   loading?: boolean
   loadError?: boolean
   hasFilters?: boolean
@@ -154,6 +158,7 @@ const emit = defineEmits<{
   edit: [id: number]
   'toggle-status': [id: number]
   usage: [id: number]
+  analysis: [id: number]
   remove: [id: number]
   'delete-pelican': [id: number]
   'clear-filters': []
@@ -261,7 +266,7 @@ async function inspect(id: number) {
 .kw-layout.is-single { grid-template-columns: minmax(0, 1fr); }
 .kw-directory { display: grid; min-width: 0; gap: var(--ritel-gap); container: keylist / inline-size; }
 .kw-list :deep(.kw-item) { padding-bottom: 4px; }
-.kw-columns, .kw-row { display: grid; grid-template-columns: 44px minmax(0, 1.35fr) minmax(0, 1fr) minmax(70px, .7fr) 132px; align-items: center; gap: 10px; padding-inline: 16px 10px; }
+.kw-columns, .kw-row { display: grid; grid-template-columns: 44px minmax(0, 1.35fr) minmax(0, 1fr) minmax(7.25rem, .7fr) 132px; align-items: center; gap: 10px; padding-inline: 16px 10px; }
 .kw-columns { color: var(--ritel-muted); font-size: .875rem; }
 .kw-columns span:first-child { grid-column: 2; }
 .kw-columns span:last-child { text-align: right; }
@@ -295,8 +300,11 @@ async function inspect(id: number) {
 .kw-detail-actions .btn { min-width: 0; flex: 1 1 0; padding-inline: 12px; white-space: normal; }
 .kw-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 20px; border-radius: 26px; background: var(--ritel-surface-2); }
 
-.kw-spent { display: grid; align-content: start; gap: 4px; color: var(--ritel-muted); font-size: .875rem; }
-.kw-amount { color: var(--ritel-fg); font-size: clamp(1.375rem, 2.1vw, 2rem); }
+.kw-spent { display: grid; min-width: 0; align-content: start; gap: 4px; color: var(--ritel-muted); font-size: .875rem; }
+.kw-amount { min-width: 0; color: var(--ritel-fg); font-size: clamp(1.375rem, 2.1vw, 2rem); }
+.kw-spent:not(.is-wide) .kw-amount button { margin-block: min(0px, (1lh - 44px) / 2); }
+.kw-spent.is-wide { grid-column: 1 / -1; }
+.kw-spent.is-wide .kw-amount { font-size: clamp(1rem, 6cqi, 1.75rem); }
 .kw-metadata { display: grid; gap: 12px; }
 .kw-metadata > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .kw-metadata dt { flex: none; color: var(--ritel-muted); }
@@ -323,7 +331,7 @@ async function inspect(id: number) {
   .kw-return { justify-self: start; min-height: 44px; }
 }
 @container keylist (max-width: 570px) {
-  .kw-columns, .kw-row { grid-template-columns: 44px minmax(0, 1fr) minmax(72px, .7fr) 132px; gap: 0 8px; padding-inline: 12px 8px; }
+  .kw-columns, .kw-row { grid-template-columns: 44px minmax(0, 1fr) minmax(7.25rem, .7fr) 132px; gap: 0 8px; padding-inline: 12px 8px; }
   .kw-columns span:nth-child(2) { display: none; }
   .kw-select, .kw-identity, .kw-shortcuts { grid-row: 1 / 3; }
   .kw-row-spend { grid-area: 1 / 3; align-self: end; }

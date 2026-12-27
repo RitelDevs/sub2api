@@ -13,6 +13,7 @@ export interface KeyWorkbenchRow {
   copied?: boolean
   usagePending?: boolean
   usageLabel?: string
+  canAnalyze?: boolean
   quotaUsed?: number | null
   quotaLimit?: number | null
   dailyLimit: number

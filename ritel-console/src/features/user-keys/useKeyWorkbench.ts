@@ -9,7 +9,7 @@ import type { KeyDirectory } from './useKeyDirectory'
 import type { useKeyActions } from './useKeyActions'
 
 export function useKeyWorkbench(
-  { apiKeys, linkedKey, formatUsageCost, pendingUsage, now }: Pick<KeyDirectory, 'apiKeys' | 'linkedKey' | 'formatUsageCost' | 'pendingUsage' | 'now'>,
+  { apiKeys, linkedKey, formatUsageCost, pendingUsage, canAnalyze, now }: Pick<KeyDirectory, 'apiKeys' | 'linkedKey' | 'formatUsageCost' | 'pendingUsage' | 'canAnalyze' | 'now'>,
   { busyKeyIds, copiedKeyId }: Pick<ReturnType<typeof useKeyActions>, 'busyKeyIds' | 'copiedKeyId'>,
   groupName: (group: ApiKey['group']) => string,
 ) {
@@ -41,6 +41,7 @@ export function useKeyWorkbench(
       get busy() { return busyKeyIds.value.has(key.id) },
       get usagePending() { return pendingUsage.value.has(key.id) },
       get usageLabel() { return amount.value },
+      get canAnalyze() { return canAnalyze(key.id, 'today_actual_cost') },
       get lastUsedLabel() { return formatTimestamp(key.last_used_at) || '—' },
       get expiryLabel() { return key.expires_at ? formatTimestamp(key.expires_at) : t('keys.noExpiration') },
     }

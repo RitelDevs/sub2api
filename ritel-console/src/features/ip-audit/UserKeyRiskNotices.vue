@@ -9,10 +9,10 @@
         data-test="toggle-risk-notices"
         @click="expanded = !expanded"
       >
-        <span class="min-w-0 truncate">
+        <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
           <span class="font-medium">{{ t('ipAudit.keyRisk.userTitle') }}</span>
-          <span v-if="error" class="ml-2 text-[var(--ritel-rose-deep)]">{{ t('ipAudit.keyRisk.error') }}</span>
-          <span v-else class="ml-2 text-ink-muted">{{ t('ipAudit.keyRisk.noticeCount', { count: items.length }) }}</span>
+          <span v-if="error" class="text-[var(--ritel-rose-deep)]">{{ t('ipAudit.keyRisk.error') }}</span>
+          <span v-else class="text-ink-muted">{{ t('ipAudit.keyRisk.noticeCount', { count: items.length }) }}</span>
         </span>
         <span class="shrink-0 text-xs text-ink-muted">{{ t(expanded ? 'ipAudit.keyRisk.collapseNotices' : 'ipAudit.keyRisk.expandNotices') }}</span>
       </button>

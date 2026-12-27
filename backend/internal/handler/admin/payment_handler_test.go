@@ -50,10 +50,10 @@ func TestSanitizeAdminPaymentOrderForResponseAddsCurrency(t *testing.T) {
 
 func TestSanitizeAdminPaymentOrderExposesPaymentReviewWithoutProviderSecrets(t *testing.T) {
 	order := &dbent.PaymentOrder{Status: "FAILED", ProviderSnapshot: map[string]any{
-		"payment_review_required": true, "private_config": "secret",
+		"payment_review_required": true, "subscription_restart_review": true, "private_config": "secret",
 	}}
 	got := sanitizeAdminPaymentOrderForResponse(order)
-	if !got.PaymentReview {
+	if !got.PaymentReview || !got.SubscriptionRestartReview {
 		t.Fatal("verified payment hold must be visible to the approval UI")
 	}
 	body, err := json.Marshal(got)

@@ -134,7 +134,7 @@ func TestPaidSubscriptionRestartReplacesTermAndRefillsQuota(t *testing.T) {
 
 	sub, renewed, err := svc.assignOrRenewPaidSubscription(context.Background(), &AssignSubscriptionInput{
 		UserID: 51, GroupID: 53, ValidityDays: 30, Notes: "payment order 9",
-	}, SubscriptionRenewalModeRestart, false)
+	}, SubscriptionRenewalModeRestart, false, nil)
 
 	require.NoError(t, err)
 	require.True(t, renewed)
@@ -165,7 +165,7 @@ func TestPaidSubscriptionExtendPreservesCurrentTermAndQuota(t *testing.T) {
 
 	sub, renewed, err := svc.assignOrRenewPaidSubscription(context.Background(), &AssignSubscriptionInput{
 		UserID: 61, GroupID: 63, ValidityDays: 30,
-	}, SubscriptionRenewalModeExtend, false)
+	}, SubscriptionRenewalModeExtend, false, nil)
 
 	require.NoError(t, err)
 	require.True(t, renewed)
@@ -189,7 +189,7 @@ func TestPaidSubscriptionExtendRestartsExpiredSubscription(t *testing.T) {
 
 	sub, renewed, err := svc.assignOrRenewPaidSubscription(context.Background(), &AssignSubscriptionInput{
 		UserID: 71, GroupID: 73, ValidityDays: 30,
-	}, SubscriptionRenewalModeExtend, false)
+	}, SubscriptionRenewalModeExtend, false, nil)
 
 	require.NoError(t, err)
 	require.True(t, renewed)

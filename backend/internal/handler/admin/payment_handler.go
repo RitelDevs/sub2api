@@ -180,6 +180,7 @@ type AdminPaymentOrderResult struct {
 	RefundReconciliationPending bool                           `json:"refund_reconciliation_pending"`
 	BinancePay                  *service.BinancePaymentDetails `json:"binance_pay,omitempty"`
 	OKXPay                      *service.OKXPaymentDetails     `json:"okx_pay,omitempty"`
+	SubscriptionRestartReview   bool                           `json:"subscription_restart_review,omitempty"`
 	PaymentReview               bool                           `json:"payment_review_required,omitempty"`
 	ID                          int64                          `json:"id"`
 	UserID                      int64                          `json:"user_id"`
@@ -253,6 +254,7 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 		BinancePay:                  service.PaymentOrderBinanceDetails(order),
 		OKXPay:                      service.PaymentOrderOKXDetails(order),
 		PaymentReview:               paidReview,
+		SubscriptionRestartReview:   service.PaymentRestartNeedsReview(order),
 		ID:                          order.ID,
 		UserID:                      order.UserID,
 		UserEmail:                   order.UserEmail,

@@ -1,8 +1,7 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type { UsageQueryParams } from '@/types'
 import { isErrorLocation } from '@/router/usageNavigation'
-
-export const errorCategories = ['auth', 'rate_limit', 'quota', 'invalid_request', 'service_unavailable', 'upstream', 'transport_error', 'internal', 'cyber', 'session_blocked', 'session_identity']
+import { errorCategories } from '@/utils/errorCategory'
 
 const first = (v: unknown): string => typeof v === 'string' ? v : ''
 const positive = (v: unknown): number | undefined => /^\d+$/.test(first(v)) && Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined

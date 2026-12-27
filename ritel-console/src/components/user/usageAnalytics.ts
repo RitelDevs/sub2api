@@ -50,6 +50,7 @@ const english = {
   metrics: 'Metric', chart: 'Trend', input: 'Input', output: 'Output', cache: 'Cache',
   cacheRead: 'read', cacheWrite: 'written', average: 'Average duration', open: 'View requests',
   distribution: 'Breakdown', models: 'Models', groups: 'Groups',
+  missingPrices: 'Some list prices are unavailable. Shares are hidden.',
   empty: 'No usage in this period', loading: 'Loading usage…', failed: 'Couldn’t load usage.', retry: 'Retry',
   teamUsage: 'Team usage', more: 'Show all', less: 'Show fewer', moreFilters: 'More filters',
 }
@@ -60,6 +61,7 @@ const simplified: typeof english = {
   metrics: '指标', chart: '用量走势', input: '输入', output: '输出', cache: '缓存',
   cacheRead: '读取', cacheWrite: '写入', average: '平均耗时', open: '查看请求',
   distribution: '用量分布', models: '模型', groups: '分组',
+  missingPrices: '部分原价缺失，暂不显示占比。',
   empty: '这段时间没有用量', loading: '正在读取用量…', failed: '用量没有加载出来。', retry: '重试',
   teamUsage: '团队用量', more: '显示全部', less: '收起', moreFilters: '更多筛选',
 }
@@ -70,6 +72,7 @@ const traditional: typeof english = {
   metrics: '指標', chart: '用量走勢', input: '輸入', output: '輸出', cache: '快取',
   cacheRead: '讀取', cacheWrite: '寫入', average: '平均耗時', open: '查看請求',
   distribution: '用量分佈', models: '模型', groups: '分組',
+  missingPrices: '部分原價缺失，暫不顯示佔比。',
   empty: '這段時間沒有用量', loading: '正在讀取用量…', failed: '用量未能載入。', retry: '重試',
   teamUsage: '團隊用量', more: '顯示全部', less: '收起', moreFilters: '更多篩選',
 }

@@ -323,15 +323,109 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('changes the chart and ranking from the totals with the keyboard without fetching data again', async () => {
+    const router = await usageRouter('/usage?view=analysis&range=7days&api_key_id=2')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const charged = wrapper.get('[data-testid="metric-actual_cost"]')
+      expect(charged.attributes('aria-checked')).toBe('true')
+      await charged.trigger('keydown', { key: 'End' })
+      await flushPromises()
+      expect(wrapper.get('[data-testid="metric-total_tokens"]').attributes('aria-checked')).toBe('true')
+      expect(wrapper.get('.usage-rank-value').text()).toBe('30')
+      expect(router.currentRoute.value.query).toMatchObject({ metric: 'total_tokens', api_key_id: '2' })
+      for (const read of [getStats, getDashboardSnapshotV2, getDashboardModels]) expect(read).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
+  })
+
+  it('reopens a shared group breakdown after drilling into its requests without mixing query scopes', async () => {
+    const router = await usageRouter('/usage?view=analysis&api_key_id=2&metric=requests&breakdown=groups')
+    getDashboardSnapshotV2.mockImplementation(async params => params.include_trend ? { trend: [] }
+      : { groups: [{ group_id: 7, group_name: 'Studio', total_tokens: 60, requests: 2, actual_cost: 0.2 }] })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('.usage-by').element.value).toBe('groups')
+      await wrapper.get('.usage-ranking button').trigger('click')
+      await flushPromises()
+      expect(query.mock.lastCall![0]).toMatchObject({ api_key_id: 2, group_id: 7 })
+      expect(query.mock.lastCall![0]).not.toHaveProperty('breakdown')
+      expect(router.currentRoute.value.query.breakdown).toBe('groups')
+      router.back()
+      await flushPromises()
+      expect(wrapper.get('.usage-ranking').text()).toContain('Studio')
+      await wrapper.get('.usage-by').setValue('models')
+      await flushPromises()
+      expect(router.currentRoute.value.query.breakdown).not.toBe('groups')
+      expect(wrapper.get('.usage-ranking').text()).toContain('gpt-5.4')
+    } finally { wrapper.unmount() }
+  })
+
+  it('restores the default model breakdown on Back and keeps ungrouped totals read-only', async () => {
+    const router = await usageRouter('/usage?view=analysis')
+    getDashboardSnapshotV2.mockResolvedValue({ trend: [], groups: [
+      { group_id: 0, group_name: 'Ungrouped', requests: 1, total_tokens: 30, actual_cost: 0.08 },
+    ] })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      await wrapper.get('.usage-by').setValue('groups')
+      await flushPromises()
+      expect(wrapper.get('.usage-ranking').text()).toContain('Ungrouped')
+      expect(wrapper.find('.usage-ranking button:not(:disabled)').exists()).toBe(false)
+      router.back()
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('.usage-by').element.value).toBe('models')
+      expect(wrapper.get('.usage-ranking').text()).toContain('gpt-5.4')
+    } finally { wrapper.unmount() }
+  })
+
+  it('cancels a pending metric change when the user immediately returns to the current URL', async () => {
+    const router = await usageRouter('/usage?view=analysis')
+    const guard = pendingPage<boolean>()
+    router.beforeEach(to => to.query.metric === 'requests' ? guard.promise : true)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      const tokens = wrapper.get('[data-testid="metric-total_tokens"]')
+      await tokens.trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="metric-requests"]').trigger('click')
+      await flushPromises()
+      await tokens.trigger('click')
+      guard.resolve(true)
+      await flushPromises()
+      expect(router.currentRoute.value.query.metric).toBe('total_tokens')
+      expect(tokens.attributes('aria-checked')).toBe('true')
+      expect(getStats).toHaveBeenCalledOnce()
+    } finally { wrapper.unmount() }
+  })
+
+  it('distinguishes unavailable list prices from free requests and avoids partial percentages', async () => {
+    const router = await usageRouter('/usage?view=analysis&metric=cost&start_date=2026-03-08&end_date=2026-03-08')
+    const row = { requests: 1, total_tokens: 30, actual_cost: 0.08 }
+    getDashboardSnapshotV2.mockResolvedValue({ trend: [{ date: '2026-03-08', ...row }] })
+    getDashboardModels.mockResolvedValue({ models: [{ model: 'Unknown', ...row }, { model: 'Known', ...row, cost: 3 }] })
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      expect(wrapper.get('.day-bar').attributes('aria-label')).toContain('—')
+      expect(wrapper.get('.usage-distribution').text()).toContain('Unknown')
+      expect(wrapper.get('.usage-distribution').text()).not.toContain('100%')
+      expect(wrapper.get('.usage-distribution').text()).toContain('$3.00')
+    } finally { wrapper.unmount() }
+  })
+
   it('uses a single task switch and carries the chart and filters across lists and reloads', async () => {
     const router = await usageRouter('/usage?view=analysis&range=today&metric=total_tokens&api_key_id=2&group_id=1&billing_type=0')
     let wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      const metric = () => wrapper.get<HTMLSelectElement>('select[name="metric"]')
-      expect(wrapper.findAll('[role="radiogroup"]')).toHaveLength(1)
-      expect(metric().element.value).toBe('total_tokens')
-      await metric().setValue('requests')
+      const metric = () => wrapper.get('.usage-metrics [aria-checked=true] [data-metric]').attributes('data-metric')
+      expect(wrapper.findAll('.usage-tabs [role="radiogroup"]')).toHaveLength(1)
+      expect(metric()).toBe('total_tokens')
+      await wrapper.get('[data-testid=metric-requests]').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.query.metric).toBe('requests')
       expect(getStats).toHaveBeenCalledOnce()
@@ -346,7 +440,7 @@ describe('user UsageView', () => {
       wrapper = mountUsageView(await usageRouter(url))
       await wrapper.get('[data-testid="open-analysis"]').trigger('click')
       await flushPromises()
-      expect(metric().element.value).toBe('requests')
+      expect(metric()).toBe('requests')
       expect(getStats.mock.lastCall![0]).toMatchObject({ api_key_id: 2, group_id: 1, billing_type: 0 })
     } finally { wrapper.unmount() }
   })
@@ -637,7 +731,7 @@ describe('user UsageView', () => {
 
   it('moves the selected date by keyboard and opens the matching request window', async () => {
     const router = await usageRouter('/usage?view=analysis&start_date=2026-03-01&end_date=2026-03-03')
-    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [
+    getDashboardSnapshotV2.mockResolvedValue({ trend: [
       { date: '2026-03-01', requests: 3, total_tokens: 30, actual_cost: 0.08 },
       { date: '2026-03-03', requests: 2, total_tokens: 20, actual_cost: 0.04 },
     ] })
@@ -654,6 +748,11 @@ describe('user UsageView', () => {
       expect(query.mock.lastCall![0].start_date).toBe(new Date(2026, 2, 2).toISOString())
       expect(query.mock.lastCall![0].end_date).toBe(new Date(2026, 2, 3).toISOString())
       expect(wrapper.get('.usage-tabs [role="status"]').text()).toBe('1 request')
+      router.back()
+      await flushPromises()
+      expect(wrapper.findAll('.day-bar')[1].attributes('aria-pressed')).toBe('true')
+      router.forward()
+      await flushPromises()
       await wrapper.get('[data-testid="open-errors"]').trigger('click')
       await flushPromises()
       expect(wrapper.get('.usage-tabs [role="status"]').text()).toBe('0 requests')
@@ -1724,8 +1823,9 @@ describe('user UsageView', () => {
       await flushPromises()
       const [params, config] = getDashboardSnapshotV2.mock.calls[1]
       expect(params).toMatchObject({ api_key_id: 1, include_trend: false, include_group_stats: true })
-      await router.push('/usage?view=analysis&api_key_id=2')
+      choose(keySelect(wrapper), 2)
       await flushPromises()
+      expect(router.currentRoute.value.query).toMatchObject({ api_key_id: '2', breakdown: 'groups' })
       expect(config.signal.aborted).toBe(true)
       expect(getDashboardSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({
         api_key_id: 2, include_trend: false, include_group_stats: true,
@@ -1796,7 +1896,7 @@ describe('user UsageView', () => {
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()
-      expect(wrapper.get<HTMLSelectElement>('select[name="metric"]').element.value).toBe('actual_cost')
+      expect(wrapper.get('[data-testid=metric-actual_cost]').attributes('aria-checked')).toBe('true')
       for (const selector of ['.usage-metrics [data-metric="actual_cost"] strong', '.usage-reading', '.usage-rank-value']) {
         expect(wrapper.get(selector).text()).toBe('<$0.00000001')
       }
@@ -1878,8 +1978,8 @@ describe('user UsageView', () => {
     const cost = '.usage-metrics [data-metric="actual_cost"]'
     try {
       await flushPromises()
-      await wrapper.get('select[name="metric"]').setValue('total_tokens')
-      await wrapper.get('select[name="metric"]').setValue('actual_cost')
+      await wrapper.get('[data-testid=metric-total_tokens]').trigger('click')
+      await wrapper.get('[data-testid=metric-actual_cost]').trigger('click')
       if (selector === '[data-testid="open-usage"]') {
         wrapper.findAllComponents(Select)[0].vm.$emit('update:modelValue', null)
         await flushPromises()
@@ -1895,7 +1995,7 @@ describe('user UsageView', () => {
       expect(wrapper.get('.usage-metrics').attributes('aria-busy')).toBe('true')
       expect(wrapper.get(`${cost} strong`).text()).toBe('$0.08')
       expect(wrapper.find('.usage-chart-head [role="status"]').exists()).toBe(true)
-      expect(wrapper.get<HTMLSelectElement>('select[name="metric"]').element.value).toBe('actual_cost')
+      expect(wrapper.get('[data-testid=metric-actual_cost]').attributes('aria-checked')).toBe('true')
       expect(wrapper.get('.usage-reading').text()).toContain('$0.08')
       expect(wrapper.get('.usage-ranking').text()).toContain('gpt-5.4')
       refresh.reject(new Error('temporary outage'))
@@ -2469,6 +2569,28 @@ describe('user UsageView', () => {
         'Time,API Key Name,Model,Reasoning Effort,Inbound Endpoint,IP Address,Type,Billing Mode,Input Tokens,Output Tokens,Cache Read Tokens,Cache Creation Tokens,Rate Multiplier,Billed Cost,Original Cost,First Token (ms),Duration (ms)',
         '2026-03-08T00:00:00Z,demo-key,gpt-5.4,-,,203.0.113.10,Sync,Token,4057,101,278272,4,1,0.00195313,0.09288300,12,345',
       ].join('\n'))
+    })
+
+    it('keeps labels containing credentials out of the personal list, comparison URL and export', async () => {
+      const secret = 'private-fixture-91678'
+      const row = { ...usageLog, model: `Vendor/${secret}`, response_model: 'sk-private-other',
+        api_key: { id: 2, name: 'sk-private-label', key: secret } }
+      query.mockResolvedValue({ items: [row], total: 1, pages: 1 })
+      const router = await usageRouter('/usage?view=records')
+      const wrapper = mountUsageView(router)
+      try {
+        await flushPromises()
+        await startExport(wrapper)
+        await flushPromises()
+        expect(csvContent).toContain('0.09288300')
+        expect(csvContent).not.toMatch(/private-fixture|sk-private/)
+        const item = wrapper.getComponent(UsageTable).props('data')[0]
+        expect([item.model, item.response_model, item.api_key?.name].join(' ')).not.toMatch(/private-fixture|sk-private/)
+        wrapper.getComponent(UsageRecordsPanel).vm.$emit('related', item)
+        await flushPromises()
+        expect(router.currentRoute.value.query.tab).toBe('errors')
+        expect(router.currentRoute.value.query.model).toBeUndefined()
+      } finally { wrapper.unmount() }
     })
 
     it('includes cache rate in csv only when users are allowed to see it', async () => {

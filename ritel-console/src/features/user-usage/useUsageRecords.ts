@@ -4,6 +4,7 @@ import { usageAPI } from '@/api'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useAppStore } from '@/stores/app'
 import type { UsageLog, UserErrorRequest } from '@/types'
+import { publicUsage, publicFailure } from './usageLabels'
 import { errorParams, recordPageSize, recordParams, type UsageQuery } from './usageQuery'
 
 // Tables can append or retry. Only the query owner can replace a whole window.
@@ -17,11 +18,17 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
   const { t } = useI18n()
   const logs = useInfiniteList<UsageLog>({
     pageSize: recordPageSize, keyOf: row => row.id,
-    fetchPage: (page, signal) => usageAPI.query(recordParams(query.value, page, recordPageSize), { signal }),
+    async fetchPage(page, signal) {
+      const result = await usageAPI.query(recordParams(query.value, page, recordPageSize), { signal })
+      return { ...result, items: result.items.map(publicUsage) }
+    },
   })
   const errors = useInfiniteList<UserErrorRequest>({
     pageSize: recordPageSize, keyOf: row => row.id,
-    fetchPage: (page, signal) => usageAPI.listMyErrorRequests(errorParams(query.value, page), { signal }),
+    async fetchPage(page, signal) {
+      const result = await usageAPI.listMyErrorRequests(errorParams(query.value, page), { signal })
+      return { ...result, items: result.items.map(publicFailure) }
+    },
   })
   const current = computed(() => query.value.task === 'errors' ? errors : logs)
   const selected = shallowRef<UsageLog>()
@@ -58,7 +65,7 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
     try {
       const result = await usageAPI.getById(id, { signal: controller.signal })
       if (controller.signal.aborted) return
-      if (result?.id === id) selected.value = result
+      if (result?.id === id) selected.value = publicUsage(result)
       else detailFailed.value = true
     } catch {
       if (!controller.signal.aborted) detailFailed.value = true

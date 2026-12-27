@@ -3,6 +3,7 @@ import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useUsageSections } from '@/composables/useUsageSections'
 import type { ApiKey, Group, ModelStat } from '@/types'
+import { containsApiKey } from '@/utils/maskApiKey'
 import { modelScope, usageParams, type UsageQuery } from './usageQuery'
 
 export type UsageOptions = ReturnType<typeof useUsageOptions>['fields']
@@ -12,12 +13,15 @@ export function useUsageOptions(
   pending: Readonly<Ref<boolean>>,
   session: Readonly<Ref<string>>,
 ) {
+  function keyLabelFor(key: ApiKey) {
+    return containsApiKey(key.name, key.key?.trim()) ? `#${key.id}` : key.name
+  }
   const keys = useInfiniteList<{ value: number; label: string }>({
     pageSize: 100,
     keyOf: option => option.value,
     async fetchPage(page, signal) {
       const data = await keysAPI.list(page, 100, undefined, { signal })
-      return { ...data, items: data.items.map(key => ({ value: key.id, label: key.name })) }
+      return { ...data, items: data.items.map(key => ({ value: key.id, label: keyLabelFor(key) })) }
     },
   })
   const keysLoading = computed(() => keys.loading.value || keys.loadingMore.value)
@@ -53,7 +57,7 @@ export function useUsageOptions(
     onCleanup(() => controller.abort())
     try {
       const key = await keysAPI.getById(id, { signal: controller.signal })
-      if (!controller.signal.aborted) summary.value = { id: key.id, name: key.name }
+      if (!controller.signal.aborted) summary.value = { id: key.id, name: keyLabelFor(key) }
     } catch { /* Keep the ID visible for a deleted key. */ }
   }, { immediate: true })
 

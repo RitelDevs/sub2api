@@ -1,23 +1,23 @@
 <template>
   <div class="usage-analysis">
     <div class="usage-totals">
-      <dl class="usage-metrics card-tone-primary" :aria-label="text.metrics" :aria-busy="status('stats') === 'loading'">
-        <div v-for="field in chartMetrics" :key="field" :data-metric="field">
-          <dt>{{ text[field] }}</dt>
-          <dd><strong class="ritel-number-display" :title="format(total(field), field)">{{ format(total(field), field, true) }}</strong></dd>
-        </div>
-      </dl>
+      <SegmentedControl v-model="metric" class="usage-metrics" :label="text.metrics" :options="metrics"
+        test-id-prefix="metric" :aria-busy="status('stats') === 'loading'">
+        <template #default="{ option }">
+          <span :data-metric="option.value" class="metric-reading">
+            <span>{{ option.label }} <Icon v-if="option.value === metric" name="checkCircle" size="sm" aria-hidden="true" /></span>
+            <strong class="ritel-number-display" :title="format(total(option.value), option.value)">{{ format(total(option.value), option.value, true) }}</strong>
+          </span>
+        </template>
+      </SegmentedControl>
       <p v-if="status('stats') === 'error'" class="usage-problem" role="alert">
         {{ stats ? refreshFailed : text.failed }}<button type="button" class="btn btn-sm btn-secondary" @click="emit('retry', 'stats')">{{ text.retry }}</button>
       </p>
     </div>
-    <section class="card usage-chart" :aria-label="text.chart" :aria-busy="status('trend') === 'loading'">
+    <section class="card usage-chart" :class="{ 'single-point': points.length === 1 }" :aria-label="text.chart" :aria-busy="status('trend') === 'loading'">
       <header class="usage-chart-head">
         <AppHeading as="h2" variant="section">{{ text.chart }}</AppHeading>
         <LoadingSpinner v-if="refreshing" size="sm" color="secondary" />
-        <select v-model="metric" class="input native-select-pill" name="metric" :aria-label="text.metrics">
-          <option v-for="field in chartMetrics" :key="field" :value="field">{{ text[field] }}</option>
-        </select>
         <select class="input native-select-pill" name="granularity" :aria-label="t('admin.dashboard.granularity')" :value="granularity"
           @change="emit('granularity', ($event.target as HTMLSelectElement).value as 'hour' | 'day')">
           <option value="day">{{ t('usage.personal.byDay') }}</option>
@@ -81,14 +81,17 @@
       <p v-if="status(distribution) === 'error'" class="usage-problem" role="alert">
         {{ ranked.length ? refreshFailed : text.failed }}<button type="button" class="btn btn-sm btn-secondary" @click="emit('retry', distribution)">{{ text.retry }}</button>
       </p>
+      <p v-if="!Number.isFinite(rankTotal)" class="mb-3 px-4 text-sm text-ink-muted" role="status">{{ text.missingPrices }}</p>
       <ol v-if="ranked.length" class="segmented usage-ranking">
-        <li v-for="entry in shown" :key="entry.key" class="is-interactive">
-          <button type="button" class="segmented-row usage-rank" :aria-label="`${entry.name} · ${format(entry.value, metric)} · ${text.records}`" @click="emit('records', entry.filter)">
+        <li v-for="entry in shown" :key="entry.key" :class="{ 'is-interactive': entry.filter }">
+          <button type="button" class="segmented-row usage-rank" :disabled="!entry.filter"
+            :aria-label="entry.filter ? `${entry.name} · ${format(entry.value, metric)} · ${text.records}` : undefined"
+            @click="entry.filter && emit('records', entry.filter)">
             <BrandShape v-bind="markFor(entry.name)" :size="40"><ModelIcon v-if="distribution === 'models'" :model="entry.name" size="18px" /></BrandShape>
             <span class="usage-rank-name">{{ entry.name }}</span>
-            <QuotaBar class="usage-rank-bar" :value="entry.share * 100" :label="entry.name" />
+            <QuotaBar v-if="rankTotal > 0" class="usage-rank-bar" :value="entry.value / rankTotal * 100" :label="entry.name" />
             <span class="usage-rank-value">{{ format(entry.value, metric, true) }}</span>
-            <strong>{{ rankTotal ? percent.format(entry.share) : '—' }}</strong>
+            <strong v-if="rankTotal > 0">{{ percent.format(entry.value / rankTotal) }}</strong>
           </button>
         </li>
       </ol>
@@ -107,9 +110,11 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import ModelIcon from '@/components/common/ModelIcon.vue'
 import BrandShape from '@/components/brand/BrandShape.vue'
+import SegmentedControl from '@/components/brand/SegmentedControl.vue'
 import DayBars from '@/components/brand/DayBars.vue'
 import QuotaBar from '@/components/brand/QuotaBar.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { containsApiKey } from '@/utils/maskApiKey'
 import { markFor } from '@/brand/shapes'
 import { overviewDuration, usageCharge } from '@/components/user/dashboard/overviewRequests'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
@@ -131,6 +136,7 @@ const uid = useId()
 const { t, locale } = useI18n()
 const language = computed(() => locale?.value || 'en')
 const text = computed(() => usageWords(language.value))
+const metrics = computed(() => chartMetrics.map(value => ({ value, label: text.value[value] })))
 const refreshFailed = computed(() => consoleUiMessages(language.value).refreshFailed)
 const status = (section: keyof UsageSections) => props.sections[section] ?? 'ready'
 const refreshing = computed(() => (props.stats && status('stats') === 'loading') || (props.trend.length > 0 && status('trend') === 'loading') || (props.models.length > 0 && status('models') === 'loading'))
@@ -153,13 +159,13 @@ const dayLabel = computed(() => new Intl.DateTimeFormat(language.value, { month:
 const buckets = computed(() => usageBuckets(props.trend, props.granularity, props.start, props.end))
 const points = computed(() => buckets.value.map(row => {
   const day = dayLabel.value.format(new Date(`${row.date.slice(0, 10)}T00:00:00Z`)), hour = props.granularity === 'hour' ? row.date.slice(11, 16) : ''
-  const value = row[metric.value] ?? 0
+  const value = row[metric.value] ?? NaN
   const tick = hour ? hour.slice(0, 2) : buckets.value.length > 8 ? row.date.slice(8, 10) : row.date.slice(5, 10).split('-').map(Number).join('/')
-  return { key: row.date, row, parts: tokenParts(row), label: [day, hour].filter(Boolean).join(' '), tick, value: Number.isFinite(value) ? value : 0 }
+  return { key: row.date, row, parts: tokenParts(row), label: [day, hour].filter(Boolean).join(' '), tick, value }
 }))
 const stacked = computed(() => metric.value === 'total_tokens' && points.value.some(point => point.parts))
-const chosen = ref('')
-const peak = computed(() => points.value.reduce((best, point, index) => point.value > (points.value[best]?.value ?? 0) ? index : best, 0))
+const chosen = defineModel<string>('chosenDate', { required: true })
+const peak = computed(() => points.value.reduce((best, point, index) => Number.isFinite(point.value) && (!Number.isFinite(points.value[best]?.value) || point.value > points.value[best].value) ? index : best, 0))
 const selected = computed({
   get: () => { const at = points.value.findIndex(point => point.key === chosen.value); return at < 0 ? peak.value : at },
   set: index => { chosen.value = points.value[index]?.key ?? '' },
@@ -192,31 +198,45 @@ function moveSelection(event: KeyboardEvent) {
 }
 const ranked = computed(() => {
   const rows = distribution.value === 'models'
-    ? props.models.map(row => ({ key: row.model, name: row.model, value: row[metric.value] ?? NaN, filter: { model: row.model } as UsageRecordFilter }))
-    : props.groups.map(row => ({ key: String(row.group_id), name: row.group_name || `#${row.group_id}`, value: row[metric.value] ?? NaN, filter: { group: row.group_id || undefined } as UsageRecordFilter }))
-  const known = rows.filter(row => row.name && Number.isFinite(row.value))
-  const sum = known.reduce((all, row) => all + row.value, 0)
-  return known.map(row => ({ ...row, share: sum ? row.value / sum : 0 })).sort((a, b) => b.value - a.value || a.name.localeCompare(b.name))
+    ? props.models.map((row, index) => {
+      const model = containsApiKey(row.model) ? undefined : row.model
+      return { key: index, name: model || '—', value: row[metric.value] ?? NaN, filter: model ? { model } : undefined }
+    })
+    : props.groups.map(row => ({ key: String(row.group_id), name: row.group_name || `#${row.group_id}`, value: row[metric.value] ?? NaN, filter: Number.isSafeInteger(row.group_id) && row.group_id > 0 ? { group: row.group_id } : undefined }))
+  // A missing list price is different from zero. Keep these rows reachable and
+  // suppress percentages if the denominator would only include known rows.
+  return rows.filter(row => row.name).sort((a, b) =>
+    Number(Number.isFinite(b.value)) - Number(Number.isFinite(a.value)) || b.value - a.value || a.name.localeCompare(b.name))
 })
 const rankTotal = computed(() => ranked.value.reduce((sum, row) => sum + row.value, 0))
 const all = ref(false)
 const shown = computed(() => all.value ? ranked.value : ranked.value.slice(0, 8))
-watch([() => props.start, () => props.end, () => props.granularity], () => { chosen.value = '' })
 watch([() => props.start, () => props.end, distribution], () => { all.value = false })
 </script>
 
 <style scoped>
 .usage-analysis { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: var(--ritel-gap); }
 .usage-totals { grid-column: 1 / -1; }
-.usage-metrics { display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)); align-items: center; gap: 16px; padding: 24px 32px; border-radius: var(--ritel-radius-card); }
-.usage-metrics dt { font-weight: 500; }
-.usage-metrics strong { font-size: clamp(1.625rem, 2.2vw, 2.25rem); line-height: 1.25; overflow-wrap: anywhere; }
-.usage-metrics [data-metric='actual_cost'] strong { font-size: clamp(2.25rem, 3.3vw, 3.375rem); }
+.usage-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.usage-metrics :deep(button) { min-width: 0; justify-content: start; padding: 20px clamp(14px, 1.8vw, 28px); border-radius: 12px; background: var(--ritel-surface-2); text-align: start; white-space: normal; }
+.usage-metrics :deep(button:first-child) { border-start-start-radius: var(--ritel-radius-card); border-end-start-radius: var(--ritel-radius-card); }
+.usage-metrics :deep(button:last-child) { border-start-end-radius: var(--ritel-radius-card); border-end-end-radius: var(--ritel-radius-card); }
+.usage-metrics :deep(button[aria-checked=true]) { background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.metric-reading { display: grid; gap: 3px; min-width: 0; width: 100%; overflow-wrap: anywhere; }
+.metric-reading > span { display: flex; align-items: center; gap: 6px; font-size: .9375rem; }
+.metric-reading svg { flex: none; }
+.metric-reading strong { font-size: clamp(1.625rem, 2.25vw, 2.5rem); line-height: 1.2; }
 .usage-chart { min-width: 0; padding: 22px 26px; }
 .usage-chart-head, .usage-day-head, .usage-distribution header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .usage-chart-head h2, .usage-distribution h2 { margin-right: auto; }
 .usage-problem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; padding: 8px 12px 8px 20px; border-radius: 26px; background: var(--ritel-orange-container); color: var(--ritel-on-orange-container); }
 .usage-plot { overflow-x: auto; margin-inline: -14px; padding-inline: 14px; }
+/* A single interval has no neighbours to compare. Pair its bar with the reading. */
+.single-point { display: grid; grid-template-columns: clamp(48px, 15%, 78px) minmax(0, 1fr); column-gap: 24px; align-items: center; }
+.single-point > :is(header, footer, .usage-problem) { grid-column: 1 / -1; }
+.single-point .usage-plot :deep(.day-track) { height: 120px; }
+.single-point .usage-plot :deep(.day-marker) { max-width: 36px; right: -8px; }
+.single-point .usage-plot :deep(.day-ticks) { margin-top: 5px; }
 .usage-part { flex: 1 1 0; min-height: 0; background: var(--ritel-surface-4); }
 .usage-part + .usage-part { border-top: 3px solid var(--ritel-surface-2); }
 .usage-part.is-input { background: var(--ritel-line); }
@@ -246,7 +266,7 @@ watch([() => props.start, () => props.end, distribution], () => { all.value = fa
 .usage-distribution header { margin: 16px 8px 16px 20px; }
 .usage-distribution > .usage-problem { margin-bottom: 14px; }
 .usage-rank { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px 18px; }
-.usage-rank > .brand-shape { grid-row: span 2; }
+.usage-rank:has(.usage-rank-bar) > .brand-shape { grid-row: span 2; }
 .usage-rank-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .usage-rank-bar { grid-area: 2 / 2; }
 .usage-rank-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -254,14 +274,24 @@ watch([() => props.start, () => props.end, distribution], () => { all.value = fa
 .usage-rank-skeleton { height: 70px; background: var(--ritel-surface-2); }
 .usage-more { margin-top: 8px; }
 .usage-none { padding: 28px; border-radius: 26px; background: var(--ritel-surface-2); color: var(--ritel-muted); text-align: center; }
+@media (max-width: 515px) {
+  .single-point .usage-day { display: contents; }
+  .single-point .usage-day > :not(.usage-day-head) { grid-column: 1 / -1; margin-top: 10px; }
+  .single-point .usage-day-head { flex-direction: column; align-items: start; }
+  .single-point .usage-day-head p { display: grid; flex: none; }
+}
 @media (max-width: 1100px) and (min-width: 961px), (max-width: 815px) {
   .usage-analysis { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
-  .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 14px 20px; border-radius: 28px; }
-  .usage-metrics dt, .usage-day dd, .usage-rank-value { font-size: .875rem; }
-  .usage-metrics strong { font-size: 1.375rem; }
-  .usage-metrics [data-metric='actual_cost'] strong { font-size: 1.875rem; }
+  .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .usage-metrics :deep(button) { padding: 12px 16px; border-radius: 10px; }
+  .usage-metrics :deep(button:first-child) { border-radius: 28px 10px 10px; }
+  .usage-metrics :deep(button:nth-child(2)) { border-start-end-radius: 28px; }
+  .usage-metrics :deep(button:nth-child(3)) { border-end-start-radius: 28px; }
+  .usage-metrics :deep(button:last-child) { border-radius: 10px 10px 28px; }
+  .metric-reading > span, .usage-day dd, .usage-rank-value { font-size: .875rem; }
+  .metric-reading strong { font-size: clamp(1.25rem, 5.9vw, 1.625rem); }
   .usage-chart { padding: 16px 18px; border-radius: 28px; }
   .usage-chart-head { gap: 6px; }
   .usage-chart-head h2 { font-size: 1.125rem; }

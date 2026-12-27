@@ -30,7 +30,7 @@ const { t, locale } = useI18n()
 const words = computed(() => usageWords(locale?.value ?? 'en'))
 const {
   query, allowErrors, busy, options, analysis, logs, errors, total, csv,
-  changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, refresh, setPeriod, setMetric, setGranularity,
+  changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, refresh, setPeriod, setMetric, setBreakdown, setGranularity,
 } = useUserUsage(route, router)
 const columns = useUsageColumns(query)
 const analyzing = computed(() => query.value.task === 'analysis')
@@ -86,7 +86,8 @@ watch(guide, open => {
         </UsageFilters>
       </template>
       <template #table>
-        <UsageAnalysis v-if="analyzing" v-bind="analysis.props" :metric="query.metric" @update:metric="setMetric" v-model:distribution="analysis.distribution"
+        <UsageAnalysis v-if="analyzing" v-bind="analysis.props" v-model:chosen-date="analysis.chosenDate"
+          :metric="query.metric" @update:metric="setMetric" :distribution="query.breakdown" @update:distribution="setBreakdown"
           @granularity="setGranularity" @records="openRecords" @retry="analysis.retry" />
         <UsageApiGuide v-else-if="guide" />
         <UsageRecordsPanel v-else :key="auth.sessionIdentity ?? undefined" :query="query" :logs="logs" :errors="errors" :columns="columns"

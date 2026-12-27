@@ -50,6 +50,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { formatErrorMessageForStatus } from '@/utils/errorBadges'
 import { userErrorMessage } from '@/utils/userErrorMessage'
+import { publicFailure } from '@/features/user-usage/usageLabels'
 import { failurePresentation } from '@/features/user-usage/failurePresentation'
 import type { UserErrorRequestDetail } from '@/types'
 import UsageTroubleshooting from './UsageTroubleshooting.vue'
@@ -117,7 +118,7 @@ async function fetchDetail(id: number) {
       loadError.value = true
       return
     }
-    detail.value = result
+    detail.value = publicFailure(result)
   } catch (e) {
     if (signal.aborted) return
     console.error('[UserErrorDetailModal] Failed to load error detail:', e)

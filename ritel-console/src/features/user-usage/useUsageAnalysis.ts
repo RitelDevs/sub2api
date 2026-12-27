@@ -1,4 +1,4 @@
-import { computed, reactive, ref, shallowRef, watch, type Ref } from 'vue'
+import { computed, reactive, shallowRef, watch, type Ref } from 'vue'
 import { usageAPI } from '@/api'
 import { usageMetrics, type UsageSections } from '@/components/user/usageAnalytics'
 import { useUsageSections } from '@/composables/useUsageSections'
@@ -22,7 +22,8 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
   const trend = shallowRef<TrendDataPoint[]>([])
   const models = shallowRef<ModelStat[]>([])
   const groups = shallowRef<GroupStat[]>()
-  const distribution = ref<'models' | 'groups'>('models')
+  const chosenDate = shallowRef('')
+  const distribution = computed(() => query.value.breakdown)
   let lastScope: string | undefined
   let trendGranularity: Granularity | undefined
 
@@ -94,7 +95,7 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
 
   watch(distribution, value => {
     if (value !== 'groups') return cancelSection('groups')
-    if (query.value.task === 'analysis' && (!groups.value || errors.has('groups')) && !requests.has('groups')) {
+    if (lastScope !== undefined && query.value.task === 'analysis' && (!groups.value || errors.has('groups')) && !requests.has('groups')) {
       void loadChart('groups', false)
     }
   })
@@ -112,6 +113,7 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
   function clear() {
     cancelSections()
     lastScope = undefined
+    chosenDate.value = ''
     stats.value = null
     trend.value = []
     models.value = []
@@ -121,7 +123,10 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
   function load(force = false, trendOnly = false) {
     const scope = analysisScope(query.value)
     // Keep one matching snapshot across drill-downs and refresh failures.
-    if (trendGranularity !== query.value.granularity) trend.value = []
+    if (trendGranularity !== query.value.granularity) {
+      trend.value = []
+      chosenDate.value = ''
+    }
     trendGranularity = query.value.granularity
     if (trendOnly && lastScope === scope) {
       void loadChart('trend', force)
@@ -138,7 +143,7 @@ export function useUsageAnalysis(query: Readonly<Ref<UsageQuery>>, rememberModel
   }
 
   return {
-    panel: reactive({ distribution, props, retry }),
+    panel: reactive({ props, retry, chosenDate }),
     pending: computed(() => requests.size > 0),
     rangeFor: (date: string) => recordRange.value(date),
     load, retry, leave: cancelSections, clear,

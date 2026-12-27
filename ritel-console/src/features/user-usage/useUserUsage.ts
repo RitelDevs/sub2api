@@ -1,5 +1,6 @@
 import { computed, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
+import { requestModel } from '@/components/user/dashboard/overviewRequests'
 import type { UsageRecordFilter } from '@/components/user/usageAnalytics'
 import { isErrorLocation, isUsageDetailChange } from '@/router/usageNavigation'
 import { useAppStore } from '@/stores/app'
@@ -58,15 +59,16 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
     }
   }
 
-  let pendingPath: string | undefined
+  let pendingLocation: { fullPath: string } | undefined
   function syncLocation() {
     if (!router) return
     const location = { path: '/usage', query: writeUsageQuery(query.value), hash: route?.hash }
-    const { fullPath } = router.resolve(location)
-    if (fullPath === route?.fullPath) return
-    pendingPath = fullPath
+    const target = router.resolve(location)
+    // A duplicate push cancels a different navigation still waiting on a guard.
+    if (!pendingLocation && target.fullPath === route?.fullPath) return
+    pendingLocation = target
     void router.push(location).finally(() => {
-      if (pendingPath === fullPath) pendingPath = undefined
+      if (pendingLocation === target) pendingLocation = undefined
     })
   }
 
@@ -128,7 +130,7 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
     const key = 'api_key_id' in row ? row.api_key_id : query.value.filters.api_key_id
     apply({
       ...query.value, task, start: day, end: day, preset: null, granularity: 'hour',
-      filters: { api_key_id: key || undefined, model: row.model || undefined },
+      filters: { api_key_id: key || undefined, model: requestModel(row) },
       category: '', status_code: null, errorId: undefined, usageId: undefined,
     })
     document.getElementById('console-main')?.focus({ preventScroll: true })
@@ -176,6 +178,9 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
   function setMetric(metric: UsageQuery['metric']) {
     if (metric !== query.value.metric) apply({ ...query.value, metric })
   }
+  function setBreakdown(breakdown: UsageQuery['breakdown']) {
+    if (breakdown !== query.value.breakdown) apply({ ...query.value, breakdown })
+  }
   function setGranularity(granularity: Granularity) {
     if (query.value.granularity !== granularity) apply({ ...query.value, granularity })
   }
@@ -185,7 +190,7 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
   }
 
   watch(() => route?.query, (next, previous) => {
-    if (pendingPath && route?.fullPath === pendingPath) return
+    if (pendingLocation && route?.fullPath === pendingLocation.fullPath) return
     if (next && previous && query.value.task === 'errors' && isErrorDetailChange(next, previous)) {
       query.value = { ...query.value, errorId: errorIdFromQuery(next) }
     } else if (next && previous && isUsageDetailChange(next, previous)) {
@@ -214,7 +219,7 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
   return {
     query, allowErrors, busy, options: options.fields, analysis: analysis.panel, csv,
     logs: records.logs, errors: records.errors, total: records.total,
-    changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, setPeriod, setMetric, setGranularity,
+    changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, setPeriod, setMetric, setBreakdown, setGranularity,
     refresh: calendar.refresh,
   }
 }

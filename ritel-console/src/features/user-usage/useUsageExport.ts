@@ -9,6 +9,7 @@ import { EXPORT_PAGE_SIZE, fetchAllExportPages, isExportAbortError } from '@/uti
 import { showUpstreamResponseModelToUsers } from '@/utils/upstreamResponseModel'
 import { formatUsageCacheRate, showUsageCacheRate } from '@/utils/usageCacheRate'
 import { resolveUsageRequestType } from '@/utils/usageRequestType'
+import { publicUsage } from './usageLabels'
 import { recordParams, type UsageQuery } from './usageQuery'
 
 const getRequestTypeExportText = (log: UsageLog): string => {
@@ -89,30 +90,33 @@ export function useUsageExport(query: Readonly<Ref<UsageQuery>>, total: Readonly
         'First Token (ms)',
         'Duration (ms)',
       ]
-      const rows = allLogs.map((log) => [
-        log.created_at,
-        log.api_key?.name || '',
-        log.model,
-        ...(includeUpstreamResponseModel.value ? [log.upstream_response_model?.trim() || ''] : []),
-        formatReasoningEffort(log.reasoning_effort),
-        log.inbound_endpoint || '',
-        log.ip_address || '',
-        getRequestTypeExportText(log),
-        getBillingModeLabel(getDisplayBillingMode(log), t),
-        log.input_tokens,
-        log.output_tokens,
-        log.cache_read_tokens,
-        log.cache_creation_tokens,
-        ...(includeCacheRate.value ? [formatUsageCacheRate(log) ?? ''] : []),
-        log.rate_multiplier,
-        log.actual_cost.toFixed(8),
-        log.total_cost.toFixed(8),
-        log.first_token_ms ?? '',
-        log.duration_ms ?? '',
-      ].map(escapeCSVValue))
+      const rows = allLogs.map(row => {
+        const log = publicUsage(row)
+        return [
+          log.created_at,
+          log.api_key?.name || '',
+          log.model,
+          ...(includeUpstreamResponseModel.value ? [log.upstream_response_model?.trim() || ''] : []),
+          formatReasoningEffort(log.reasoning_effort),
+          log.inbound_endpoint || '',
+          log.ip_address || '',
+          getRequestTypeExportText(log),
+          getBillingModeLabel(getDisplayBillingMode(log), t),
+          log.input_tokens,
+          log.output_tokens,
+          log.cache_read_tokens,
+          log.cache_creation_tokens,
+          ...(includeCacheRate.value ? [formatUsageCacheRate(log) ?? ''] : []),
+          log.rate_multiplier,
+          log.actual_cost.toFixed(8),
+          log.total_cost.toFixed(8),
+          log.first_token_ms ?? '',
+          log.duration_ms ?? '',
+        ].map(escapeCSVValue).join(',')
+      })
       const csvContent = [
         headers.map(escapeCSVValue).join(','),
-        ...rows.map((row) => row.join(',')),
+        ...rows,
       ].join('\n')
       const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
       const url = window.URL.createObjectURL(blob)

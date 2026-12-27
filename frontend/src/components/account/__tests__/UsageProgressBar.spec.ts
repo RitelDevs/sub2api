@@ -210,26 +210,27 @@ describe('UsageProgressBar', () => {
     expect(wrapper.text()).not.toContain(hidden)
   })
 
-  // 剩余容量模式低量变红；默认模式按 75/90 阈值提前预警分级，超限仍为满格。
   it.each([
-    [true, 100, '100%', '100%', 'bg-[var(--ritel-leaf-deep)]', 'text-ink-muted'],
-    [true, 15, '15%', '15%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]'],
-    [true, 0, '0%', '0%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]'],
-    [false, 74, '74%', '74%', 'bg-[var(--ritel-leaf-deep)]', 'text-ink-muted'],
-    [false, 75, '75%', '75%', 'bg-[var(--ritel-gold-deep)]', 'text-[var(--ritel-gold-deep)]'],
-    [false, 89, '89%', '89%', 'bg-[var(--ritel-gold-deep)]', 'text-[var(--ritel-gold-deep)]'],
-    [false, 90, '90%', '90%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]'],
-    [false, 120, '120%', '100%', 'bg-[var(--ritel-danger)]', 'text-[var(--ritel-danger)]']
-  ])('grades the bar (remainingCapacity=%s) at %s', (remainingCapacity, utilization, text, width, barColor, textColor) => {
-    const wrapper = mount(UsageProgressBar, {
-      props: { label: '5h', utilization, remainingCapacity }
-    })
-    const bar = wrapper.get('.h-1\\.5 > div')
-
+    [true, 100, null], [true, 50, 'warning'], [true, 20, 'critical'], [true, 15, 'critical'], [true, 0, 'critical'],
+    [false, 74, null], [false, 75, 'warning'], [false, 89, 'warning'], [false, 90, 'critical'], [false, 120, 'critical'],
+  ] as const)('communicates the quota threshold (remainingCapacity=%s) at %s', (remainingCapacity, utilization, severity) => {
+    const wrapper = mount(UsageProgressBar, { props: { label: '5h', utilization, remainingCapacity } })
+    const meter = wrapper.get('[role="meter"]')
+    expect(meter.attributes('aria-label')).toBe('5h')
+    const filled = utilization > 100 ? '100' : String(utilization)
+    expect(meter.attributes('aria-valuenow')).toBe(filled)
+    expect((meter.element as HTMLElement).style.width).toBe(`${filled}%`)
+    const text = `${utilization}%`
     expect(wrapper.text()).toContain(text)
-    expect(bar.attributes('style')).toContain(`width: ${width}`)
-    expect(bar.classes()).toContain(barColor)
-    expect(wrapper.get('.h-1\\.5 + span').classes()).toContain(textColor)
+    expect(meter.attributes('aria-valuetext')).toBe(severity ? `${text} · common.${severity}` : text)
+    wrapper.unmount()
+  })
+
+  it('does not announce an unknown remaining balance as empty or critical', () => {
+    const wrapper = mount(UsageProgressBar, { props: { label: '5h', utilization: 0, remainingCapacity: true, utilizationUnknown: true } })
+    expect(wrapper.find('[role="meter"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('—')
+    wrapper.unmount()
   })
 
   it('labelWidth=auto 时仍显示组合标签全文', () => {

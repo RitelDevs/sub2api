@@ -48,13 +48,17 @@
         :class="showReferenceCost ? 'max-w-8 grow basis-3' : 'min-w-8 max-w-40 flex-1'"
       >
         <div
-          :class="['h-full transition-all duration-300', barClass]"
-          :style="{ width: barWidth }"
+          :role="utilizationUnknown ? undefined : 'meter'"
+          :aria-label="utilizationUnknown ? undefined : label"
+          :aria-valuenow="meterValue" :aria-valuemin="utilizationUnknown ? undefined : 0" :aria-valuemax="utilizationUnknown ? undefined : 100"
+          :aria-valuetext="meterText"
+          :class="['h-full transition-[width] duration-300 motion-reduce:transition-none', grade.bar]"
+          :style="{ width: `${meterValue ?? 0}%` }"
         ></div>
       </div>
 
       <!-- Percentage -->
-      <span :class="['w-[32px] shrink-0 text-right text-xs font-medium', textClass]">
+      <span :aria-hidden="!utilizationUnknown" :class="['w-[32px] shrink-0 text-right text-xs font-medium', grade.text]">
         {{ displayPercent }}
       </span>
 
@@ -79,9 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatTimestamp as formatDisplayTimestamp } from "@/utils/consoleDisplay"
-
-import { formatAmount as formatDisplayAmount } from '@/utils/consoleDisplay'
+import { formatAmount as formatDisplayAmount, formatTimestamp as formatDisplayTimestamp } from '@/utils/consoleDisplay'
 
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
@@ -152,48 +154,21 @@ const labelSizeClass = computed(() =>
     : 'min-w-[32px] shrink-0 whitespace-nowrap text-center text-xs font-medium'
 )
 
-// Progress bar color based on utilization
-const barClass = computed(() => {
-  if (props.remainingCapacity) {
-    if (props.utilization <= 20) {
-      return 'bg-[var(--ritel-danger)]'
-    } else if (props.utilization <= 50) {
-      return 'bg-[var(--ritel-gold-deep)]'
-    }
-    return 'bg-[var(--ritel-leaf-deep)]'
-  }
-  if (props.utilization >= 90) {
-    return 'bg-[var(--ritel-danger)]'
-  } else if (props.utilization >= 75) {
-    return 'bg-[var(--ritel-gold-deep)]'
-  } else {
-    return 'bg-[var(--ritel-leaf-deep)]'
-  }
+const grades = {
+  normal: { bar: 'bg-[var(--ritel-leaf-deep)]', text: 'text-ink-muted', label: '' },
+  warning: { bar: 'bg-[var(--ritel-gold-deep)]', text: 'text-[var(--ritel-gold-deep)]', label: 'common.warning' },
+  critical: { bar: 'bg-[var(--ritel-danger)]', text: 'text-[var(--ritel-danger)]', label: 'common.critical' },
+}
+const grade = computed(() => {
+  if (props.utilizationUnknown) return grades.normal
+  const value = props.utilization
+  if (props.remainingCapacity) return value <= 20 ? grades.critical : value <= 50 ? grades.warning : grades.normal
+  return value >= 90 ? grades.critical : value >= 75 ? grades.warning : grades.normal
 })
-
-// Text color based on utilization
-const textClass = computed(() => {
-  if (props.remainingCapacity) {
-    if (props.utilization <= 20) {
-      return 'text-[var(--ritel-danger)]'
-    } else if (props.utilization <= 50) {
-      return 'text-[var(--ritel-gold-deep)]'
-    }
-    return 'text-ink-muted'
-  }
-  if (props.utilization >= 90) {
-    return 'text-[var(--ritel-danger)]'
-  } else if (props.utilization >= 75) {
-    return 'text-[var(--ritel-gold-deep)]'
-  } else {
-    return 'text-ink-muted'
-  }
-})
-
-// Bar width (capped at 100%)
-const barWidth = computed(() => {
-  if (props.utilizationUnknown) return '0%'
-  return `${Math.min(Math.max(props.utilization, 0), 100)}%`
+const meterValue = computed(() => props.utilizationUnknown ? undefined : Math.min(Math.max(props.utilization, 0), 100))
+const meterText = computed(() => {
+  if (props.utilizationUnknown) return undefined
+  return grade.value.label ? `${displayPercent.value} · ${t(grade.value.label)}` : displayPercent.value
 })
 
 // Display percentage (cap at 999% for readability)

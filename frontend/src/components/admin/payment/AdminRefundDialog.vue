@@ -60,13 +60,13 @@
             class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
           />
           <label for="deduct-balance" class="text-sm text-gray-700 dark:text-gray-300">
-            {{ t('payment.admin.deductBalance') }}
+            {{ t(order?.order_type === 'subscription' ? 'payment.admin.deductSubscription' : 'payment.admin.deductBalance') }}
           </label>
-          <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.deductBalanceHint') }}</span>
+          <span v-if="order?.order_type !== 'subscription'" class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.deductBalanceHint') }}</span>
         </div>
 
         <!-- User Balance Info (when deduct_balance is checked) -->
-        <div v-if="form.deduct_balance && userBalance != null" class="mt-3 grid grid-cols-2 gap-3">
+        <div v-if="form.deduct_balance && order?.order_type !== 'subscription' && userBalance != null" class="mt-3 grid grid-cols-2 gap-3">
           <div class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-dark-700">
             <div class="text-gray-500 dark:text-gray-400">{{ t('payment.admin.userBalance') }}</div>
             <div class="mt-1 font-semibold text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ formatDisplayAmount(userBalance, 2) }}</div>
@@ -114,6 +114,9 @@
         </p>
       </div>
 
+      <p v-if="gatewayEstimate" class="text-sm">{{ t('payment.admin.refundEstimate') }} · {{ gatewayEstimate }}</p>
+      <p v-if="partialSubscription" role="alert" class="text-sm text-amber-700 dark:text-amber-400">{{ t('payment.admin.partialSubscriptionReview') }}</p>
+
       <!-- Reason -->
       <div>
         <label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('payment.admin.refundReason') }}</label>
@@ -157,7 +160,7 @@
         <button
           type="submit"
           form="refund-form"
-          :disabled="interactionLocked || form.amount <= 0 || (requireForce && !form.force)"
+          :disabled="interactionLocked || invalidRefund || (requireForce && !form.force)"
           class="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:opacity-50 dark:focus:ring-offset-dark-800"
         >
           {{ submitting ? t('common.processing') : t('payment.admin.confirmRefund') }}
@@ -177,7 +180,7 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { PaymentOrder } from '@/types/payment'
 import { formatOrderDateTime } from '@/components/payment/orderUtils'
-import { currencySymbol } from '@/components/payment/currency'
+import { currencySymbol, hasPaymentAmountPrecision, normalizePaymentCurrency, paymentCurrencyFractionDigits } from '@/components/payment/currency'
 
 const { t } = useI18n()
 
@@ -225,7 +228,27 @@ const maxRefundable = computed(() => {
   return props.order.amount - actuallyRefunded.value
 })
 
+const partialSubscription = computed(() => props.order?.order_type === 'subscription'
+  && form.deduct_balance && form.amount > 0 && form.amount < props.order.amount)
+const invalidRefund = computed(() => !hasPaymentAmountPrecision(form.amount, 'USD') || form.amount <= 0 || form.amount > maxRefundable.value
+  || partialSubscription.value || props.order?.status === 'PARTIALLY_REFUNDED')
+const gatewayEstimate = computed(() => {
+  const order = props.order
+  if (!order?.currency || !order.amount || !Number.isFinite(form.amount) || form.amount <= 0 || form.amount > maxRefundable.value) return ''
+  const currency = normalizePaymentCurrency(order.currency)
+  // Orders store both amounts to two decimals. Round the ratio once, in
+  // provider units, including half cents and zero-decimal currencies.
+  const digits = paymentCurrencyFractionDigits(currency)
+  const cents = (n: number) => BigInt(Math.round(n * 100))
+  if (!hasPaymentAmountPrecision(form.amount, 'USD') || !Number.isFinite(order.pay_amount) || !cents(order.amount)) return ''
+  const denominator = cents(order.amount) * 100n
+  const numerator = cents(order.pay_amount) * cents(form.amount) * (10n ** BigInt(digits))
+  const units = ((numerator + denominator / 2n) / denominator).toString().padStart(digits + 1, '0')
+  return `${currency} ${digits ? units.slice(0, -digits) + '.' + units.slice(-digits) : units}`
+})
+
 const balanceInsufficient = computed(() => {
+  if (props.order?.order_type === 'subscription') return false
   if (props.userBalance == null || !props.order) return false
   return props.userBalance < form.amount
 })
@@ -251,7 +274,7 @@ function formatDateTime(dateStr: string): string {
 
 function handleSubmit() {
   if (!props.show || !props.order || interactionLocked.value) return
-  if (form.amount <= 0 || form.amount > maxRefundable.value) return
+  if (invalidRefund.value) return
   if (props.requireForce && !form.force) return
   accepting.value = true
   emit('confirm', { ...form }, props.order.id)

@@ -26,7 +26,8 @@ func TestBinancePostgresInstanceMutationFences(t *testing.T) {
 				s, db := binancePostgresTestService(t)
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				defer cancel()
-				config := &PaymentConfigService{entClient: s.entClient}
+				config := NewPaymentConfigService(s.entClient, nil, []byte(webhookProviderTestEncryptionKey))
+				s.configService = config
 				instance, err := s.entClient.PaymentProviderInstance.UpdateOneID(1).SetConfig(`{"apiKey":"fixture-api","secretKey":"fixture-secret","receiverId":"123","currency":"CNY"}`).Save(ctx)
 				require.NoError(t, err)
 				var selectedConfig map[string]string

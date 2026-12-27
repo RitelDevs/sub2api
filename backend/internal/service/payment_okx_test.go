@@ -368,7 +368,7 @@ func (s *PaymentService) claimOKXReceipt(ctx context.Context, order *dbent.Payme
 func TestOKXPostgresConfigSecretsAndProxyUpdates(t *testing.T) {
 	svc, _ := okxPostgresTestService(t)
 	ctx := context.Background()
-	cfg := &PaymentConfigService{entClient: svc.entClient}
+	cfg := NewPaymentConfigService(svc.entClient, nil, []byte(webhookProviderTestEncryptionKey))
 	original := map[string]string{"apiKey": "fixture-api", "secretKey": "fixture-secret", "passphrase": "fixture-passphrase", "receiverId": "123", "proxyUrl": "http://fixture-user:fixture-password@127.0.0.1:7890", "currency": "CNY"}
 	stored, err := cfg.encryptConfig(original)
 	require.NoError(t, err)

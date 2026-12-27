@@ -830,7 +830,7 @@ func TestBinancePostgresProxyConfigCanBePreservedReplacedAndCleared(t *testing.T
 	ctx := context.Background()
 	paymentSvc, _ := binancePostgresTestService(t)
 	client := paymentSvc.entClient
-	svc := NewPaymentConfigService(client, nil, nil)
+	svc := NewPaymentConfigService(client, nil, []byte(webhookProviderTestEncryptionKey))
 	instance, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
 		ProviderKey: payment.TypeBinancePay, Name: "Proxy fixture", Enabled: true,
 		SupportedTypes: []string{payment.TypeBinancePay},

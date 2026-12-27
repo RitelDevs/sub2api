@@ -22,6 +22,7 @@ func newPrioritySnapshotInput(req OpenAIAccountScheduleRequest, c PrioritySchedu
 	input := &prioritySnapshotInput{limited: len(pool) > priorityHistoryMaxAccounts, at: at, request: OpenAIAccountScheduleRequest{RequestedModel: req.RequestedModel, HistoryModel: req.HistoryModel, InboundEndpoint: req.InboundEndpoint, RequiredCapability: req.RequiredCapability, RequireCompact: req.RequireCompact}, config: c, quota: make(map[int64]float64)}
 	input.request.ObservationEffort = req.ObservationEffort
 	input.request.ObservationEffortScoped = req.ObservationEffortScoped
+	input.request.UpstreamEffort = req.UpstreamEffort
 	if req.GroupID != nil {
 		id := *req.GroupID
 		input.request.GroupID = &id
@@ -29,21 +30,29 @@ func newPrioritySnapshotInput(req OpenAIAccountScheduleRequest, c PrioritySchedu
 	for _, item := range pool[:min(len(pool), priorityHistoryMaxAccounts)] {
 		a := item.account
 		factor := a.EffectiveLoadFactor()
-		if a.IsOpenAIOAuth() && a.Extra[GatewayBorrowAccountQualityModeKey] == GatewayBorrowAccountQualityMode && !item.priorityQualityCaptured {
-			item.priorityQualityCaptured = true
-			if quality, known := GatewayBorrowAccountQuality(a, at, time.Duration(c.QualityMaxAgeHours)*time.Hour); known && GatewayBorrowAccountQualityLinkedModel(a.GetMappedModel(req.RequestedModel)) {
-				passed := quality.State == "healthy"
-				item.priorityQualityPassed = &passed
-				item.priorityQualityExpires = quality.LatestProbeAt.Add(time.Duration(c.QualityMaxAgeHours) * time.Hour)
-			}
+		if !item.priorityQualityCaptured {
+			capturePriorityAccountQuality(req.RequestedModel, &item, at, time.Duration(c.QualityMaxAgeHours)*time.Hour)
 		}
 		if item.priorityQualityPassed != nil {
 			passed := *item.priorityQualityPassed
 			item.priorityQualityPassed = &passed
 		}
-		projection := &Account{ID: a.ID, Name: a.Name, Platform: a.Platform, Type: a.Type, Priority: a.Priority, Concurrency: a.Concurrency, LoadFactor: &factor, Extra: map[string]any{AccountCostMultiplierExtraKey: a.CostMultiplier()}}
-		if a.IsOpenAIOAuth() {
-			projection.Extra = nil
+		projection := &Account{ID: a.ID, Name: a.Name, Platform: a.Platform, Type: a.Type, Priority: a.Priority, Concurrency: a.Concurrency, LoadFactor: &factor}
+		if !a.IsOpenAIOAuth() {
+			projection.Extra = map[string]any{AccountCostMultiplierExtraKey: a.CostMultiplier()}
+		}
+		if IsUpstreamPoolAccount(a) {
+			// Capture only this route's sample identity and window, never the
+			// credential map or the mutable route table.
+			item.priorityPoolModel = a.GetMappedModel(req.RequestedModel)
+			if projection.Extra == nil {
+				projection.Extra = make(map[string]any)
+			}
+			projection.Extra["upstream_pool_id"] = parseExtraInt(a.Extra["upstream_pool_id"])
+			projection.Extra["upstream_pool_scheduling"] = poolSchedulingFor(a)
+			if protocol := upstreamRouteSampleProtocol(a, req.RequestedModel); protocol != "" {
+				projection.Extra["upstream_model_routes"] = map[string]any{item.priorityPoolModel: map[string]any{"protocol": protocol}}
+			}
 		}
 		// Retain binding IDs without retaining mutable group objects.
 		projection.GroupIDs = slices.Clone(a.GroupIDs)
@@ -101,7 +110,7 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 	if input.config.OAuthQuotaPriority {
 		snapshot.SelectionPolicy = "oauth_quota_priority"
 	}
-	priors := priorityPoolPriors(input.config, input.candidates, h.signals)
+	priors := priorityPoolPriors(input.config, input.candidates, h.signals, now)
 	for _, item := range input.candidates {
 		// Roles describe the observed selection, not a new decision using stale load.
 		role := ""
@@ -129,10 +138,8 @@ func (s *OpenAIGatewayService) prioritySchedulingSnapshotWithHistory(input *prio
 	return snapshot, h
 }
 
-// Keep the dashboard order identical to the actual selection order: normal
-// candidates first, then latency-limited accounts (recovery or active penalty),
-// and known quality/error/loss risk last. Capacity bands only break ties inside
-// a class.
+// Mirror the deterministic part of free selection. A snapshot does not rerun
+// exploration or the weighted race between equal scores and priorities.
 func comparePriorityCohort(a, b PrioritySchedulingScore) int {
 	category := func(v PrioritySchedulingScore) int {
 		switch {
@@ -170,38 +177,7 @@ func comparePriorityCohort(a, b PrioritySchedulingScore) int {
 }
 
 func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
-	category := func(v PrioritySchedulingScore) int {
-		switch {
-		case slices.Contains(v.Reasons, "quality_below_target") ||
-			slices.Contains(v.Reasons, "recent_errors") ||
-			slices.Contains(v.Reasons, "historical_loss"):
-			return 2
-		case v.LatencyRecovery || slices.Contains(v.Reasons, "latency_above_target"):
-			return 1
-		default:
-			return 0
-		}
-	}
-	if v := cmp.Compare(category(a), category(b)); v != 0 {
-		return v
-	}
-	if v := cmp.Compare(a.CapacityBand, b.CapacityBand); v != 0 {
-		return v
-	}
-	tier := func(v PrioritySchedulingScore) int {
-		if v.LatencyRecovery {
-			return 0
-		}
-		switch v.Tier {
-		case "eligible":
-			return 2
-		case "insufficient":
-			return 1
-		default:
-			return 0
-		}
-	}
-	if v := cmp.Compare(tier(b), tier(a)); v != 0 {
+	if v := comparePriorityCohort(a, b); v != 0 {
 		return v
 	}
 	if v := cmp.Compare(a.Priority, b.Priority); v != 0 {
@@ -215,12 +191,15 @@ func comparePrioritySnapshotScores(a, b PrioritySchedulingScore) int {
 
 func rankPriorityScores(scores []PrioritySchedulingScore) {
 	slices.SortStableFunc(scores, comparePrioritySnapshotScores)
-	for index := range scores {
-		for other := range scores {
-			if index != other && comparePriorityCohort(scores[index], scores[other]) == 0 && scores[index].Priority != scores[other].Priority {
-				scores[index].PriorityTieBreaker = true
-				break
-			}
+	for len(scores) > 0 {
+		end := 1
+		for end < len(scores) && comparePriorityCohort(scores[0], scores[end]) == 0 {
+			end++
 		}
+		tied := scores[0].Priority != scores[end-1].Priority
+		for index := range scores[:end] {
+			scores[index].PriorityTieBreaker = tied
+		}
+		scores = scores[end:]
 	}
 }

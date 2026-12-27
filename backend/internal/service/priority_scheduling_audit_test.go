@@ -3,11 +3,11 @@ package service
 import (
 	"context"
 	"errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamstats"
 	"math"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamstats"
 	"github.com/stretchr/testify/require"
 )
 
@@ -77,6 +77,8 @@ func TestPrioritySnapshotUsesSharedPerformanceWithoutMovingSelectionTime(t *test
 	require.Equal(t, int64(3), first.Candidates[0].Successes)
 	require.Equal(t, int64(1), first.Candidates[0].Failures)
 	require.Equal(t, c.ErrorRateWindowMinutes, first.Candidates[0].WindowMinutes)
+	require.InDelta(t, 1.0/9, first.Candidates[0].SmoothedRate, 1e-9)
+	require.Equal(t, 400+first.Candidates[0].Score, plan.candidates[0].score)
 	last := g.PrioritySchedulingSnapshot()
 	require.Equal(t, first.At, last.At)
 	require.Equal(t, first.Candidates[0].Performance, last.Candidates[0].Performance)
@@ -98,19 +100,50 @@ func TestPrioritySnapshotRefreshesWithoutAnotherSelection(t *testing.T) {
 	require.Equal(t, 9, last.Candidates[0].Samples)
 }
 
-func TestPriorityExplorationCanFinishMissingQualityEvidence(t *testing.T) {
+func TestPrioritySnapshotUsesMappedPoolRouteEvidence(t *testing.T) {
 	c := DefaultPrioritySchedulingConfig()
 	c.Enabled = true
-	r := &priorityReaderStub{signal: map[int64]PrioritySchedulingSignal{1: withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 6, P90TTFTMs: 100, ProfitSamples: 2})}}
+	history := withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 10, P90TTFTMs: 90000, QualitySamples: 10, QualityPassed: 10})
+	g := priorityGateway(c, &priorityReaderStub{signal: map[int64]PrioritySchedulingSignal{1: history}})
+	g.openaiAccountStats = newOpenAIAccountRuntimeStats()
+	scheduler := &defaultOpenAIAccountScheduler{service: g, stats: g.openaiAccountStats}
+	req := OpenAIAccountScheduleRequest{Platform: PlatformOpenAI, RequestedModel: "alias", InboundEndpoint: "/v1/responses", UpstreamEffort: "high"}
+	item := priorityCandidate(1, .1, 0)
+	item.account.Credentials = map[string]any{"model_mapping": map[string]any{"alias": "target"}}
+	item.account.Extra["upstream_pool_id"] = 7
+	item.account.Extra["upstream_model_routes"] = map[string]any{"target": map[string]any{"protocol": "responses"}}
+	key := priorityAttemptKey{accountID: 1, model: "target", endpoint: req.InboundEndpoint, effort: "high", poolProtocol: "responses"}
+	for range c.MinSamples {
+		g.openaiAccountStats.upstreamAttempts.report(key, true, time.Now(), 500, 60)
+	}
+	plan := openAIAccountLoadPlan{candidates: []openAIAccountCandidateScore{item}}
+	require.Eventually(t, func() bool { return g.priorityHistory(req, c, plan.candidates).ready() }, time.Second, time.Millisecond)
+	require.True(t, scheduler.applyPriorityScheduling(req, &plan))
+	require.False(t, plan.candidates[0].priorityLatencyPenalty)
+	require.Nil(t, g.priorityScheduling.latestInput.candidates[0].account.Credentials)
+	row := g.PrioritySchedulingSnapshot().Candidates[0]
+	require.Equal(t, 500.0, *row.SelectedTTFTMs)
+	require.Equal(t, 90000.0, *row.Performance.AvgTTFTMs)
+	require.Equal(t, 200+row.Score, plan.candidates[0].score, "route traffic supplies no quality verdict")
+}
+
+func TestPriorityExplorationCanFinishPartialEvidence(t *testing.T) {
+	c := DefaultPrioritySchedulingConfig()
+	c.Enabled = true
+	r := &priorityReaderStub{signal: map[int64]PrioritySchedulingSignal{
+		1: withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 6, P90TTFTMs: 100, ProfitSamples: 2}),
+		2: withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 2, P90TTFTMs: 100, ProfitSamples: 6, Revenue: 10, BaseCost: 1, QualitySamples: 6, QualityPassed: 6}),
+	}}
 	g := priorityGateway(c, r)
 	scheduler := &defaultOpenAIAccountScheduler{service: g}
 	req := OpenAIAccountScheduleRequest{Platform: PlatformOpenAI, RequestedModel: "test", UseUpstreamTokenCost: true}
-	pool := []openAIAccountCandidateScore{priorityCandidate(1, .1, 0)}
+	pool := []openAIAccountCandidateScore{priorityCandidate(1, .1, 0), priorityCandidate(2, .1, 0)}
 	pool[0].account.Type = AccountTypeOAuth
 	require.Eventually(t, func() bool { _, ready := g.prioritySignals(req, c, pool); return ready }, time.Second, time.Millisecond)
 	plan := openAIAccountLoadPlan{candidates: pool, topK: 1}
-	scheduler.applyPriorityScheduling(req, &plan)
-	require.True(t, plan.candidates[0].priorityExploration, "one sufficient metric cannot strand the remaining metric")
+	require.True(t, scheduler.applyPriorityScheduling(req, &plan))
+	require.True(t, plan.candidates[0].priorityExploration, "OAuth can collect missing quality evidence")
+	require.True(t, plan.candidates[1].priorityExploration, "sufficient profit evidence must not strand missing performance samples")
 }
 
 func TestPriorityUnknownLoadDoesNotPanic(t *testing.T) {

@@ -807,6 +807,8 @@ func (s *adminServiceImpl) createAccount(ctx context.Context, input *CreateAccou
 		}
 	}
 
+	// The account now owns its address, even if a later readiness update fails.
+	accountStored = true
 	if nativeOAuthAccountCreation(ctx) {
 		account, err = markNativeOAuthInitialReady(ctx, s.accountRepo, account)
 		if err != nil {
@@ -843,9 +845,6 @@ func (s *adminServiceImpl) createAccount(ctx context.Context, input *CreateAccou
 		}
 	})
 
-	AfterAccountCommit(ctx, func(context.Context) {
-		s.invalidateOpenAIVideoOptInCache()
-	})
 	return account, nil
 }
 

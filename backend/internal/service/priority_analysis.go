@@ -126,7 +126,10 @@ func ReadPriorityAnalysis(ctx context.Context, accounts AccountRepository, usage
 	}
 	snapshot := &PrioritySchedulingSnapshot{At: now, EvaluatedAt: now, Model: q.Model, GroupID: q.GroupID, Mode: cfg.Mode, SelectionPolicy: "read_only_analysis", PerformanceSource: "account_performance", ConfigRevision: revision, WindowMinutes: q.Minutes, MinSamples: cfg.MinSamples, LatencyPercentile: cfg.LatencyPercentile, LatencyMeasurement: cfg.LatencyMeasurement, LatencyPenaltyMode: cfg.LatencyPenaltyMode, HistoryReady: true, HistoryStatus: "ready", HistoryObservedAt: &now, HistoryWindowEnd: &now, Candidates: make([]PrioritySchedulingScore, 0, len(ids))}
 	series := &PriorityLatencySeries{ConfigRevision: revision, TargetTTFTMs: cfg.TargetTTFTMs, At: now, Model: q.Model, GroupID: q.GroupID, BucketMinutes: 5, LatencyPercentile: cfg.LatencyPercentile, LatencyMeasurement: cfg.LatencyMeasurement, Accounts: make([]PriorityLatencyAccountSeries, 0, len(ids))}
-	priors := priorityPoolPriors(cfg, selected, signals)
+	for i := range selected {
+		capturePriorityAccountQuality(routeModel, &selected[i], now, time.Duration(cfg.QualityMaxAgeHours)*time.Hour)
+	}
+	priors := priorityPoolPriors(cfg, selected, signals, now)
 	for _, item := range selected {
 		a := item.account
 		signal, present := signals[a.ID]

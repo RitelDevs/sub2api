@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/stretchr/testify/require"
 )
 
@@ -137,6 +138,18 @@ func (r *poolSchedulingTestRepo) ApplyAstraScheduling(_ context.Context, _ int64
 	return AstraSchedulingActionResult{Changed: true, Allowed: ready, Action: settings.EffectiveSchedulingMode()}, nil
 }
 
+func TestTicketPoolSchedulingExcludesNativeIPv6(t *testing.T) {
+	gateway, repo, _ := ownAstraTicketFixture(t)
+	a := repo.accounts[1]
+	settings := config.AstraRoutingSettings{TicketPoolScheduling: true}
+	require.True(t, gateway.ticketPoolSchedulingReady(a, settings))
+	a.Proxy = &Proxy{ID: 1, Protocol: nativeipv6.Scheme, Host: "2001:db8::1", Status: StatusActive}
+	a.ProxyID = &a.Proxy.ID
+	require.False(t, a.RequireInitialProxy())
+	require.False(t, gateway.ticketPoolSchedulingIncludes(t.Context(), a, settings))
+	require.False(t, gateway.ticketPoolSchedulingReady(a, settings))
+}
+
 func TestTicketPoolSchedulingExcludesMandatoryBorrow(t *testing.T) {
 	gateway, _, seed := ownAstraTicketFixture(t)
 	settings := config.AstraRoutingSettings{TicketPoolScheduling: true, Revision: "ordinary-pool"}
@@ -156,13 +169,35 @@ func TestTicketPoolSchedulingExcludesMandatoryBorrow(t *testing.T) {
 }
 
 func TestTicketPoolSchedulingExcludesConfiguredStrictTargetBeforePolicySync(t *testing.T) {
-	resolved, err := config.ResolveAstraDependencies(config.AstraRoutingSettings{
+	settings := config.AstraRoutingSettings{
 		AutoQuality:          true,
 		QualityMode:          config.GatewayBorrowAccountQualityMode,
 		TicketPoolScheduling: true,
 		Revision:             "pending-quality",
 		CookiePool:           config.CodexGatewayPinConfig{Enabled: true, SourceAccountIDs: []int64{2}, TargetAccountIDs: []int64{1}},
-	})
+	}
+	gateway, repo, _ := ownAstraTicketFixture(t)
+	account := repo.accounts[1]
+	require.False(t, gateway.ticketPoolSchedulingIncludes(t.Context(), account, settings))
+	require.False(t, gateway.ticketPoolSchedulingReady(account, settings))
+	resolved, err := config.ResolveAstraDependencies(settings)
 	require.NoError(t, err)
 	require.Empty(t, resolved.CookiePool, "retired cookie-pool settings must be stripped")
+}
+
+func TestTicketPoolSchedulingReusesValidatedSettingsDuringWrite(t *testing.T) {
+	gateway, fixture, _ := ownAstraTicketFixture(t)
+	account := fixture.accounts[1]
+	account.Status = StatusActive
+	settings := config.AstraRoutingSettings{TicketPoolScheduling: true, Revision: "pool"}
+	service := &SettingService{astraRoutingCache: &settings}
+	gateway.cfg.SetAstraRoutingLoader(func(context.Context) config.AstraRoutingSettings {
+		require.True(t, service.astraRoutingMu.TryLock(), "loading routing settings while holding the write lock would deadlock")
+		service.astraRoutingMu.Unlock()
+		return settings
+	})
+	repo := &poolSchedulingTestRepo{astraSchedulingRepo: astraSchedulingRepo{accounts: map[int64]*Account{account.ID: account}}}
+	svc := &AccountTestService{cfg: gateway.cfg, accountRepo: repo, openaiGatewayService: gateway, settingService: service}
+	svc.syncAstraAccountScheduling(t.Context())
+	require.Equal(t, []bool{true}, repo.ready)
 }

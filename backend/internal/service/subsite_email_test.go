@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,7 +49,8 @@ func TestSubsiteQueuedEmailBrandAndPasswordReset(t *testing.T) {
 	auth := newAuthService(&userRepoStub{user: user}, settings, cache, nil)
 	store := newNotificationEmailMemorySettingRepo()
 	require.NoError(t, store.SetMultiple(t.Context(), settings))
-	mailer := ProvideEmailService(store, cache, resendTestEncryptor{}, repo)
+	mailer, err := ProvideEmailService(store, cache, &config.Config{}, resendTestEncryptor{}, repo)
+	require.NoError(t, err)
 	notifications := NewNotificationEmailService(store, mailer)
 	var sent []resendSendEmailRequest
 	mailer.SetResendHTTPTransport(resendRoundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -60,7 +62,7 @@ func TestSubsiteQueuedEmailBrandAndPasswordReset(t *testing.T) {
 	q := &EmailQueueService{emailService: mailer, taskChan: make(chan EmailTask, 4)}
 	auth.emailService, auth.emailQueueService = mailer, q
 	ctx := WithSubsiteTenant(t.Context(), site)
-	_, err := auth.SendVerifyCodeAsync(ctx, "signup@example.org", "zh-CN")
+	_, err = auth.SendVerifyCodeAsync(ctx, "signup@example.org", "zh-CN")
 	require.NoError(t, err)
 	q.processTask(0, <-q.taskChan)
 	require.Len(t, sent, 1)

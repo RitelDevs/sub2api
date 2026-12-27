@@ -124,14 +124,11 @@ func (s *ScheduledTestService) loadStrictQualityPatrol(ctx context.Context) (*St
 		return &cfg, nil
 	}
 	raw, err := s.settings.GetValue(ctx, SettingKeyStrictQualityPatrol)
-	if errors.Is(err, ErrSettingNotFound) {
-		return &cfg, nil
-	}
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(raw) == "" {
-		return &cfg, nil
+		return nil, ErrSettingNotFound
 	}
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		return nil, fmt.Errorf("invalid strict quality patrol configuration: %w", err)

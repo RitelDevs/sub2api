@@ -106,12 +106,18 @@ RUN apk upgrade --no-cache && apk add --no-cache \
     tzdata \
     curl \
     su-exec \
+    iproute2 \
+    libcap \
+    setpriv \
     libpq \
     zstd-libs \
     lz4-libs \
     krb5-libs \
     libldap \
     libedit \
+    && ip_bin="$(readlink -f "$(command -v ip)")" \
+    && test "$(basename "$ip_bin")" = ip \
+    && setcap cap_net_admin=ep "$ip_bin" \
     && rm -rf /var/cache/apk/*
 
 COPY --from=pg-client /usr/local/bin/pg_dump /usr/local/bin/pg_dump

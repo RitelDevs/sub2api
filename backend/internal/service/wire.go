@@ -82,6 +82,12 @@ func ProvideEmailService(settingRepo SettingRepository, cache EmailCache, cfg *c
 	return svc, nil
 }
 
+// ProvideEmailServiceWithSubsite requires the site's repository in the server
+// graph. Wire treats a variadic provider argument as a slice dependency.
+func ProvideEmailServiceWithSubsite(settingRepo SettingRepository, cache EmailCache, cfg *config.Config, encryptor SecretEncryptor, sites SubsiteRepository) (*EmailService, error) {
+	return ProvideEmailService(settingRepo, cache, cfg, encryptor, sites)
+}
+
 // ProvideEmailQueueService creates EmailQueueService with default worker count
 func ProvideEmailQueueService(emailService *EmailService) *EmailQueueService {
 	return NewEmailQueueService(emailService, 3)
@@ -548,13 +554,14 @@ func ProvideNativeIPv6Service(cfg *config.Config, proxies ProxyRepository, setti
 	return svc, nil
 }
 
-// ProvideSubscriptionExpiryService creates and starts SubscriptionExpiryService.
+// ProvideSubscriptionOverflowNotificationService runs the outbox on the primary.
 func ProvideSubscriptionOverflowNotificationService(repo SubscriptionOverflowNotificationRepository, sender *NotificationEmailService, cfg *config.Config) *SubscriptionOverflowNotificationService {
 	svc := NewSubscriptionOverflowNotificationService(repo, sender)
 	startBackgroundService(cfg, svc)
 	return svc
 }
 
+// ProvideSubscriptionExpiryService creates and starts SubscriptionExpiryService.
 func ProvideSubscriptionExpiryService(userSubRepo UserSubscriptionRepository, settingRepo SettingRepository, notificationEmailService *NotificationEmailService, lockCache LeaderLockCache, db *sql.DB, cfg *config.Config) *SubscriptionExpiryService {
 	svc := NewSubscriptionExpiryService(userSubRepo, time.Minute)
 	svc.SetSettingRepository(settingRepo)
@@ -1247,7 +1254,7 @@ var ProviderSet = wire.NewSet(
 	ProvideAccountOpsService,
 	NewOpenAIReloginService,
 	ProvideAccountTokenGuardV2Service,
-	ProvideEmailService,
+	ProvideEmailServiceWithSubsite,
 	ProvideNotificationEmailWithQQ,
 	NewQQNotificationService,
 	ProvideEmailQueueService,
@@ -1514,7 +1521,6 @@ func ProvideChannelMonitorV2Aggregator(repo ChannelMonitorV2Repository, db *sql.
 
 func ProvideAccountOpsService(settings SettingRepository, repo AccountOpsRepository, email *EmailService, accounts AccountRepository, groups GroupRepository, cfg *config.Config, encryptor SecretEncryptor, usageCache *UsageCache, usageLogs UsageLogRepository, geminiQuota *GeminiQuotaService, newAPI NewAPIAuthorizationRepository) *AccountOpsService {
 	svc := NewAccountOpsService(settings, repo, email)
-	svc.SetNewAPIGroupReader(newAPI)
 	svc.SetNotificationDependencies(accounts, encryptor, cfg.Totp.EncryptionKeyConfigured, cfg.Timezone)
 	svc.SetNewAPIGroupReader(newAPI)
 	svc.SetNotificationUsageCache(usageCache)

@@ -83,26 +83,25 @@ func (s *OpenAIGatewayService) prioritySignals(req OpenAIAccountScheduleRequest,
 // goroutine; two workers and bounded scopes also apply to dashboard refreshes.
 func (s *OpenAIGatewayService) priorityHistory(req OpenAIAccountScheduleRequest, c PrioritySchedulingConfig, accounts []openAIAccountCandidateScore) (result priorityHistoryResult) {
 	defer func() {
-		pooled := false
+		// result.signals is the request's own projection, never entry.signals.
 		for _, item := range accounts {
-			if item.account != nil && parseExtraInt(item.account.Extra["upstream_pool_id"]) > 0 {
-				pooled = true
-				break
+			if !IsUpstreamPoolAccount(item.account) {
+				continue
 			}
-		}
-		if !pooled {
-			return
-		}
-		copySignals := make(map[int64]PrioritySchedulingSignal, len(result.signals))
-		for id, signal := range result.signals {
-			copySignals[id] = signal
-		}
-		for _, item := range accounts {
-			if item.account != nil && parseExtraInt(item.account.Extra["upstream_pool_id"]) > 0 {
-				copySignals[item.account.ID] = upstreamScopedPrioritySignal(s.openaiAccountStats, req, item.account, copySignals[item.account.ID], time.Now())
+			if result.signals == nil {
+				result.signals = make(map[int64]PrioritySchedulingSignal)
 			}
+			route := req
+			if item.priorityPoolModel != "" {
+				route.RequestedModel = item.priorityPoolModel
+			}
+			// Pool evidence is already scoped by the mapped model, protocol and
+			// effective effort. Do not score it using the public-model SQL window.
+			history := result.signals[item.account.ID]
+			signal := upstreamScopedPrioritySignal(s.openaiAccountStats, route, item.account, history, time.Now())
+			signal.ScopedPerformance, signal.Performance = signal.Performance, history.Performance
+			result.signals[item.account.ID] = signal
 		}
-		result.signals = copySignals
 	}()
 	reader, ok := s.usageLogRepo.(PrioritySchedulingSignalReader)
 	if !ok {

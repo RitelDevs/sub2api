@@ -49,12 +49,18 @@ func TestPriorityConfigValidationAndScope(t *testing.T) {
 	require.True(t, c.applies(&id, "m"))
 	require.False(t, c.applies(nil, "m"))
 	require.False(t, c.applies(&id, "other"))
-	for _, mutate := range []func(*PrioritySchedulingConfig){func(c *PrioritySchedulingConfig) { c.Mode = "oops" }, func(c *PrioritySchedulingConfig) { c.TargetTTFTMs = 0 }, func(c *PrioritySchedulingConfig) { c.WindowMinutes = 1441 }, func(c *PrioritySchedulingConfig) { c.CostWeight = math.NaN() }, func(c *PrioritySchedulingConfig) { c.GroupIDs = []int64{-1} }, func(c *PrioritySchedulingConfig) {
-		c.QualityWeight = 0
-		c.LatencyWeight = 0
-		c.LoadWeight = 0
-		c.CostWeight = 0
-	}} {
+	preset := c
+	preset.QualityWeight, preset.LatencyWeight, preset.LoadWeight, preset.CostWeight = 0, 0, 0, 0
+	require.NoError(t, ValidatePrioritySchedulingConfig(preset))
+	preset.Mode = "custom"
+	require.Error(t, ValidatePrioritySchedulingConfig(preset))
+	for _, mutate := range []func(*PrioritySchedulingConfig){
+		func(c *PrioritySchedulingConfig) { c.Mode = "oops" },
+		func(c *PrioritySchedulingConfig) { c.TargetTTFTMs = 0 },
+		func(c *PrioritySchedulingConfig) { c.WindowMinutes = 1441 },
+		func(c *PrioritySchedulingConfig) { c.CostWeight = math.NaN() },
+		func(c *PrioritySchedulingConfig) { c.GroupIDs = []int64{-1} },
+	} {
 		bad := c
 		mutate(&bad)
 		require.Error(t, ValidatePrioritySchedulingConfig(bad))
@@ -114,7 +120,11 @@ func TestPrioritySchedulingOrderingAndFallback(t *testing.T) {
 	require.Equal(t, PriorityLatencyDeprioritize, snap.LatencyPenaltyMode)
 	require.False(t, snap.LatencyFallback)
 	require.Equal(t, int64(2), snap.Candidates[0].AccountID)
-	for _, other := range []OpenAIAccountScheduleRequest{{Platform: PlatformOpenAI, RequestedModel: "m", RequiredImageCapability: OpenAIImagesCapabilityNative}, {Platform: PlatformGemini, RequestedModel: "m", UseUpstreamTokenCost: true}, {Platform: PlatformOpenAI, RequestedModel: "m"}} {
+	req.UseUpstreamTokenCost = false
+	otherPlan := openAIAccountLoadPlan{candidates: candidates}
+	require.True(t, scheduler.applyPriorityScheduling(req, &otherPlan))
+	require.Equal(t, int64(2), otherPlan.selectionOrder[0].account.ID)
+	for _, other := range []OpenAIAccountScheduleRequest{{Platform: PlatformOpenAI, RequestedModel: "m", RequiredImageCapability: OpenAIImagesCapabilityNative}, {Platform: PlatformGemini, RequestedModel: "m", UseUpstreamTokenCost: true}} {
 		p := openAIAccountLoadPlan{candidates: candidates}
 		scheduler.applyPriorityScheduling(other, &p)
 		require.False(t, p.priorityScheduling)
@@ -258,7 +268,7 @@ func TestPriorityLoadFactorDoesNotHideActualConcurrency(t *testing.T) {
 	normal := scorePriorityCandidate(c, a, good, time.Now())
 	require.Equal(t, boosted.Score, normal.Score, "load-factor overrides must not inflate actual capacity")
 }
-func TestPriorityExplicitPriorityWithinExperienceTier(t *testing.T) {
+func TestPriorityScoreBeforeExplicitPriorityWithinExperienceTier(t *testing.T) {
 	a, b, poor := priorityCandidate(1, 1, 0), priorityCandidate(2, 1, 0), priorityCandidate(3, 0, 0)
 	a.account.Priority = 1
 	b.account.Priority = 2
@@ -269,9 +279,20 @@ func TestPriorityExplicitPriorityWithinExperienceTier(t *testing.T) {
 	s, ok := newDefaultOpenAIAccountScheduler(&OpenAIGatewayService{}, nil).(*defaultOpenAIAccountScheduler)
 	require.True(t, ok)
 	got := s.buildOpenAISelectionOrder(OpenAIAccountScheduleRequest{}, openAIAccountLoadPlan{priorityScheduling: true, topK: 1, candidates: []openAIAccountCandidateScore{b, poor, a}})
-	require.Equal(t, int64(1), got[0].account.ID)
-	require.Equal(t, int64(2), got[1].account.ID)
+	require.Equal(t, int64(2), got[0].account.ID)
+	require.Equal(t, int64(1), got[1].account.ID)
 	require.Equal(t, int64(3), got[2].account.ID)
+}
+
+func TestPriorityAPIKeyFallsBackToRateWithoutProfitEvidence(t *testing.T) {
+	c := DefaultPrioritySchedulingConfig()
+	a := priorityCandidate(1, .1, 0)
+	signal := withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 20, P90TTFTMs: 500, QualitySamples: 10, QualityPassed: 10, ProfitSamples: c.MinSamples - 1, BaseCost: 120})
+	fallback := scorePriorityCandidate(c, a, signal, time.Now())
+	require.Equal(t, "rate", fallback.EconomicsSource)
+	require.InDelta(t, 1/1.1, fallback.CostScore, 1e-9)
+	require.Nil(t, fallback.Profit)
+	require.Equal(t, "eligible", fallback.Tier)
 }
 
 func TestPriorityOAuthEconomicsNeverAffectRouting(t *testing.T) {
@@ -298,6 +319,7 @@ func TestPriorityOAuthEconomicsNeverAffectRouting(t *testing.T) {
 		require.Equal(t, initialCandidate.priorityOAuthSpare, a.priorityOAuthSpare)
 	}
 	require.Equal(t, "not_applicable", initial.EconomicsSource)
+	require.InDelta(t, 100*(20*initial.QualityScore+15*initial.LatencyScore+20*initial.ThroughputScore)/55, initial.BaseScore, 1e-9)
 	require.Equal(t, "eligible", initial.Tier)
 	require.Nil(t, initial.Rate)
 	require.Nil(t, initial.Profit)

@@ -16,10 +16,16 @@ func TestGeminiSchemaAndDocumentReachAnthropicRequest(t *testing.T) {
 	require.Equal(t, "receipt.pdf", gjson.GetBytes(wire, "messages.0.content.1.file.filename").String())
 	var chat ChatCompletionsRequest
 	require.NoError(t, json.Unmarshal(wire, &chat))
-	responses, err := ChatCompletionsToResponses(&chat)
+	responses, err := ChatCompletionsToResponsesForAnthropic(&chat)
 	require.NoError(t, err)
 	responses.Reasoning = &ResponsesReasoning{Effort: "medium"}
-	up, err := ResponsesToAnthropicRequest(responses)
+	// The native Messages gateway opts in to output controls. Intermediate
+	// conversions must leave the schema for the final protocol to translate.
+	intermediate, err := ResponsesToAnthropicRequest(responses)
+	require.NoError(t, err)
+	require.NotNil(t, intermediate.OutputConfig)
+	require.Empty(t, intermediate.OutputConfig.Format)
+	up, err := ResponsesToAnthropicRequestWithOptions(responses, ResponsesToAnthropicOptions{StrictMedia: true, NativeTarget: true})
 	require.NoError(t, err)
 	wire, err = json.Marshal(up)
 	require.NoError(t, err)

@@ -159,3 +159,43 @@ func TestReasoningEffortFallbackCache(t *testing.T) {
 	require.Len(t, cache.entries, 4096)
 	require.Equal(t, "medium", normalizeFallbackEffort("bad"))
 }
+
+func TestReasoningEffortFallbackPassthrough(t *testing.T) {
+	const rejection = `{"error":{"message":"Choose reasoning effort low, medium or high for this model"}}`
+	upstream := &openAIResetRetryUpstream{responses: []*http.Response{
+		{StatusCode: http.StatusBadRequest, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(rejection)), ContentLength: int64(len(rejection))},
+		openAIResetRetryStreamResponse("retry", io.NopCloser(strings.NewReader(openAIResetRetryCompletedStream))),
+		openAIResetRetryStreamResponse("learned", io.NopCloser(strings.NewReader(openAIResetRetryCompletedStream))),
+		openAIResetRetryStreamResponse("continuation", io.NopCloser(strings.NewReader(openAIResetRetryCompletedStream))),
+	}}
+	client, rec, body, gateway := newOpenAIResetRetryForward(t, upstream, nil)
+	account := newOpenAIResetRetryAccount()
+	account.Type = AccountTypeAPIKey
+	account.Credentials = map[string]any{"api_key": "fixture"}
+	account.Extra = map[string]any{"openai_passthrough": true}
+	body, err := sjson.SetBytes(body, "reasoning.effort", "ultra")
+	require.NoError(t, err)
+	result, err := gateway.Forward(client.Request.Context(), client, account, body)
+	require.NoError(t, err, rec.Body.String())
+	require.Len(t, upstream.bodies, 2)
+	require.Equal(t, "ultra", gjson.GetBytes(upstream.bodies[0], "reasoning.effort").Str)
+	require.Equal(t, "high", gjson.GetBytes(upstream.bodies[1], "reasoning.effort").Str)
+	require.NotNil(t, result.ReasoningEffort)
+	require.Equal(t, "high", *result.ReasoningEffort)
+
+	next, _, _, _ := newOpenAIResetRetryForward(t, upstream, nil)
+	_, err = gateway.Forward(next.Request.Context(), next, account, body)
+	require.NoError(t, err)
+	require.Len(t, upstream.bodies, 3)
+	require.Equal(t, "high", gjson.GetBytes(upstream.bodies[2], "reasoning.effort").Str)
+
+	// A learned correction for an independent request must not change the
+	// controls of a later provider-owned continuation on the same account.
+	continuation, _, _, _ := newOpenAIResetRetryForward(t, upstream, nil)
+	bound, err := sjson.SetBytes(body, "previous_response_id", "resp_previous")
+	require.NoError(t, err)
+	_, err = gateway.Forward(continuation.Request.Context(), continuation, account, bound)
+	require.NoError(t, err)
+	require.Len(t, upstream.bodies, 4)
+	require.Equal(t, "ultra", gjson.GetBytes(upstream.bodies[3], "reasoning.effort").Str)
+}

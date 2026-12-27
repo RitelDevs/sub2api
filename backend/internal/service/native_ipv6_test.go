@@ -370,6 +370,7 @@ func TestNativeIPv6CreateDuplicateAndConflict(t *testing.T) {
 	a, err := create()
 	require.NoError(t, err)
 	require.True(t, a.Proxy.IsNativeIPv6())
+	require.False(t, store.issued[*a.ProxyID-1].Deleted, "a successful create must keep its allocated address")
 	require.True(t, a.IsSchedulable())
 	require.NoError(t, s.SetAutoAssign(ctx, false))
 	copyAccount, err := admin.DuplicateAccount(ctx, a.ID, "admin", "")

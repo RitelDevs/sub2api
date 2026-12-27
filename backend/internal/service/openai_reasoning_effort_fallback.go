@@ -180,12 +180,14 @@ type effortFallbackAttempt struct {
 
 func (service *OpenAIGatewayService) prepareEffortFallback(ctx context.Context, account *Account, body []byte) (effortFallbackAttempt, []byte) {
 	var attempt effortFallbackAttempt
-	if isControlledExperiment(ctx) || account.IsCopilotSDKEnabled() {
+	// A wallet backup is a single, control-preserving attempt. A cached
+	// correction must not rewrite an owner-bound Codex continuation either.
+	if isControlledExperiment(ctx) || account.IsCopilotSDKEnabled() || ctx.Value(openAIWalletBackupKey{}) != nil || OpenAIAgentRecoveryNoReplay(ctx) {
 		return attempt, body
 	}
 	attempt = effortFallbackAttempt{&service.effortFallbackCache, service.settingService.getEffortFallbackSettings(ctx), account.ID}
 	if attempt.settings.enabled {
-		if accepted, ok := attempt.cache.lookup(attempt.key(body)); ok {
+		if accepted, ok := attempt.cache.lookup(attempt.key(body)); ok && !openAIWSRawPayloadHasToolCallOutput(body) && !openAI409HasProviderState(body) {
 			if updated := attempt.rewrite(ctx, body, accepted, false); updated != nil {
 				return attempt, updated
 			}

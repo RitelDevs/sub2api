@@ -209,7 +209,10 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 			defer func() { shouldDisable = true }()
 		}
 	}
-	if account != nil && account.IsOpenAIApiKey() && isIncompleteWallet403(statusCode, responseBody) {
+	// A terminal response can carry usage alongside an explicit suspension
+	// code. Observe that account state without changing wallet retry eligibility.
+	if account != nil && account.IsOpenAIApiKey() && isIncompleteWallet403(statusCode, responseBody) &&
+		!isOpenAIUpstreamAccessStateError("", responseBody) {
 		return false
 	}
 	if isOpenAIUpstreamSessionBlocked(responseBody) {

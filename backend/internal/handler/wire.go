@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"database/sql"
+
+	"github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	ratelimit "github.com/Wei-Shaw/sub2api/internal/middleware"
@@ -230,6 +233,17 @@ func ProvideUserHandler(userService *service.UserService, authService *service.A
 	return h
 }
 
+// ProvideSupplierHandler shares the account and operations services between
+// the supplier portal and the admin review routes.
+func ProvideSupplierHandler(db *sql.DB, client *ent.Client, adminService service.AdminService,
+	accounts service.AccountRepository, probe *service.AccountTestService,
+	concurrency *service.ConcurrencyService, ops service.OpsRepository) *SupplierHandler {
+	return &SupplierHandler{
+		db: db, client: client, admin: adminService, accounts: accounts,
+		probe: probe, concurrency: concurrency, ops: ops,
+	}
+}
+
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
 	qqBotHandler *QQBotHandler,
@@ -264,6 +278,7 @@ func ProvideHandlers(
 	batchImageHandler *BatchImageHandler,
 	teamHandler *TeamHandler,
 	subsiteHandler *SubsiteHandler,
+	supplierHandler *SupplierHandler,
 	publicTransitHandler *PublicTransitHandler,
 	_ *service.IdempotencyCoordinator,
 	_ *service.IdempotencyCleanupService,
@@ -305,6 +320,7 @@ func ProvideHandlers(
 		BatchImage:       batchImageHandler,
 		Team:             teamHandler,
 		Subsite:          subsiteHandler,
+		Supplier:         supplierHandler,
 		PublicTransit:    publicTransitHandler,
 	}
 }
@@ -313,6 +329,7 @@ func ProvideHandlers(
 var ProviderSet = wire.NewSet(
 	NewTeamHandler,
 	NewSubsiteHandler,
+	ProvideSupplierHandler,
 	NewQQBotHandler,
 	// Top-level handlers
 	NewLotteryHandler,

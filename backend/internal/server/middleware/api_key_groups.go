@@ -9,6 +9,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -123,6 +124,12 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	if len(key.ConfiguredGroupIDs()) < 2 || isMultiGroupBillingInfoRequest(c, key) || IsGatewayUsagePath(c.Request.URL.Path) || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) {
 		return key, nil
 	}
+	// Reserved IDs belong to the local store, even after the bridge is
+	// disabled. The handler checks the authenticated user and key before
+	// deletion. Never probe a provider for a staged ID.
+	if (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") && strings.HasPrefix(c.Param("file_id"), "file-cvx-") {
+		return key, nil
+	}
 	toolsRoute := service.IsDeepseekToolsRoute(c.FullPath()) || service.IsDeepseekToolsRoute(c.Request.URL.Path)
 	var models []string
 	var body []byte
@@ -147,6 +154,8 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	}
 	// Keep multipart uploads unread. Only explicit staging and subsequent
 	// Responses references require a video-capable account.
+	videoBridge := IsExplicitVideoUpload(c) || (c.Request.Method == http.MethodPost &&
+		strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/responses") && openaivideo.HasBridgeFileReference(body))
 	kind := "token"
 	if toolsRoute {
 		kind = service.DeepseekToolsGroupKind
@@ -195,12 +204,38 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 	probeNetwork := sharedTool || (legacyTool && cfg.Gateway.DeepSeekTools.Enabled)
 	readToolPolicyBody := operation != "" || (c.Request.Method == http.MethodPost && c.FullPath() == "/v1/tools/tts")
 	openAIFiles := toolsRoute && strings.HasPrefix(path, "/v1/files") && !service.IsDeepseekFilesAnthropicRequest(c)
+	failover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
+	if failover != nil {
+		_, oauth := c.Get("oauth.principal")
+		eligible := !google && !oauth && !cfg.UsesSharedSimpleModePool() && !penaltyConfig.Applies(key.UserID) && keys.APIKeyGroupFailoverEnabled(c.Request.Context())
+		// Strict-session groups own their pre-dispatch claim. Keep the entire
+		// key on the original routing path rather than replacing/escaping that
+		// ownership contract with success-only, movable affinity.
+		for _, strictGroup := range cfg.Gateway.OpenAIScheduler.StrictSessionAffinityGroupIDs {
+			for _, groupID := range key.ConfiguredGroupIDs() {
+				if strictGroup == groupID {
+					eligible = false
+				}
+			}
+		}
+		if !failover.Activate(key, body, eligible) && failover.Retrying() {
+			AbortWithError(c, http.StatusServiceUnavailable, "NO_ELIGIBLE_API_KEY_GROUP", "No selected group is currently available for this request")
+			return nil, service.ErrGroupNotAllowed
+		}
+	}
 	accepts := func(candidate *service.APIKey) bool {
 		group := candidate.Group
+		if failover.Excludes(group.ID) || (failover.Retrying() && group.Platform != service.PlatformOpenAI) {
+			return false
+		}
 		if service.IsImage26IsolationTarget(isolationModel) && group.Platform == service.PlatformComposite && (defaultImage || strings.HasSuffix(path, "/async")) {
 			return false
 		}
-		if sharedTool {
+		if videoBridge {
+			if group.Platform != service.PlatformOpenAI && group.Platform != service.PlatformComposite {
+				return false
+			}
+		} else if sharedTool {
 			if !domain.IsGroupPlatform(group.Platform) {
 				return false
 			}
@@ -282,7 +317,9 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		}
 		readToolPolicyBody = false
 	}
-	if openAIFiles {
+	if videoBridge {
+		ctx = service.WithCodexVideoGroupProbe(ctx)
+	} else if openAIFiles {
 		ctx = service.WithOpenAIFileProbe(ctx)
 	}
 	if toolsRoute && (c.FullPath() == "/v1/files/:file_id" || c.FullPath() == "/v1/files/:file_id/content") {
@@ -314,6 +351,11 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		var routeRequest *service.GroupRouteRequest
 		ctx, routeRequest = service.WithGroupRouteRequest(ctx, service.ExtractOpenAIClientSessionID(c, body), c.FullPath()+":"+c.Request.Method+":"+gjson.GetBytes(body, "service_tier").String())
 		routeRequest.PreserveOwner = gjson.GetBytes(body, "previous_response_id").String() != "" || strings.HasPrefix(path, "/v1/files")
+		if failover.Active() {
+			if id, sessionKind, valid := service.GroupFailoverClientSession(c.Request.Header); valid && id == service.ExtractOpenAIClientSessionID(c, body) {
+				routeRequest.FailoverSessionKind = sessionKind
+			}
+		}
 		selectionCtx := ctx
 		if isolationModel != "" {
 			selectionCtx = service.WithImage26Probe(ctx, path, isolationModel)
@@ -349,8 +391,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		return nil, err
 	}
 	SetOpsFallbackAPIKey(c, selected)
-	failover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
-	if failover != nil && failover.Active() {
+	if failover.Active() {
 		failover.Select(selected)
 	}
 	return selected, nil

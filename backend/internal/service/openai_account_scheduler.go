@@ -1143,6 +1143,7 @@ func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyAccountAt(accountID in
 }
 
 type openAIAccountCandidateScore struct {
+	priorityPoolModel                  string // mapped route retained by credential-free snapshots
 	priorityQualityCaptured            bool
 	priorityQualityPassed              *bool
 	priorityQualityExpires             time.Time

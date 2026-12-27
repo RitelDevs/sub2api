@@ -148,6 +148,7 @@ func provideAppLifecycle(
 	opsIngressReject *service.OpsIngressRejectAggregator,
 	apiKeyService *service.APIKeyService,
 	concurrencyService *service.ConcurrencyService,
+	userMessageQueue *service.UserMessageQueueService,
 	authCacheInvalidationWorker *service.AuthCacheInvalidationWorker,
 	schedulerSnapshot *service.SchedulerSnapshotService,
 	tokenRefresh *service.TokenRefreshService,
@@ -169,6 +170,8 @@ func provideAppLifecycle(
 	billingCache *service.BillingCacheService,
 	usageRecordWorkerPool *service.UsageRecordWorkerPool,
 	usageBillingLanes *service.UsageBillingLaneCombiner,
+	deferred *service.DeferredService,
+	timingWheel *service.TimingWheelService,
 	subscriptionService *service.SubscriptionService,
 	oauth *service.OAuthService,
 	openaiOAuth *service.OpenAIOAuthService,
@@ -230,6 +233,7 @@ func provideAppLifecycle(
 		bgOnce.Do(func() {
 			runParallel([]cleanupStep{
 				{"AutoCreditEmailWorker", func() error { autoCreditEmail.Stop(); return nil }},
+				{"UserMessageQueueCleanup", func() error { userMessageQueue.Stop(); return nil }},
 				{"BPSWarmPool", func() error {
 					if openAIGateway != nil {
 						openAIGateway.StopBPS403Recovery()
@@ -325,6 +329,7 @@ func provideAppLifecycle(
 					proxyExpiry.Stop()
 					return nil
 				}},
+				{"NativeIPv6Service", func() error { nativeIPv6.Stop(); return nil }},
 				{"SubscriptionOverflowNotificationService", func() error {
 					if subscriptionOverflow != nil {
 						subscriptionOverflow.Stop()
@@ -472,7 +477,8 @@ func provideAppLifecycle(
 					}
 					return nil
 				}},
-				{"CyberEvidence", func() error {
+				{"ContentModerationService", func() error {
+					cyberModeration.Stop()
 					if cyberModeration != nil && cyberModeration.CyberEvidence() != nil {
 						cyberModeration.CyberEvidence().Close()
 					}
@@ -622,6 +628,14 @@ func provideAppLifecycle(
 				}
 			}
 			bg.Wait()
+			// Usage workers can enqueue last-used updates until they finish. Flush
+			// those updates before stopping the shared timer and closing storage.
+			if deferred != nil {
+				deferred.Stop()
+			}
+			if timingWheel != nil {
+				timingWheel.Stop()
+			}
 			runSequential(infraSteps)
 			if ctx.Err() != nil {
 				log.Printf("[Cleanup] Warning: cleanup timed out after 10 seconds")

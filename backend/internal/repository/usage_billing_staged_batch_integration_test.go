@@ -80,6 +80,45 @@ func TestStagedBillingBatchAggregatesWalletAndKeyAndReplay(t *testing.T) {
 	require.Equal(t, 2, writes, "replay cannot debit either hot row")
 }
 
+func TestStagedBillingBatchSubsiteCommissionUsesPerRequestBalance(t *testing.T) {
+	ctx := t.Context()
+	repo, cmd, usage, client := durableBillingFixture(t)
+	owner := mustCreateUser(t, client, &service.User{Email: uuid.NewString() + "@example.com", PasswordHash: "hash"})
+	group := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformOpenAI, RateMultiplier: 1})
+	var site int64
+	require.NoError(t, repo.db.QueryRowContext(ctx, `INSERT INTO subsites(owner_user_id,status,site_name)
+		VALUES($1,'active','commission') RETURNING id`, owner.ID).Scan(&site))
+	_, err := repo.db.ExecContext(ctx, `UPDATE users SET subsite_id=$1, balance=0.18 WHERE id=$2`, site, cmd.UserID)
+	require.NoError(t, err)
+	cmd.AgentPricing = &service.AgentBillingSnapshot{
+		SubsiteID: &site, AgentUserID: owner.ID, GroupID: group.ID, PurchaseMultiplier: 1, SellMultiplier: 2,
+		BaseCost: 0.05, CustomerCost: 0.10, PurchaseAmount: 0.05, CommissionAmount: 0.05,
+	}
+	usage.GroupID, usage.AgentPricing = &group.ID, cmd.AgentPricing
+	keys := stageBillingBatchFixture(t, repo, cmd, usage, 3)
+	for range 2 {
+		_, err = repo.applyStagedUsageBillingBatch(ctx, strconv.FormatInt(cmd.UserID, 10), keys)
+		require.NoError(t, err)
+	}
+
+	// Three 0.10 charges collect 0.10, 0.08 and zero. Only the first two earn a margin.
+	rows, err := repo.db.QueryContext(ctx, `SELECT request_id, collected::text, amount::text
+		FROM subsite_commission_ledger WHERE subsite_id=$1 ORDER BY id`, site)
+	require.NoError(t, err)
+	defer rows.Close()
+	var ledger [][3]string
+	for rows.Next() {
+		var entry [3]string
+		require.NoError(t, rows.Scan(&entry[0], &entry[1], &entry[2]))
+		ledger = append(ledger, entry)
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, [][3]string{
+		{keys[0].RequestID, "0.10000000", "0.05000000"},
+		{keys[1].RequestID, "0.08000000", "0.03000000"},
+	}, ledger)
+}
+
 func TestStagedBillingBatchFailureRollsBackAllEffects(t *testing.T) {
 	ctx := context.Background()
 	repo, cmd, usage, _ := durableBillingFixture(t)

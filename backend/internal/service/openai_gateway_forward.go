@@ -118,15 +118,23 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
 	}
-	portable := OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
-		codexWSAnchorFromContext(ctx) == nil && s.openAIWSAccountReplayPayloadPortable(body)
-	if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(bool); ok {
-		if s.openAILegacyCompatibility() {
-			original, _ = ctx.Value(openAIWSFullHistoryClientSourceKey{}).(bool)
+	backup, walletBackup := ctx.Value(openAIWalletBackupKey{}).(*openAIWalletBackup)
+	portable := openAIWSAccountBound
+	if !walletBackup && OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) && codexWSAnchorFromContext(ctx) == nil {
+		portable = s.openAIWSHTTPReplayPortability(body)
+		if original, ok := ctx.Value(openAIWSPortabilityClientSourceKey{}).(openAIWSPortability); ok {
+			portable = min(portable, original)
 		}
-		portable = portable && original
 	}
 	ctx = context.WithValue(ctx, openAIWSHandshakeReplayKey{}, portable)
+
+	memoryCtx, releaseMemory, memoryErr := beginOpenAIRequestMemory(ctx, body, shouldForwardOpenAIResponsesViaChatCompletions(account, body))
+	if memoryErr != nil {
+		return nil, memoryErr
+	}
+	defer releaseMemory()
+	ctx = memoryCtx
+
 	if account.gatewayProtocolsPending() {
 		view, err := s.gatewayProtocolAccount(ctx, account, "openai", gatewayProtocolBodyModel(body))
 		if err != nil {
@@ -172,32 +180,26 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	ctx, errorScope := withPriorityAttemptScope(ctx, gjson.GetBytes(body, "model").String(), endpoint)
 	defer func() { errorScope.finish(result) }()
 	ctx = s.withOpenAIHTTPBudget(ctx, c)
-	var finishMeter func(*OpenAIForwardResult, error) error
-	var meterErr error
-	if s.regionalMetering != nil || (s.cfg != nil && s.cfg.Runtime.RegionalAuthFile != "") {
-		APIKeyGroupFailoverFromContext(ctx).Close() // durable regional hold cannot migrate
-	}
-	ctx, finishMeter, meterErr = s.beginRegionalMeter(ctx, c, account, body)
-	if meterErr != nil {
-		return nil, meterErr
-	}
-	if regionalMeterAttemptFrom(ctx) != nil && c.Request != nil {
-		c.Request = c.Request.WithContext(ctx)
-	}
-	defer func() { resultErr = regionalMeterFinishForward(ctx, result, resultErr, finishMeter) }()
-	ctx = s.withRequestTimezoneEgress(ctx, account)
-	if r := openAIAgentRecoveryFromContext(ctx); r == nil || !r.omittedHistory {
-		body = s.normalizeRequestTimezone(ctx, account, body, "http")
-	}
-	if astraSchedulingAppliesToRequest(s.cfg.AstraRouting(ctx), account, gjson.GetBytes(body, "model").String(), getOpenAIGroupIDFromContext(c)) {
-		if err := s.checkAstraSchedulingRoute(ctx, account); err != nil {
-			return nil, err
+	ctx, borrowWitness := WithGatewayBorrowRequestWitness(ctx)
+	defer func() {
+		if resultErr == nil && result != nil && result.ResponseID != "" {
+			s.recordGatewayBorrowHTTPResponse(ctx, account, result.ResponseID, getAPIKeyIDFromContext(c), getOpenAIGroupIDFromContext(c), borrowWitness)
 		}
-	}
+	}()
+
 	defer func() {
 		outcome := "success"
 		if resultErr != nil {
 			outcome = "failed"
+		}
+		// A WS terminal can be an upstream failure with a nil transport error.
+		// Correct only the opt-in HTTP acceleration diagnostic; return values,
+		// scheduling, billing, and native WS behavior remain unchanged.
+		if c != nil && c.GetString("openai_ws_transport_reason") == openAIOAuthWSSSEAccelerationReason && result != nil && !result.SucceededForScheduling() {
+			outcome = "failed"
+			if result.UpstreamTerminalEvent == "response.cancelled" {
+				outcome = "canceled"
+			}
 		}
 		disconnected := result != nil && result.ClientDisconnect
 		if disconnected {
@@ -221,12 +223,32 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return nil, markOpenAIInitialAdmissionError(admissionErr)
 	}
 	account = openAIAccountForModelProtocol(latest, gjson.GetBytes(body, "model").String())
+	if walletBackup && !s.walletBackupRouteCompatible(ctx, account, gjson.GetBytes(body, "model").String(), backup.model, body) {
+		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("account_binding_changed"))
+	}
 	body = normalizeQwenRequestEffort(account, body, "", "reasoning.effort")
 	if err := CheckUpstreamModeration(ctx, c, account); err != nil {
 		return nil, err
 	}
 	if err := s.checkOpenAIAgentRecoveryDispatch(ctx, c, account, body); err != nil {
 		return nil, err
+	}
+	var finishMeter func(*OpenAIForwardResult, error) error
+	var meterErr error
+	if s.regionalMetering != nil || (s.cfg != nil && s.cfg.Runtime.RegionalAuthFile != "") {
+		APIKeyGroupFailoverFromContext(ctx).Close() // durable regional hold cannot migrate
+	}
+	ctx, finishMeter, meterErr = s.beginRegionalMeter(ctx, c, account, body)
+	if meterErr != nil {
+		return nil, meterErr
+	}
+	if regionalMeterAttemptFrom(ctx) != nil && c.Request != nil {
+		c.Request = c.Request.WithContext(ctx)
+	}
+	defer func() { resultErr = regionalMeterFinishForward(ctx, result, resultErr, finishMeter) }()
+	ctx = s.withRequestTimezoneEgress(ctx, account)
+	if r := openAIAgentRecoveryFromContext(ctx); r == nil || !r.omittedHistory {
+		body = s.normalizeRequestTimezone(ctx, account, body, "http")
 	}
 	if openaivideo.File(ctx) != nil {
 		return s.forwardOpenAICodexVideoRead(ctx, c, account, body)
@@ -344,6 +366,26 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if err := s.checkControlledRoute(ctx, c, account, modelForBPS); err != nil {
 		return nil, err
 	}
+	if c.GetBool(bpsAccountProbeRequiredContextKey) &&
+		(!account.IsExcelBPSEnabledForModel(modelForBPS) || !s.excelBPSGloballyEnabled(ctx) || account.excelBPSNativeFallbackReason(body) != "") {
+		return nil, errors.New("bps probe path is unavailable")
+	}
+	if account.IsExcelBPSEnabledForModel(modelForBPS) && s.excelBPSGloballyEnabled(ctx) {
+		// An account enabled for both protocols is eligible for a protected
+		// group's BPS pool even when another account supplies the group policy.
+		// Always use BPS before considering Prism for this model.
+		// Protected groups must never route unsupported BPS capabilities to Codex.
+		// Other BPS accounts use the upstream bridge's tool handling.
+		if reason := account.excelBPSNativeFallbackReason(body); reason != "" && account.excelBPSRequiredForModel(modelForBPS) {
+			MarkResponseCommitted(c)
+			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "code": "basispoints_native_fallback_disabled", "message": "This group requires Basispoints; this request requires an unsupported native capability"}})
+			return nil, errors.New("basispoints native fallback disabled: " + reason)
+		}
+		return s.forwardExcelBPS(withOpenAITransportMode(ctx, "bps"), c, account, body, startTime)
+	}
+	if (account.IsExcelBPSEnabledForModel(modelForBPS) || account.excelBPSRequiredForModel(modelForBPS)) && !s.excelBPSGloballyEnabled(ctx) {
+		return nil, denyOpenAITurn("basispoints_globally_disabled")
+	}
 	if account.IsSIWCEnabled() {
 		return s.forwardSIWC(ctx, c, account, body, startTime)
 	}
@@ -353,23 +395,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 		return s.forwardPrismBrowser(withOpenAITransportMode(ctx, "prism_browser"), c, account, body, startTime)
 	}
-	if c.GetBool(bpsAccountProbeRequiredContextKey) &&
-		(!account.IsExcelBPSEnabledForModel(modelForBPS) || account.excelBPSNativeFallbackReason(body) != "") {
-		return nil, errors.New("bps probe path is unavailable")
-	}
-	if account.IsExcelBPSEnabledForModel(modelForBPS) && !s.excelBPSGloballyEnabled(ctx) {
-		return nil, denyOpenAITurn("basispoints_globally_disabled")
-	}
-	if account.IsExcelBPSEnabledForModel(modelForBPS) {
-		if reason := account.excelBPSNativeFallbackReason(body); reason != "" {
-			if c != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "basispoints_native_fallback_disabled", "message": "Native fallback is disabled for this request"}})
-			}
-			return nil, fmt.Errorf("basispoints_native_fallback_disabled: %s", reason)
+	// Astra's gateway readiness describes the native route. Apply it only after
+	// authoritative admission and independent BPS/Prism dispatch so it cannot
+	// disable a protected BPS account or force its request into native routing.
+	if s.cfg != nil && astraSchedulingAppliesToRequest(s.cfg.AstraRouting(ctx), account, modelForBPS, getOpenAIGroupIDFromContext(c)) {
+		if err := s.checkAstraSchedulingRoute(ctx, account); err != nil {
+			return nil, err
 		}
-	}
-	if account.IsExcelBPSEnabledForModel(modelForBPS) && s.excelBPSGloballyEnabled(ctx) {
-		return s.forwardExcelBPS(withOpenAITransportMode(ctx, "bps"), c, account, body, startTime)
 	}
 	proxyCtx, releaseProxy, proxyErr := s.beginOpenAIRequestProxy(ctx, c, account)
 	if proxyErr != nil {
@@ -378,7 +410,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	defer releaseProxy()
 	ctx = proxyCtx
 
-	if account.IsOpenAIOAuthLike() {
+	// Readable recovery validates the caller's frozen controls before applying
+	// this native compatibility change inside prepareOpenAI409OAuthReplay.
+	recovery := openAIAgentRecoveryFromContext(ctx)
+	if account.IsOpenAIOAuthLike() && (recovery == nil || !recovery.omittedHistory) {
 		stripped, changed, stripErr := stripOpenAICodexUnsupportedWebSearchFields(body)
 		if stripErr != nil {
 			return nil, fmt.Errorf("strip unsupported Codex web search fields: %w", stripErr)
@@ -420,12 +455,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	// 在分流到 passthrough / Codex transform / 原生 ChatCompletions 之前统一修正
 	// 显式为 null 的工具 Schema type，否则 upstream 的 400 会被归一成可重试的 502，
 	// 同一份坏定义在账号池里反复重放。
-	if sanitizedToolBody, toolSchemaSanitized, toolSchemaErr := sanitizeOpenAIResponsesToolSchemasForPlatform(body, account.Platform); toolSchemaErr != nil {
-		return nil, toolSchemaErr
-	} else if toolSchemaSanitized {
-		body = sanitizedToolBody
+	// A readable replay must validate its frozen controls before this known
+	// schema compatibility pass derives the selected native wire expectation.
+	if recovery == nil || !recovery.omittedHistory {
+		if sanitizedToolBody, toolSchemaSanitized, toolSchemaErr := sanitizeOpenAIResponsesToolSchemasForPlatform(body, account.Platform); toolSchemaErr != nil {
+			return nil, toolSchemaErr
+		} else if toolSchemaSanitized {
+			body = sanitizedToolBody
+		}
 	}
-	if account.IsOpenAIOAuthLike() {
+	if account.IsOpenAIOAuthLike() || (account.IsOpenAI() && openai.RequiresResponsesForToolCalls(account.GetMappedModel(gjson.GetBytes(body, "model").String()))) {
 		reasoningBody, reasoningChanged, reasoningErr := normalizeOpenAIResponsesReasoningMode(body, account.GetMappedModel(gjson.GetBytes(body, "model").String()))
 		if reasoningErr != nil {
 			return nil, fmt.Errorf("normalize OpenAI Responses reasoning.mode: %w", reasoningErr)
@@ -464,9 +503,12 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// instead of letting a later WS preference change its continuation.
 		wsDecision = openAIWSHTTPDecision("encrypted_agent_continuation")
 	}
+	if walletBackup {
+		wsDecision = openAIWSHTTPDecision("wallet_backup")
+	}
 	accelerateHTTPSSE := wsDecision.Reason == openAIOAuthWSSSEAccelerationReason
 	var anchorFinish func(*OpenAIForwardResult, error)
-	if !openAIAgentRecoveryBound(ctx) && !account.OpenAIRequestProxyEnabled() {
+	if !walletBackup && !openAIAgentRecoveryBound(ctx) && !account.OpenAIRequestProxyEnabled() {
 		anchorCtx, finish, anchorErr := s.prepareCodexWSAnchor(ctx, c, account, body)
 		if anchorErr != nil {
 			return nil, anchorErr
@@ -593,6 +635,17 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		return s.forwardResponsesViaNativeAnthropic(ctx, c, account, body, reqModel)
 	case APIProtocolChatCompletions:
 		return s.forwardResponsesViaRawChatCompletions(ctx, c, account, body, startTime)
+	}
+	// Some compatible HTTP servers require a call ID on every function result.
+	// Project only verified standalone Codex context, preserving real tool pairs.
+	if account.Extra["openai_responses_http_text_context"] == true && account.IsOpenAIApiKey() &&
+		wsDecision.Transport == OpenAIUpstreamTransportHTTPSSE && !passthroughEnabled &&
+		!compactPath && !responsesLite && !isOpenAINativeCompactionV2(c) && !openAIAgentRecoveryBound(ctx) &&
+		!isOfficialOpenAIModelsBaseURL(account.GetOpenAIBaseURL()) {
+		if projected, changed := apicompat.ApplyCodexLegacyContext(ctx, body); changed {
+			body, originalBody = projected, projected
+			requestView = newOpenAIRequestView(projected)
+		}
 	}
 	SetActualOpenAIUpstreamEndpoint(c, openAIResponsesUpstreamEndpoint)
 	if account.IsOpenAI() && (account.IsOpenAIApiKey() || account.IsOpenAIOAuthLike()) {
@@ -782,7 +835,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 	}
 	// Remember the decision across patch flushes and the subsequent OAuth transform.
-	recovery := openAIAgentRecoveryFromContext(ctx)
+	recovery = openAIAgentRecoveryFromContext(ctx)
 	keepNativeMediaInput := requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && openAIMediaRequirements(body)&(mediaClientVideo|mediaAudio) != 0
 	synthesize := requestView.InstructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses && !keepNativeMediaInput && (recovery == nil || !recovery.omittedHistory)
 	cacheableDefault := synthesize && !isCompactRequest && usesCacheableCodexDeveloperPrefix(upstreamModel)
@@ -1059,13 +1112,15 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		if requestView.HasMaxCompletionTokens && (account.Type == AccountTypeAPIKey || account.Platform != PlatformOpenAI) {
 			markPatchDelete("max_completion_tokens")
 		}
-		if requestView.HasPromptCacheRetention {
+		// Standard API GPT-6.1/6.2 accepts ttl; the Codex OAuth endpoint does not.
+		retainOpenAIPromptCache := account.IsOpenAIApiKey() && openai.RequiresResponsesForToolCalls(upstreamModel)
+		if requestView.HasPromptCacheRetention && !retainOpenAIPromptCache {
 			markPatchDelete("prompt_cache_retention")
 		}
 		if requestView.HasSafetyIdentifier {
 			markPatchDelete("safety_identifier")
 		}
-		if requestView.HasPromptCacheOptions {
+		if requestView.HasPromptCacheOptions && !retainOpenAIPromptCache {
 			markPatchDelete("prompt_cache_options")
 		}
 	}
@@ -1176,6 +1231,19 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			requestView = newOpenAIRequestView(body)
 		}
 	}
+	// Resolve the final mapped model before enforcing the GPT-6.1/6.2/6.3 contract,
+	// including API-key accounts and channel mappings applied after ingress.
+	if openai.RequiresResponsesForToolCalls(upstreamModel) {
+		normalizedBody, changed, normalizeErr := normalizeGPT6ResponsesSampling(body, upstreamModel)
+		if normalizeErr != nil {
+			return nil, normalizeErr
+		}
+		if changed {
+			body = normalizedBody
+			requestView = newOpenAIRequestView(body)
+			reqBody = nil
+		}
+	}
 	if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, upstreamModel, body); policyErr != nil {
 		if IsReasoningEffortPolicyDenied(policyErr) {
 			writeOpenAIReasoningEffortPolicyDeniedResponse(c, policyErr)
@@ -1255,6 +1323,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		imageBillingModel = imageCfg.Model
 		imageSizeTier = imageCfg.SizeTier
 		imageInputSize = imageCfg.InputSize
+	}
+	if walletBackup && (upstreamModel != backup.model || requestView.Model != backup.model || !backup.preservesControls(body) ||
+		(!openAIAgentRecoveryPreservesHistory(ctx) && openAIWSPayloadPortability(body) != openAIWSQuotaPortable)) {
+		return nil, denyOpenAITurn("wallet_backup_incompatible")
 	}
 	// Get access token. Non-WS attempts re-read the authoritative account and
 	// refresh this token immediately before building the request below.
@@ -1394,7 +1466,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				break
 			}
 			var capacityFailover *UpstreamFailoverError
-			if errors.As(wsErr, &capacityFailover) && !c.Writer.Written() {
+			if errors.As(wsErr, &capacityFailover) && !openAIStreamClientOutputStarted(c, false) {
 				if capacityFailover.Reason != OpenAIWSSSEQuotaRejectedReason {
 					return nil, wsErr
 				}
@@ -1408,7 +1480,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				return nil, wsErr
 			}
 			streamRejectedEncryptedContent := takeOpenAIStreamInvalidEncryptedContent(c)
-			if (c != nil && c.Writer != nil && c.Writer.Written()) || accelerateHTTPSSE {
+			if openAIStreamClientOutputStarted(c, false) || accelerateHTTPSSE {
 				// 下方的剥离重试在这里不可达，只补记 lineage 供下一轮进场预剥离。
 				if streamRejectedEncryptedContent && codexWSAnchorFromContext(ctx) == nil {
 					markInvalidEncryptedContentLineage("ws", openAIEncryptedAttemptBody(wsReqBody), openAIStreamEncryptedRejection(c))
@@ -1570,31 +1642,21 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		ctx = withOpenAITransportRoute(ctx, "http", "native", fallbackReason, fallbackReason)
 	}
 
-	reasoningEffort := extractOpenAIReasoningEffortFromView(requestView, upstreamModel, billingModel, originalModel)
-	// 国产模型默认 effort 补充：此处 reqModel 已被 mapping 重写为 billingModel。
-	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, reqModel)
-	reasoningEffortValue := ""
-	if reasoningEffort != nil {
-		reasoningEffortValue = *reasoningEffort
-	}
-	firstOutputTimeout := time.Duration(0)
-	if reqStream && account.Platform == PlatformOpenAI {
-		firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
-	}
-
-	httpInvalidEncryptedContentRetryTried := false
-	nativeHTTPAttempts := 0
-	compactModelFallbackRetried := false
-	agentTaskRecoveryTried := false
-	// #8933: the whole request gets at most one extra attempt after an upstream
-	// connection reset that happened before any byte reached the client. The
-	// retry stays on the same account and is invisible to failover accounting.
-	connectionResetRetryUsed := false
 	effortAttempt, preparedBody := s.prepareEffortFallback(ctx, account, body)
 	if !bytes.Equal(body, preparedBody) {
 		body = preparedBody
 		requestView, reqBody = newOpenAIRequestView(body), nil
+		ctx = WithUpstreamEffectiveEffort(ctx, body)
 	}
+
+	httpInvalidEncryptedContentRetryTried := walletBackup
+	nativeHTTPAttempts := 0
+	compactModelFallbackRetried := walletBackup
+	agentTaskRecoveryTried := walletBackup
+	// #8933: the whole request gets at most one extra attempt after an upstream
+	// connection reset that happened before any byte reached the client. The
+	// retry stays on the same account and is invisible to failover accounting.
+	connectionResetRetryUsed := walletBackup
 	rejectedFieldRetryState := openAIResponsesRejectedFieldRetryStateForRequest(c, body)
 	// HTTP 400 and pre-output SSE rejection share one same-account retry.
 	recoverInvalidEncryptedContentHTTP := func(resp *http.Response, rejection []byte) (bool, error) {
@@ -1634,9 +1696,25 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	for {
 		APIKeyGroupFailoverFromContext(ctx).beginUpstreamAttempt()
+		reasoningEffort := extractOpenAIReasoningEffortFromView(requestView, upstreamModel, billingModel, originalModel)
+		// 国产模型默认 effort 补充：此处 reqModel 已被 mapping 重写为 billingModel。
+		reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, reqModel)
+		reasoningEffortValue := ""
+		if reasoningEffort != nil {
+			reasoningEffortValue = *reasoningEffort
+		}
+		firstOutputTimeout := time.Duration(0)
+		if reqStream && account.Platform == PlatformOpenAI {
+			firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
+		}
+
 		latest, admissionErr := s.admitOpenAITurn(ctx, c, account, extractOpenAICodexTicketModel(body), body)
 		if admissionErr != nil {
 			return nil, admissionErr
+		}
+		if walletBackup && (OpenAIStreamSemanticOutputStarted(c) || latest.Type != account.Type || latest.AuthConnectionID != account.AuthConnectionID ||
+			!s.walletBackupRouteCompatible(ctx, latest, requestedModel, backup.model, body)) {
+			return nil, denyOpenAITurn("account_binding_changed")
 		}
 		account = latest
 		token, _, err = s.GetAccessToken(ctx, account)
@@ -1646,6 +1724,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 
 		// Build upstream request
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		if walletBackup {
+			upstreamCtx = WithHTTPUpstreamRedirectsDisabled(upstreamCtx)
+		}
 		var headerGuard *openAIFirstOutputHeaderGuard
 		if firstOutputTimeout > 0 {
 			upstreamCtx, headerGuard = newOpenAIFirstOutputHeaderGuard(
@@ -1751,14 +1832,22 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 		}
 		if resp == nil {
-			return nil, fmt.Errorf("upstream returned an empty HTTP response")
+			if headerGuard != nil {
+				headerGuard.close()
+			}
+			return nil, errors.New("upstream returned an empty HTTP response")
 		}
 		if headerGuard != nil {
 			resp.Body = &openAIRequestContextReadCloser{ReadCloser: resp.Body, cleanup: headerGuard.close}
 		}
+		if walletBackup && resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
+			_ = resp.Body.Close()
+			return nil, errors.New("upstream redirect refused for wallet backup")
+		}
 
 		// Handle error response
 		if resp.StatusCode >= 400 {
+			ctx = withOpenAIHTTPRejectedBearer(ctx, account, resp)
 			respBody, errorBodyComplete := s.readUpstreamErrorBodyWithIntegrity(resp)
 			respBody = guardIncompleteWallet403(account, resp.StatusCode, respBody, errorBodyComplete)
 			_ = resp.Body.Close()
@@ -1777,7 +1866,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			respBody = s.redactAgentIdentitySensitiveBody(ctx, account, respBody)
 			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-			if resp.StatusCode == http.StatusBadRequest && isOpenAIInvalidEncryptedContentError(upstreamCode, extractUpstreamErrorMessage(respBody)) {
+			if !walletBackup && resp.StatusCode == http.StatusBadRequest && isOpenAIInvalidEncryptedContentError(upstreamCode, extractUpstreamErrorMessage(respBody)) {
 				markInvalidEncryptedContentLineage("http", body, respBody)
 				if retry, retryErr := recoverInvalidEncryptedContentHTTP(resp, respBody); retryErr != nil {
 					return nil, retryErr
@@ -1807,6 +1896,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				if retryBody := effortAttempt.retry(ctx, c, body, resp.StatusCode, respBody); retryBody != nil {
 					body = retryBody
 					requestView, reqBody = newOpenAIRequestView(body), nil
+					ctx = WithUpstreamEffectiveEffort(ctx, body)
 					rejectedFieldRetryState.remember(body)
 					continue
 				}
@@ -1815,13 +1905,17 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				}
 			}
 			quotaRejected := errorBodyComplete && openAIAgentQuotaFailoverAllowed(ctx, account, resp.StatusCode, respBody)
+			if quotaRejected && openAIAgentRecoveryFromContext(ctx).omittedHistory {
+				quotaRejected = account.IsOpenAIOAuth() && GetOpenAIClientTransport(c) != OpenAIClientTransportWS &&
+					nativeHTTPAttempts == 1 && !openAIStreamClientOutputStarted(c, false) && !isControlledExperiment(ctx)
+			}
 			toolDecision := openAIToolResultHTTPDecision(ctx, c, account, resp, respBody, errorBodyComplete, nativeHTTPAttempts)
 			if openAIAgentRecoveryPreservesHistory(ctx) && !quotaRejected && toolDecision == "" {
 				return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
 			}
 			if retryBody, reason, changed, retryErr := normalizeOpenAIResponsesRejectedFieldRetryBody(resp.StatusCode, body, respBody); retryErr != nil {
 				return nil, fmt.Errorf("normalize rejected Responses field retry body: %w", retryErr)
-			} else if !isControlledExperiment(ctx) && changed && rejectedFieldRetryState.Allow(retryBody) {
+			} else if toolDecision == "" && !walletBackup && !isControlledExperiment(ctx) && changed && rejectedFieldRetryState.Allow(retryBody) {
 				body = retryBody
 				requestView = newOpenAIRequestView(body)
 				reqBody = nil
@@ -1848,6 +1942,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			if !isClaudeSafeguardForAccount(account, resp.StatusCode, respBody, originalModel, billingModel, upstreamModel) &&
 				s.shouldFailoverOpenAIUpstreamResponse(account, resp.StatusCode, upstreamMsg, respBody) {
+				if quotaRejected || toolDecision == OpenAIToolResultPoolRejected {
+					if recovery := openAIAgentRecoveryFromContext(ctx); recovery.delivery != nil {
+						if err := recovery.delivery.rejectBeforeExecution(); err != nil {
+							if recovery.omittedHistory {
+								return s.handleErrorResponse(ctx, resp, c, account, body, resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel))
+							}
+							return nil, err
+						}
+					}
+				}
 				upstreamDetail := ""
 				if s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
 					maxBytes := s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes
@@ -1874,13 +1978,6 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					Detail:             upstreamDetail,
 				})
 
-				if quotaRejected || toolDecision == OpenAIToolResultPoolRejected {
-					if recovery := openAIAgentRecoveryFromContext(ctx); recovery.delivery != nil {
-						if err := recovery.delivery.rejectBeforeExecution(); err != nil {
-							return nil, err
-						}
-					}
-				}
 				shouldDisable := s.handleFailoverSideEffects(ctx, resp, account, respBody, upstreamModel)
 				failover := s.newOpenAIHTTPAccountFailoverError(
 					account,
@@ -1892,8 +1989,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					!shouldDisable && account.IsPoolMode() && (account.IsPoolModeRetryableStatus(resp.StatusCode) || isOpenAITransientProcessingError(resp.StatusCode, upstreamMsg, respBody)),
 				)
 				failover.QuotaRejectedBeforeExecution = quotaRejected
+				failover.ErrorBodyTruncated = !errorBodyComplete
 				if toolDecision != "" {
 					s.applyOpenAIToolResultHTTPDecision(ctx, c, account, upstreamModel, failover, toolDecision)
+				} else if !walletBackup && failover.Reason == OpenAIWalletExhaustedReason && errorBodyComplete && upstreamModel != "" &&
+					s.walletRetryPermitted(ctx, c, account, body, nativeHTTPAttempts, quotaRejected) {
+					failover.WalletRetryModel = upstreamModel
+					failover.NextAccountAction = NextAccountRetry
 				}
 				return nil, failover
 			}
@@ -1918,7 +2020,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		var firstTokenMs *int
 		var clientDisconnected bool
 		var downstreamDeliveryErr error
+		var partialEvidence openAIResponsesAttemptEvidence
 		agentCompleted := false
+		terminalIDKnown := false
 		responseID := ""
 		imageCount := 0
 		searchCount := 0
@@ -1932,12 +2036,19 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			streamResult, err := s.handleStreamingResponseWithReasoning(streamCtx, resp, c, account, startTime, originalModel, upstreamModel, reasoningEffortValue)
 			if phaseErr := openAIHTTPPhaseError(resp); phaseErr != nil {
-				return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				if streamResult == nil || !streamResult.evidence.noReplay {
+					return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				}
+				err = phaseErr
 			}
 
 			var agentRecoveryErr *OpenAIAgentRecoveryError
-			if streamResult != nil && errors.As(err, &agentRecoveryErr) {
-				downstreamDeliveryErr = err
+			if err != nil && streamResult != nil && (streamResult.evidence.noReplay || errors.As(err, &agentRecoveryErr)) {
+				if takeOpenAIStreamInvalidEncryptedContent(c) {
+					markInvalidEncryptedContentLineage("http", body, openAIStreamEncryptedRejection(c))
+				}
+				partialEvidence = streamResult.evidence
+				downstreamDeliveryErr = partialEvidence.failure(err)
 				streamResult.agentCompleted = false
 				err = nil
 			}
@@ -2023,6 +2134,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			clientDisconnected = streamResult.clientDisconnect
 			agentCompleted = streamResult.agentCompleted
+			terminalIDKnown = streamResult.terminalIDKnown
 			usage = streamResult.usage
 			firstTokenMs = streamResult.firstTokenMs
 			responseID = strings.TrimSpace(streamResult.responseID)
@@ -2032,10 +2144,16 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		} else {
 			nonStreamResult, err := s.handleNonStreamingResponse(ctx, resp, c, account, originalModel, upstreamModel)
 			if phaseErr := openAIHTTPPhaseError(resp); phaseErr != nil {
-				return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				if nonStreamResult == nil || !nonStreamResult.evidence.noReplay {
+					return nil, handleOpenAIHTTPPhaseError(c, account, phaseErr)
+				}
+				err = phaseErr
 			}
 			var deliveryErr *openAINonStreamingDeliveryError
-			if nonStreamResult != nil && errors.As(err, &deliveryErr) {
+			if err != nil && nonStreamResult != nil && nonStreamResult.evidence.noReplay {
+				partialEvidence = nonStreamResult.evidence
+				downstreamDeliveryErr = partialEvidence.failure(err)
+			} else if nonStreamResult != nil && errors.As(err, &deliveryErr) {
 				downstreamDeliveryErr = err
 				var recoveryErr *OpenAIAgentRecoveryError
 				clientDisconnected = !errors.As(err, &recoveryErr)
@@ -2060,13 +2178,17 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			usage = nonStreamResult.usage
 			agentCompleted = nonStreamResult.agentCompleted
+			terminalIDKnown = nonStreamResult.terminalIDKnown
 			responseID = strings.TrimSpace(nonStreamResult.responseID)
 			imageCount = nonStreamResult.imageCount
 			imageOutputSizes = nonStreamResult.imageOutputSizes
 			searchCount = nonStreamResult.searchCount
 		}
-		s.bindHTTPResponseAccount(ctx, c, account, responseID)
-		completeAgentRecovery(agentCompleted && !clientDisconnected && c.Request.Context().Err() == nil && !OpenAIHeaderWaitDisconnected(c))
+		if !partialEvidence.noReplay {
+			s.bindHTTPResponseAccount(ctx, c, account, responseID)
+		}
+		delivered := agentCompleted && !clientDisconnected && c.Request.Context().Err() == nil && !OpenAIHeaderWaitDisconnected(c)
+		completeAgentRecovery(delivered)
 
 		// Extract and save Codex usage snapshot from response headers (for OAuth accounts).
 		// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
@@ -2083,6 +2205,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 
 		forwardResult := &OpenAIForwardResult{
+			sessionDelivered:              delivered && terminalIDKnown && !partialEvidence.noReplay,
 			RequestID:                     resp.Header.Get("x-request-id"),
 			UpstreamHeaders:               resp.Header,
 			ResponseID:                    responseID,
@@ -2113,6 +2236,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// when search_price_per_1k is configured (nil price → $0 from CalculateSearchCost).
 		if searchCount > 0 && account != nil && account.IsGrok() {
 			forwardResult.SearchCount = searchCount
+		}
+		if partialEvidence.noReplay {
+			partialEvidence.applyPartial(forwardResult)
 		}
 		stampOpenAIResponsesUpstreamEndpoint(c, forwardResult)
 		return forwardResult, downstreamDeliveryErr
@@ -2328,7 +2454,11 @@ func shouldAdaptDeepSeekResponsesClientTools(account *Account, body []byte, comp
 }
 
 func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token string, isStream bool, promptCacheKey string, isCodexCLI bool) (*http.Request, error) {
+	ctx = withOpenAIFinalSendScope(ctx, c, body)
 	defer requesttiming.Observe(ctx, "build_upstream_request")()
+	if account.excelBPSRequiredUpstreamModel(gjson.GetBytes(body, "model").String()) {
+		return nil, denyOpenAITurn("basispoints_required_use_responses")
+	}
 	if account.IsSIWCEnabled() {
 		return s.buildSIWCRequest(ctx, c, body, token)
 	}

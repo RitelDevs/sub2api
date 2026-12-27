@@ -722,6 +722,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 			if openAIStreamEventIsTerminalWithType(data, eventType) {
 				sawTerminalEvent = true
 				terminalSuccessful = openAIResponsesTerminalSuccessful(dataBytes, eventType)
+				observeGroupFailoverStreamTerminal(c, account, dataBytes)
 				switch eventType {
 				case "response.completed":
 					agentCompleted = openAIAgentCompletedResponse(dataBytes, true)
@@ -2495,6 +2496,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 		operationProtocolDelivered(c.Request.Context(), deliveryErr)
 	}
 
+	markGroupFailoverJSONCompleted(c, account, body)
 	result := &openaiNonStreamingResult{
 		agentCompleted:   openAIAgentCompletedResponse(body, false),
 		terminalIDKnown:  ritelTerminalIDKnown(body, "id", ""),
@@ -2628,6 +2630,7 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 		operationProtocolDelivered(c.Request.Context(), deliveryErr)
 	}
 
+	markGroupFailoverJSONCompleted(c, account, body)
 	result := &openaiNonStreamingResult{
 		agentCompleted:   terminalOK && terminalType == "response.completed" && openAIAgentCompletedResponse(terminalPayload, true),
 		terminalIDKnown:  terminalOK && ritelTerminalIDKnown(terminalPayload, "response.id", extractOpenAIResponseIDFromJSONBytes(body)),

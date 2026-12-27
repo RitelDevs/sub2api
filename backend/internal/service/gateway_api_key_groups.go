@@ -42,6 +42,32 @@ func WithNetworkToolProbe(ctx context.Context, keyID int64, operation string, re
 	return context.WithValue(ctx, networkToolProbeKey{}, networkToolProbe{keyID, operation, requireContent || operation != "search"})
 }
 
+type codexVideoGroupProbe struct{}
+
+// WithCodexVideoGroupProbe narrows a Files or Responses probe without
+// changing the original request's billing kind.
+func WithCodexVideoGroupProbe(ctx context.Context) context.Context {
+	return context.WithValue(ctx, codexVideoGroupProbe{}, true)
+}
+
+// GatewayGroupRouter shares the OpenAI scheduler's bridge policy and tool
+// cache. Embedding preserves the ordinary group binding cache.
+type GatewayGroupRouter struct {
+	*GatewayService
+	OpenAI *OpenAIGatewayService
+}
+
+func (r GatewayGroupRouter) ProbeAPIKeyGroup(ctx context.Context, group *Group, model, kind string) (APIKeyGroupAvailability, error) {
+	if video, _ := ctx.Value(codexVideoGroupProbe{}).(bool); video {
+		if r.OpenAI == nil || group == nil || (group.Platform != PlatformOpenAI && group.Platform != PlatformComposite) {
+			return APIKeyGroupAvailability{}, nil
+		}
+		ctx = r.OpenAI.withOpenAIVideoSchedulingChannelContext(ctx, &group.ID)
+		ctx = WithRequestStreamMode(ctx, RequestStreamModeNonStream)
+	}
+	return r.GatewayService.ProbeAPIKeyGroup(ctx, group, model, kind)
+}
+
 // ProbeAPIKeyGroup checks scheduler eligibility without reserving slots,
 // registering sessions, setting account errors, or binding sticky accounts.
 func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, model, kind string) (APIKeyGroupAvailability, error) {
@@ -56,7 +82,11 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	publicModel := model
 	capability := OpenAIEndpointCapabilityDeepseekTools
 	var fileOwner int64
-	if kind == DeepseekToolsGroupKind {
+	video, _ := ctx.Value(codexVideoGroupProbe{}).(bool)
+	if video && kind == DeepseekToolsGroupKind {
+		// Staged uploads have neither a model nor an upstream Files owner.
+		platform = PlatformOpenAI
+	} else if kind == DeepseekToolsGroupKind {
 		if probe, ok := ctx.Value(networkToolProbeKey{}).(networkToolProbe); ok {
 			return s.probeNetworkTool(ctx, group, probe)
 		}
@@ -113,6 +143,9 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 	}
 	if s.checkChannelPricingRestriction(ctx, &group.ID, model) {
 		return APIKeyGroupAvailability{}, nil
+	}
+	if video {
+		capability = OpenAIEndpointCapabilityCodexVideoRead
 	}
 	return s.probeGroupCapacity(ctx, group, platform, forced, model, kind, capability, false, fileOwner)
 }
@@ -184,7 +217,13 @@ func (s *GatewayService) probeGroupCapacity(ctx context.Context, schedulingGroup
 		if capability == OpenAIEndpointCapabilityAlphaSearch && requireContent && account.IsOpenAIPersonalAccessToken() {
 			continue
 		}
-		if kind == DeepseekToolsGroupKind && (!accountSupportsOpenAICapabilitiesForRequestContext(ctx, account, model, capability, "") ||
+		if capability == OpenAIEndpointCapabilityCodexVideoRead {
+			if !account.matchesSchedulingGroup(&schedulingGroup.ID) || !isOpenAICompatibleAccountEligibleForRequestBeforeProfit(
+				ctx, account, &schedulingGroup.ID, PlatformOpenAI, model, false, capability,
+			) {
+				continue
+			}
+		} else if kind == DeepseekToolsGroupKind && (!accountSupportsOpenAICapabilitiesForRequestContext(ctx, account, model, capability, "") ||
 			!account.matchesSchedulingGroup(&schedulingGroup.ID) || (fileOwner != 0 && fileOwner != account.ID)) {
 			continue
 		}

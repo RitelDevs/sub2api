@@ -675,7 +675,8 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 	} else {
 		frontendBaseURL = strings.TrimSpace(h.settingSvc.GetFrontendURL(c.Request.Context()))
 	}
-	if frontendBaseURL == "" {
+	// The mail worker resolves a subsite's verified domain at delivery time.
+	if frontendBaseURL == "" && service.SubsiteIDFromContext(c.Request.Context()) == nil {
 		slog.Error("password reset frontend origin not configured; check account_center.public_origin when enabled or the legacy frontend_url")
 		response.InternalError(c, "Password reset is not configured")
 		return

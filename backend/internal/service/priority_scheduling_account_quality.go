@@ -53,13 +53,20 @@ func (s *OpenAIGatewayService) capturePriorityOAuthQuality(req OpenAIAccountSche
 		item.priorityQualityPassed, item.priorityQualityExpires = &passed, expires
 		return
 	}
-	if a.Extra[GatewayBorrowAccountQualityModeKey] != GatewayBorrowAccountQualityMode {
+	capturePriorityAccountQuality(req.RequestedModel, item, now, maxAge)
+}
+
+// Read-only views can capture the model's confirmed quality without retaining
+// account metadata or consulting a live route.
+func capturePriorityAccountQuality(model string, item *openAIAccountCandidateScore, now time.Time, maxAge time.Duration) {
+	a := item.account
+	if !a.IsOpenAIOAuth() || a.Extra[GatewayBorrowAccountQualityModeKey] != GatewayBorrowAccountQualityMode {
 		return
 	}
 	item.priorityQualityCaptured = true
 	item.priorityQualityPassed = nil
 	item.priorityQualityExpires = time.Time{}
-	if !GatewayBorrowAccountQualityLinkedModel(a.GetMappedModel(req.RequestedModel)) {
+	if !GatewayBorrowAccountQualityLinkedModel(a.GetMappedModel(model)) {
 		return
 	}
 	if quality, known := GatewayBorrowAccountQuality(a, now, maxAge); known {

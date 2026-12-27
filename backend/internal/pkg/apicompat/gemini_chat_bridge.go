@@ -532,13 +532,16 @@ func applyGeminiGenerationConfig(body []byte, out map[string]any) error {
 		return fmt.Errorf("responseSchema: %w", err)
 	}
 	if schema != nil {
-		out["response_format"] = map[string]any{
-			"type": "json_schema",
-			"json_schema": map[string]any{
-				"name":   "response",
-				"schema": schema,
-			},
+		format := map[string]any{"name": "response", "schema": schema}
+		// A closed Gemini JSON schema is an output constraint. Without an
+		// explicit flag the Chat bridge defaults to best-effort and a native
+		// Claude target silently drops it. Keep ordinary Chat defaults intact.
+		model, _ := out["model"].(string)
+		if strings.Contains(strings.ToLower(model), "claude") && rawSchema.Get("type").String() == "object" &&
+			rawSchema.Get("additionalProperties").Type == gjson.False {
+			format["strict"] = true
 		}
+		out["response_format"] = map[string]any{"type": "json_schema", "json_schema": format}
 		return nil
 	}
 	out["response_format"] = map[string]any{"type": "json_object"}

@@ -148,6 +148,8 @@ var auditSensitiveReads = map[string]string{
 
 // auditActionOverrides 变更类请求的动作名精确映射（未命中时自动推导）。
 var auditActionOverrides = map[string]string{
+	"PUT /api/v1/admin/proxies/native-ipv6":                   "admin.proxies.native_ipv6.update",
+	"POST /api/v1/admin/proxies/native-ipv6/allocate":         "admin.proxies.native_ipv6.allocate",
 	"POST /api/v1/auth/login/recovery":                        service.AuditActionLogin2FA,
 	"PUT /api/v1/admin/ops/ai/policy":                         "admin.ops.ai.policy.update",
 	"POST /api/v1/admin/ops/ai/halt":                          "admin.ops.ai.halt",

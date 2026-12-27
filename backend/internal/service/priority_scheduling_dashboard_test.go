@@ -26,8 +26,9 @@ func TestPriorityPoolPriorsAndTieBreakers(t *testing.T) {
 		1: withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 10, P90TTFTMs: 1000, QualitySamples: 10, QualityPassed: 10}),
 		2: withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 10, P90TTFTMs: 3000, QualitySamples: 10, QualityPassed: 6}),
 	}
-	signals[1].Performance.TPSSamples = 1
-	signals[2].Performance.AvgTPS = nil
+	signals[1].ScopedPerformance.TPSSamples = 1
+	signals[2].ScopedPerformance.AvgTPS = nil
+	signals[1].Performance.AvgTTFTMs = float64Ptr(90000)
 	pool := []openAIAccountCandidateScore{priorityCandidate(1, 1, 0), priorityCandidate(2, 1, 0), priorityCandidate(3, 1, 0), priorityCandidate(4, 1, 0)}
 	pool[2].account.Priority = 5
 	gateway := priorityGateway(cfg, &priorityReaderStub{signal: signals})
@@ -53,6 +54,43 @@ func TestPriorityPoolPriorsAndTieBreakers(t *testing.T) {
 		require.Equal(t, 200+row.Score, plan.candidates[row.AccountID-1].score)
 	}
 	require.Equal(t, int64(4), plan.selectionOrder[1].account.ID)
+}
+
+func TestPrioritySnapshotAndAnalysisMatchFreeSelectionWithinBand(t *testing.T) {
+	cfg := DefaultPrioritySchedulingConfig()
+	cfg.Enabled = true
+	reader := &priorityReaderStub{signal: make(map[int64]PrioritySchedulingSignal)}
+	accounts := &analysisAccounts{}
+	pool := []openAIAccountCandidateScore{priorityCandidate(1, 1, 10), priorityCandidate(2, 1, 10), priorityCandidate(3, 1, 10)}
+	for i, priority := range []int{1, 3, 2} {
+		a := pool[i].account
+		a.Priority = priority
+		accounts.accounts = append(accounts.accounts, *a)
+		reader.signal[a.ID] = withAccountPerformanceFixture(PrioritySchedulingSignal{Samples: 10, P90TTFTMs: 500, QualitySamples: 10, QualityPassed: 10})
+	}
+	reader.signal[1].ScopedPerformance.AvgTTFTMs = float64Ptr(5000)
+	gateway := priorityGateway(cfg, reader)
+	scheduler := &defaultOpenAIAccountScheduler{service: gateway}
+	req := OpenAIAccountScheduleRequest{Platform: PlatformOpenAI, RequestedModel: "fixture"}
+	require.Eventually(t, func() bool { return gateway.priorityHistory(req, cfg, pool).ready() }, time.Second, time.Millisecond)
+	plan := openAIAccountLoadPlan{candidates: pool}
+	require.True(t, scheduler.applyPriorityScheduling(req, &plan))
+	scores := gateway.PrioritySchedulingSnapshot().Candidates
+	analysis, err := ReadPriorityAnalysis(t.Context(), accounts, reader, cfg, PriorityAnalysisQuery{Model: req.RequestedModel, Minutes: cfg.WindowMinutes})
+	require.NoError(t, err)
+	for i, id := range []int64{3, 2, 1} {
+		require.Equal(t, id, plan.selectionOrder[i].account.ID)
+		for _, row := range []PrioritySchedulingScore{scores[i], analysis.Snapshot.Candidates[i]} {
+			require.Equal(t, id, row.AccountID)
+			require.Equal(t, id != 1, row.PriorityTieBreaker)
+			require.Equal(t, plan.selectionOrder[i].score, 400+row.Score)
+		}
+	}
+	scores[1].Score++
+	rankPriorityScores(scores)
+	for _, row := range scores {
+		require.False(t, row.PriorityTieBreaker)
+	}
 }
 
 func TestAccountPerformanceParameterRejections(t *testing.T) {

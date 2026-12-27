@@ -965,9 +965,18 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	bindOpenAIPriorityObservation(c, apiKey.GroupID, reqModel, body)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 
-	if decision := h.checkSecurityAudit(c, reqLog, service.SubscriptionOverflowSourceAPIKey(apiKey), subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
-		h.openAISecurityAuditError(c, decision)
-		return
+	groupFailover := service.APIKeyGroupFailoverFromContext(c.Request.Context())
+	prepareGroupFailover := groupFailover.Active() && !legacyCompact && !nativeV2 && !videoRead &&
+		apiKey.GroupID != nil && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI &&
+		apiKey.SubscriptionOverflow == nil && !(apiKey.Group.IsSubscriptionType() && apiKey.Group.SubscriptionFallbackGroupID != nil) &&
+		!compositePoolAttemptPolicyApplies(c, apiKey) && service.SafeGroupFailoverBody(body) &&
+		!service.IsExplicitImageGenerationIntentValidated("/v1/responses", reqModel, body)
+	if !prepareGroupFailover {
+		groupFailover.Close()
+		if decision := h.checkSecurityAudit(c, reqLog, service.SubscriptionOverflowSourceAPIKey(apiKey), subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
+			h.openAISecurityAuditError(c, decision)
+			return
+		}
 	}
 
 	previousResponseID := ingressFields.PreviousResponseID
@@ -1060,20 +1069,28 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		defer userReleaseFunc()
 	}
 
-	// 2. Re-check billing eligibility after wait
+	// Overflow can change the effective group and must be resolved before
+	// applying group policy. Only fixed routes can defer admission.
 	var subscription *service.UserSubscription
-	apiKey, subscription, err = h.resolveSubscriptionBilling(c, body)
-	if err != nil {
-		if audit, ok := err.(*subscriptionOverflowAuditError); ok {
-			h.openAISecurityAuditError(c, audit.decision)
-			return
+	resolveBilling := func() bool {
+		apiKey, subscription, err = h.resolveSubscriptionBilling(c, body)
+		if err != nil {
+			groupFailover.Close()
+			if audit, ok := err.(*subscriptionOverflowAuditError); ok {
+				h.openAISecurityAuditError(c, audit.decision)
+				return false
+			}
+			reqLog.Info("openai.billing_eligibility_check_failed", zap.Error(err))
+			status, code, message, retryAfter := subscriptionBillingErrorDetails(err)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.handleStreamingAwareError(c, status, code, message, streamStarted)
+			return false
 		}
-		reqLog.Info("openai.billing_eligibility_check_failed", zap.Error(err))
-		status, code, message, retryAfter := subscriptionBillingErrorDetails(err)
-		if retryAfter > 0 {
-			c.Header("Retry-After", strconv.Itoa(retryAfter))
-		}
-		h.handleStreamingAwareError(c, status, code, message, streamStarted)
+		return true
+	}
+	if !prepareGroupFailover && !resolveBilling() {
 		return
 	}
 
@@ -1120,9 +1137,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	setOpsRequestContext(c, reqModel, reqStream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 
-	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
-		h.openAISecurityAuditError(c, decision)
-		return
+	if !prepareGroupFailover {
+		if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
+			h.openAISecurityAuditError(c, decision)
+			return
+		}
 	}
 
 	c.Request = c.Request.WithContext(service.WithUpstreamEffectiveEffort(c.Request.Context(), body))
@@ -1132,8 +1151,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	historyReservationFloor := 0
 	if h.cfg != nil && !imageIntent && !videoRead && !legacyCompact && !nativeV2 &&
 		h.cfg.Gateway.ResponsesHistoryImages.AppliesToAPIKey(apiKey.ID) && isBareOpenAIResponsesPath(c) &&
-		apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI &&
-		openAICompatibleRequestPlatform(c.Request.Context(), apiKey) == service.PlatformOpenAI &&
+		apiKey.Group != nil && (apiKey.Group.Platform == service.PlatformOpenAI ||
+		(apiKey.Group.Platform == service.PlatformDeepseek && h.cfg.Gateway.ResponsesHistoryImages.EnableDeepSeek)) &&
+		openAICompatibleRequestPlatform(c.Request.Context(), apiKey) == apiKey.Group.Platform &&
 		!compositePoolAttemptPolicyApplies(c, apiKey) {
 		originalBytes := len(body)
 		var proceed bool
@@ -1194,27 +1214,53 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	pricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
 	c.Request = c.Request.WithContext(pricingCtx)
 
-	// 余额模式在途预留：防止并发请求在预检时看到同一份余额而集体透支。
-	var inflightEstimate service.InflightEstimateRequest
-	if (videoRead && apiKey.TeamID != nil) || (h.billingCacheService != nil && h.billingCacheService.InflightReservationEnabled()) {
-		if videoRead {
-			inflightEstimate = videoReadInflightEstimate(reqModel, body)
-		} else {
-			inflightEstimate = tokenInflightEstimate(reqModel, body)
-			inflightEstimate.BodyBytes = max(inflightEstimate.BodyBytes, historyReservationFloor)
+	var inflightRelease func()
+	defer func() {
+		if inflightRelease != nil {
+			inflightRelease()
 		}
+	}()
+	// Defer admission until a real account selection. Each target rechecks its
+	// own group policy; global user RPM is counted once by request-local state.
+	// Key/user slots still precede account slots; reservations unwind before
+	// a new HTTP/Gin attempt. No auth, audit or funding rejection is replayed.
+	finishAdmission := func() bool {
+		if prepareGroupFailover {
+			if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
+				groupFailover.Close()
+				h.openAISecurityAuditError(c, decision)
+				return false
+			}
+			if !resolveBilling() {
+				return false
+			}
+		}
+		var inflightEstimate service.InflightEstimateRequest
+		if (videoRead && apiKey.TeamID != nil) || (h.billingCacheService != nil && h.billingCacheService.InflightReservationEnabled()) {
+			if videoRead {
+				inflightEstimate = videoReadInflightEstimate(reqModel, body)
+			} else {
+				inflightEstimate = tokenInflightEstimate(reqModel, body)
+				inflightEstimate.BodyBytes = max(inflightEstimate.BodyBytes, historyReservationFloor)
+			}
+		}
+		var reserveErr error
+		inflightRelease, reserveErr = reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, inflightEstimate)
+		if reserveErr != nil {
+			groupFailover.Close()
+			reqLog.Info("openai.inflight_reservation_rejected", zap.Error(reserveErr))
+			status, code, message, retryAfter := billingErrorDetails(reserveErr)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.handleStreamingAwareError(c, status, code, message, streamStarted)
+			return false
+		}
+		return true
 	}
-	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, inflightEstimate)
-	if err != nil {
-		reqLog.Info("openai.inflight_reservation_rejected", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
-		if retryAfter > 0 {
-			c.Header("Retry-After", strconv.Itoa(retryAfter))
-		}
-		h.handleStreamingAwareError(c, status, code, message, streamStarted)
+	if !prepareGroupFailover && !finishAdmission() {
 		return
 	}
-	defer inflightRelease()
 
 	// Generate session hash (header first; fallback to prompt_cache_key)
 	sessionHash := h.gatewayService.GenerateSessionHash(c, sessionHashBody)
@@ -1229,6 +1275,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
 	headerTimeoutRetries := 0
+	// A Forward failure only arms this callback. The legacy account loop
+	// decides when the group is exhausted; never certify while it can retry.
+	certifyGroupExhausted := func() {}
 	var forbiddenBudget grokForbiddenFailoverBudget
 	videoCompatSkipCount := 0
 	const maxVideoCompatSkips = 64
@@ -1370,6 +1419,24 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			!imageIntent,
 			requestPlatform,
 		)
+		if prepareGroupFailover {
+			if errors.Is(err, service.ErrNoAvailableAccounts) && selection == nil && !upstreamAttempted && !streamStarted && !c.Writer.Written() && groupFailover.CapacityMiss(c.Request.Context()) {
+				markOpsRoutingCapacityLimited(c)
+				reqLog.Info("openai.group_failover_predispatch", zap.Int64("group_id", *apiKey.GroupID))
+				h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error", "No available accounts", false)
+				return
+			}
+			if selection != nil && selection.ReleaseFunc != nil {
+				// Selection precedes audit/billing only in this opt-in phase. Cover
+				// every early return/panic while retaining the normal loop release.
+				selection.ReleaseFunc = sync.OnceFunc(selection.ReleaseFunc)
+				defer selection.ReleaseFunc()
+			}
+			if !finishAdmission() {
+				return
+			}
+			prepareGroupFailover = false
+		}
 		if err != nil {
 			impact := openAIServiceImpactFailure{
 				cause: err,
@@ -1484,6 +1551,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			if lastAdmissionErr != nil && lastFailoverErr == nil {
 				h.handleTurnAdmissionError(c, lastAdmissionErr, streamStarted)
 			} else if lastFailoverErr != nil {
+				if selection == nil && errors.Is(err, service.ErrNoAvailableAccounts) {
+					certifyGroupExhausted()
+				}
 				h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 			} else if lastPolicyFailure.denied() {
 				respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, func(cc *gin.Context, status int, code, message string) {
@@ -1517,6 +1587,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			zap.Float64("load_skew", scheduleDecision.LoadSkew),
 		)
 		account := selection.Account
+		certifyGroupExhausted = func() {} // selecting a new account starts a new local-admission boundary
 		_, alreadyFailed := failedAccountIDs[account.ID]
 		if walletFailure != nil && (alreadyFailed || !h.gatewayService.WalletBackupEligible(selectionCtx, account, apiKey.GroupID, forwardModel, walletFailure.WalletRetryModel, forwardBody)) {
 			releaseCompositePoolSelection(selection)
@@ -1529,7 +1600,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 		// The selection snapshot may have changed since image preflight. Never
 		// switch the frozen body back to the original or send it via passthrough.
-		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite(account.Platform) {
+		if historyReservationFloor > 0 && !account.AllowsResponsesHistoryImageRewrite(requestPlatform) {
 			releaseCompositePoolSelection(selection)
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "api_error",
 				"Request route changed during preparation. Please try again later.", streamStarted)
@@ -1736,7 +1807,24 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			attemptBody = append([]byte(nil), attemptBody...)
 		}
 		var videoSlotErr error
+		var groupErrorWriter *openAIGroupFailoverWriter
+		originalWriter := c.Writer
+		forwardReturned := false
+		if groupFailover.Active() && !account.IsCopilotSDKEnabled() && !streamStarted && !originalWriter.Written() {
+			groupErrorWriter = newOpenAIGroupFailoverWriter(originalWriter, groupFailover)
+			c.Writer = groupErrorWriter
+		}
 		result, err := func() (*service.OpenAIForwardResult, error) {
+			defer func() {
+				c.Writer = originalWriter
+				if groupErrorWriter != nil {
+					if !forwardReturned {
+						groupFailover.Close() // panic/aborted Forward never certifies replay
+						groupErrorWriter.commit()
+					}
+					groupErrorWriter.copyHeaders()
+				}
+			}()
 			defer func() {
 				if accountReleaseFunc != nil {
 					accountReleaseFunc()
@@ -1765,10 +1853,29 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			forwardAttempts++
 			attempt := h.networkChatAttempt(apiKey, subscription, account, attemptPolicy.Mapping, reqModel, networkchat.Responses, reqStream)
-			return forwardNetworkChat(attempt, attemptCtx, c, attemptBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.OpenAIForwardResult, error) {
+			res, forwardErr := forwardNetworkChat(attempt, attemptCtx, c, attemptBody, func(ctx context.Context, turn *gin.Context, payload []byte) (*service.OpenAIForwardResult, error) {
 				return h.gatewayService.Forward(ctx, turn, account, payload)
 			})
+			forwardReturned = true
+			return res, forwardErr
 		}()
+		if groupErrorWriter != nil {
+			if canOpenAIGroupForwardFailover(c, result, err, groupErrorWriter) {
+				certifyGroupExhausted = func() {
+					// Recheck after retries/selection: cancellation, output and
+					// policy/funding changes must invalidate the saved candidate.
+					if !streamStarted && !c.Writer.Written() && canOpenAIGroupForwardFailover(c, result, err, groupErrorWriter) && groupFailover.ForwardFailure(c.Request.Context()) {
+						groupFailover.AddHeaderTimeoutRetries(headerTimeoutRetries)
+						reqLog.Info("openai.group_failover_exhausted", zap.Int64("group_id", *apiKey.GroupID), zap.Int("account_switches", switchCount), zap.Error(err))
+					}
+				}
+			} else {
+				if err != nil || result == nil {
+					groupFailover.Close()
+				}
+				groupErrorWriter.commit()
+			}
+		}
 		if videoSlotErr != nil {
 			h.handleStreamingAwareError(c, http.StatusServiceUnavailable, "server_error", videoSlotErr.Error(), streamStarted)
 			return
@@ -1780,7 +1887,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 		if result != nil {
-			result.HeaderTimeoutRetries = headerTimeoutRetries
+			result.HeaderTimeoutRetries = headerTimeoutRetries + groupFailover.HeaderTimeoutRetries()
 		}
 		if retryOpenAIInitialAdmission(c, err, result, forwardBody, account.ID, failedAccountIDs, &switchCount, maxAccountSwitches) {
 			lastAdmissionErr = err
@@ -1912,6 +2019,14 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						)
 						return
 					}
+					if groupErrorWriter != nil && groupErrorWriter.held {
+						// A terminal response written by Forward also ended the
+						// legacy account loop. Do not manufacture an account retry.
+						h.gatewayService.ObserveOpenAIAccountHealthFailure(c.Request.Context(), account, err)
+						certifyGroupExhausted()
+						groupErrorWriter.commit()
+						return
+					}
 					if !openAIForwardMayFailover(c, writerSizeBeforeForward, failoverErr) {
 						h.gatewayService.ObserveOpenAIAccountHealthFailure(c.Request.Context(), account, err)
 						h.handleFailoverExhausted(c, failoverErr, true)
@@ -1940,6 +2055,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						return
 					}
 					if failoverErr.Reason == service.OpenAIWalletExhaustedReason {
+						groupFailover.Close()
 						if forwardAttempts != 1 || result != nil || failoverErr.WalletRetryModel == "" || failoverErr.ErrorBodyTruncated || service.OpenAIStreamSemanticOutputStarted(c) {
 							h.handleFailoverExhausted(c, failoverErr, streamStarted)
 							return
@@ -1951,6 +2067,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						return
 					}
 					if openAIFirstOutputFailoverExhausted(failoverErr, &firstOutputTimeoutSwitchCount) {
+						certifyGroupExhausted()
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
@@ -2038,11 +2155,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						continue
 					}
 					if switchCount >= maxAccountSwitches {
+						certifyGroupExhausted()
 						h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 						return
 					}
 					switchCount++
 					if !route429SafeAPIEscape && h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+						certifyGroupExhausted()
 						h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 						return
 					}
@@ -2069,6 +2188,12 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				if shouldReportOpenAIHTTPAccountFailure(c, err) {
 					h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), false, nil, err)
 				}
+				// Non-failover errors are terminal in the legacy account loop.
+				// Only now may the outer coordinator try a different group.
+				certifyGroupExhausted()
+				if groupErrorWriter != nil {
+					groupErrorWriter.commit()
+				}
 				upstreamErrorAlreadyCommunicated := openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err)
 				wroteFallback := false
 				if !upstreamErrorAlreadyCommunicated {
@@ -2089,6 +2214,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				return
 			}
 		}
+		if groupErrorWriter != nil && groupErrorWriter.held {
+			certifyGroupExhausted()
+			groupErrorWriter.commit()
+			return
+		}
 		if result != nil {
 			// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
 			if account.Type == service.AccountTypeOAuth && !account.IsShadow() {
@@ -2100,6 +2230,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		}
 
 		sessionTurn.Finish(result, err == nil && c.Request.Context().Err() == nil && c.Writer.Written() && c.Writer.Status() == http.StatusOK && service.GetOpsCyberPolicy(c) == nil)
+		if err == nil && result != nil && openAIForwardSucceededForScheduling(result) && !result.ClientDisconnect && service.GroupFailoverResponseCompleted(c, account.ID, result.Stream) && !service.HasOpsClientBusinessLimited(c) && !service.IsOpsRequestScopedError(c) {
+			service.ConfirmGroupFailoverServed(c.Request.Context(), apiKey, account)
+		}
 		h.gatewayService.ObserveGroupAntiDistillationUsage(c.Request.Context(), apiKey, account, result, time.Time{}, sessionHashBody)
 
 		// 使用量记录通过有界 worker 池提交，避免请求热路径创建无界 goroutine。
@@ -5704,6 +5837,9 @@ func (h *OpenAIGatewayHandler) recoverResponsesPanic(c *gin.Context, streamStart
 	recovered := recover()
 	if recovered == nil {
 		return
+	}
+	if c != nil && c.Request != nil {
+		service.APIKeyGroupFailoverFromContext(c.Request.Context()).Close()
 	}
 
 	started := false

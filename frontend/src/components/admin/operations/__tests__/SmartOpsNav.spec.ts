@@ -15,13 +15,14 @@ const authFixture = vi.hoisted(() => ({ store: null as any }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authFixture.store }))
 
 const smartOpsPaths = ['/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling',
-  '/admin/qqbot/overview', '/admin/channel-operations', '/admin/profit-operations', '/admin/account-quality', '/admin/controlled-experiments', '/admin/account-ops', '/admin/token-guard-v2', '/admin/pelican-tests', '/admin/group-cache-tests']
+  '/admin/qqbot/overview', '/admin/channel-config', '/admin/profit-operations', '/admin/account-quality', '/admin/controlled-experiments', '/admin/pelican-tests', '/admin/group-cache-tests', '/admin/token-guard-v2']
+const withCapture = [...smartOpsPaths.slice(0, -1), '/admin/request-captures', '/admin/token-guard-v2']
 const adminTabs = ['/admin/ai-ops', '/admin/usage-discount', '/admin/load-balancer', '/admin/collaboration', '/admin/oauth-apps']
 
 async function mountAt(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [...smartOpsPaths, '/admin/request-captures', ...adminTabs].map(route => ({ path: route, component: { template: '<div />' } }))
+    routes: [...withCapture, ...adminTabs].map(route => ({ path: route, component: { template: '<div />' } }))
   })
   await router.push(path)
   await router.isReady()
@@ -35,6 +36,8 @@ describe('SmartOpsNav', () => {
   beforeEach(() => {
     localStorage.clear()
     setActivePinia(createPinia())
+    useAdminSettingsStore().smartOpsHiddenMenuItems = []
+    vi.spyOn(useAdminSettingsStore(), 'fetch').mockResolvedValue()
     authFixture.store = reactive({ user: { id: 41, role: 'admin' } as User, isAdmin: true, isSimpleMode: false })
   })
 
@@ -66,23 +69,24 @@ describe('SmartOpsNav', () => {
   it('lists request capture before the admin tabs when the feature is on', async () => {
     useAdminSettingsStore().setRequestCaptureEnabledLocal(true)
     const wrapper = await mountAt('/admin/request-captures')
-    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, '/admin/request-captures', ...adminTabs])
+    expect(hrefs(wrapper)).toEqual([...withCapture, ...adminTabs])
     expect(wrapper.find('[aria-current="page"]').text()).toBe('admin.requestCapture.title')
   })
 
-  it('shares sidebar translation keys while retaining the local panel links and tab-only notices', async () => {
+  it('uses the same translations, visibility and role filters as the console', async () => {
     const settings = useAdminSettingsStore()
-    settings.smartOpsHiddenMenuItems = SMART_OPS_MENU_ITEMS.map(item => item.path)
     settings.setRequestCaptureEnabledLocal(true)
     const wrapper = await mountAt('/admin/account-quality')
     for (const { path, label } of SMART_OPS_MENU_ITEMS) {
-      if (path === '/admin/channel-config') continue
       expect(wrapper.get(`a[href="${path}"]`).text()).toBe(label)
     }
-    expect(hrefs(wrapper)).toEqual([...smartOpsPaths, '/admin/request-captures', ...adminTabs])
+    expect(hrefs(wrapper)).toEqual([...withCapture, ...adminTabs])
     for (const path of ['/admin/load-balancer', '/admin/collaboration']) {
       expect(wrapper.find(`a[href="${path}"] + [data-testid="new-feature-badge"]`).exists()).toBe(true)
     }
+    settings.smartOpsHiddenMenuItems = ['/admin/channel-config', '/admin/profit-operations']
+    await nextTick()
+    expect(hrefs(wrapper)).toEqual([...withCapture, ...adminTabs].filter(path => !settings.smartOpsHiddenMenuItems.includes(path)))
     wrapper.unmount()
   })
 
@@ -112,6 +116,7 @@ describe('SmartOpsNav', () => {
     const wrapper = await mountAt('/admin/pelican-tests')
     for (const path of adminTabs) expect(hrefs(wrapper)).not.toContain(path)
     expect(hrefs(wrapper)).not.toContain('/admin/qqbot/overview')
+    expect(hrefs(wrapper)).toEqual([])
   })
 
   it('hides discount preview and collaboration in simple mode', async () => {
@@ -141,6 +146,8 @@ describe('SmartOpsNav', () => {
     expect(useNewFeatureNoticeStore().isDismissed(41, id)).toBe(true)
     first.unmount(); second.unmount()
     setActivePinia(createPinia())
+    useAdminSettingsStore().smartOpsHiddenMenuItems = []
+    vi.spyOn(useAdminSettingsStore(), 'fetch').mockResolvedValue()
     const reloaded = await mountAt(path)
     expect(reloaded.find(selector).exists()).toBe(false)
     reloaded.unmount()

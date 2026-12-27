@@ -6,7 +6,8 @@ import type { DashboardStats } from '@/types'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getConcurrencySummary, useRoute } = vi.hoisted(() => ({
+const { getRealtimeMetrics, getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getConcurrencySummary, useRoute } = vi.hoisted(() => ({
+  getRealtimeMetrics: vi.fn(),
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getUserSpendingRanking: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: { getConcurrencySummary },
     dashboard: {
+      getRealtimeMetrics,
       getSnapshotV2,
       getUserUsageTrend,
       getUserSpendingRanking
@@ -133,6 +135,7 @@ describe('admin DashboardView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
 
+    getRealtimeMetrics.mockReset().mockResolvedValue({ enabled: false })
     getSnapshotV2.mockReset()
     getUserUsageTrend.mockReset()
     getUserSpendingRanking.mockReset()
@@ -228,6 +231,30 @@ describe('admin DashboardView', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="dashboard-retry"]').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('renders the measured minute separately, keeps partial zeroes and allows recovery', async () => {
+    const sample = {
+      enabled: true, available: true, partial: true, active_requests: 0, requests_per_minute: 0,
+      average_response_time: 0, error_rate: 0.015,
+      availability: { active_requests: 'available', requests_per_minute: 'unavailable', average_response_time: 'no_data', error_rate: 'available' }
+    }
+    getRealtimeMetrics.mockResolvedValueOnce(sample).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountDashboard()
+    await flushPromises()
+    const panel = wrapper.get('[data-testid="dashboard-realtime"]')
+    const reading = (key: string) => panel.get(`[data-metric="${key}"]`).text()
+    expect(reading('active_requests')).toBe('0')
+    expect(reading('requests_per_minute')).toBe('admin.dashboard.live.unavailable')
+    expect(reading('average_response_time')).toBe('common.noData')
+    expect(reading('error_rate')).toBe('1.5%')
+    await panel.get('button').trigger('click')
+    await flushPromises()
+    expect(reading('error_rate')).toBe('admin.dashboard.live.unavailable')
+    await panel.get('button').trigger('click')
+    await flushPromises()
+    expect(panel.text()).toContain('admin.dashboard.live.disabled')
+    expect(getSnapshotV2).toHaveBeenCalledTimes(1)
   })
 
   it('shows total current account concurrency and refreshes it independently of the date range', async () => {

@@ -1,9 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
 import vue from '@vitejs/plugin-vue'
+import { adminSettingsSearch } from './vite.adminSettingsSearch'
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [adminSettingsSearch(), vue()],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),

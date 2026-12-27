@@ -12,7 +12,8 @@ export interface RechargeRow {
   profit: string
 }
 export interface RechargeSummary extends FundsLedgerSnapshot { rows: RechargeRow[] }
-export async function readRechargeSummary(params: FundsLedgerQuery & { cost_channel_id?: string }, signal?: AbortSignal) {
+export interface RechargeQuery extends FundsLedgerQuery { cost_channel_id?: string }
+export async function readRechargeSummary(params: RechargeQuery, signal?: AbortSignal) {
   return (await apiClient.get<RechargeSummary>('/admin/profit-operations/recharge-summary', { params, signal, timeout: 15_000 })).data
 }
 export interface OperationsQuery {

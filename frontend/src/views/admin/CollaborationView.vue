@@ -11,6 +11,7 @@
       <template v-if="settings">
         <CollaborationSettingsForm :initial="settings" :busy="busy" @save="saveSettings" />
 
+        <CommissionPanel :sites="sites" @changed="refreshSites" />
         <AppHeading as="h2" variant="section" class="mt-4">{{ t('companySites.sites') }}</AppHeading>
         <ul v-if="sites.length" class="segmented">
           <li v-for="site in sites" :key="site.id" class="segmented-row flex-wrap justify-between">
@@ -39,12 +40,17 @@
       <div class="grid gap-6">
         <SegmentedControl v-model="panel" :options="panels" :label="selected?.site_name ?? ''" class="justify-self-start" />
         <p v-if="error" role="alert" class="card-tone-orange rounded-[22px] px-5 py-3.5">{{ error }}</p>
-        <form v-if="panel === 'pricing'" id="subsite-admin-form" class="grid gap-5 sm:grid-cols-2" @submit.prevent="saveRate">
-          <label class="sm:col-span-2"><span class="input-label">{{ t('companySites.group') }}</span><Select v-model="rate.group_id" :options="groupOptions" @change="fillRate" :aria-label="t('companySites.group')" /></label>
-          <label><span class="input-label">{{ t('companySites.purchaseRate') }}</span><input v-model.number="rate.purchase_multiplier" type="number" min="0" max="100" step="0.000001" required class="input" /></label>
-          <label><span class="input-label">{{ t('companySites.sale') }}</span><input v-model.number="rate.sell_multiplier" type="number" :min="rate.purchase_multiplier" max="100" step="0.000001" required class="input" /></label>
-          <ul v-if="prices.length" class="segmented sm:col-span-2">
-            <li v-for="price in prices" :key="price.group_id" class="flex items-center justify-between gap-3 px-5 py-3"><span class="min-w-0 truncate">{{ price.group_name }}</span><span class="shrink-0 font-semibold tabular-nums">{{ price.purchase_multiplier }}× → {{ price.sell_multiplier }}×</span></li>
+        <form v-if="panel === 'pricing'" id="subsite-admin-form" class="grid gap-5 sm:grid-cols-2" @submit.prevent="authorizeGroup">
+          <div class="sm:col-span-2">
+            <label for="subsite-group" class="input-label">{{ t('companySites.group') }}</label>
+            <Select id="subsite-group" v-model="groupId" :options="groupOptions" searchable :disabled="busy || selected?.status === 'closed'"
+              :placeholder="t('companySites.selectGroup')" :aria-label="t('companySites.group')" />
+            <p class="input-hint">{{ t('companySites.authorizeHint') }}</p>
+          </div>
+          <ul v-if="authorized.length" class="segmented sm:col-span-2">
+            <li v-for="group in authorized" :key="group.group_id" class="flex flex-wrap justify-between gap-3 px-5 py-3 [overflow-wrap:anywhere]">
+              <span>{{ group.group_name }}</span><span class="text-ink-muted">{{ group.display_name }}</span>
+            </li>
           </ul>
         </form>
         <form v-else id="subsite-admin-form" class="grid gap-5 sm:grid-cols-2" @submit.prevent="settle">
@@ -57,7 +63,7 @@
       </div>
       <template #footer>
         <button type="button" class="btn btn-secondary" @click="closeSite">{{ t('common.close') }}</button>
-        <button type="submit" form="subsite-admin-form" class="btn btn-primary" :disabled="busy || (panel === 'pricing' ? !rate.group_id : invalidRange)">{{ panel === 'pricing' ? t('common.save') : t('companySites.settle') }}</button>
+        <button type="submit" form="subsite-admin-form" class="btn btn-primary" :disabled="busy || (panel === 'pricing' ? !canAuthorize : invalidRange)">{{ panel === 'pricing' ? t('companySites.authorizeGroup') : t('companySites.settle') }}</button>
       </template>
     </BaseDialog>
     <TotpStepUpDialog :controller="stepUp" />
@@ -65,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
@@ -76,10 +82,12 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import LoadingRegion from '@/components/common/LoadingRegion.vue'
 import Select from '@/components/common/Select.vue'
-import CollaborationSettingsForm, { type CollaborationSettings } from '@/features/subsites/CollaborationSettingsForm.vue'
+import CollaborationSettingsForm from '@/features/subsites/CollaborationSettingsForm.vue'
 import SubsiteStatus from '@/features/subsites/SubsiteStatus.vue'
 import { markFor } from '@/brand/shapes'
-import { apiClient } from '@/api/client'
+import CommissionPanel from '@/components/user/subsite/CommissionPanel.vue'
+import { adminSubsitesAPI, type CollaborationSettings } from '@/api/admin/subsites'
+import { getAll as getGroups } from '@/api/admin/groups'
 import type { Subsite, SubsiteGroup } from '@/api/subsites'
 import { useStepUp, isStepUpCancelled } from '@/composables/useStepUp'
 import { useAppStore } from '@/stores'
@@ -95,8 +103,8 @@ const sites = ref<Subsite[]>([])
 const selected = ref<Subsite | null>(null)
 const panel = ref<'pricing' | 'settle'>('pricing')
 const groups = ref<{ id: number; name: string }[]>([])
-const prices = ref<SubsiteGroup[]>([])
-const rate = reactive({ group_id: 0, purchase_multiplier: 1, sell_multiplier: 1, enabled: true, display_name: '' })
+const authorized = ref<SubsiteGroup[]>([])
+const groupId = ref<number | null>(null)
 const operation = ref('')
 const start = ref('')
 const end = ref('')
@@ -105,7 +113,12 @@ const panels = computed(() => [
   { value: 'pricing' as const, label: t('companySites.pricing') },
   { value: 'settle' as const, label: t('companySites.settle') },
 ])
-const groupOptions = computed(() => groups.value.map(group => ({ value: group.id, label: group.name })))
+const groupOptions = computed(() => {
+  const existing = new Set(authorized.value.map(group => group.group_id))
+  return groups.value.map(group => ({ value: group.id, label: group.name, disabled: existing.has(group.id) }))
+})
+const canAuthorize = computed(() => selected.value && selected.value.status !== 'closed' &&
+  groupOptions.value.some(option => option.value === groupId.value && !option.disabled))
 
 async function action(fn: () => Promise<unknown>) {
   if (busy.value) return
@@ -113,30 +126,36 @@ async function action(fn: () => Promise<unknown>) {
   error.value = ''
   try { await fn() } catch (cause) { if (!isStepUpCancelled(cause)) error.value = extractTeamErrorMessage(cause, t('common.error')) } finally { busy.value = false }
 }
-const loadSites = async () => (await apiClient.get<Subsite[]>('/admin/subsites')).data
 async function load() {
-  const [config, siteList, groupList] = await Promise.all([
-    apiClient.get<CollaborationSettings>('/admin/collaboration/settings'),
-    loadSites(),
-    apiClient.get<{ items: { id: number; name: string }[] }>('/admin/groups', { params: { page_size: 100 } }),
-  ])
-  settings.value = config.data
+  const [config, siteList] = await Promise.all([adminSubsitesAPI.settings(), adminSubsitesAPI.list()])
+  settings.value = config
   sites.value = siteList
-  groups.value = groupList.data.items || []
 }
-const saveSettings = (payload: CollaborationSettings) => action(async () => {
-  await stepUp.run(() => apiClient.put('/admin/collaboration/settings', payload))
+// Each endpoint has its own step-up and commit. Retry only unfinished writes.
+let savedTeams: boolean | undefined
+const saveSettings = ({ teams_enabled, ...policy }: CollaborationSettings) => action(async () => {
+  if (!settings.value) return
+  if (savedTeams !== teams_enabled) {
+    await stepUp.run(() => adminSubsitesAPI.saveTeams(teams_enabled))
+    savedTeams = teams_enabled
+  }
+  await stepUp.run(() => adminSubsitesAPI.saveSettings(policy))
   await app.fetchPublicSettings(true)
   app.showSuccess(t('common.saved'))
 })
+async function reloadSites() {
+  sites.value = await adminSubsitesAPI.list()
+}
+const refreshSites = () => action(reloadSites)
 const status = (site: Subsite, value: string) => action(async () => {
-  await stepUp.run(() => apiClient.put(`/admin/subsites/${site.id}/status`, { status: value }))
-  sites.value = await loadSites()
+  await stepUp.run(() => adminSubsitesAPI.status(site.id, value))
+  await reloadSites()
 })
-const loadPrices = async (id: number) => (await apiClient.get<SubsiteGroup[]>(`/admin/subsites/${id}/groups`)).data
 const selectSite = (site: Subsite) => action(async () => {
-  prices.value = await loadPrices(site.id)
-  Object.assign(rate, { group_id: 0, purchase_multiplier: 1, sell_multiplier: 1 })
+  const [catalog, existing] = await Promise.all([getGroups(), adminSubsitesAPI.groups(site.id)])
+  groups.value = catalog
+  authorized.value = existing
+  groupId.value = null
   operation.value = ''
   start.value = ''
   end.value = ''
@@ -144,25 +163,24 @@ const selectSite = (site: Subsite) => action(async () => {
   selected.value = site
 })
 function closeSite() { selected.value = null; error.value = '' }
-function fillRate() {
-  const price = prices.value.find(item => item.group_id === rate.group_id)
-  rate.purchase_multiplier = price?.purchase_multiplier ?? 1
-  rate.sell_multiplier = price?.sell_multiplier ?? 1
-  rate.enabled = price?.enabled ?? true
-  rate.display_name = price?.display_name ?? ''
-}
-const saveRate = () => action(async () => {
-  if (!selected.value) return
-  const id = selected.value.id
-  await stepUp.run(() => apiClient.put(`/admin/subsites/${id}/groups`, rate))
-  prices.value = await loadPrices(id)
-  app.showSuccess(t('common.saved'))
+const authorizeGroup = () => action(async () => {
+  const site = selected.value
+  const group = groupId.value
+  if (!site || !group || !canAuthorize.value) return
+  const { added } = await stepUp.run(() => adminSubsitesAPI.authorize(site.id, group))
+  groupId.value = null
+  if (selected.value !== site) return
+  authorized.value = await adminSubsitesAPI.groups(site.id)
+  if (selected.value !== site) return
+  if (added > 0) app.showSuccess(t('common.saved'))
+  else error.value = t('companySites.groupNotAdded')
 })
 const invalidRange = computed(() => !!start.value && !!end.value && new Date(end.value) <= new Date(start.value))
 const settle = () => action(async () => {
   if (!selected.value || invalidRange.value) return
   const id = selected.value.id
-  await stepUp.run(() => apiClient.post(`/admin/subsites/${id}/settle`, { operation_id: operation.value, start: new Date(start.value).toISOString(), end: new Date(end.value).toISOString() }))
+  const data = { operation_id: operation.value, start: new Date(start.value).toISOString(), end: new Date(end.value).toISOString() }
+  await stepUp.run(() => adminSubsitesAPI.settle(id, data))
   app.showSuccess(t('common.success'))
 })
 onMounted(() => action(load))

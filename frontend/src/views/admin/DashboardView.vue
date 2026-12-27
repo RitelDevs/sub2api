@@ -21,6 +21,7 @@
             :label="t('admin.dashboard.accounts')" :value="formatNumber(stats.total_accounts)"
             :hint="`${t('admin.dashboard.ok')} ${formatNumber(stats.normal_accounts)}${stats.error_accounts ? ` · ${t('common.error')} ${formatNumber(stats.error_accounts)}` : ''}`" />
         </div>
+        <RealtimeMetrics :revision="realtimeRevision" />
         <div class="admin-overview-secondary">
           <section v-for="period in periods" :key="period.label" class="open-metric">
             <AppHeading as="h2" variant="subsection">{{ period.label }}</AppHeading>
@@ -94,6 +95,7 @@
 
 <script setup lang="ts">
 import RefreshButton from '@/components/common/RefreshButton.vue'
+import RealtimeMetrics from '@/features/admin-dashboard/RealtimeMetrics.vue'
 
 import { formatAmount as displayAmount } from '@/utils/consoleDisplay'
 
@@ -508,8 +510,10 @@ const loadAccountConcurrency = async () => {
   }
 }
 
+const realtimeRevision = ref(0)
 const loadDashboardStats = async () => {
   if (chartsLoading.value) return
+  realtimeRevision.value++
   const range = selectedPreset.value === 'last24Hours' ? getLast24HoursRangeDates() : selectedPreset.value ? getDatePresetRange(selectedPreset.value) : null
   if (range) { startDate.value = range.start; endDate.value = range.end }
   await Promise.all([

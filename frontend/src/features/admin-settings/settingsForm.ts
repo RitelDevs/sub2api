@@ -1,4 +1,5 @@
 import { schedulerOverrides, type SchedulerOverrides } from './gateway/schedulerWeights'
+import { fallbackEffort, type FallbackEffort } from './gateway/reasoningEffortFallback'
 import { reactive } from 'vue'
 import { defaultEmailCodeProtection } from '@/utils/emailCodeProtection'
 import { ticketConfigForEdit } from './features/supportTicketConfig'
@@ -35,6 +36,10 @@ export type SettingsForm = Omit<
   api_key_multi_group_enabled: boolean;
   catfk_enabled: boolean;
   api_key_group_quality_routing_enabled: boolean;
+  api_key_group_failover_enabled: boolean;
+  sidebar_hidden_menu_items: string[];
+  reasoning_effort_fallback_enabled: boolean;
+  reasoning_effort_fallback_default: FallbackEffort;
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
   channel_monitor_hide_user_ranking: boolean;
@@ -178,17 +183,7 @@ export function useSettingsForm() {
     payment_alipay_mobile_precreate_deep_link: false,
     table_default_page_size: tablePageSizeDefault,
     table_page_size_options: [10, 20, 50, 100],
-    custom_menu_items: [] as Array<{
-      id: string;
-      label: string;
-      label_zh?: string;
-      label_en?: string;
-      icon_svg: string;
-      url: string;
-      visibility: "user" | "admin";
-      sort_order: number;
-      hide_open_button?: boolean;
-    }>,
+    custom_menu_items: [],
     custom_endpoints: [] as Array<{
       name: string;
       endpoint: string;
@@ -330,6 +325,8 @@ export function useSettingsForm() {
     openai_409_omit_encrypted_history_enabled: false,
     openai_same_user_continuation_enabled: false,
     openai_400_omit_encrypted_history_enabled: false,
+    reasoning_effort_fallback_enabled: true,
+    reasoning_effort_fallback_default: fallbackEffort(),
     // Identity patch (Claude -> Gemini)
     enable_identity_patch: true,
     identity_patch_prompt: "",
@@ -401,6 +398,7 @@ export function useSettingsForm() {
     subscription_enabled: true,
     api_key_multi_group_enabled: true,
     api_key_group_quality_routing_enabled: false,
+    api_key_group_failover_enabled: false,
     public_transit_enabled: false,
     public_transit_page_enabled: false,
     // Model Plaza feature switches + description
@@ -427,6 +425,7 @@ export function useSettingsForm() {
     usage_show_cache_rate: true,
     usage_show_cache_rate_to_users: false,
     usage_show_upstream_response_model_to_users: false,
+    sidebar_hidden_menu_items: [],
     smart_ops_hidden_menu_items: [...DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS],
     request_capture_enabled: false,
     request_capture_quota_mib: 1024,

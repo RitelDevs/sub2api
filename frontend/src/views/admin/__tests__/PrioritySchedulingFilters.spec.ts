@@ -69,3 +69,98 @@ describe('priority shared performance scope', () => {
     expect(wrapper!.get('[data-testid="candidate-status"]').text()).toContain('priorityScheduling.reading.stale')
   })
 })
+
+describe('configured priority groups', () => {
+  it('combines group catalogs, respects saved minutes and marks only failed groups stale', async () => {
+    let failing = false
+    overrideGet((url, options) => {
+      if (url.endsWith('/config')) return { data: { ...config, group_ids: [11, 17], models: [], window_minutes: 45 } }
+      if (url.endsWith('/models')) return { data: { models: options.params.group_id === 17 ? ['group-model'] : [] } }
+      if (url.endsWith('/analysis') && failing && options.params.group_id === 11) throw Error('unavailable')
+    })
+    const w = render()
+    await flushPromises()
+    const matrices = () => w.findAll('[data-testid="group-matrix"]')
+    expect(matrices().map(item => item.attributes('data-group-id'))).toEqual(['11', '17'])
+    expect(reads().map(([, options]) => options?.params)).toEqual([
+      { group_id: 11, model: 'group-model', minutes: 45 }, { group_id: 17, model: 'group-model', minutes: 45 },
+    ])
+    failing = true
+    await w.get('[data-testid="latency-refresh"]').trigger('click')
+    await flushPromises()
+    expect(matrices()[0]!.text()).toContain('priorityScheduling.reading.stale')
+    expect(matrices()[1]!.text()).toContain('priorityScheduling.filters.updated')
+    expect(matrices()[0]!.text()).toContain('Fixture 1')
+    expect(apiClient.post).not.toHaveBeenCalled()
+  })
+
+  it('keeps the analysis scope separate from the form until a successful save, including retry and zeros', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-testid="priority-view-configuration"]').trigger('click')
+    const form = w.get('[data-testid="priority-config"]')
+    await form.get('[data-testid="groups"]').setValue('17，17')
+    await form.get('input[type="checkbox"][value="11"]').setValue(true)
+    await form.get('[data-testid="models"]').setValue(' A \nB\nA')
+    await form.get('[data-testid="window_minutes"]').setValue(45)
+    await form.get('[data-testid="latency_penalty_minutes"]').setValue(0)
+    await form.get('[data-testid="recovery_exploration_percent"]').setValue(0)
+    await form.get('[data-testid="error_rate_window_minutes"]').setValue(20)
+    vi.mocked(apiClient.put).mockRejectedValueOnce(Error('unavailable'))
+    await form.trigger('submit')
+    await flushPromises()
+    expect(reads()).toHaveLength(1)
+    expect(form.get<HTMLInputElement>('[data-testid="groups"]').element.value).toBe('17, 11')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(apiClient.put).toHaveBeenLastCalledWith('/admin/priority-scheduling/config', expect.objectContaining({
+      group_ids: [17, 11], models: ['A', 'B'], window_minutes: 45, latency_penalty_minutes: 0,
+      recovery_exploration_percent: 0, error_rate_window_minutes: 20,
+    }))
+    expect(reads().slice(1).map(([, options]) => options?.params.group_id)).toEqual([17, 11])
+    expect(w.get<HTMLSelectElement>('[data-testid="latency-window"]').element.value).toBe('45')
+  })
+})
+
+describe('independent priority resources', () => {
+  it('allows analysis during a config outage and restores the saved window on retry', async () => {
+    let unavailable = true
+    overrideGet(url => {
+      if (url !== '/admin/priority-scheduling/config') return
+      if (unavailable) throw Error('config unavailable')
+      return { data: { ...config, window_minutes: 45 } }
+    })
+    const w = render()
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('priorityScheduling.error')
+    expect(w.find('[data-testid="priority-config"]').exists()).toBe(false)
+    expect(reads().map(([, options]) => options?.params.minutes)).toEqual([60])
+    expect(w.get('[data-testid="candidate-table"]').text()).toContain('Fixture 1')
+
+    unavailable = false
+    await w.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(w.find('[data-testid="priority-config"]').exists()).toBe(true)
+    expect(reads().map(([, options]) => options?.params.minutes)).toEqual([60, 45])
+    expect(w.get('[data-testid="candidate-table"]').text()).toContain('Fixture 1')
+    expect(apiClient.put).not.toHaveBeenCalled()
+  })
+
+  it('can inspect every unrestricted group and cancels both old reads on scope change', async () => {
+    const w = render()
+    await flushPromises()
+    const pending = deferred<any>()
+    vi.mocked(apiClient.get).mockReturnValueOnce(pending.promise).mockReturnValueOnce(pending.promise)
+    await w.get('[data-testid="latency-refresh"]').trigger('click')
+    const calls = vi.mocked(apiClient.get).mock.calls.slice(-2)
+    expect(calls.map(([url]) => url.split('/').at(-1))).toEqual(['analysis', 'snapshot'])
+    await choose('priority-group-filter', 'priorityScheduling.dashboard.scope')
+    expect(calls.every(([, options]) => options?.signal?.aborted)).toBe(true)
+    pending.resolve({ data: analysis({ model: 'fixture-model', group_id: 17, minutes: 60 }, 1, 'old') })
+    await flushPromises()
+    const ids = w.findAll('[data-testid="group-matrix"]').map(node => Number(node.attributes('data-group-id')))
+    expect(ids).toEqual(directory.map(group => group.id))
+    expect(w.text()).not.toContain('priorityScheduling.configRevision old')
+  })
+})

@@ -8,7 +8,7 @@ export const useLotteryStore = defineStore('lottery', () => {
   const auth = useAuthStore()
   const app = useAppStore()
   const pools = ref<LotteryPool[]>([])
-  const enabled = computed(() => app.cachedPublicSettings?.lottery_enabled === true)
+  const enabled = computed(() => !auth.user?.supplier_id && app.cachedPublicSettings?.lottery_enabled === true)
   const pendingPools = computed(() => enabled.value ? pools.value.filter(p => p.available > 0) : [])
   const available = computed(() => pendingPools.value.reduce((n, p) => n + p.available, 0))
   let generation = 0

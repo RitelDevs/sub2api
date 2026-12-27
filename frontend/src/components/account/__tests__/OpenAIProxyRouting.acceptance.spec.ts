@@ -28,7 +28,7 @@ vi.mock('@/api/admin', () => ({ adminAPI: {
     syncUpstreamModels: vi.fn().mockResolvedValue({ models: [], metadata: {} }),
     probeUpstreamBilling: vi.fn().mockResolvedValue({})
   },
-  proxies: { getProxyAccounts: mocks.getProxyAccounts, testProxy: mocks.testProxy },
+  proxies: { getNativeIpv6Status: vi.fn().mockResolvedValue({ configured: false }), getProxyAccounts: mocks.getProxyAccounts, testProxy: mocks.testProxy },
   scheduledTests: { listByAccount: vi.fn().mockResolvedValue([]) },
   settings: {
     getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),

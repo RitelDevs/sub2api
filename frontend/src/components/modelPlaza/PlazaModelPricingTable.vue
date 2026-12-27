@@ -83,12 +83,12 @@
               <span v-else class="muted">-</span>
             </td>
 
-            <!-- 倍率：时段行是 生效×时段；生图、视频可独立；专属倍率划线展示原倍率 -->
+            <!-- 倍率：时段行是 生效×时段；生图、视频可独立；折扣时划线展示原倍率 -->
             <td :data-label="t('modelPlaza.table.rate')" class="whitespace-nowrap text-right">
               <div class="flex items-center justify-end gap-1">
                 <span v-if="period" :title="t('modelPlaza.table.timePricingRateHint', { rate: effectiveRate, multiplier: period.multiplier })">{{ Number(periodRate(period).toPrecision(12)) }}x</span>
                 <span v-else-if="usesIndependentMediaRate(m)">{{ requestRate(m) }}x</span>
-                <template v-else-if="hasCustomRate"><span class="muted line-through">{{ rateMultiplier }}x</span><span>{{ effectiveRate }}x</span></template>
+                <template v-else-if="hasDiscount"><span class="muted line-through">{{ rateMultiplier }}x</span><span>{{ effectiveRate }}x</span></template>
                 <span v-else>{{ effectiveRate }}x</span>
                 <button type="button" class="workspace-icon-action pricing-disclosure" :aria-expanded="expanded.has(key) ? 'true' : 'false'" :aria-label="t('modelPlaza.table.officialPrice')" :title="t('modelPlaza.table.officialPrice')" @click.stop="toggleExpanded(key)">
                   <Icon name="chevronDown" size="sm" aria-hidden="true" :class="{ 'rotate-180': expanded.has(key) }" />
@@ -130,6 +130,7 @@
 </template>
 
 <script setup lang="ts">
+import { hasRateDiscount } from '@/utils/groupRate'
 import { formatLocalTimeWindow } from '@/utils/peak-rate'
 import { computed, h, ref, type FunctionalComponent } from 'vue'
 import { markFor } from '@/brand/shapes'
@@ -172,7 +173,7 @@ const props = defineProps<{
   platform?: string
   /** 分组默认倍率。 */
   rateMultiplier: number
-  /** 用户专属倍率;与默认不同,实付价按此计算并划线展示原倍率。 */
+  /** 用户专属倍率;按此计算实付价，低于原倍率时才划线。 */
   userRateMultiplier?: number | null
   /** 生图独立倍率:true 时图片计费模型的实付倍率取 imageRateMultiplier,不取分组/专属倍率。 */
   imageRateIndependent?: boolean
@@ -237,8 +238,8 @@ function multiplierText(value: PlazaPriceMultiplier): string {
 }
 
 const effectiveRate = computed(() => props.userRateMultiplier ?? props.rateMultiplier)
-const hasCustomRate = computed(
-  () => props.userRateMultiplier != null && props.userRateMultiplier !== props.rateMultiplier
+const hasDiscount = computed(
+  () => hasRateDiscount(props.rateMultiplier, props.userRateMultiplier)
 )
 
 function billingMode(m: PlazaModel): BillingMode | 'expression' {

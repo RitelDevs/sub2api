@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { configPath, inspectArchitecture } from '../../../dev/checks/architectureRules.mjs'
+import { configPath, inspectArchitecture, compareBudgets } from '../../../dev/checks/architectureRules.mjs'
 
 const budgets = { route: 4, editor: 3, shared: 5, composable: 2 }
 const entry = { maxLines: 7, target: '提取支付渠道面板' }
@@ -173,5 +173,21 @@ import Chart from 'charts/ChartView.vue'
     const { issues } = check({ 'src/features/bad/Panel.vue': '<template><div></template>', 'src/features/bad/model.ts': 'const =' })
     expect(issues).toContainEqual(expect.objectContaining({ path: 'src/features/bad/Panel.vue', rule: 'parse' }))
     expect(issues).toContainEqual(expect.objectContaining({ path: 'src/features/bad/model.ts', rule: 'parse' }))
+  })
+})
+
+
+describe('upstream merge guard', () => {
+  it('rejects restored legacy entries even when they fit the size budget', () => {
+    const files = { 'src/components/layout/AppSidebar.vue': vue(1), 'src/design/console/prism/preferences.ts': 'export {}' }
+    expect(check(files).issues.map(issue => issue.path)).toEqual(Object.keys(files))
+  })
+
+  it('allows reductions but rejects both a new exception and a raised ceiling', () => {
+    const baseline = { budgets, entries: { [editor]: entry } }
+    expect(compareBudgets({ budgets, entries: {} }, baseline)).toEqual([])
+    expect(compareBudgets({ budgets: { ...budgets, route: 5 }, entries: {
+      [editor]: { ...entry, maxLines: 8 }, 'src/views/BadView.vue': entry,
+    } }, baseline)).toHaveLength(3)
   })
 })

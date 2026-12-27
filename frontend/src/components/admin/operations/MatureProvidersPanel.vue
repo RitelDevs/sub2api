@@ -45,7 +45,7 @@
           </div>
         </dl>
         <p v-if="p.auth_mode === 'key_probe'" class="text-sm text-ink-muted">{{ t('matureProviders.balanceFromKeyProbe') }}</p>
-        <p v-if="lowBalance(p)" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('matureProviders.lowBalance') }}</p>
+        <p v-if="providerBalance(p) === 'low'" class="text-sm text-[var(--ritel-orange-deep)]">{{ t('matureProviders.lowBalance') }}</p>
         <p v-if="p.last_error" class="break-words text-sm text-[var(--ritel-danger)]">{{ p.last_error }}</p>
         <p v-if="p.notes" class="break-words text-sm text-ink-muted">{{ p.notes }}</p>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">
@@ -92,6 +92,7 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import { useTaskDialogs } from '@/composables/useTaskDialogs'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
+import { providerBalance } from './providerBalance'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 
 const props = defineProps<{ passive?: boolean }>()
@@ -127,10 +128,6 @@ function amount(p: MatureProvider, field: typeof metrics[number]) {
   const value = p.metrics[field]
   if (value == null || !Number.isFinite(value)) return t('matureProviders.unknown')
   return `${p.metrics.currency || t('matureProviders.currencyUnknown')} ${value.toLocaleString(undefined, { maximumFractionDigits: 6 })}`
-}
-function lowBalance(p: MatureProvider) {
-  return p.status === 'connected' && !p.suppress_low_balance_alert && p.low_balance_threshold != null &&
-    p.metrics.balance != null && p.metrics.balance < p.low_balance_threshold
 }
 function message(cause: unknown) {
   return t((cause as { status?: number })?.status === 409 ? 'matureProviders.conflict' : 'matureProviders.failed')

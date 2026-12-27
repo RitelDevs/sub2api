@@ -1,4 +1,5 @@
 import { ADMIN_LINKS, SECURITY_AUDIT } from './adminNavigation'
+import { supplierSections } from './supplierNavigation'
 import { SMART_OPS } from '@/constants/smartOpsMenu'
 import { usageViewForQuery } from '@/router/usageNavigation'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
@@ -13,7 +14,7 @@ export function consoleNavigationText(locale: string) {
   return consoleUiMessages(locale).navigation
 }
 export type ConsoleNavigationText = ReturnType<typeof consoleNavigationText>
-export type ConsoleWorkspace = 'personal' | 'management'
+export type ConsoleWorkspace = 'personal' | 'management' | 'supplier'
 
 export const visoraHref = 'https://visora.ritel.si'
 
@@ -21,6 +22,7 @@ const aliases: Record<string, string> = {
   '/admin/dashboard': 'Overview 总览 總覽 仪表盘 儀表板',
   '/admin/users': 'Users 用户 用戶',
   '/admin/accounts': 'Upstream accounts 上游 账号 帳號 賬號',
+  '/admin/suppliers': 'Suppliers 供应商 供應商',
   '/admin/groups': 'Groups 分组 分組',
   '/admin/channels/pricing': 'Channel pricing 渠道 价格 價格 定价 定價',
   '/admin/price-catalog': 'Global price catalog 价格目录 價格目錄',
@@ -34,7 +36,8 @@ const aliases: Record<string, string> = {
   [SMART_OPS.priorityScheduling.path]: 'Priority scheduling 优先级 優先級 调度 調度',
   [SMART_OPS.accountQuality.path]: 'Account quality 账号 帳號 质量 質量',
   [SMART_OPS.controlledExperiments.path]: 'Controlled experiments 对照 對照 实验 實驗',
-  [SMART_OPS.channelConfig.path]: 'Channel configuration account operations profit 渠道配置 账号 帳號 运维 運維 利润 利潤',
+  [SMART_OPS.channelConfig.path]: 'Channel configuration account operations 渠道配置 账号 帳號 运维 運維',
+  [SMART_OPS.profitOperations.path]: 'Profit dashboard 利润 利潤 收益',
   [SMART_OPS.tokenGuardV2.path]: 'Credential protection Token guard V2 凭据 憑據 保护 保護',
   [SMART_OPS.pelicanTests.path]: 'Pelican tests 鹈鹕 鵜鶘 测试 測試',
   [SMART_OPS.groupCacheTests.path]: 'Group cache test 分组 分組 缓存 快取 测试 測試',
@@ -138,6 +141,7 @@ const managementTable: Record<string, SectionKey> = {
   '/admin/ops': 'overview',
   '/admin/public-transit': 'overview',
   '/admin/accounts': 'upstream',
+  '/admin/suppliers': 'upstream',
   '/admin/groups': 'upstream',
   [ADMIN_LINKS.proxies.path]: 'upstream',
   '/admin/media-generation': 'upstream',
@@ -165,6 +169,7 @@ const managementTable: Record<string, SectionKey> = {
   '/admin/users': 'users',
   [ADMIN_LINKS.subscriptions.path]: 'users',
   [SMART_OPS.collaboration.path]: 'users',
+  [SMART_OPS.profitOperations.path]: 'revenue',
   '/admin/orders/dashboard': 'revenue',
   [ADMIN_LINKS.orders.path]: 'revenue',
   '/admin/orders/plans': 'revenue',
@@ -190,11 +195,13 @@ const managementTable: Record<string, SectionKey> = {
 }
 
 const sectionOrder: Record<ConsoleWorkspace, SectionKey[]> = {
+  supplier: supplierSections.map(item => item.key),
   personal: ['overview', 'keys', 'models', 'usage', 'billing', 'support', 'status', 'create', 'teams', 'rewards', 'integrations', 'account'],
   management: ['overview', 'upstream', 'pricing', 'requests', 'automation', 'users', 'revenue', 'affiliates', 'safety', 'messages', 'system'],
 }
 /** 导航栏里排在最前、手机底栏也显示的几项。 */
 export const primarySections: Record<ConsoleWorkspace, readonly SectionKey[]> = {
+  supplier: sectionOrder.supplier,
   personal: ['overview', 'keys', 'models', 'usage'],
   management: ['overview', 'upstream', 'requests', 'users'],
 }
@@ -211,6 +218,10 @@ function lookup(table: Record<string, SectionKey>, path: string): [SectionKey, n
 }
 
 function classifyKnown(path: string, workspace: ConsoleWorkspace): [SectionKey, number] | undefined {
+  if (workspace === 'supplier') {
+    const item = supplierSections.find(item => item.path === path)
+    return item && [item.key, 0]
+  }
   if (path.startsWith('/custom/')) return undefined
   const own = workspace === 'personal' ? personalTable : managementTable
   const other = workspace === 'personal' ? managementTable : personalTable
@@ -258,7 +269,7 @@ export function arrangeConsoleSections(
     if (!tabs.length) return []
     return [{
       key,
-      label: workspace === 'personal' && key === 'keys' && tabs.length === 1 ? tabs[0]!.label : text.sections[key],
+      label: workspace === 'supplier' || (workspace === 'personal' && key === 'keys' && tabs.length === 1) ? tabs[0]!.label : text.sections[key],
       path: tabs[0]!.path,
       tabs,
       badge: () => tabs.reduce((sum, tab) => sum + tabBadge(tab), 0),

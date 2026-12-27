@@ -17,6 +17,7 @@ import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
+import { useAdminSettingsStore } from '@/stores/adminSettings'
 
 import { panelLoaders } from '@/features/admin-settings/settingsTabRegistry'
 
@@ -221,11 +222,10 @@ vi.mock("@/stores", () => ({
   }),
 }));
 
-vi.mock("@/stores/adminSettings", () => ({
-  useAdminSettingsStore: () => ({
-    fetch: adminSettingsFetch,
-  }),
-}));
+vi.mock('@/stores/adminSettings', () => {
+  const store = { fetch: adminSettingsFetch, sidebarHiddenMenuItems: [], smartOpsHiddenMenuItems: [], customMenuItems: [] }
+  return { useAdminSettingsStore: () => store }
+})
 
 vi.mock("@/composables/useClipboard", () => ({
   useClipboard: () => ({
@@ -1182,6 +1182,109 @@ describe("admin SettingsView payment visible method controls", () => {
 
   beforeEach(() => resetSettingsMocks());
 
+  it('keeps cross-group failover opt-in and retains the choice while multi-group is disabled', async () => {
+    settingsRoute.hash = '#settings-section-api-key-group-failover'
+    const wrapper = mountView()
+    await flushPromises()
+    const toggle = wrapper.get<HTMLInputElement>('#group-failover')
+    expect(toggle.element.closest('details')?.open).toBe(true)
+    expect(toggle.element.checked).toBe(false)
+    await toggle.setValue(true)
+    await wrapper.get('#api-key-multi-group-enabled').setValue(false)
+    expect(toggle.element.checked).toBe(true)
+    expect(toggle.element.disabled).toBe(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const submitted = updateSettings.mock.calls[0][0]
+    expect(submitted).toMatchObject({ api_key_multi_group_enabled: false, api_key_group_failover_enabled: true, api_key_group_quality_routing_enabled: false })
+    expect(submitted).not.toHaveProperty('reasoning_effort_fallback_enabled')
+    expect(submitted).not.toHaveProperty('sidebar_hidden_menu_items')
+    wrapper.unmount()
+    getSettings.mockResolvedValueOnce({ ...baseSettingsResponse, ...submitted })
+    const reloaded = mountView()
+    await flushPromises()
+    const preference = reloaded.get<HTMLInputElement>('#group-failover')
+    expect(preference.element.disabled).toBe(true)
+    expect(preference.element.checked).toBe(true)
+    await reloaded.get('#api-key-multi-group-enabled').setValue(true)
+    expect(preference.element.disabled).toBe(false)
+    await preference.setValue(false)
+    await reloaded.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings.mock.calls[1][0].api_key_group_failover_enabled).toBe(false)
+  })
+
+  it('isolates sidebar drafts from gateway saves and applies only acknowledged visibility', async () => {
+    const store = useAdminSettingsStore()
+    store.sidebarHiddenMenuItems = ['/connect']
+    store.smartOpsHiddenMenuItems = []
+    resetSettingsMocks({ sidebar_hidden_menu_items: ['/connect'], smart_ops_hidden_menu_items: [] })
+    settingsRoute.hash = '#settings-section-smart-ops-sidebar'
+    const wrapper = mountView()
+    await flushPromises()
+    const connect = wrapper.get<HTMLInputElement>('#smart-ops-sidebar-connect')
+    const profit = wrapper.get<HTMLInputElement>('#smart-ops-sidebar-profit-operations')
+    expect(connect.element.checked).toBe(false)
+    expect(profit.element.checked).toBe(true)
+    await connect.setValue(true)
+    await profit.setValue(false)
+    await openTab(wrapper, 'gateway')
+    const effort = wrapper.get<HTMLSelectElement>('#reasoning-effort-fallback-default')
+    expect(effort.element.value).toBe('medium')
+    expect(effort.element.disabled).toBe(false)
+    expect(Array.from(effort.element.options, option => option.value)).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    await effort.setValue('ultra')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const gateway = updateSettings.mock.calls[0][0]
+    expect(gateway.reasoning_effort_fallback_default).toBe('ultra')
+    for (const key of ['reasoning_effort_fallback_enabled', 'sidebar_hidden_menu_items', 'smart_ops_hidden_menu_items', 'api_key_group_failover_enabled']) {
+      expect(gateway).not.toHaveProperty(key)
+    }
+    await openTab(wrapper, 'features')
+    expect(connect.element.checked).toBe(true)
+    expect(profit.element.checked).toBe(false)
+    updateSettings.mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(store.sidebarHiddenMenuItems).toEqual(['/connect'])
+    expect(store.smartOpsHiddenMenuItems).toEqual([])
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(true)
+    updateSettings.mockResolvedValueOnce({ smart_ops_hidden_menu_items: ['/admin/profit-operations', '/admin/ai-ops'] })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings.mock.calls[2][0]).toMatchObject({ sidebar_hidden_menu_items: [], smart_ops_hidden_menu_items: ['/admin/profit-operations'] })
+    expect(updateSettings.mock.calls[2][0]).not.toHaveProperty('reasoning_effort_fallback_default')
+    expect(store.sidebarHiddenMenuItems).toEqual([])
+    expect(store.smartOpsHiddenMenuItems).toEqual(['/admin/profit-operations', '/admin/ai-ops'])
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+  })
+
+  it('restores and saves the normalized reasoning effort even if fallback is turned off', async () => {
+    resetSettingsMocks({ reasoning_effort_fallback_enabled: false, reasoning_effort_fallback_default: 'extra-high' })
+    settingsRoute.hash = '#settings-section-reasoning-effort-fallback'
+    const wrapper = mountView()
+    await flushPromises()
+    const enabled = wrapper.get<HTMLInputElement>('#reasoning-effort-fallback-enabled')
+    const effort = wrapper.get<HTMLSelectElement>('#reasoning-effort-fallback-default')
+    expect(effort.element.closest('details')?.open).toBe(true)
+    expect(effort.element.disabled).toBe(true)
+    expect(effort.element.value).toBe('xhigh')
+    await enabled.setValue(true)
+    await effort.setValue('low')
+    await wrapper.get('[data-testid="settings-save-bar"] .btn-secondary').trigger('click')
+    expect(effort.element.disabled).toBe(true)
+    expect(effort.element.value).toBe('xhigh')
+    expect(updateSettings).not.toHaveBeenCalled()
+    await enabled.setValue(true)
+    await effort.setValue('max')
+    await enabled.setValue(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(updateSettings.mock.calls[0][0]).toMatchObject({ reasoning_effort_fallback_enabled: false, reasoning_effort_fallback_default: 'max' })
+    expect(wrapper.find('[data-testid="settings-save-bar"]').exists()).toBe(false)
+  })
+
   it.each(['deepseek', 'searchapi'])("offers %s alongside existing search providers and saves its settings", async (type) => {
     getWebSearchEmulationConfig.mockResolvedValue({ enabled: true, providers: [] });
     const wrapper = mountView();
@@ -1445,7 +1548,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
     expect(wrapper.get('details[data-notices="general"]').text()).toContain('admin.settings.customMenu.title');
     expect(wrapper.get('details[data-notices="gateway"]').text()).toContain('admin.settings.user_error_view.label');
-    expect(wrapper.get('#settings-tab-features .settings-notice-count').text()).toBe('5');
+    expect(wrapper.get('#settings-tab-features .settings-notice-count').text()).toBe('7');
     expect(wrapper.get('#settings-tab-gateway .settings-notice-count').text()).toBe('9');
     expect(tabBadge("email").exists()).toBe(true);
     expect(wrapper.get('[role="tablist"]').element.querySelector('button:not([role="tab"])')).toBeNull();
@@ -1464,7 +1567,7 @@ describe("admin SettingsView payment visible method controls", () => {
     }
     expect((group.element as HTMLElement).style.display).toBe('none');
     expect(wrapper.find('#settings-tab-gateway .settings-notice-count').exists()).toBe(false);
-    expect(wrapper.get('#settings-tab-features .settings-notice-count').text()).toBe('5');
+    expect(wrapper.get('#settings-tab-features .settings-notice-count').text()).toBe('7');
     expect(tabBadge('general').exists()).toBe(true);
     expect(updateSettings).not.toHaveBeenCalled();
     expect(tabBadge("payment").exists()).toBe(true);
@@ -2265,9 +2368,9 @@ describe("admin SettingsView payment visible method controls", () => {
     wrapper.unmount();
   });
 
-  it("loads and saves the open button visibility for each custom menu", async () => {
+  it("loads and saves sidebar and open button visibility independently for each custom menu", async () => {
     const menuItems = [
-      { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0 },
+      { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0, hide_in_sidebar: true },
       { id: "help", label: "Help", url: "https://example.com/help", icon_svg: "", visibility: "user", sort_order: 1, hide_open_button: true },
     ];
     getSettings.mockResolvedValue({ ...baseSettingsResponse, custom_menu_items: menuItems });
@@ -2276,16 +2379,22 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const toggles = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-hide-open-button"]');
     expect(toggles.map(toggle => toggle.element.checked)).toEqual([false, true]);
+    const visibility = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-hide-in-sidebar"]')
+    expect(visibility.map(toggle => toggle.element.checked)).toEqual([true, false])
+    await visibility[0].setValue(false)
+    await visibility[1].setValue(true)
     await toggles[0].setValue(true);
     await toggles[1].setValue(false);
     await submitTab(wrapper, "general");
 
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
       custom_menu_items: [
-        { ...menuItems[0], hide_open_button: true },
-        { ...menuItems[1], hide_open_button: false },
+        { ...menuItems[0], hide_open_button: true, hide_in_sidebar: false },
+        { ...menuItems[1], hide_open_button: false, hide_in_sidebar: true },
       ],
     }));
+    expect(updateSettings.mock.calls[0][0]).not.toHaveProperty('sidebar_hidden_menu_items')
+    expect(useAdminSettingsStore().customMenuItems.map(item => item.hide_in_sidebar)).toEqual([false, true])
     wrapper.unmount();
   });
 
@@ -2321,7 +2430,7 @@ describe("admin SettingsView payment visible method controls", () => {
       .filter(badge => badge.props('noticeId') === NEW_FEATURE_NOTICES.catfkRecharge)
       .flatMap(badge => badge.findAll('[data-testid="new-feature-badge"]'));
     expect(badges()).toHaveLength(2);
-    await wrapper.get('#catfk-enabled-label + [data-testid="new-feature-badge"]').trigger('click');
+    await wrapper.get('#settings-section-payment-catfk + [data-testid="new-feature-badge"]').trigger('click');
     expect(badges()).toHaveLength(0);
     expect(toggle.isVisible()).toBe(true);
     expect((toggle.element as HTMLInputElement).checked).toBe(false);

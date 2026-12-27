@@ -176,6 +176,45 @@ describe('TokenGuardV2View', () => {
     }))
   })
 
+  it('blocks an occupied native IPv6 even when preselected, but permits the account’s own exit', async () => {
+    api.listAccounts.mockResolvedValueOnce({ items: [{ id: 42, name: 'Primary', proxy_id: 8 }] })
+    api.listProxies.mockResolvedValueOnce([
+      ...[7, 8, 9].map(id => ({ id, name: 'Exit', protocol: 'ipv6', host: `2001:db8::${id}`, port: 0, account_count: id === 9 ? 0 : 1 })),
+      { id: 10, name: 'Shared', protocol: 'http', host: '192.0.2.10', port: 8080, account_count: 3 },
+    ])
+    const view = await mountControls()
+    await view.get('button[aria-label="tokenGuardV2.edit"]').trigger('click')
+    const option = (id: number) => view.get<HTMLOptionElement>(`option[value="proxy:${id}"]`)
+    expect(option(7).element.disabled).toBe(true)
+    expect(option(7).text()).toContain('admin.accounts.ipv6Assigned')
+    expect(option(8).text()).toContain('ipv6://[2001:db8::8]')
+    expect(option(8).text()).not.toContain(']:0')
+    for (const id of [8, 9, 10]) expect(option(id).element.disabled).toBe(false)
+    const save = view.get<HTMLButtonElement>('button[form="token-guard-v2-editor"]')
+    expect(save.element.disabled).toBe(true)
+    await view.get('#token-guard-v2-editor').trigger('submit')
+    expect(api.updateGuard).not.toHaveBeenCalled()
+    await view.get('#token-guard-v2-proxy').setValue('proxy:8')
+    expect(save.element.disabled).toBe(false)
+    await view.get('#token-guard-v2-editor').trigger('submit')
+    expect(api.updateGuard).toHaveBeenCalledWith(42, expect.objectContaining({ proxy_id: 8 }))
+  })
+
+  it('rechecks the selected exit when changing accounts in a new draft', async () => {
+    api.listAccounts.mockResolvedValueOnce({ items: [{ id: 43, name: 'Backup', proxy_id: 7 }, { id: 44, name: 'Next' }] })
+    api.listProxies.mockResolvedValueOnce([{ id: 7, name: 'Exit', protocol: 'ipv6', host: '2001:db8::7', port: 0, account_count: 1 }])
+    const view = await mountControls()
+    await view.findAll('button').find(button => button.text() === 'tokenGuardV2.addAccount')!.trigger('click')
+    await view.get('[data-account-id="43"]').trigger('click')
+    await view.get('#token-guard-v2-proxy').setValue('proxy:7')
+    await view.get('[data-account-id="44"]').trigger('click')
+    expect(view.get<HTMLOptionElement>('option[value="proxy:7"]').element.disabled).toBe(true)
+    await view.get('#token-guard-v2-editor').trigger('submit')
+    expect(api.createGuard).not.toHaveBeenCalled()
+    await view.get('#token-guard-v2-proxy').setValue('account')
+    expect(view.get<HTMLButtonElement>('button[form="token-guard-v2-editor"]').element.disabled).toBe(false)
+  })
+
   it('saves the managed Mihomo pool without a proxy id', async () => {
     const wrapper = await mountControls()
 

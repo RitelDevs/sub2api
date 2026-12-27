@@ -1,5 +1,5 @@
 import type { Account, AccountType } from '@/types'
-import { accountVideoReadMode, writeVideoReadMode, type VideoReadMode } from '@/utils/codexVideoRead'
+import { accountVideoReadMode, videoAudioMode, videoAudioSetting, writeVideoReadMode, type VideoReadMode } from '@/utils/codexVideoRead'
 import { parseExtraImageModels, readExtraImageModels } from '@/utils/extraImageModels'
 import { applyOpenAIProtocol, readOpenAIProtocol } from './openaiProtocolFields'
 import { OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY as ignoreTierKey, isCustomOpenAIBaseUrl } from './openaiServiceTierBilling'
@@ -54,7 +54,7 @@ export function readOpenAISettings(account?: Pick<Account, 'type' | 'extra' | 'c
       allowAppServer: codex && extra?.codex_cli_only_allow_app_server === true,
       compression: codex && extra?.codex_request_compression === true,
       video: readVideoBridge(key, extra),
-      audio: extra?.codex_video_read_audio === true,
+      audio: videoAudioMode(extra?.codex_video_read_audio),
       fingerprint: fingerprint(oauth ? extra?.codex_fingerprint_mode : undefined)
     }
   }
@@ -134,7 +134,9 @@ export function applyOpenAISettings(extra: Extra, fields: OpenAISettings, option
   }
   if (options.video) {
     writeVideoBridge(extra, codex.video, key)
-    if (!key && (codex.audio || (!creating && 'codex_video_read_audio' in extra))) extra.codex_video_read_audio = codex.audio
+    if (!key && (codex.audio !== 'frames' || (!creating && 'codex_video_read_audio' in extra))) {
+      extra.codex_video_read_audio = videoAudioSetting(codex.audio)
+    }
   }
   if (creating || oauth) {
     if (codex.fingerprint === 'off') delete extra.codex_fingerprint_mode

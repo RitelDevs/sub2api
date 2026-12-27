@@ -1,6 +1,6 @@
 <template>
   <BaseDialog :show="show" :title="t('admin.users.groupConfig')" width="wide" @close="$emit('close')">
-    <div v-if="user" class="space-y-6">
+    <form v-if="user" :id="formId" class="space-y-6" @submit.prevent="handleSave">
       <!-- 用户信息头部 -->
       <PersonCell :name="user.username" :email="user.email" :meta="`#${user.id}`" />
       <p class="text-sm text-ink-muted">{{ t('admin.users.groupConfigHint', { email: user.email }) }}</p>
@@ -23,7 +23,7 @@
           </div>
           <div class="grid gap-3">
             <div
-              v-for="(config, fieldIndex0) in exclusiveGroupConfigs"
+              v-for="config in exclusiveGroupConfigs"
               :key="config.groupId"
               class="group relative overflow-hidden rounded-[22px] p-4 transition-colors duration-200"
               :class="config.isSelected
@@ -55,19 +55,7 @@
                   </div>
                 </div>
 
-                <!-- 专属倍率输入 -->
-                <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-                  <label :id="'field-' + fieldLabelScope + '-1' + '-' + fieldIndex0" class="text-sm font-medium text-ink-muted">{{ t('admin.users.customRate') }}</label>
-                  <input :aria-labelledby="'field-' + fieldLabelScope + '-1' + '-' + fieldIndex0"
-                    type="number"
-                    step="0.001"
-                    min="0.001"
-                    :value="config.customRate ?? ''"
-                    @input="updateCustomRate(config.groupId, ($event.target as HTMLInputElement).value)"
-                    :placeholder="String(config.defaultRate)"
-                    class="hide-spinner w-24 rounded-[18px] px-3 py-2 text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 bg-surface-2"
-                  />
-                </div>
+                <UserGroupRateInput v-model="config.customRate" :group-name="config.groupName" :default-rate="config.defaultRate" />
               </div>
             </div>
           </div>
@@ -94,7 +82,7 @@
           <p class="mb-3 text-xs text-ink-muted">{{ t('admin.users.restrictPublicGroupsHint') }}</p>
           <div class="grid gap-3">
             <div
-              v-for="(config, fieldIndex1) in publicGroupConfigs"
+              v-for="config in publicGroupConfigs"
               :key="config.groupId"
               class="relative overflow-hidden rounded-[22px] bg-surface-2 p-4"
             >
@@ -135,19 +123,7 @@
                   </div>
                 </div>
 
-                <!-- 专属倍率输入 -->
-                <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
-                  <label :id="'field-' + fieldLabelScope + '-2' + '-' + fieldIndex1" class="text-sm font-medium text-ink-muted">{{ t('admin.users.customRate') }}</label>
-                  <input :aria-labelledby="'field-' + fieldLabelScope + '-2' + '-' + fieldIndex1"
-                    type="number"
-                    step="0.001"
-                    min="0.001"
-                    :value="config.customRate ?? ''"
-                    @input="updateCustomRate(config.groupId, ($event.target as HTMLInputElement).value)"
-                    :placeholder="String(config.defaultRate)"
-                    class="hide-spinner w-24 rounded-[18px] px-3 py-2 text-sm font-medium transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 bg-surface-2"
-                  />
-                </div>
+                <UserGroupRateInput v-model="config.customRate" :group-name="config.groupName" :default-rate="config.defaultRate" />
               </div>
             </div>
           </div>
@@ -163,12 +139,12 @@
           <p class="text-ink-muted">{{ t('common.noGroupsAvailable') }}</p>
         </div>
       </div>
-    </div>
+    </form>
 
     <template #footer>
       <div class="flex justify-end gap-3">
         <button @click="$emit('close')" class="btn btn-secondary px-5">{{ t('common.cancel') }}</button>
-        <button @click="handleSave" :disabled="submitting || !loaded" class="btn btn-primary px-6">
+        <button type="submit" :form="formId" :disabled="submitting || !loaded" class="btn btn-primary px-6">
           <svg v-if="submitting" class="-ml-1 mr-2 h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -182,11 +158,10 @@
 
 <script setup lang="ts">
 import PersonCell from './PersonCell.vue'
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
+import UserGroupRateInput from './UserGroupRateInput.vue'
 
 import AppHeading from '@/components/common/AppHeading.vue'
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
@@ -208,6 +183,7 @@ const props = defineProps<{ show: boolean; user: AdminUser | null }>()
 const emit = defineEmits(['close', 'success'])
 const { t } = useI18n()
 const appStore = useAppStore()
+const formId = useId()
 
 const groups = ref<Group[]>([])
 const groupConfigs = ref<GroupRateConfig[]>([])
@@ -293,20 +269,8 @@ const toggleRestrictPublicGroups = () => {
   }
 }
 
-const updateCustomRate = (groupId: number, value: string) => {
-  const config = groupConfigs.value.find((c) => c.groupId === groupId)
-  if (config) {
-    if (value === '' || value === null || value === undefined) {
-      config.customRate = null
-    } else {
-      const numValue = parseFloat(value)
-      config.customRate = isNaN(numValue) ? null : numValue
-    }
-  }
-}
-
 const handleSave = async () => {
-  if (!props.user || !loaded.value) return
+  if (!props.user || !loaded.value || submitting.value) return
   submitting.value = true
 
   try {
@@ -348,15 +312,3 @@ const handleSave = async () => {
   }
 }
 </script>
-
-<style scoped>
-/* 隐藏数字输入框的箭头按钮 */
-.hide-spinner::-webkit-outer-spin-button,
-.hide-spinner::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-.hide-spinner {
-  -moz-appearance: textfield;
-}
-</style>

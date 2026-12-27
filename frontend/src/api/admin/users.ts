@@ -197,18 +197,23 @@ export async function deleteUser(id: number): Promise<{ message: string }> {
  * @param balance - New balance
  * @param operation - Operation type ('set', 'add', 'subtract')
  * @param notes - Optional notes for the balance adjustment
+ * @param reverseAffiliateRebate - Refunds only. The server defaults to reversing the rebate.
  * @returns Updated user
  */
 export async function updateBalance(
   id: number,
   balance: number,
   operation: 'set' | 'add' | 'subtract' = 'set',
-  notes?: string
+  notes?: string,
+  reverseAffiliateRebate?: boolean
 ): Promise<AdminUser> {
   const { data } = await apiClient.post<AdminUser>(`/admin/users/${id}/balance`, {
     balance,
     operation,
-    notes: notes || ''
+    notes: notes || '',
+    ...(operation === 'subtract' && reverseAffiliateRebate !== undefined
+      ? { reverse_affiliate_rebate: reverseAffiliateRebate }
+      : {})
   })
   return data
 }

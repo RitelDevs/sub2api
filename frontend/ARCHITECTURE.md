@@ -37,11 +37,11 @@
 
 ## 自动检查的范围
 
-`pnpm run check:design` 先执行 `check:architecture`，再检查 Vue 模板、CSS 和品牌变量。`verify:local`、生产构建及前端 CI 都会经过这些检查。行为测试独立运行。
+`pnpm run check:design` 先执行 `check:architecture`，再检查 Vue 模板、CSS 和品牌变量。`verify:local` 和生产构建都会执行这些检查。`verify:local` 同时核对三语词典。行为测试独立运行。
 
 - `dev/checks/architectureRules.mjs` 解析 Vue 和 TypeScript 导入。领域模块、组合函数不能反向导入路由页面。需要共享的逻辑放在两者都能使用的地方。
 - `src/architecture/page-debt.json` 记录本仓库采用的行数上限。`*View.vue` 和普通 Vue 文件为 900 行，`*Modal.vue`、`*Dialog.vue`、`*Editor.vue`、`*Form.vue` 为 700 行，`features` 与 `composables` 的 `use*.ts` 为 900 行。行数按换行符计，只用于发现持续膨胀的文件。
-- 清单里的三个旧账号表单有各自的上限和待拆职责。改小后同步收紧上限，回到正常范围后删除登记。禁止为新文件添加豁免或把大文件挪到不检查的目录。静态分析无法判定两份业务规则语义相同，评审时仍要核对是否只需改一处。
+- 清单里的三个旧账号表单有各自的上限和待拆职责。本地默认对照 `HEAD`，审查整个分支时用 `RITEL_REVIEW_BASE` 指定含该清单的改版基线。改小后同步收紧上限，回到正常范围后删除登记。禁止为新文件添加豁免或把大文件挪到不检查的目录。静态分析无法判定两份业务规则语义相同，评审时仍要核对是否只需改一处。
 
 ```sh
 pnpm run verify:local

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { reactive } from 'vue'
 import AutoConfigView from '../AutoConfigView.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -17,9 +17,16 @@ vi.mock('@/components/admin/operations/AutoConfigHistory.vue', () => ({ default:
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn(), put: vi.fn() } }))
 vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn(), saveAutoConfig: vi.fn(), getModelBillingGroups: vi.fn(async () => []) }))
-vi.mock('@/api/admin/groups', () => ({ getAll: vi.fn(async () => []) }))
+vi.mock('@/api/admin/groups', () => {
+  const api = { getAll: vi.fn(async () => []) }
+  return { ...api, default: api }
+})
 vi.mock('@/api/admin/accountQuality', () => ({ listQualityPlans: vi.fn(async () => []) }))
-vi.mock('@/api/admin/accounts', () => ({ list: vi.fn(async () => ({ items: [], page: 1, page_size: 100, pages: 0, total: 0 })) }))
+vi.mock('@/api/admin/accounts', () => {
+  const api = { list: vi.fn(async () => ({ items: [], page: 1, page_size: 100, pages: 0, total: 0 })) }
+  return { ...api, default: api }
+})
+const mountView = () => mount(AutoConfigView, { global: { stubs: { RouterLink: RouterLinkStub } } })
 const baseline = { enabled:false,platform:'openai',priority:50,load_factor:1,concurrency:3,group_ids:[],upgrade_enabled:false,upgrade_group_ids:[],successes_per_step:20,upgrade_step:1,max_concurrency:100,cooldown_seconds:60,revision:'fixture' }
 beforeEach(() => {
  localStorage.clear(); setActivePinia(createPinia()); vi.clearAllMocks()
@@ -28,7 +35,7 @@ beforeEach(() => {
  vi.mocked(getAll).mockResolvedValue([{id:5,name:'OpenAI fixture',platform:'openai',status:'active'},{id:6,name:'Anthropic fixture',platform:'anthropic',status:'active'}] as any)
 })
 it('OAuth degradation renders a separate safe disabled card and requires a threshold before save', async () => {
- const w = mount(AutoConfigView); await flushPromises()
+ const w = mountView(); await flushPromises()
  expect(w.get<HTMLInputElement>('[data-testid="degradation-enabled"]').element.checked).toBe(false)
  expect(w.get<HTMLInputElement>('[data-testid="degradation-threshold"]').element.value).toBe('')
  expect(w.get<HTMLInputElement>('[data-testid="degradation-concurrency"]').element.value).toBe('10')
@@ -50,14 +57,14 @@ it('OAuth degradation renders a separate safe disabled card and requires a thres
  expect(saveAutoConfig).toHaveBeenCalledWith(expect.objectContaining({degradation_action:expect.objectContaining({enabled:true,threshold_percent:25,target_concurrency:10})}))
  const payload = vi.mocked(saveAutoConfig).mock.calls[0][0]
  w.unmount(); vi.mocked(getAutoConfig).mockResolvedValueOnce(payload)
- const reloaded=mount(AutoConfigView); await flushPromises()
+ const reloaded=mountView(); await flushPromises()
  expect(reloaded.get<HTMLInputElement>('[data-testid="degradation-threshold"]').element.value).toBe('25')
  reloaded.unmount()
 })
 const notices = ['oauth-degradation-actions-initial-announcement', 'oauth-degradation-429-conditions-initial-announcement', 'oauth-degradation-candy-retest', 'oauth-degradation-429-independent-tests']
 it.each(notices)('shows the %s dot and dismisses only that one', async id => {
  const store = useNewFeatureNoticeStore()
- const w = mount(AutoConfigView); await flushPromises()
+ const w = mountView(); await flushPromises()
  const badge = w.findAllComponents(NewFeatureBadge).find(item => item.props('noticeId') === id)!
  await badge.get('[data-testid="new-feature-badge"]').trigger('click')
  expect(badge.find('[data-testid="new-feature-badge"]').exists()).toBe(false)
@@ -68,7 +75,7 @@ it.each(notices)('shows the %s dot and dismisses only that one', async id => {
 
 it('reads a saved null model scope as deny-all and keeps it editable', async () => {
  vi.mocked(getAutoConfig).mockResolvedValueOnce({ ...baseline, degradation_action: { enabled: true, threshold_percent: 50, target_concurrency: 10, models: null as any } })
- const w=mount(AutoConfigView); await flushPromises()
+ const w=mountView(); await flushPromises()
  expect(w.get('[data-testid="degradation-action"]').text()).toContain('autoConfig.degradation.empty')
  await w.get('form').trigger('submit'); await flushPromises()
  expect(saveAutoConfig).toHaveBeenCalledWith(expect.objectContaining({degradation_action:expect.objectContaining({models:[]})}))
@@ -84,7 +91,7 @@ it.each([
  [false, true, true],
  [true, true, true],
 ])('saves and reloads independent actions: concurrency=%s models=%s groups=%s', async (limitConcurrency, limitModels, limitGroups) => {
- const w = mount(AutoConfigView); await flushPromises()
+ const w = mountView(); await flushPromises()
  await w.get('[data-testid="degradation-threshold"]').setValue('40')
  await w.get('[data-testid="degradation-limit-concurrency"]').setValue(limitConcurrency)
  await w.get('[data-testid="degradation-limit-models"]').setValue(limitModels)
@@ -102,7 +109,7 @@ it.each([
  expect(saveAutoConfig).toHaveBeenCalledWith(expect.objectContaining({degradation_action:expect.objectContaining({enabled:true,threshold_percent:40,limit_concurrency:limitConcurrency,limit_models:limitModels,limit_groups:limitGroups,group_ids:limitGroups?[5]:[]})}))
  const payload = vi.mocked(saveAutoConfig).mock.calls[0][0]
  w.unmount(); vi.mocked(getAutoConfig).mockResolvedValueOnce(payload)
- const reloaded = mount(AutoConfigView); await flushPromises()
+ const reloaded = mountView(); await flushPromises()
  expect(reloaded.get<HTMLInputElement>('[data-testid="degradation-limit-concurrency"]').element.checked).toBe(limitConcurrency)
  expect(reloaded.get<HTMLInputElement>('[data-testid="degradation-limit-models"]').element.checked).toBe(limitModels)
  expect(reloaded.get<HTMLInputElement>('[data-testid="degradation-limit-groups"]').element.checked).toBe(limitGroups)
@@ -111,7 +118,7 @@ it.each([
 })
 
 it('rejects enabling with no actions or with no groups selected, then saves groups alone', async () => {
- const w = mount(AutoConfigView); await flushPromises()
+ const w = mountView(); await flushPromises()
  await w.get('[data-testid="degradation-threshold"]').setValue('50')
  await w.get('[data-testid="degradation-limit-concurrency"]').setValue(false)
  await w.get('[data-testid="degradation-limit-models"]').setValue(false)
@@ -142,7 +149,7 @@ it('keeps old action defaults and ignores inactive action parameters during vali
 
 it('retains unavailable saved group IDs until explicitly unchecked', async () => {
  vi.mocked(getAutoConfig).mockResolvedValueOnce({...baseline,degradation_action:{...defaultOAuthDegradationConfig(),enabled:true,threshold_percent:50,limit_concurrency:false,limit_models:false,limit_groups:true,group_ids:[5,999]}})
- const w = mount(AutoConfigView); await flushPromises()
+ const w = mountView(); await flushPromises()
  expect(w.get<HTMLInputElement>('[data-testid="degradation-group-999"]').element.checked).toBe(true)
  await w.get('form').trigger('submit'); await flushPromises()
  expect(vi.mocked(saveAutoConfig).mock.lastCall?.[0].degradation_action?.group_ids).toEqual([5,999])
@@ -153,7 +160,7 @@ it('retains unavailable saved group IDs until explicitly unchecked', async () =>
 })
 
 it('defaults both conditions on and saves a 429-only policy without a probe threshold', async () => {
- const w=mount(AutoConfigView);await flushPromises()
+ const w=mountView();await flushPromises()
  expect(w.get<HTMLInputElement>('[data-testid="degradation-probe-enabled"]').element.checked).toBe(true)
  expect(w.get<HTMLInputElement>('[data-testid="degradation-429-enabled"]').element.checked).toBe(true)
  expect(w.get<HTMLInputElement>('[data-testid="degradation-error-threshold"]').element.value).toBe('80')
@@ -165,7 +172,7 @@ it('defaults both conditions on and saves a 429-only policy without a probe thre
  expect(saveAutoConfig).toHaveBeenCalledWith(expect.objectContaining({degradation_action:expect.objectContaining({probe_enabled:false,upstream_429_enabled:true,threshold_percent:null,upstream_error_threshold_percent:90,upstream_429_share_threshold_percent:80})}))
  const payload=vi.mocked(saveAutoConfig).mock.calls[0][0]
  w.unmount();vi.mocked(getAutoConfig).mockResolvedValueOnce(payload)
- const reload=mount(AutoConfigView);await flushPromises()
+ const reload=mountView();await flushPromises()
  expect(reload.get<HTMLInputElement>('[data-testid="degradation-probe-enabled"]').element.checked).toBe(false)
  expect(reload.find('[data-testid="degradation-threshold"]').exists()).toBe(false)
  await reload.get('[data-testid="degradation-429-enabled"]').setValue(false)
@@ -186,7 +193,7 @@ it('validates HTTP thresholds and retains explicit condition opt-outs', () => {
 })
 
 it('requires 429 evidence or two candy retests when probe checks are enabled', async () => {
- const w = mount(AutoConfigView); await flushPromises()
+ const w = mountView(); await flushPromises()
  expect(w.get<HTMLInputElement>('[data-testid="degradation-candy-retest"]').element.checked).toBe(true)
  await w.get('[data-testid="degradation-enabled"]').setValue(true)
  await w.get('[data-testid="degradation-threshold"]').setValue('25')
@@ -201,7 +208,7 @@ it('requires 429 evidence or two candy retests when probe checks are enabled', a
 })
 
 it('saves the sample threshold for independent 429 tests', async () => {
- const w = mount(AutoConfigView); await flushPromises()
+ const w = mountView(); await flushPromises()
  expect(w.get<HTMLInputElement>('[data-testid="independent-429-enabled"]').element.checked).toBe(false)
  expect(w.find('[data-testid="independent-429-budget"]').exists()).toBe(false)
  const samples = w.get<HTMLInputElement>('[data-testid="independent-429-samples"]').element
@@ -217,7 +224,7 @@ it('saves the sample threshold for independent 429 tests', async () => {
  expect(saveAutoConfig).toHaveBeenCalledWith(expect.objectContaining({ degradation_action: expect.objectContaining({ independent_429: { enabled: true, min_samples: 25 } }) }))
  const saved = vi.mocked(saveAutoConfig).mock.calls[0][0]
  w.unmount(); vi.mocked(getAutoConfig).mockResolvedValueOnce(saved)
- const reloaded = mount(AutoConfigView); await flushPromises()
+ const reloaded = mountView(); await flushPromises()
  expect(reloaded.get<HTMLInputElement>('[data-testid="independent-429-enabled"]').element.checked).toBe(true)
  reloaded.unmount()
 })

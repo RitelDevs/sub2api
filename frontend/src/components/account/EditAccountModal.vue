@@ -334,9 +334,10 @@
               <ProxyAdBanner />
             </div>
             <OpenAIProxySettings v-if="autoBPSSupported" v-model:mode="proxyEditorMode" v-model:single-proxy-id="form.proxy_id"
-              v-model:proxy-ids="proxyList" :proxies="proxies" :loading="proxiesLoading" :load-error="proxiesLoadError"
+              v-model:proxy-ids="proxyList" :proxies="proxyOptions" :native-ipv6="nativeIpv6" :loading="proxiesLoading" :load-error="proxiesLoadError"
               role="group" :aria-labelledby="`field-${fieldLabelScope}-proxy`" :current-account-id="editingAccount.id" :user-id="authStore.user?.id" @retry="emit('retry-proxies')" />
-            <ProxySelector v-else v-model="form.proxy_id" :proxies="proxies" :disabled="proxiesLoading || proxiesLoadError" :aria-labelledby="`field-${fieldLabelScope}-proxy`" />
+            <ProxySelector v-else v-model="form.proxy_id" :proxies="proxyOptions" :native-ipv6="nativeIpv6"
+              :disabled="proxiesLoading || proxiesLoadError" :aria-labelledby="`field-${fieldLabelScope}-proxy`" />
             <p v-if="proxiesLoadError && (!autoBPSSupported || proxyEditorMode === 'single')" class="input-hint" role="status">
               {{ t('admin.accounts.openai.bpsProxyLoadFailed') }}
               <button type="button" class="btn btn-secondary btn-sm" :disabled="proxiesLoading" @click="emit('retry-proxies')">{{ t('admin.accounts.openai.bpsProxyRetry') }}</button>
@@ -1135,7 +1136,7 @@
         <button
           type="submit"
           form="edit-account-form"
-          :disabled="submitting"
+          :disabled="submitting || nativeIpv6?.allocating"
           class="btn btn-primary"
           data-testid="account-form-submit"
         >
@@ -1286,6 +1287,7 @@ import { readPoolErrorGuard, validPoolErrorGuard, applyPoolErrorGuard } from '@/
 import { applyAccountRPMSettings } from '@/components/account/accountRpm'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
+import { useAccountProxies } from '@/composables/useAccountProxies'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -1394,6 +1396,7 @@ const { t } = useI18n()
 const siwcEnabled = ref(false)
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { proxyOptions, nativeIpv6 } = useAccountProxies(props)
 const gatewayKind = ref<'sub2api' | 'new_api'>('sub2api')
 const globalBpsEnabled = computed(() => appStore.cachedPublicSettings?.excel_bps_enabled !== false)
 const globalPrismEnabled = computed(() => appStore.cachedPublicSettings?.prism_browser_enabled === true)
@@ -2824,7 +2827,7 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
 }
 
 const handleSubmit = async () => {
-  if (mixed.busy.value || submitting.value) return
+  if (mixed.busy.value || submitting.value || nativeIpv6.value?.allocating) return
   if (poolMode.value.enabled && !validPoolErrorGuard(poolErrorGuard.value)) {
     appStore.showError(t('admin.accounts.poolErrorGuard.invalid'))
     return
@@ -2910,13 +2913,9 @@ const handleSubmit = async () => {
     delete updatePayload.status
   }
   try {
-    if (authStore.isObserver) {
-      delete updatePayload.proxy_id
-    }
+    if (authStore.isObserver || isSparkShadow.value) delete updatePayload.proxy_id
     // 后端期望 proxy_id: 0 表示清除代理，而不是 null
-    if (updatePayload.proxy_id === null) {
-      updatePayload.proxy_id = 0
-    }
+    else if (updatePayload.proxy_id === null) updatePayload.proxy_id = 0
     if (form.expires_at === null) {
       updatePayload.expires_at = 0
     }

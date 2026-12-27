@@ -64,6 +64,11 @@ export default function route(ctx) {
   const { path, query, method, body } = ctx
   if (path === '/admin/dashboard/snapshot-v2' && query.get('include_stats') === 'false' && query.get('include_model_stats') !== 'true') return
   if (/^\/admin\/dashboard\/(snapshot-v2|users-trend|users-ranking)$/.test(path)) return dashboard(ctx)
+  if (path === '/admin/dashboard/realtime') return {
+    enabled: true, available: true, window_start: ago(1), window_end: ago(0),
+    active_requests: 38, requests_per_minute: 144, average_response_time: 810, error_rate: 0.0125,
+    availability: { active_requests: 'available', requests_per_minute: 'available', average_response_time: 'available', error_rate: 'available' },
+  }
   if (path === '/admin/accounts/concurrency-summary') return { current_concurrency: 38 }
   if (path === '/admin/account-ops/token-guard-v2/encryption') return { configured: true }
   if (path === '/admin/account-ops/token-guard-v2/accounts' && method === 'GET') return { probe_interval_seconds: 1800, retry_interval_seconds: 300, fail_streak_threshold: 2, relogin_cooldown_seconds: 1800, runtime_settings: { engine: 'local_worker', worker_concurrency: 2 }, accounts: ['ok','transient','pending'].map((probe_state, i) => ({ account_id: 401 + i, account_name: `North ${i + 1}`, account_status: 'active', enabled: i !== 2, auto_relogin_enabled: false, probe_state, fail_streak: i === 1 ? 1 : 0, last_probe_at: ago(8), next_probe_at: ago(-22), login_config: { configured: true, credential_mode: 'password_totp', login_email: `north${i}@example.test` } })) }

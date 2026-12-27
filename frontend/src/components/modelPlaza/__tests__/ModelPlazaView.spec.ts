@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
 import dashboard from '@/i18n/locales/zh/dashboard'
@@ -14,7 +14,7 @@ const { getModelPlaza, fetchPublicSettings } = vi.hoisted(() => ({
   fetchPublicSettings: vi.fn()
 }))
 const app = reactive({ cachedPublicSettings: {} as { model_plaza_mode?: string }, fetchPublicSettings })
-const route = reactive({ query: { embedded: '' } })
+const route = reactive({ fullPath: '/model-plaza', query: { embedded: '' } })
 const auth = reactive({ isAuthenticated: false })
 
 vi.mock('@/api/modelPlaza', () => ({ getModelPlaza }))
@@ -38,6 +38,20 @@ describe('ModelPlazaView', () => {
     await flushPromises()
     expect(wrapper.find('[data-catalog]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('官方')
+  })
+
+  it('keeps the current model, filters and fragment in the sign-in return path', async () => {
+    auth.isAuthenticated = false
+    getModelPlaza.mockResolvedValueOnce({ mode: 'v2', groups: [], description: '' })
+    const wrapper = mount(ModelPlazaView, { global: {
+      stubs: { RouterLink: RouterLinkStub },
+      plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh } })]
+    } })
+    for (const fullPath of ['/model-plaza?model=first', '/model-plaza?model=new&platform=openai#rates']) {
+      route.fullPath = fullPath
+      await flushPromises()
+      expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({ path: '/login', query: { redirect: fullPath } })
+    }
   })
 
   it('discards a late personal quote when the viewer signs out of the embedded page', async () => {

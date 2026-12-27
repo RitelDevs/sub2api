@@ -284,6 +284,13 @@ describe('PlazaModelPricingTable', () => {
     expect(text).toContain('0.5x')
   })
 
+  it('加价不显示折扣，按实际倍率报价', () => {
+    const wrapper = mountTable([tokenModel()], 1, 1.5)
+    expect(wrapper.text()).toContain('$4.50')
+    expect(wrapper.text()).toContain('1.5x')
+    expect(wrapper.find('td .line-through').exists()).toBe(false)
+  })
+
   it('用户专属倍率覆盖分组倍率,并划线展示原倍率', () => {
     const wrapper = mountTable([tokenModel()], 1, 0.8)
     const text = wrapper.text()

@@ -12,20 +12,12 @@
       "target": "将各字段的保留、清空、覆盖语义从批量提交流程分离，保留筛选快照和后台队列。"
     },
     "src/components/account/CreateAccountModal.vue": {
-      "maxLines": 3944,
+      "maxLines": 3940,
       "target": "将供应商授权步骤和导入任务分离，统一账号草稿的提交前校验与转换。"
     },
     "src/components/account/EditAccountModal.vue": {
-      "maxLines": 3515,
+      "maxLines": 3514,
       "target": "按供应商拆分账号回填和差异提交，让新建、编辑共享可写字段与序列化规则。"
-    },
-    "src/views/admin/PrioritySchedulingView.vue": {
-      "maxLines": 1970,
-      "target": "v2325 后续拆分配置、候选阅读和粘性状态区域，保持本版调度验收。"
-    },
-    "src/components/layout/AppSidebar.vue": {
-      "maxLines": 1500,
-      "target": "v2325 后续拆分工作区导航与新功能提示，保持本版导航验收。"
     }
   }
 }

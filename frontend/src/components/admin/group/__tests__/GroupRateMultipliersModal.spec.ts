@@ -41,7 +41,7 @@ async function selectUser() {
 }
 
 describe('GroupRateMultipliersModal new override validation', () => {
-  it.each(['', '0', '-1'])('does not add invalid rate %j', async (value) => {
+  it.each(['', '-0.001', '-1'])('does not add invalid rate %j', async (value) => {
     const wrapper = await selectUser()
     const input = wrapper.get('input[placeholder="1.0"]')
     await input.setValue('100')
@@ -53,7 +53,7 @@ describe('GroupRateMultipliersModal new override validation', () => {
     expect(mocks.batchSetGroupRateMultipliers).not.toHaveBeenCalled()
   })
 
-  it.each([0.25, 1])('saves positive rate %s', async (value) => {
+  it.each([0, 0.25, 1])('saves non-negative rate %s', async (value) => {
     const wrapper = await selectUser()
     await wrapper.get('input[placeholder="1.0"]').setValue(String(value))
     await wrapper.findAll('button').find(b => b.text() === 'common.add')!.trigger('click')
@@ -85,14 +85,14 @@ describe('group rate multiplier edits', () => {
     expect(mocks.getGroupRateMultipliers).toHaveBeenCalledTimes(1)
     expect(mocks.batchSetGroupRateMultipliers).not.toHaveBeenCalled()
   })
-  it.each(['0', '-1'])('does not stage invalid custom rate %s', async (value) => {
+  it.each(['-0.001', '-1'])('does not stage invalid custom rate %s', async (value) => {
     const wrapper = await openEditor()
     await wrapper.get('tbody input[type="number"]').setValue(value)
     expect(wrapper.findAll('button').some(button => button.text() === 'common.save')).toBe(false)
     expect(mocks.batchSetGroupRateMultipliers).not.toHaveBeenCalled()
   })
 
-  it.each([['0.5', 0.5], ['1e-3', 0.001]])('saves positive rate %s', async (value, expected) => {
+  it.each([['0', 0], ['0.5', 0.5], ['1e-3', 0.001]])('saves non-negative rate %s', async (value, expected) => {
     const wrapper = await openEditor()
     await wrapper.get('tbody input[type="number"]').setValue(value)
     await wrapper.findAll('button').find(button => button.text() === 'common.save')!.trigger('click')

@@ -4,6 +4,7 @@ import { useSubscriptionStore } from '@/stores/subscriptions'
 import type { UserSubscription, User } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
+import { useSupportTicketStore } from '@/stores/supportTickets'
 import { useAnnouncementStore } from '@/stores/announcements'
 import { shallowMount, flushPromises } from '@vue/test-utils'
 import App from '@/App.vue'
@@ -242,6 +243,26 @@ describe('useSubscriptionStore', () => {
       expect(store.loading).toBe(false)
       await vi.advanceTimersByTimeAsync(5 * 60_000)
       expect(mockGetActiveSubscriptions).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not preload or poll customer endpoints in a supplier session', async () => {
+      const auth = useAuthStore()
+      auth.user = { id: 7, role: 'user', supplier_id: 3 } as User
+      auth.token = 'supplier'
+      const announcements = vi.spyOn(useAnnouncementStore(), 'fetchAnnouncements').mockResolvedValue()
+      const tickets = vi.spyOn(useSupportTicketStore(), 'refresh').mockResolvedValue()
+      const wrapper = shallowMount(App, { global: { plugins: [i18n] } })
+      try {
+        useAppStore().$patch({ cachedPublicSettings: { support_ticket_enabled: true } })
+        await flushPromises()
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(300_000)
+        expect(mockGetActiveSubscriptions).not.toHaveBeenCalled()
+        expect(announcements).not.toHaveBeenCalled()
+        expect(tickets).not.toHaveBeenCalled()
+      } finally {
+        wrapper.unmount()
+      }
     })
 
     it('App restarts subscription sync on identity changes while authenticated and stops on feature-off/logout', async () => {

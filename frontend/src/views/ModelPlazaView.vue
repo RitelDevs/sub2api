@@ -1,12 +1,12 @@
 <template>
   <!-- ?embedded=1 且已登录时放进控制台外壳，否则用公开页头 -->
   <AppLayout v-if="isEmbedded">
-    <ModelPlazaContent :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded @retry="load" />
+    <ModelPlazaContent :login-target="loginTarget" :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" embedded @retry="load" />
   </AppLayout>
   <template v-else>
-    <PlazaNavBar />
+    <PlazaNavBar :login-target="loginTarget" />
     <main class="mx-auto w-full max-w-[1600px] px-3.5 pb-12 sm:px-6">
-      <ModelPlazaContent :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" @retry="load" />
+      <ModelPlazaContent :login-target="loginTarget" :target="target" :access-failed="accessFailed" :mode="mode" :response="data" :loading="loading" :error="loadFailed" @retry="load" />
     </main>
   </template>
 </template>
@@ -24,6 +24,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const loginTarget = computed(() => ({ path: '/login', query: { redirect: route.fullPath } }))
 const appStore = useAppStore()
 const authStore = useAuthStore()
 

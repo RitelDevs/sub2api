@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { browserModulePath, resolveConsoleOrigin, validateAccountOrigin } from './src/utils/accountOrigin'
 
 import { injectBranding } from './build/firstPaintBranding'
+import { adminSettingsSearch } from './vite.adminSettingsSearch'
 
 /** 字体、颜色和形状先于应用样式到达，首屏不会先闪一次系统字体。
  * 中文字体按字分片，浏览器只下载用到的部分。 */
@@ -68,6 +69,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
+      adminSettingsSearch(),
       vue(),
       accountOrigin && {
         name: 'ritel-account-module',

@@ -6,7 +6,7 @@ import { useLotteryStore } from '../lottery'
 import type { LotteryPool } from '@/api/lottery'
 
 const { pools } = vi.hoisted(() => ({ pools: vi.fn() }))
-let auth: { user: { id: number } | null }
+let auth: { user: { id: number; supplier_id?: number } | null }
 let app: { cachedPublicSettings: { lottery_enabled?: boolean } }
 let pinia: Pinia
 vi.mock('@/api/lottery', () => ({ lotteryAPI: { pools } }))
@@ -38,6 +38,17 @@ describe('lottery notifications', () => {
     expect(store.pools).toEqual([])
     await store.refresh(true)
     expect(pools).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps supplier logins out of regular customer pools', async () => {
+    auth.user = { id: 7, supplier_id: 4 }
+    app.cachedPublicSettings.lottery_enabled = true
+    const store = useLotteryStore()
+    await store.refresh(true)
+    expect(pools).not.toHaveBeenCalled()
+    auth.user = { id: 7 }
+    await flushPromises()
+    expect(store.available).toBe(3)
   })
 
   it('rejects an old account response after logout and login', async () => {

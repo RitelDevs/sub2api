@@ -88,7 +88,7 @@ describe('feature search dialog', () => {
     expect(wrapper.emitted('navigate')).toEqual([['/admin/channels/pricing']])
     expect(document.querySelector('[role=dialog]')).toBeNull()
   })
-  it('finds cyber and navigates directly to the risk settings card', async () => {
+  it('lists the matching cyber switch before the original risk settings card', async () => {
     const { wrapper, router } = await setup()
     await wrapper.get('button').trigger('click')
     await flushPromises()
@@ -96,8 +96,10 @@ describe('feature search dialog', () => {
     input.value = 'cyber'
     input.dispatchEvent(new Event('input', { bubbles: true }))
     await flushPromises()
-    expect(document.querySelectorAll('[role=option]')).toHaveLength(1)
-    expect(document.querySelector('[role=option]')?.textContent).toContain('风控中心')
+    await vi.waitFor(() => expect(document.querySelectorAll('[role=option]')).toHaveLength(2))
+    expect(document.querySelector('[role=option]')?.textContent).toContain('cyber 会话自动屏蔽')
+    expect(document.querySelectorAll('[role=option]')[1]?.textContent).toContain('风控中心')
+    await key(input, 'ArrowDown')
     await key(input, 'Enter')
     expect(router.currentRoute.value.fullPath).toBe('/admin/settings?tab=features#settings-section-features-risk-control')
     const heading = document.createElement('h2')
@@ -113,6 +115,41 @@ describe('feature search dialog', () => {
     await key(repeatedInput, 'Enter')
     expect(document.activeElement).toBe(heading)
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+  })
+  it('opens a field by hint and refocuses the same URL by label through the grouped console navigation', async () => {
+    const { wrapper, router } = await setup()
+    await wrapper.setProps({ items: [{ path: '#system', label: '系统', expandOnly: true, children: items }], adminId: 41 })
+    const panel = document.createElement('div')
+    panel.id = 'settings-panel-general'
+    panel.innerHTML = '<details><details><label data-settings-field="site.siteName">站点名称</label></details></details>'
+    document.body.appendChild(panel)
+    for (const term of ['显示在邮件和页面标题中', '站点名称']) {
+      await key(document, 'k', { ctrlKey: true })
+      const input = document.querySelector<HTMLInputElement>('[role=combobox]')!
+      expect(input.placeholder).toContain('设置项')
+      expect(document.querySelector('[data-testid="new-feature-badge"]')).not.toBeNull()
+      input.value = term
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await vi.waitFor(() => expect(document.querySelector('[role=option]')?.textContent).toContain('站点名称'))
+      expect(document.querySelector('[role=option]')?.textContent).toContain('显示在邮件和页面标题中')
+      await key(input, 'Enter')
+      expect(router.currentRoute.value.fullPath).toBe('/admin/settings?tab=general&field=site.siteName#settings-section-site')
+    }
+    expect(document.activeElement).toBe(panel.querySelector('label'))
+    expect(panel.querySelectorAll('details[open]')).toHaveLength(2)
+  })
+  it('drops field results immediately when the settings destination is revoked', async () => {
+    const { wrapper } = await setup()
+    await key(document, 'k', { ctrlKey: true })
+    const input = document.querySelector<HTMLInputElement>('[role=combobox]')!
+    input.value = 'SMTP 端口'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await vi.waitFor(() => expect(document.querySelector('[role=option]')?.textContent).toContain('SMTP 端口'))
+    await wrapper.setProps({ items: [{ path: '/admin/settings', label: '系统设置', expandOnly: true }] })
+    expect(input.placeholder).toBe(zhAll.common.featureSearch.placeholder)
+    expect(document.querySelectorAll('[role=option]')).toHaveLength(0)
+    await key(input, 'Enter')
+    expect(wrapper.emitted('navigate')).toBeUndefined()
   })
   it('updates results when visible navigation changes and safely handles empty results and IME', async () => {
     const { wrapper, router } = await setup()

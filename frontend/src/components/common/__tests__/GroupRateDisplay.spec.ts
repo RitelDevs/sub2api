@@ -11,14 +11,16 @@ describe('group prices', () => {
     [0.12, false, 0.08], [0.08, false, 0.08], [0.06, true, 0.08], [0, true, 0.08], [0.12, false, undefined]
   ] as const)('shows %s with discount=%s against %s', (rate, discount, reference) => {
     for (const component of [GroupBadge, GroupOptionItem]) {
-      const wrapper = mount(component, {
-        props: { name: 'Group', platform: 'openai', rateMultiplier: reference, userRateMultiplier: rate },
-        global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'en',
-          messages: { en: { admin: { groups: { rateLabel: 'Rate' } } } } })] }
-      })
-      expect(wrapper.text()).toContain(`${rate}x`)
-      expect(wrapper.find('.line-through').exists()).toBe(discount)
-      if (rate > 0.08) expect(wrapper.text()).not.toContain('0.08x')
+      for (const alwaysShowRate of [false, true]) {
+        const wrapper = mount(component, {
+          props: { alwaysShowRate, name: 'Group', platform: 'openai', rateMultiplier: reference, userRateMultiplier: rate },
+          global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'en',
+            messages: { en: { admin: { groups: { rateLabel: 'Rate' } } } } })] }
+        })
+        expect(wrapper.text()).toContain(`${rate}x`)
+        expect(wrapper.find('.line-through').exists()).toBe(discount)
+        if (rate > 0.08) expect(wrapper.text()).not.toContain('0.08x')
+      }
     }
   })
 

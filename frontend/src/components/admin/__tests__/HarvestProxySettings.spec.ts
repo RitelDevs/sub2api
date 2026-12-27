@@ -3,9 +3,9 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { apiClient } from '@/api/client'
 import Panel from '../HarvestProxySettings.vue'
 const { getSettings, updateSettings, getGroups, showSuccess } = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn(), getGroups: vi.fn(), showSuccess: vi.fn() }))
-vi.mock('@/api/admin/settings', () => ({ getSettings, updateSettings }))
+vi.mock('@/api/admin/settings', () => ({ getSettings, updateSettings, default: { getSettings, updateSettings } }))
 vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn() } }))
-vi.mock('@/api/admin/groups', () => ({ getAll: getGroups }))
+vi.mock('@/api/admin/groups', () => ({ getAll: getGroups, default: { getAll: getGroups } }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showSuccess }) }))
 vi.mock('vue-i18n', async (original) => {
   const actual = await original<typeof import('vue-i18n')>()

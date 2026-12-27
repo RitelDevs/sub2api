@@ -189,25 +189,33 @@ export async function checkProxyQuality(id: number): Promise<ProxyQualityCheckRe
   return data
 }
 
-/**
- * Get proxy usage statistics
- * @param id - Proxy ID
- * @returns Proxy usage statistics
- */
-export async function getStats(id: number): Promise<{
+interface ProxyRequestStats {
+  /** Account counts remain valid even when diagnostics are unavailable. */
+  request_stats_status: 'observed' | 'partial' | 'no_data' | 'unavailable'
+  request_window_start: string
+  request_window_end: string
+  request_scope: 'observed_application_operations_by_final_egress'
+  successful_requests: number
+  success_rate_samples: number
+  success_rate_basis: 'completed_over_known_final_outcomes'
+  average_latency_samples: number
+  average_latency_basis: 'operation_server_elapsed_ms'
+}
+
+/** Legacy responses omit the status and contain placeholder values. */
+export type ProxyStats = {
   total_accounts: number
   active_accounts: number
+  /** Observed operations in the last hour, counted once across retries. */
   total_requests: number
+  /** Completion percentage (0–100), meaningful only with positive success_rate_samples. */
   success_rate: number
+  /** Operation duration in ms including retries, meaningful only with positive average_latency_samples. */
   average_latency: number
-}> {
-  const { data } = await apiClient.get<{
-    total_accounts: number
-    active_accounts: number
-    total_requests: number
-    success_rate: number
-    average_latency: number
-  }>(`/admin/proxies/${id}/stats`)
+} & (ProxyRequestStats | { request_stats_status?: never })
+
+export async function getStats(id: number): Promise<ProxyStats> {
+  const { data } = await apiClient.get<ProxyStats>(`/admin/proxies/${id}/stats`)
   return data
 }
 

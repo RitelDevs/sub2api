@@ -252,8 +252,7 @@
           </BulkChangeField>
           <CodexVideoReadSettings
             v-if="showVideoSettings"
-            :api-key="allOpenAIAPIKey"
-            :user-id="authStore.user?.id"
+            :api-key="allOpenAIAPIKey" :user-id="authStore.user?.id"
             v-model:mode="videoMode"
             v-model:audio="videoAudio"
             v-model:apply-bridge="applyVideoBridge"
@@ -497,6 +496,7 @@ import AccountUpstreamChannelBinding from './AccountUpstreamChannelBinding.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import CodexVideoReadSettings from '@/components/account/CodexVideoReadSettings.vue'
+import { videoAudioSetting, type VideoAudioMode } from '@/utils/codexVideoRead'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
@@ -724,7 +724,7 @@ const upstreamBillingAutoProbeMode = ref<'enabled' | 'disabled'>('enabled')
 const codexCLIOnlyEnabled = ref(false)
 const codexCLIOnlyAppServerEnabled = ref(false)
 const videoMode = ref(readVideoBridge(allOpenAIAPIKey.value))
-const videoAudio = ref(false)
+const videoAudio = ref<VideoAudioMode>('frames')
 const applyVideoBridge = ref(false)
 const applyVideoAudio = ref(false)
 const showVideoSettings = computed(() => allOpenAIAPIKey.value || (allOpenAIOAuthOnly.value && props.directVideoEligible
@@ -734,7 +734,7 @@ watch([allOpenAIAPIKey, () => props.show], ([apiKey]) => {
   applyVideoBridge.value = false
   applyVideoAudio.value = false
   videoMode.value = readVideoBridge(apiKey)
-  videoAudio.value = false
+  videoAudio.value = 'frames'
   enableOpenAIAzureHeaders.value = false
   openAIProtocol.value.azureHeaders = false
 })
@@ -946,7 +946,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
 
   if (showVideoSettings.value) {
     if (applyVideoBridge.value) writeVideoBridge(ensureExtra(), videoMode.value, allOpenAIAPIKey.value, true)
-    if (applyVideoAudio.value && !allOpenAIAPIKey.value) ensureExtra().codex_video_read_audio = videoAudio.value
+    if (applyVideoAudio.value && !allOpenAIAPIKey.value) ensureExtra().codex_video_read_audio = videoAudioSetting(videoAudio.value)
   }
 
   if (enableCodexFingerprintMode.value) {

@@ -29,8 +29,9 @@ export function createProxyDraft(proxy?: Proxy) {
 
 type Draft = ReturnType<typeof createProxyDraft>
 
-export function validateProxyDraft(form: Draft) {
+export function validateProxyDraft(form: Draft, proxy?: Proxy) {
   if (!form.name.trim()) return { field: 'name', message: 'admin.proxies.nameRequired' }
+  if (proxy?.protocol === 'ipv6') return
   if (!form.host.trim()) return { field: 'host', message: 'admin.proxies.hostRequired' }
   if (!validPort(form.port)) return { field: 'port', message: 'admin.proxies.portInvalid' }
   if (form.fallback_mode === 'proxy' && !form.backup_proxy_id) {
@@ -39,6 +40,9 @@ export function validateProxyDraft(form: Draft) {
 }
 
 export function proxySubmission(form: Draft, proxy?: Proxy): ProxySubmission {
+  if (proxy?.protocol === 'ipv6') {
+    return { kind: 'update', id: proxy.id, data: { name: form.name.trim(), status: form.status } }
+  }
   const settings = {
     name: form.name.trim(),
     expires_at: form.expires_at ? Math.floor(Date.parse(form.expires_at) / 1000) : null,

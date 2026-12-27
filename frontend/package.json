@@ -16,7 +16,7 @@
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
     "lint:code": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts",
-    "verify:local": "pnpm run check:design && pnpm run lint:cached && pnpm run typecheck",
+    "verify:local": "pnpm run check:design && pnpm run check:i18n && pnpm run lint:cached && pnpm run typecheck",
     "verify:release": "pnpm run lint:code && pnpm run test:run && pnpm run build",
     "lint:cached": "pnpm run lint:code --cache --cache-strategy content --cache-location node_modules/.cache/eslint",
     "check:architecture": "node dev/checks/architecture.mjs"
@@ -76,7 +76,8 @@
       "postcss@<8.5.18": ">=8.5.18",
       "dompurify@<3.5.0": ">=3.5.0",
       "decode-uri-component@<0.5.1": "0.5.1",
-      "parse5@<8.1.1": "8.1.1"
+      "parse5@<8.1.1": "8.1.1",
+      "es-toolkit@<1.53.1": "1.53.1"
     }
   },
   "packageManager": "pnpm@9.15.9",

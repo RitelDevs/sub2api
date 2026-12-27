@@ -21,6 +21,7 @@ import { useAccountTestSession } from '@/features/admin-accounts/testing/useAcco
 import { useIntelligenceModels } from '@/features/admin-accounts/testing/useIntelligenceModels'
 import { scheduledRun, useIntelligenceRuns, type TestRecord } from '@/features/admin-accounts/testing/useIntelligenceRuns'
 import PelicanPromptMode from './PelicanPromptMode.vue'
+import PelicanReasoningField, { manualReasoningLevels } from './PelicanReasoningField.vue'
 import PelicanQuestionSnapshot from './PelicanQuestionSnapshot.vue'
 import ScheduledTestsPanel from './ScheduledTestsPanel.vue'
 import PelicanRecordsDashboard from './PelicanRecordsDashboard.vue'
@@ -35,7 +36,7 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const questionField = useId()
 const { session, running, models, loadingModels, run, close } = useAccountTestSession(props, getAvailableModels)
-const { defaultModel, modelId, modelOptions, reasoningLevels, reasoningEffort, reasoningOptions } =
+const { defaultModel, modelId, modelOptions, reasoningEffort, reasoningOptions } =
   useIntelligenceModels(props, session, models, loadingModels)
 const { runs, records, readRecords, runRound, hasDownloadable, downloadAll } = useIntelligenceRuns()
 
@@ -271,7 +272,7 @@ function loadRecord(record: TestRecord) {
     </template>
     <template v-else-if="testMode === 'modeltrace'">
       <ModelTracePanel v-if="show && account" :key="account.id" v-model:model-id="modelId" :account="account"
-        :model-options="modelOptions" :reasoning-levels="reasoningLevels" @running="running = $event" />
+        :model-options="modelOptions" :reasoning-levels="manualReasoningLevels" @running="running = $event" />
     </template>
     <template v-else>
       <div>
@@ -287,7 +288,7 @@ function loadRecord(record: TestRecord) {
       </div>
       <template v-if="questionKind === 'ciallo'">
         <CialloPanel v-if="show && account" :key="account.id" v-model:model-id="modelId" :account="account"
-          :model-options="modelOptions" :reasoning-levels="reasoningLevels" @running="running = $event" />
+          :model-options="modelOptions" :reasoning-levels="manualReasoningLevels" @running="running = $event" />
       </template>
       <template v-else>
         <template v-if="questionKind === 'pelican'">
@@ -306,11 +307,7 @@ function loadRecord(record: TestRecord) {
           <div class="space-y-3">
             <TestModelSelect id="question-model" :key="account?.id" v-model="modelId" :label="t('admin.accounts.pelicanTest.model')"
               :options="modelOptions" :disabled="running" :hint="t('admin.accounts.pelicanTest.modelHint', { model: defaultModel })" />
-            <label class="input-label block">{{ t('admin.accounts.pelicanTest.reasoning') }}
-              <select v-model="reasoningEffort" class="input mt-1.5" :disabled="running || !reasoningOptions.length">
-                <option v-for="item in reasoningOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
-              </select>
-            </label>
+            <PelicanReasoningField v-model="reasoningEffort" :disabled="running" :allow-default="!reasoningOptions.length" />
             <Input v-model="parallelCount" type="number" :label="t('admin.accounts.pelicanTest.parallel')"
               :disabled="running" :hint="t('admin.accounts.pelicanTest.parallelHint')" />
           </div>
@@ -338,7 +335,7 @@ function loadRecord(record: TestRecord) {
         </div>
         <ScheduledTestsPanel v-if="show && account && activeTab === 'schedule'" :key="account.id" show embedded
           :account-id="account.id" :default-model="modelId" :model-options="[{ value: modelId, label: modelId }]"
-          :pelican-config="{ question_kind: questionKind, prompt_mode: promptMode, prompt, reasoning_effort: reasoningEffort, parallel_count: Number(parallelCount) }"
+          :pelican-config="{ question_kind: questionKind, prompt_mode: promptMode, prompt, reasoning_effort: reasoningEffort || 'medium', parallel_count: Number(parallelCount) }"
           :disabled="running" @preview="previewScheduled" @history="scheduledRecords = $event" />
         <div v-else-if="activeTab === 'history'" class="space-y-2">
           <button v-for="result in scheduledRecords" :key="`scheduled-${result.id}`" type="button"

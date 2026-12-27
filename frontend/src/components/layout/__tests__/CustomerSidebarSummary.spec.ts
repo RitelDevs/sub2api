@@ -122,6 +122,7 @@ async function mountConsole(path = '/dashboard') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/billing', component: { template: '<div />' } },
       { path: '/redeem', redirect: redirectLegacyRedeem },
       { path: '/:pathMatch(.*)*', component: { template: '<div />' } },
     ],

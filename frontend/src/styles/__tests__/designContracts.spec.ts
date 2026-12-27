@@ -16,6 +16,8 @@ describe('design contract checks for new pages', () => {
     '.menu { box-shadow: var(--ritel-lift) } .error-summary { display: grid }')).toEqual([])
   })
   it.each([
+    ['<AppLayout><section><h1>Title</h1></section></AppLayout>', 'layout-heading'],
+    ['<AppLayout><main /></AppLayout>', 'layout-heading'],
     ['<details><summary>▶ Next</summary></details>', 'marker'],
     ['<summary><Icon name="chevronDown" /></summary>', 'marker'],
     ['<button>{{ open ? "▼" : "▶" }}</button>', 'marker'],

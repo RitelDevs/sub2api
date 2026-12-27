@@ -1359,17 +1359,13 @@ describe('BulkEditAccountModal', () => {
     const apply = wrapper.get('#bulk-edit-codex-video-read-audio-enabled')
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
     await apply.setValue(true)
-    await wrapper.get(selector).trigger('click')
-    await save(wrapper)
-    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
-      extra: { codex_video_read_audio: true }
-    })
-
-    await wrapper.get(selector).trigger('click')
-    await save(wrapper)
-    expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
-      extra: { codex_video_read_audio: false }
-    })
+    for (const [mode, value] of [['auto', 'auto'], ['required', true], ['frames', false]] as const) {
+      await wrapper.get(selector).setValue(mode)
+      await save(wrapper)
+      expect(adminAPI.accounts.bulkUpdate).toHaveBeenLastCalledWith([1, 2], {
+        extra: { codex_video_read_audio: value }
+      })
+    }
     wrapper.unmount()
   })
 

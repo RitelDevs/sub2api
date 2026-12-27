@@ -8,8 +8,7 @@ import {
 } from '@/api/admin/settings'
 import { useAppStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
-import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS } from '@/constants/smartOpsMenu'
-import { cloneDraft, SETTINGS_LEAVE_GUARD, useSettingsDrafts } from '@/composables/useSettingsDrafts'
+import { cloneDraft, sameDraft, SETTINGS_LEAVE_GUARD, useSettingsDrafts } from '@/composables/useSettingsDrafts'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import { useConfirmation } from '@/composables/useConfirmation'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -30,8 +29,15 @@ import { featuresPayload } from './features/featuresPayload'
 import { ticketConfigForEdit } from './features/supportTicketConfig'
 import { paymentPayload, paymentSources } from './payment/paymentPayload'
 import { gatewayPayload } from './gateway/gatewayPayload'
+import { fallbackEffort } from './gateway/reasoningEffortFallback'
 import { emailPayload } from './email/emailPayload'
 import { securityPayload } from './security/securityPayload'
+
+// A display default from an older response must not overwrite a preference the admin never edited.
+const optionalPreferences = [
+  'api_key_group_failover_enabled', 'sidebar_hidden_menu_items', 'smart_ops_hidden_menu_items',
+  'reasoning_effort_fallback_enabled', 'reasoning_effort_fallback_default',
+] as const
 
 export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   const { t } = useI18n()
@@ -51,6 +57,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   const drafts = useSettingsDrafts()
   const sectionSaving = ref<SettingsTab | null>(null)
   const saved = shallowRef<SettingsForm>()
+  let missingPreferences: (typeof optionalPreferences[number])[] = []
   const editors = shallowReactive<Partial<Record<SettingsTab, SettingsTabEditor>>>({})
   const { registrationEmailSuffixWhitelistDraft, forwardedClientIpHeaderDraft } = filters
 
@@ -88,6 +95,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
     try {
       const settings = await adminAPI.settings.getSettings()
       hydrateSettings(form, settings, t)
+      missingPreferences = optionalPreferences.filter(key => settings[key] == null)
       Object.assign(authSourceDefaults, buildAuthSourceDefaultsState(settings))
       tablePageSizeOptionsInput.value = formatTablePageSizeOptions(form.table_page_size_options)
       gateway.reset(form, form as unknown as Record<string, unknown>)
@@ -117,6 +125,9 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       backup: () => ({}),
     }
     const payload = { ...directSettings(tab, snapshot), ...build[tab]() }
+    for (const key of missingPreferences) {
+      if (key in payload && sameDraft(snapshot[key], baseline[key])) delete payload[key]
+    }
     const allowed = SETTINGS_SECTION_FIELDS[tab]
     return Object.fromEntries(Object.entries(payload).filter(([key, value]) =>
       value !== undefined && (allowed.includes(key) || (tab === 'users' && key.startsWith('auth_source_default_')))
@@ -140,6 +151,7 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
   function acceptMainResult(tab: SettingsTab, submitted: Record<string, unknown>, updated: SystemSettings, payload: UpdateSettingsRequest) {
     const result = cloneDraft(submitted)
     const response = updated as unknown as Record<string, unknown>
+    missingPreferences = missingPreferences.filter(key => !(key in payload))
     for (const key of Object.keys(payload)) {
       if (secretFields.has(key)) result[key] = ''
       else if (response[key] !== undefined) result[key] = response[key]
@@ -148,6 +160,8 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       if (key.endsWith('_configured') && key in updated) result[key] = response[key]
     }
     if (tab === 'features') {
+      if (payload.sidebar_hidden_menu_items) result.sidebar_hidden_menu_items = updated.sidebar_hidden_menu_items ?? payload.sidebar_hidden_menu_items
+      if (payload.smart_ops_hidden_menu_items) result.smart_ops_hidden_menu_items = updated.smart_ops_hidden_menu_items ?? payload.smart_ops_hidden_menu_items
       if (payload.support_ticket_config) {
         result.support_ticket_config = ticketConfigForEdit({
           ...payload.support_ticket_config, ...updated.support_ticket_config,
@@ -159,6 +173,9 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       result.model_plaza_performance_enabled = updated.model_plaza_performance_enabled === true
     }
     if (tab === 'payment') Object.assign(result, paymentSources({ ...payload, ...updated }))
+    if (tab === 'gateway' && payload.reasoning_effort_fallback_default !== undefined) {
+      result.reasoning_effort_fallback_default = fallbackEffort(updated.reasoning_effort_fallback_default ?? payload.reasoning_effort_fallback_default)
+    }
     if (tab === 'general') result.__tableOptions = formatTablePageSizeOptions((result.table_page_size_options as number[]) ?? form.table_page_size_options)
     if (tab === 'gateway' && payload.balance_merge_settlement_user_ids !== undefined) {
       result.__balanceMergeUserIDsText = (updated.balance_merge_settlement_user_ids ?? payload.balance_merge_settlement_user_ids).join(', ')
@@ -191,7 +208,11 @@ export function useSettingsSession(activeTab: Ref<SettingsTab>) {
       const updated = await settingsStepUp.run(() => adminAPI.settings.updateSettings(payload))
       acceptMainResult(section, submitted, updated, payload)
       if (section === 'payment') savedPaymentFeeRate.value = updated.payment_recharge_fee_rate ?? savedPaymentFeeRate.value
-      if (section === 'features') adminSettingsStore.smartOpsHiddenMenuItems = [...(updated.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)]
+      if (section === 'features') {
+        if (payload.sidebar_hidden_menu_items) adminSettingsStore.sidebarHiddenMenuItems = [...saved.value!.sidebar_hidden_menu_items]
+        if (payload.smart_ops_hidden_menu_items) adminSettingsStore.smartOpsHiddenMenuItems = [...saved.value!.smart_ops_hidden_menu_items]
+      }
+      if (section === 'general' && payload.custom_menu_items) adminSettingsStore.customMenuItems = cloneDraft(saved.value!.custom_menu_items)
       if (section === 'email') smtpPasswordManuallyEdited.value = false
       await appStore.fetchPublicSettings(true)
       await adminSettingsStore.fetch(true)

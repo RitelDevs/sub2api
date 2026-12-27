@@ -9,16 +9,14 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import PublicHeader from '@/components/layout/PublicHeader.vue'
 
+defineProps<{ loginTarget: RouteLocationRaw }>()
 const { t } = useI18n()
 const authStore = useAuthStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const backTarget = computed(() => (authStore.isAdmin ? '/admin/dashboard' : '/dashboard'))
-const loginTarget = computed(() => {
-  const current = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}${window.location.hash}`
-  return { path: '/login', query: { redirect: current || '/model-plaza' } }
-})
 </script>

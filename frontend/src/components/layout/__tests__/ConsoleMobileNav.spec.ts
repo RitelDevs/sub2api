@@ -16,8 +16,8 @@ const nav = {
   navText: ref(text), sections, activeLocation: computed(() => resolveConsoleLocation(sections.value, route.path, {})),
   workspace: ref('personal'), workspaceOptions: ref([{ value: 'personal', label: 'Personal' }]), switchWorkspace: vi.fn(), handleNavigate: vi.fn(),
 }
-vi.mock('@/stores', () => ({ useAppStore: () => app }))
-vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('@/stores', () => ({ useAppStore: () => app, useAuthStore: () => ({ user: { id: 41 } }) }))
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ afterEach: () => () => {} }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('en') }) }))
 vi.mock('@/navigation/useConsoleNavSource', () => ({ useConsoleNav: () => nav }))
 vi.mock('../ConsoleAccount.vue', () => ({ default: { template: '<span />' } }))

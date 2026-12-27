@@ -60,6 +60,7 @@ async function moveMenuItem(index: number, direction: -1 | 1, event: MouseEvent)
           {{ t('admin.settings.customMenu.title') }}
         </AppHeading>
         <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" />
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.sidebarVisibility" :user-id="authStore.user?.id" />
       </div>
       <p class="input-hint">{{ t('admin.settings.customMenu.description') }}</p>
     </header>
@@ -124,10 +125,16 @@ async function moveMenuItem(index: number, direction: -1 | 1, event: MouseEvent)
             :aria-label="t('admin.settings.customMenu.url')" :placeholder="t('admin.settings.customMenu.urlPlaceholder')"
           />
         </div>
-        <label class="flex items-center gap-3">
-          <input v-model="item.hide_open_button" type="checkbox" data-testid="custom-menu-hide-open-button" />
-          {{ t('admin.settings.customMenu.hideOpenButton') }}
-        </label>
+        <div class="choice-list">
+          <label>
+            <input v-model="item.hide_in_sidebar" type="checkbox" data-testid="custom-menu-hide-in-sidebar" />
+            {{ t('admin.settings.customMenu.hideInSidebar') }}
+          </label>
+          <label>
+            <input v-model="item.hide_open_button" type="checkbox" data-testid="custom-menu-hide-open-button" />
+            {{ t('admin.settings.customMenu.hideOpenButton') }}
+          </label>
+        </div>
         <fieldset class="min-w-0">
           <legend class="input-label">{{ t('admin.settings.customMenu.iconSvg') }}</legend>
           <ImageUpload

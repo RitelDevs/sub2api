@@ -10,6 +10,16 @@
         </div>
       </div>
       <div><label :id="'field-' + fieldLabelScope + '-2'" class="input-label">{{ t('admin.users.notes') }}</label><textarea :aria-labelledby="'field-' + fieldLabelScope + '-2'" v-model="form.notes" rows="3" class="input"></textarea></div>
+      <SwitchField
+        v-if="operation === 'subtract'"
+        v-model="form.reverseAffiliateRebate"
+        name="reverse_affiliate_rebate"
+        :label="t('admin.users.reverseAffiliateRebate')"
+        :hint="t('admin.users.reverseAffiliateRebateHint')"
+        :disabled="submitting"
+      >
+        <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.affiliateRefundReversal" :user-id="auth.user?.id" />
+      </SwitchField>
       <div v-if="form.amount > 0" class="rounded-xl bg-[var(--ritel-blue-container)] p-4"><div class="flex items-center justify-between text-sm"><span class="text-ink">{{ t('admin.users.newBalance') }}:</span><span class="font-bold text-ink">${{ formatBalance(calculateNewBalance()) }}</span></div></div>
     </form>
     <template #footer>
@@ -23,22 +33,31 @@
 
 <script setup lang="ts">
 import PersonCell from './PersonCell.vue'
-import { useId as useFieldLabelId } from 'vue'
-const fieldLabelScope = useFieldLabelId()
-
-import { reactive, ref, watch } from 'vue'
+import { reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { AdminUser } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
+import SwitchField from '@/components/common/SwitchField.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 const props = defineProps<{ show: boolean, user: AdminUser | null, operation: 'add' | 'subtract' }>()
-const emit = defineEmits<{ close: []; success: [user: AdminUser] }>(); const { t } = useI18n(); const appStore = useAppStore()
+const emit = defineEmits<{ close: []; success: [user: AdminUser] }>()
+const { t } = useI18n()
+const appStore = useAppStore()
+const auth = useAuthStore()
+const fieldLabelScope = useId()
 
-const submitting = ref(false); const form = reactive({ amount: 0, notes: '' })
-watch(() => props.show, (v) => { if(v) { form.amount = 0; form.notes = '' } })
+const submitting = ref(false)
+const newAdjustment = () => ({ amount: 0, notes: '', reverseAffiliateRebate: true })
+const form = reactive(newAdjustment())
+watch([() => props.show, () => props.user?.id, () => props.operation], ([show]) => {
+  if (show) Object.assign(form, newAdjustment())
+})
 
 // 格式化余额：显示完整精度，去除尾部多余的0
 const formatBalance = (value: number) => {
@@ -78,7 +97,10 @@ const handleBalanceSubmit = async () => {
   }
   submitting.value = true
   try {
-    const updatedUser = await adminAPI.users.updateBalance(props.user.id, form.amount, props.operation, form.notes)
+    const updatedUser = await adminAPI.users.updateBalance(
+      props.user.id, form.amount, props.operation, form.notes,
+      ...(props.operation === 'subtract' ? [form.reverseAffiliateRebate] : [])
+    )
     appStore.showSuccess(t('common.success')); emit('success', updatedUser); emit('close')
   } catch (e: any) {
     console.error('Failed to update balance:', e)

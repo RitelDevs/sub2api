@@ -46,8 +46,10 @@ export interface AffiliateInviteRecord {
   created_at: string
 }
 
+export type AffiliateRebateAction = 'accrue' | 'reverse'
+
 /**
- * One rebate accrual. Non-order sources (redeem codes, admin recharges) carry no
+ * Refund reversals have a negative rebate_amount. Non-order sources carry no
  * order, so order fields are null; invitee_id is null when the invitee account
  * was deleted.
  */
@@ -62,6 +64,7 @@ export interface AffiliateRebateRecord {
   invitee_username: string
   order_amount: number | null
   pay_amount: number | null
+  action: AffiliateRebateAction
   rebate_amount: number
   payment_type: string
   order_status: string

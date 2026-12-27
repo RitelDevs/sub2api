@@ -2,7 +2,7 @@
   <div class="plaza">
     <header v-if="!embedded" class="plaza-title">
       <AppHeading variant="page">{{ t('modelPlaza.title') }}</AppHeading>
-      <p v-if="!isAuthenticated"><router-link :to="loginTarget" class="theme-action-link">{{ t('modelPlaza.anonymousHint') }}</router-link></p>
+      <p v-if="!isAuthenticated"><router-link :to="loginTarget ?? '/login'" class="theme-action-link">{{ t('modelPlaza.anonymousHint') }}</router-link></p>
     </header>
     <div v-if="!loading && !error && response" class="basis-row">
       <details class="plaza-basis" data-testid="plaza-currency">
@@ -44,6 +44,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -63,6 +64,7 @@ import type { ModelPlazaMode } from '@/types'
 const PlazaCatalog = defineAsyncComponent(() => import('./PlazaCatalog.vue'))
 
 const props = defineProps<{
+  loginTarget?: RouteLocationRaw
   accessFailed?: boolean
   target?: { name: string; platform: string }
   mode?: ModelPlazaMode
@@ -79,10 +81,6 @@ const text = useModelText()
 const unit = ref<'1K' | '1M'>('1M')
 const authStore = useAuthStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
-const loginTarget = computed(() => {
-  const current = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}${window.location.hash}`
-  return { path: '/login', query: { redirect: current || '/model-plaza' } }
-})
 
 const priceDisplay = computed<PlazaPriceDisplay | undefined>(() => {
   const usdToCny = props.response?.usd_to_cny_rate

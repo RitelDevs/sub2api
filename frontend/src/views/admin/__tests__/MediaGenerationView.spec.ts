@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), getById: vi.fn() },
   groups: { getAllIncludingInactive: vi.fn(), getById: vi.fn(), update: vi.fn() },
   channels: { list: vi.fn(), getById: vi.fn(), update: vi.fn() },
-  proxies: { getAll: vi.fn() }
+  proxies: { getAllWithCount: vi.fn() }
 }))
 vi.mock('@/api/admin', () => ({ adminAPI: api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7 } }) }))
@@ -41,7 +41,7 @@ beforeEach(() => {
   api.groups.getAllIncludingInactive.mockResolvedValue([fixtureGroup])
   api.groups.getById.mockImplementation(async () => JSON.parse(JSON.stringify(fixtureGroup)))
   api.channels.list.mockResolvedValue({ items: [], total: 0 })
-  api.proxies.getAll.mockResolvedValue([])
+  api.proxies.getAllWithCount.mockResolvedValue([])
 })
 
 describe('media workspace', () => {
@@ -62,6 +62,17 @@ describe('media workspace', () => {
     await wrapper.get('[data-testid="create-video-account"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="create-account"]').attributes('data-kind')).toBe('video')
+    expect(api.proxies.getAllWithCount).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+  it('loads exit assignment counts on demand for the account editor', async () => {
+    api.accounts.getById.mockResolvedValueOnce(videoAccount)
+    const { wrapper } = await render()
+    expect(api.proxies.getAllWithCount).not.toHaveBeenCalled()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="edit-account"]').exists()).toBe(true)
+    expect(api.proxies.getAllWithCount).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
   it('preserves the selected section in navigation and exposes group editing links', async () => {

@@ -39,7 +39,7 @@ function render(account?: Partial<Account>) {
   })
   return mount(host, {
     props: { show: true, proxies: [regular, exit(2, 2), exit(3)], account },
-    global: { plugins: plugins(), stubs: { Icon: true } }
+    global: { plugins: plugins(), stubs: { Icon: true, Teleport: true } }
   })
 }
 beforeEach(() => {
@@ -59,8 +59,9 @@ describe('single-account IPv6 picker', () => {
     const button = wrapper.get('[data-testid="allocate-ipv6"]')
     expect(button.text()).toBe('分配 IPv6')
     await button.trigger('click')
-    expect(button.attributes('disabled')).toBeDefined()
-    await button.trigger('click')
+    const pending = wrapper.get('[data-testid="allocate-ipv6"]')
+    expect(pending.attributes('disabled')).toBeDefined()
+    await pending.trigger('click')
     expect(allocate).toHaveBeenCalledTimes(1)
     finish(exit(4))
     await flushPromises()
@@ -139,7 +140,7 @@ describe('single-account IPv6 picker', () => {
 
   it('does not expose IPv6 options, batch tests or requests in the default shared selector', async () => {
     const wrapper = mount(ProxySelector, {
-      props: { modelValue: null, proxies: [regular, exit(2)] }, global: { plugins: plugins(), stubs: { Icon: true } }
+      props: { modelValue: null, proxies: [regular, exit(2)] }, global: { plugins: plugins(), stubs: { Icon: true, Teleport: true } }
     })
     await wrapper.get('.select-trigger').trigger('click')
     expect(wrapper.find('[data-testid="allocate-ipv6"]').exists()).toBe(false)

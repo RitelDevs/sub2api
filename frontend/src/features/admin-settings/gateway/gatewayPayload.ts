@@ -1,4 +1,5 @@
 import { schedulerOverrides } from './schedulerWeights'
+import { fallbackEffort } from './reasoningEffortFallback'
 import type { UpdateSettingsRequest } from '@/api/admin/settings'
 import type { SettingsForm } from '../settingsForm'
 import { InvalidSettings, type Translate } from '../validation'
@@ -34,6 +35,7 @@ export function gatewayPayload(form: SettingsForm, t: Translate, saved: Settings
     JSON.stringify(saved.balance_merge_settlement_user_ids) !== JSON.stringify(balanceMergeUserIDs)
   const policy = form.openai_fast_policy_settings
   return {
+    reasoning_effort_fallback_default: fallbackEffort(form.reasoning_effort_fallback_default),
     grok_default_text_model: form.grok_default_text_model.trim() || "grok-4.5",
     openai_ttft_mode: form.openai_ttft_mode === "visible" ? "visible" : "semantic",
     claude_oauth_system_prompt: form.claude_oauth_system_prompt?.trim() ? form.claude_oauth_system_prompt : "",

@@ -1,568 +1,173 @@
 <template>
-  <div class="relative" ref="containerRef">
-    <button
-      type="button"
-      @click="toggle"
-      :disabled="disabled"
-      :aria-labelledby="String($attrs['aria-labelledby'] ?? '')"
-      :class="[
-        'select-trigger',
-        isOpen && 'select-trigger-open',
-        disabled && 'select-trigger-disabled',
-      ]"
-    >
-      <span
-        class="select-value"
-        :title="selectedProxy?.protocol === 'ipv6' ? selectedLabel : undefined"
-      >
-        {{ selectedLabel }}
-      </span>
-      <span class="select-icon">
-        <Icon
-          name="chevronDown"
-          size="md"
-          :class="['transition-transform duration-200', isOpen && 'rotate-180']"
-        />
-      </span>
+  <div class="relative min-w-0">
+    <button ref="trigger" type="button" class="select-trigger flex w-full min-w-0 items-center justify-between gap-2 text-sm"
+      :class="{ 'select-trigger-open': open }" :aria-expanded="open" aria-haspopup="dialog" :aria-controls="open ? panelId : undefined"
+      :aria-labelledby="ariaLabelledby" :disabled="disabled" @click="open = !open" @keydown.down.prevent="open = true">
+      <span class="select-value min-w-0 truncate text-left" :title="selectedLabel">{{ selectedLabel }}</span>
+      <Icon name="chevronDown" class="shrink-0 text-ink-muted" :class="{ 'rotate-180': open }" size="md" />
     </button>
-
-    <Transition name="select-dropdown">
-      <div v-if="isOpen" class="select-dropdown">
-        <!-- Search and Batch Test Header -->
-        <div class="select-header">
-          <div class="select-search">
-            <Icon name="search" size="sm" class="text-gray-400" />
-            <input
-              ref="searchInputRef"
-              v-model="searchQuery"
-              type="text"
-              :placeholder="t('admin.proxies.searchProxies')"
-              class="select-search-input"
-              @click.stop
-            />
-          </div>
-          <button
-            v-if="options.length > 0"
-            type="button"
-            @click.stop="handleBatchTest"
-            :disabled="batchTesting"
-            class="batch-test-btn"
-            :title="t('admin.proxies.batchTest')"
-          >
-            <svg
-              v-if="batchTesting"
-              class="h-4 w-4 animate-spin"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
+    <Teleport to="body">
+      <div v-if="open" :id="panelId" ref="panel" role="dialog" :aria-label="t('admin.proxies.searchProxies')"
+        class="select-dropdown dropdown min-w-0 overflow-y-auto overscroll-contain" :style="position" @click.stop @keydown="handleNavigation">
+        <div class="flex min-w-0 items-center gap-2 px-2">
+          <label class="flex min-h-11 min-w-0 flex-1 items-center gap-2" data-field-role="filter">
+            <Icon name="search" size="sm" class="shrink-0 text-ink-muted" />
+            <span class="sr-only">{{ t('admin.proxies.searchProxies') }}</span>
+            <input ref="searchInput" v-model="search" type="text" :placeholder="t('admin.proxies.searchProxies')"
+              class="select-search-input min-w-0 flex-1 bg-transparent text-sm" @keydown.enter.prevent />
+          </label>
+          <button v-if="options.length" type="button" class="batch-test-btn btn btn-ghost btn-icon shrink-0"
+            :disabled="batchTesting" :aria-label="t('admin.proxies.batchTest')" :title="t('admin.proxies.batchTest')" @click="testAll">
+            <LoadingSpinner v-if="batchTesting" size="sm" />
             <Icon v-else name="play" size="sm" />
           </button>
         </div>
-
-        <div
-          v-if="nativeIpv6?.status?.configured"
-          class="flex flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2 dark:border-dark-700"
-        >
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            data-testid="allocate-ipv6"
-            :disabled="nativeIpv6.allocating || !nativeIpv6.status.available"
-            @click.stop="allocateIpv6"
-          >
-            {{ t("admin.proxies.nativeIpv6.allocate") }}
+        <div v-if="nativeIpv6?.status?.configured" class="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-3 p-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="allocate-ipv6"
+            :disabled="nativeIpv6.allocating || !nativeIpv6.status.available" @click="allocateIpv6">
+            {{ t('admin.proxies.nativeIpv6.allocate') }}
           </button>
-          <NewFeatureBadge
-            :notice-id="NEW_FEATURE_NOTICES.nativeIpv6"
-            :user-id="nativeIpv6.userId"
-          />
-          <p
-            v-if="allocationError || !nativeIpv6.status.available"
-            role="alert"
-            class="w-full break-words text-xs text-red-600 dark:text-red-400"
-          >
-            {{
-              allocationError ||
-              nativeIpv6.status.error ||
-              t("admin.proxies.nativeIpv6.unavailable")
-            }}
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.nativeIpv6" :user-id="nativeIpv6.userId" />
+          <p v-if="allocationError || !nativeIpv6.status.available" role="alert" class="input-error-text w-full [overflow-wrap:anywhere]">
+            {{ allocationError || nativeIpv6.status.error || t('admin.proxies.nativeIpv6.unavailable') }}
           </p>
         </div>
-
-        <!-- Options list -->
-        <div class="select-options">
-          <!-- No Proxy option -->
-          <div
-            @click="selectOption(null)"
-            :class="[
-              'select-option',
-              modelValue === null && 'select-option-selected',
-            ]"
-          >
-            <span class="select-option-label">{{ defaultLabel }}</span>
-            <Icon
-              v-if="modelValue === null"
-              name="check"
-              size="sm"
-              class="text-primary-500"
-            />
-          </div>
-          <div
-            v-if="autoAssignIpv6"
-            data-testid="proxy-direct"
-            @click="selectOption(0)"
-            :class="[
-              'select-option',
-              modelValue === 0 && 'select-option-selected',
-            ]"
-          >
-            <span class="select-option-label">{{
-              t("admin.accounts.directConnection")
-            }}</span>
-            <Icon
-              v-if="modelValue === 0"
-              name="check"
-              size="sm"
-              class="text-primary-500"
-            />
-          </div>
-
-          <!-- Proxy options -->
-          <div
-            v-for="proxy in filteredProxies"
-            :key="proxy.id"
-            :aria-disabled="isAssigned(proxy)"
-            @click="!isAssigned(proxy) && selectOption(proxy.id)"
-            :class="[
-              'select-option',
-              modelValue === proxy.id && 'select-option-selected',
-              isAssigned(proxy) && 'select-option-disabled',
-            ]"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="truncate font-medium">{{ proxy.name }}</span>
-                <!-- Test result badges -->
-                <template v-if="testResults[proxy.id]">
-                  <span
-                    v-if="testResults[proxy.id].success"
-                    class="inline-flex flex-shrink-0 items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                  >
-                    <span v-if="testResults[proxy.id].country">{{
-                      testResults[proxy.id].country
-                    }}</span>
-                    <span v-if="testResults[proxy.id].latency_ms"
-                      >{{ testResults[proxy.id].latency_ms }}ms</span
-                    >
-                  </span>
-                  <span
-                    v-else
-                    class="inline-flex flex-shrink-0 items-center rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-700 dark:bg-red-900/30 dark:text-red-400"
-                  >
-                    {{ t("admin.proxies.testFailed") }}
-                  </span>
-                </template>
-              </div>
-              <div
-                class="text-xs text-gray-500 dark:text-gray-400"
-                :class="proxy.protocol === 'ipv6' ? 'break-all' : 'truncate'"
-              >
-                {{ formatProxyUrl(proxy) }}
-              </div>
-            </div>
-
-            <!-- Account count: accounts currently bound to this proxy -->
-            <span v-if="isAssigned(proxy)" class="account-count-badge">{{
-              t("admin.accounts.ipv6Assigned")
-            }}</span>
-            <span
-              v-else-if="proxy.account_count !== undefined"
-              class="account-count-badge"
-              :title="t('admin.proxies.selectorAccountCountTitle')"
-              data-test="proxy-account-count"
-            >
-              {{ t("admin.proxies.selectorAccountCount", proxy.account_count) }}
-            </span>
-
-            <!-- Individual test button -->
-            <button
-              type="button"
-              @click.stop="handleTestProxy(proxy)"
-              :disabled="testingProxyIds.has(proxy.id)"
-              class="test-btn"
-              :title="t('admin.proxies.testConnection')"
-            >
-              <svg
-                v-if="testingProxyIds.has(proxy.id)"
-                class="h-3.5 w-3.5 animate-spin"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  class="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="4"
-                ></circle>
-                <path
-                  class="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                ></path>
-              </svg>
-              <Icon v-else name="play" size="xs" />
+        <div class="select-options max-h-60 overflow-y-auto overscroll-contain">
+          <button v-for="option in defaults" :key="option.label" type="button" class="select-option dropdown-item"
+            :data-testid="option.value === 0 ? 'proxy-direct' : undefined" :disabled="nativeIpv6?.allocating"
+            :aria-pressed="modelValue === option.value" @click="selectOption(option.value)">
+            <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ option.label }}</span>
+            <Icon v-if="modelValue === option.value" name="check" size="sm" />
+          </button>
+          <div v-for="proxy in filtered" :key="proxy.id" class="flex min-w-0 items-center gap-1">
+            <button type="button" class="select-option dropdown-item min-w-0 flex-1 flex-wrap"
+              :aria-disabled="assigned(proxy)" :disabled="assigned(proxy) || nativeIpv6?.allocating"
+              :aria-pressed="modelValue === proxy.id" @click="selectOption(proxy.id)">
+              <span class="grid min-w-0 flex-1 basis-28 gap-1 whitespace-normal [overflow-wrap:anywhere]">
+                <span class="font-medium">{{ proxy.name }}</span>
+                <span class="text-sm text-ink-muted">{{ formatProxyUrl(proxy) }}</span>
+                <StatusBadge v-if="results[proxy.id]" class="justify-self-start" :status="results[proxy.id].success ? 'success' : 'failed'"
+                  :label="resultLabel(results[proxy.id])" />
+              </span>
+              <span v-if="assigned(proxy)" class="text-sm">{{ t('admin.accounts.ipv6Assigned') }}</span>
+              <span v-else-if="proxy.account_count !== undefined" class="text-sm tabular-nums" data-test="proxy-account-count"
+                :title="t('admin.proxies.selectorAccountCountTitle')">{{ t('admin.proxies.selectorAccountCount', proxy.account_count) }}</span>
+              <Icon v-if="modelValue === proxy.id" name="check" size="sm" />
             </button>
-
-            <Icon
-              v-if="modelValue === proxy.id"
-              name="check"
-              size="sm"
-              class="flex-shrink-0 text-primary-500"
-            />
+            <button type="button" class="test-btn btn btn-ghost btn-icon shrink-0" :disabled="testing.has(proxy.id)"
+              :aria-label="`${t('admin.proxies.testConnection')} ${proxy.name}`" :title="t('admin.proxies.testConnection')" @click="test(proxy)">
+              <LoadingSpinner v-if="testing.has(proxy.id)" size="sm" />
+              <Icon v-else name="play" size="sm" />
+            </button>
           </div>
-
-          <!-- Empty state -->
-          <div
-            v-if="filteredProxies.length === 0 && searchQuery"
-            class="select-empty"
-          >
-            {{ t("common.noOptionsFound") }}
-          </div>
+          <div v-if="!filtered.length && search" role="status" class="px-4 py-6 text-center text-sm text-ink-muted">{{ t('common.noOptionsFound') }}</div>
         </div>
       </div>
-    </Transition>
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-defineOptions({ inheritAttrs: false });
-import {
-  ref,
-  reactive,
-  computed,
-  onMounted,
-  onUnmounted,
-  nextTick,
-  watch,
-} from "vue";
-import { useI18n } from "vue-i18n";
-import { adminAPI } from "@/api/admin";
-import Icon from "@/components/icons/Icon.vue";
-import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
-import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
-import type { AccountNativeIpv6 } from "@/composables/useAccountProxies";
-import { extractApiErrorMessage } from "@/utils/apiError";
-import { formatProxyUrl } from "@/utils/proxyUrl";
-import type { Proxy } from "@/types";
+import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { adminAPI } from '@/api/admin'
+import Icon from '@/components/icons/Icon.vue'
+import LoadingSpinner from './LoadingSpinner.vue'
+import NewFeatureBadge from './NewFeatureBadge.vue'
+import StatusBadge from './StatusBadge.vue'
+import type { AccountNativeIpv6 } from '@/composables/useAccountProxies'
+import { useFloatingMenu } from '@/composables/useFloatingMenu'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import type { Proxy } from '@/types'
+import { extractApiErrorMessage } from '@/utils/apiError'
+import { isSharedProxy } from '@/utils/oauthProxyPool'
+import { formatProxyUrl } from '@/utils/proxyUrl'
 
-const { t } = useI18n();
-
-interface ProxyTestResult {
-  success: boolean;
-  message: string;
-  latency_ms?: number;
-  ip_address?: string;
-  city?: string;
-  region?: string;
-  country?: string;
-}
-
-interface Props {
-  modelValue: number | null;
-  proxies: Proxy[];
-  disabled?: boolean;
-  nativeIpv6?: AccountNativeIpv6;
-  autoAssignIpv6?: boolean;
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  disabled: false,
-});
-
-const emit = defineEmits<{
-  "update:modelValue": [value: number | null];
-}>();
-
-const isOpen = ref(false);
-const searchQuery = ref("");
-const containerRef = ref<HTMLElement | null>(null);
-const searchInputRef = ref<HTMLInputElement | null>(null);
-
-// Test state
-const testResults = reactive<Record<number, ProxyTestResult>>({});
-const testingProxyIds = reactive(new Set<number>());
-const batchTesting = ref(false);
-
-const allocationError = ref("");
-const options = computed(() =>
-  props.nativeIpv6
-    ? props.proxies
-    : props.proxies.filter((p) => p.protocol !== "ipv6"),
-);
-const isAssigned = (proxy: Proxy) =>
-  proxy.protocol === "ipv6" &&
-  (proxy.account_count ?? 0) > 0 &&
-  proxy.id !== props.nativeIpv6?.currentProxyId;
-const defaultLabel = computed(() =>
-  t(
-    props.autoAssignIpv6
-      ? "admin.accounts.autoAssignIpv6"
-      : "admin.accounts.noProxy",
-  ),
-);
-
-const selectedProxy = computed(() => {
-  if (props.modelValue === null) return null;
-  return options.value.find((p) => p.id === props.modelValue) || null;
-});
-
+const props = defineProps<{
+  modelValue: number | null
+  proxies: Proxy[]
+  disabled?: boolean
+  ariaLabelledby?: string
+  nativeIpv6?: AccountNativeIpv6
+  autoAssignIpv6?: boolean
+}>()
+const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>()
+const { t } = useI18n()
+const { trigger, panel, open, position, onKeydown, close, closeAndFocus } = useFloatingMenu({ width: 320, height: 360 })
+const panelId = useId()
+const searchInput = ref<HTMLInputElement | null>(null)
+const search = ref('')
+const allocationError = ref('')
+const options = computed(() => props.nativeIpv6 ? props.proxies : props.proxies.filter(isSharedProxy))
+const assigned = (proxy: Proxy) => !isSharedProxy(proxy) && (proxy.account_count ?? 0) > 0 && proxy.id !== props.nativeIpv6?.currentProxyId
+const defaults = computed(() => props.autoAssignIpv6 ? [
+  { value: null, label: t('admin.accounts.autoAssignIpv6') },
+  { value: 0, label: t('admin.accounts.directConnection') },
+] : [{ value: null, label: t('admin.accounts.noProxy') }])
 const selectedLabel = computed(() => {
-  if (props.autoAssignIpv6 && props.modelValue === 0)
-    return t("admin.accounts.directConnection");
-  if (!selectedProxy.value) return defaultLabel.value;
-  const proxy = selectedProxy.value;
-  return `${proxy.name} (${formatProxyUrl(proxy)})`;
-});
-
-const filteredProxies = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase();
-  if (!query) {
-    return options.value;
-  }
-  return options.value.filter((proxy) => {
-    const name = proxy.name.toLowerCase();
-    const host = proxy.host.toLowerCase();
-    return name.includes(query) || host.includes(query);
-  });
-});
-
-const toggle = () => {
-  if (props.disabled) return;
-  isOpen.value = !isOpen.value;
-  if (isOpen.value) {
-    nextTick(() => {
-      searchInputRef.value?.focus();
-    });
-  }
-};
-
-watch(
-  () => props.disabled,
-  (disabled) => {
-    if (disabled) {
-      isOpen.value = false;
-      searchQuery.value = "";
-    }
-  },
-);
-
-const selectOption = (value: number | null) => {
-  if (props.nativeIpv6?.allocating) return;
-  allocationError.value = "";
-  emit("update:modelValue", value);
-  isOpen.value = false;
-  searchQuery.value = "";
-};
-
+  const proxy = options.value.find(item => item.id === props.modelValue)
+  if (proxy) return `${proxy.name} (${formatProxyUrl(proxy)})`
+  return defaults.value.find(option => option.value === props.modelValue)?.label ?? defaults.value[0].label
+})
+const filtered = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return query ? options.value.filter(proxy => proxy.name.toLowerCase().includes(query) || proxy.host.toLowerCase().includes(query)) : options.value
+})
+watch(() => props.disabled, disabled => { if (disabled) close() })
+watch(open, visible => {
+  if (visible) void nextTick(() => searchInput.value?.focus())
+  else search.value = ''
+})
+function handleNavigation(event: KeyboardEvent) {
+  if (event.target === searchInput.value) {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key) || event.isComposing) return
+    event.preventDefault()
+    const choices = panel.value?.querySelectorAll<HTMLButtonElement>('.select-option:enabled')
+    if (choices?.length) choices[event.key === 'ArrowUp' ? choices.length - 1 : 0].focus()
+  } else onKeydown(event)
+}
+function selectOption(value: number | null) {
+  if (props.disabled || props.nativeIpv6?.allocating) return
+  allocationError.value = ''
+  emit('update:modelValue', value)
+  closeAndFocus()
+}
 async function allocateIpv6() {
-  if (!props.nativeIpv6?.status?.available || props.nativeIpv6.allocating)
-    return;
-  allocationError.value = "";
+  const native = props.nativeIpv6
+  if (props.disabled || !native?.status?.available || native.allocating) return
+  allocationError.value = ''
   try {
-    const id = await props.nativeIpv6.allocate();
-    if (id !== null) selectOption(id);
+    const id = await native.allocate()
+    if (id !== null) selectOption(id)
   } catch (error) {
-    allocationError.value = extractApiErrorMessage(
-      error,
-      t("admin.proxies.nativeIpv6.allocateFailed"),
-    );
+    allocationError.value = extractApiErrorMessage(error, t('admin.proxies.nativeIpv6.allocateFailed'))
   }
 }
 
-const handleTestProxy = async (proxy: Proxy) => {
-  if (testingProxyIds.has(proxy.id)) return;
-
-  testingProxyIds.add(proxy.id);
-  try {
-    const result = await adminAPI.proxies.testProxy(proxy.id);
-    testResults[proxy.id] = result;
-  } catch (error: any) {
-    testResults[proxy.id] = {
-      success: false,
-      message: error.response?.data?.detail || "Test failed",
-    };
-  } finally {
-    testingProxyIds.delete(proxy.id);
-  }
-};
-
-const handleBatchTest = async () => {
-  if (batchTesting.value || options.value.length === 0) return;
-
-  batchTesting.value = true;
-
-  // Test all proxies in parallel
-  const testPromises = options.value.map(handleTestProxy);
-
-  await Promise.all(testPromises);
-  batchTesting.value = false;
-};
-
-const handleClickOutside = (event: MouseEvent) => {
-  if (
-    containerRef.value &&
-    !containerRef.value.contains(event.target as Node)
-  ) {
-    isOpen.value = false;
-    searchQuery.value = "";
-  }
-};
-
-const handleEscape = (event: KeyboardEvent) => {
-  if (event.key === "Escape" && isOpen.value) {
-    isOpen.value = false;
-    searchQuery.value = "";
-  }
-};
-
-onMounted(() => {
-  document.addEventListener("click", handleClickOutside);
-  document.addEventListener("keydown", handleEscape);
-});
-
-onUnmounted(() => {
-  document.removeEventListener("click", handleClickOutside);
-  document.removeEventListener("keydown", handleEscape);
-});
+type Result = Pick<Awaited<ReturnType<typeof adminAPI.proxies.testProxy>>, 'success' | 'country' | 'latency_ms'>
+const results = reactive<Record<number, Result>>({})
+const testing = reactive(new Set<number>())
+const batchTesting = ref(false)
+function resultLabel(result: Result) {
+  if (!result.success) return t('admin.proxies.testFailed')
+  return [result.country, result.latency_ms != null ? `${result.latency_ms}ms` : ''].filter(Boolean).join(' · ') || t('common.success')
+}
+async function test(proxy: Proxy) {
+  if (testing.has(proxy.id)) return
+  testing.add(proxy.id)
+  try { results[proxy.id] = await adminAPI.proxies.testProxy(proxy.id) }
+  catch { results[proxy.id] = { success: false } }
+  finally { testing.delete(proxy.id) }
+}
+async function testAll() {
+  if (batchTesting.value) return
+  batchTesting.value = true
+  try { await Promise.all(options.value.map(test)) }
+  finally { batchTesting.value = false }
+}
 </script>
 
 <style scoped>
-.select-trigger {
-  @apply flex w-full items-center justify-between gap-2;
-  @apply rounded-xl px-4 py-2.5 text-sm;
-  @apply bg-white dark:bg-dark-800;
-  @apply border border-gray-200 dark:border-dark-600;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply transition-all duration-200;
-  @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
-  @apply hover:border-gray-300 dark:hover:border-dark-500;
-  @apply cursor-pointer;
-}
-
-.select-trigger-open {
-  @apply border-primary-500 ring-2 ring-primary-500/30;
-}
-
-.select-trigger-disabled {
-  @apply cursor-not-allowed bg-gray-100 opacity-60 dark:bg-dark-900;
-}
-
-.select-value {
-  @apply flex-1 truncate text-left;
-}
-
-.select-icon {
-  @apply flex-shrink-0 text-gray-400 dark:text-dark-400;
-}
-
-.select-dropdown {
-  @apply absolute z-[100] mt-2 w-full;
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-xl;
-  @apply border border-gray-200 dark:border-dark-700;
-  @apply overflow-hidden;
-}
-
-.select-header {
-  @apply flex items-center gap-2 px-3 py-2;
-  @apply border-b border-gray-100 dark:border-dark-700;
-}
-
-.select-search {
-  @apply flex min-w-0 flex-1 items-center gap-2;
-}
-
-.select-search-input {
-  @apply min-w-0 flex-1 bg-transparent text-sm;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply placeholder:text-gray-400 dark:placeholder:text-dark-400;
-  @apply focus:outline-none;
-}
-
-.batch-test-btn {
-  @apply flex-shrink-0 rounded-lg p-1.5;
-  @apply text-gray-500 hover:text-emerald-600 dark:hover:text-emerald-400;
-  @apply hover:bg-emerald-50 dark:hover:bg-emerald-900/20;
-  @apply transition-colors disabled:cursor-not-allowed disabled:opacity-50;
-}
-
-.select-options {
-  @apply max-h-60 overflow-y-auto py-1;
-}
-
-.select-option {
-  @apply flex items-center justify-between gap-2;
-  @apply px-4 py-2.5 text-sm;
-  @apply text-gray-700 dark:text-gray-300;
-  @apply cursor-pointer transition-colors duration-150;
-  @apply hover:bg-gray-50 dark:hover:bg-dark-700;
-}
-
-.select-option-selected {
-  @apply bg-primary-50 dark:bg-primary-900/20;
-  @apply text-primary-700 dark:text-primary-300;
-}
-
-.select-option-disabled {
-  @apply cursor-not-allowed opacity-60;
-}
-
-.select-option-label {
-  @apply truncate;
-}
-
-.select-empty {
-  @apply px-4 py-8 text-center text-sm;
-  @apply text-gray-500 dark:text-dark-400;
-}
-
-.account-count-badge {
-  @apply inline-flex flex-shrink-0 items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums;
-  @apply bg-gray-100 text-gray-600 dark:bg-dark-600 dark:text-gray-400;
-}
-
-.test-btn {
-  @apply flex-shrink-0 rounded p-1;
-  @apply text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400;
-  @apply hover:bg-emerald-50 dark:hover:bg-emerald-900/20;
-  @apply transition-colors disabled:cursor-not-allowed disabled:opacity-50;
-}
-
-/* Dropdown animation */
-.select-dropdown-enter-active,
-.select-dropdown-leave-active {
-  transition: all 0.2s ease;
-}
-
-.select-dropdown-enter-from,
-.select-dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
+.select-option[aria-pressed='true'] { background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); }
+.select-option:disabled { cursor: not-allowed; opacity: .6; }
 </style>

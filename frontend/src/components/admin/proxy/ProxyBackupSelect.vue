@@ -17,6 +17,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Select from '@/components/common/Select.vue'
+import { isSharedProxy } from '@/utils/oauthProxyPool'
 import { proxyAddress } from './proxyUrl'
 
 const props = defineProps<{ id: string; exclude?: number; disabled: boolean; invalid: boolean }>()
@@ -31,7 +32,8 @@ async function load() {
   failed.value = false
   try {
     const rows = await adminAPI.proxies.getAllWithCount()
-    options.value = rows.filter(row => row.id !== props.exclude)
+    if (rows.some(row => row.id === selected.value && !isSharedProxy(row))) selected.value = null
+    options.value = rows.filter(row => row.id !== props.exclude && isSharedProxy(row))
       .map(row => ({ label: `${row.name} (${proxyAddress(row)})`, value: row.id }))
   } catch {
     failed.value = true

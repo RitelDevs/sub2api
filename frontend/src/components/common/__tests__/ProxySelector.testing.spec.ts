@@ -99,3 +99,24 @@ it('associates the visible caller caption with the proxy trigger', () => {
   expect(wrapper.attributes('aria-labelledby')).toBeUndefined()
   expect(wrapper.emitted('update:modelValue')).toBeUndefined()
 })
+
+it('opens a real portal, moves from search to options and returns focus on Escape', async () => {
+  const wrapper = mount(ProxySelector, {
+    attachTo: document.body,
+    props: { modelValue: null, proxies: [], autoAssignIpv6: true },
+    global: { stubs: { Icon: true } },
+  })
+  const trigger = wrapper.get('.select-trigger')
+  await trigger.trigger('keydown', { key: 'ArrowDown' })
+  await flushPromises()
+  const panel = document.getElementById(trigger.attributes('aria-controls'))!
+  expect(panel.parentElement).toBe(document.body)
+  expect(document.activeElement).toBe(panel.querySelector('input'))
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  expect(document.activeElement).toBe(panel.querySelector('.select-option'))
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await flushPromises()
+  expect(document.activeElement).toBe(trigger.element)
+  expect(trigger.attributes('aria-expanded')).toBe('false')
+  expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+})

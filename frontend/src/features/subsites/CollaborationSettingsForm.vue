@@ -1,16 +1,6 @@
-<script lang="ts">
-export interface CollaborationSettings {
-  teams_enabled: boolean
-  subsites_enabled: boolean
-  subsite_opening_fee: number
-  subsite_platform_domain_suffixes: string[]
-  subsite_platform_reserved_prefixes: string[]
-  subsite_platform_prefix_min_length: number
-}
-</script>
-
 <script setup lang="ts">
 import { ref } from 'vue'
+import type { CollaborationSettings } from '@/api/admin/subsites'
 import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import SwitchField from '@/components/common/SwitchField.vue'
@@ -23,8 +13,10 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const teams = ref(props.initial.teams_enabled)
 const subsites = ref(props.initial.subsites_enabled)
-const fee = ref(props.initial.subsite_opening_fee ?? 0)
-const minLength = ref(props.initial.subsite_platform_prefix_min_length ?? 5)
+const freezeDays = ref(props.initial.commission_freeze_days)
+const platformPercent = ref(props.initial.commission_platform_percent)
+const fee = ref(props.initial.subsite_opening_fee)
+const minLength = ref(props.initial.subsite_platform_prefix_min_length)
 const suffixes = ref(props.initial.subsite_platform_domain_suffixes?.join('\n') ?? '')
 const reserved = ref(props.initial.subsite_platform_reserved_prefixes?.join('\n') ?? '')
 
@@ -33,7 +25,11 @@ function lines(text: string) {
 }
 
 function save() {
+  if (props.busy || !Number.isInteger(freezeDays.value) || freezeDays.value < 0 || freezeDays.value > 3650 ||
+    !Number.isFinite(platformPercent.value) || platformPercent.value < 0 || platformPercent.value > 100) return
   emit('save', {
+    commission_freeze_days: freezeDays.value,
+    commission_platform_percent: platformPercent.value,
     teams_enabled: teams.value,
     subsites_enabled: subsites.value,
     subsite_opening_fee: fee.value,
@@ -75,6 +71,14 @@ function save() {
           <span class="input-label">{{ t('companySites.platformReservedPrefixes') }}</span>
           <textarea v-model="reserved" rows="4" class="input" placeholder="admin" spellcheck="false"></textarea>
           <span class="input-hint block">{{ t('companySites.platformReservedPrefixesHint') }}</span>
+        </label>
+        <label>
+          <span class="input-label">{{ t('companySites.wallet.days') }}</span>
+          <input v-model.number="freezeDays" name="commission_freeze_days" type="number" min="0" max="3650" step="1" required class="input" />
+        </label>
+        <label>
+          <span class="input-label">{{ t('companySites.wallet.percent') }}</span>
+          <input v-model.number="platformPercent" name="commission_platform_percent" type="number" min="0" max="100" step="0.000001" required class="input" />
         </label>
       </fieldset>
     </details>

@@ -56,8 +56,9 @@ function mountTable(type: 'invites' | 'rebates' | 'transfers') {
         DataTable: DataTableStub,
         InfiniteListSentinel: true,
         Icon: true,
+        RouterLink: true,
         OrderStatusBadge: true,
-        BaseDialog: true,
+        BaseDialog: { props: ['show'], template: '<div v-if="show" role="dialog"><slot /></div>' },
       },
     },
   })
@@ -99,6 +100,7 @@ describe('AdminAffiliateRecordsTable', () => {
         invitee_username: 'invitee',
         order_amount: null,
         pay_amount: null,
+        action: 'accrue',
         rebate_amount: 2,
         payment_type: '',
         order_status: '',
@@ -117,6 +119,24 @@ describe('AdminAffiliateRecordsTable', () => {
     expect(row.get('[data-test="cell-order_status"]').text()).toBe('-')
     expect(row.get('[data-test="cell-rebate_amount"]').text()).toBe('$2.00')
     expect(wrapper.find('[data-test="affiliate-withdraw-open"]').exists()).toBe(false)
+  })
+
+  it('marks refund reversals and preserves the signed amounts in the ledger and inviter overview', async () => {
+    listRebateRecords.mockResolvedValueOnce(page([{
+      order_id: null, inviter_id: 1, invitee_id: null, action: 'reverse', rebate_amount: -1234.5,
+      created_at: '2026-12-25T08:00:00Z',
+    }]))
+    getUserOverview.mockResolvedValueOnce({ user_id: 1, available_quota: -0.005, history_quota: -1.5 })
+    const wrapper = mountTable('rebates')
+    await flushPromises()
+    const amount = wrapper.get('[data-test="cell-rebate_amount"]')
+    expect(amount.text()).toContain('-$1,234.50')
+    expect(amount.get('[data-status="reverse"]').text()).toBe('admin.affiliates.records.refundReversal')
+    await wrapper.get('[data-test="cell-inviter"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="dialog"]').text()).toContain('-$0.005')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('-$1.50')
+    wrapper.unmount()
   })
 
   it('lists offline withdrawals next to balance transfers with their type', async () => {

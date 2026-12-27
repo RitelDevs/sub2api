@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
 import ImageUpload from '@/components/common/ImageUpload.vue'
 import SubsiteConsoleView from '../SubsiteConsoleView.vue'
@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
 }))
 const app = vi.hoisted(() => ({ cachedPublicSettings: {}, fetchPublicSettings: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/api/subsites', () => ({ subsitesAPI: api }))
-vi.mock('@/stores', () => ({ useAppStore: () => app }))
+vi.mock('@/stores', () => ({ useAppStore: () => app, useAuthStore: () => ({ user: { balance: 50 } }) }))
 vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot name="actions"/><slot/></main>' } }))
@@ -26,7 +26,7 @@ const site = {
   id: 7, site_name: 'Example', status: 'pending', logo_url: '', site_subtitle: '', contact_url: '', footer_text: '',
   opening_fee_status: 'charged', opening_fee_amount: 12.5,
 }
-const password = '一二三四'
+afterEach(() => vi.unstubAllGlobals())
 const verify = vi.fn()
 const reset = vi.fn()
 const widget = defineComponent({ props: ['prefix'], template: '<div/>', methods: { verify, reset } })
@@ -45,7 +45,7 @@ beforeEach(() => {
 
 async function mountPage() {
   const wrapper = mount(SubsiteConsoleView, { global: { stubs: {
-    Icon: true, CaptchaBrowserNotice: true, TencentCaptchaGate: widget, AliyunCaptchaWidget: widget, TurnstileWidget: widget,
+    RouterLink: RouterLinkStub, Icon: true, CaptchaBrowserNotice: true, TencentCaptchaGate: widget, AliyunCaptchaWidget: widget, TurnstileWidget: widget,
   } } })
   await flushPromises()
   return wrapper
@@ -53,13 +53,13 @@ async function mountPage() {
 async function fillOpening() {
   const page = await mountPage()
   await page.get('input[maxlength="100"]').setValue('  Example  ')
-  await page.get('input[type=password]').setValue(password)
+  expect(page.find('input[type=password]').exists()).toBe(false)
   for (const box of page.findAll('input[type=checkbox]')) await box.setValue(true)
   return page
 }
 
 describe('subsite opening', () => {
-  it('previews the selected suffix and validates the prefix, UTF-8 password and declarations before submitting', async () => {
+  it('previews the selected suffix and validates the prefix, Unicode site name and declarations before submitting', async () => {
     const page = await fillOpening()
     const submit = page.get<HTMLButtonElement>('button[type=submit]')
     const prefix = page.get('input[placeholder="my-site"]')
@@ -75,30 +75,39 @@ describe('subsite opening', () => {
     await prefix.setValue('shop')
     await page.get('select').setValue('two.example')
     expect(page.text()).toContain('shop.two.example')
-    const input = page.get('input[type=password]')
-    for (const value of ['a'.repeat(11), '字'.repeat(25)]) {
+    const input = page.get('#site-name')
+    for (const value of ['   ', '字'.repeat(101)]) {
       await input.setValue(value)
       expect(submit.element.disabled).toBe(true)
     }
-    await input.setValue(password)
+    await input.setValue('字'.repeat(100))
+    expect(submit.element.disabled).toBe(false)
+    await input.setValue('  Example  ')
     const boxes = page.findAll('input[type=checkbox]')
     expect(boxes).toHaveLength(3)
     await boxes[2].setValue(false)
     await page.get('form').trigger('submit')
     expect(api.create).not.toHaveBeenCalled()
     await boxes[2].setValue(true)
+    const image = { naturalWidth: 60, naturalHeight: 60, onload: () => {} }
+    vi.stubGlobal('Image', class { constructor() { return image } })
     const logo = 'data:image/png;base64,AAAA'
     page.getComponent(ImageUpload).vm.$emit('update:modelValue', logo)
+    await nextTick()
+    expect(submit.element.disabled).toBe(true)
+    image.onload()
     await nextTick()
     expect(page.get('section img').attributes('src')).toBe(logo)
     expect(page.get<HTMLInputElement>('input[type=url]').element.value).toBe('')
     expect(submit.element.disabled).toBe(false)
     await page.get('form').trigger('submit')
     await flushPromises()
-    expect(api.create).toHaveBeenCalledWith({ site_name: 'Example', admin_password: password, logo_url: logo,
+    expect(api.create).toHaveBeenCalledWith({ site_name: 'Example', logo_url: logo,
       domain_mode: 'platform', platform_prefix: 'shop', platform_suffix: 'two.example' })
     expect(page.text()).toContain('companySites.feeStatus.charged')
     expect(page.find('input[type=password]').exists()).toBe(false)
+    expect(page.find('#site-name').exists()).toBe(false)
+    expect(api.create).toHaveBeenCalledOnce()
   })
 
   it('requires a fresh Turnstile proof after expiry or rejection and keeps the custom TXT receipt across list refreshes', async () => {
@@ -125,7 +134,7 @@ describe('subsite opening', () => {
     expect(api.create).toHaveBeenCalledOnce()
     turnstile.vm.$emit('verify', 'proof-2')
     await submit()
-    expect(api.create).toHaveBeenLastCalledWith({ site_name: 'Example', admin_password: password, domain_mode: 'custom',
+    expect(api.create).toHaveBeenLastCalledWith({ site_name: 'Example', domain_mode: 'custom',
       custom_domain: 'shop.example', turnstile_token: 'proof-2' })
     expect(page.text()).toContain('_sub2api-verification.shop.example')
     api.list.mockResolvedValueOnce([site])
@@ -163,7 +172,7 @@ describe('subsite opening', () => {
     expect(api.create).not.toHaveBeenCalled()
     await page.get('form').trigger('submit')
     await flushPromises()
-    expect(api.create).toHaveBeenCalledWith({ site_name: 'Example', admin_password: password, domain_mode: 'none', ...fields })
+    expect(api.create).toHaveBeenCalledWith({ site_name: 'Example', domain_mode: 'none', ...fields })
   })
 
   it('keeps the draft but asks for consent again if a refresh changes the fee', async () => {
@@ -185,15 +194,17 @@ describe('subsite opening', () => {
     await page.get('[role=alert] button').trigger('click')
     await flushPromises()
     await page.get('input[maxlength="100"]').setValue('shop')
-    await page.get('input[type=password]').setValue(password)
+    expect(page.find('input[type=password]').exists()).toBe(false)
     await page.findAll('[role=radio]')[2].trigger('click')
     for (const box of page.findAll('input[type=checkbox]')) await box.setValue(true)
-    api.ledger.mockRejectedValueOnce(new Error('offline'))
+    api.domains.mockRejectedValueOnce(new Error('offline'))
     await page.get('form').trigger('submit')
     await flushPromises()
     expect(page.get('[role=alert]').text()).toContain('offline')
     expect(page.text()).toContain('companySites.feeStatus.charged')
     expect(page.find('input[type=password]').exists()).toBe(false)
+    expect(page.find('#site-name').exists()).toBe(false)
+    expect(api.create).toHaveBeenCalledOnce()
   })
 
   it('reuses logo editing on an existing site and distinguishes verified platform domains', async () => {

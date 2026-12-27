@@ -95,9 +95,11 @@ const lotteryStore = useLotteryStore()
 const adminComplianceStore = useAdminComplianceStore()
 const supportTicketStore = useSupportTicketStore()
 const adminSettingsStore = useAdminSettingsStore()
+// Supplier sessions only have access to supplier APIs and their own identity.
+const hasConsoleAccess = computed(() => authStore.isAuthenticated && !authStore.user?.supplier_id)
 let claimingLotteryInvitation = false
 async function claimLotteryInvitation() {
-  if (claimingLotteryInvitation || !authStore.isAuthenticated) return
+  if (claimingLotteryInvitation || !hasConsoleAccess.value) return
   try {
     if (!localStorage.getItem('lottery_invitation_pending')) return
     claimingLotteryInvitation = true
@@ -144,7 +146,7 @@ watch(
 
 // Watch for authentication state and manage subscription data + announcements
 function onVisibilityChange() {
-  if (document.visibilityState === 'visible' && authStore.isAuthenticated) {
+  if (document.visibilityState === 'visible' && hasConsoleAccess.value) {
     void claimLotteryInvitation()
     announcementStore.fetchAnnouncements(false, 60_000)
     supportTicketStore.refresh()
@@ -155,7 +157,7 @@ function onVisibilityChange() {
 watch(
   () => appStore.cachedPublicSettings?.support_ticket_enabled,
   (enabled) => {
-    if (enabled && authStore.isAuthenticated) supportTicketStore.refresh(true)
+    if (enabled && hasConsoleAccess.value) supportTicketStore.refresh(true)
   }
 )
 
@@ -179,7 +181,7 @@ function startSubscriptionSync() {
 // Store identity invalidation runs synchronously; restart only the subscription
 // sync on the next Vue flush, even when isAuthenticated stays true.
 watch(
-  [() => authStore.isAuthenticated, () => authStore.sessionIdentity, () => authStore.user?.id, subscriptionFeatureEnabled],
+  [hasConsoleAccess, () => authStore.sessionIdentity, () => authStore.user?.id, subscriptionFeatureEnabled],
   ([authenticated, identity, userId, enabled]) => {
     if (authenticated && identity && userId && enabled) startSubscriptionSync()
     else subscriptionStore.clear()
@@ -188,9 +190,9 @@ watch(
 )
 
 watch(
-  () => authStore.isAuthenticated,
-  (isAuthenticated, oldValue) => {
-    if (isAuthenticated) {
+  hasConsoleAccess,
+  (allowed, oldValue, onCleanup) => {
+    if (allowed) {
       void claimLotteryInvitation()
       // A direct admin route may have already loaded this status before mount.
       if (authStore.isAdmin && (oldValue === false || !adminComplianceStore.initialized)) {
@@ -202,7 +204,8 @@ watch(
       // Announcements: new login vs page refresh restore
       if (oldValue === false) {
         // New login: delay 3s then force fetch
-        setTimeout(() => announcementStore.fetchAnnouncements(true), 3000)
+        const timer = setTimeout(() => announcementStore.fetchAnnouncements(true), 3000)
+        onCleanup(() => clearTimeout(timer))
       } else {
         // Page refresh restore (oldValue was undefined)
         announcementStore.fetchAnnouncements()
@@ -214,7 +217,7 @@ watch(
       // Register visibility change listener
       document.addEventListener('visibilitychange', onVisibilityChange)
     } else {
-      // User logged out: clear data and stop polling
+      // Clear normal console data on sign-out or a switch to a supplier.
       announcementStore.reset()
       adminComplianceStore.reset()
       supportTicketStore.reset()
@@ -225,8 +228,8 @@ watch(
 )
 
 // Route change trigger (throttled by store; skip initial navigation which is already handled by auth watcher)
-router.afterEach((_to, from) => {
-  if (from.matched.length > 0 && authStore.isAuthenticated) {
+const removeConsoleRefresh = router.afterEach((_to, from) => {
+  if (from.matched.length > 0 && hasConsoleAccess.value) {
     announcementStore.fetchAnnouncements()
     supportTicketStore.refresh()
   }
@@ -235,6 +238,7 @@ router.afterEach((_to, from) => {
 onBeforeUnmount(() => {
   removeBeforeResolve()
   removeAfterEach()
+  removeConsoleRefresh()
   pendingView?.release()
   transition?.skipTransition()
   document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -272,7 +276,7 @@ onMounted(async () => {
     <NavigationProgress />
     <RouterView />
     <Toast />
-    <AnnouncementPopup />
+    <AnnouncementPopup v-if="hasConsoleAccess" />
     <AdminComplianceDialog />
   </div>
   <section v-if="centralAccountEnabled && (centralSessionError || centralIdentityChanged)" class="app-notice" role="status" aria-live="polite" :aria-busy="centralChecking">

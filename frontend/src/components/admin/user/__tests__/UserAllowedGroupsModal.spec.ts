@@ -18,14 +18,36 @@ beforeEach(() => {
 })
 async function openDialog() {
   const wrapper = mount(UserAllowedGroupsModal, {
+    attachTo: document.body,
     props: { show: false, user: { id: 1, email: 'user@example.com', allowed_groups: [7], group_rates: { 7: 0.5 } } as AdminUser },
-    global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, PlatformIcon: true } }
+    global: { stubs: { BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }, PlatformIcon: true, RouterLink: true } }
   })
   await wrapper.setProps({ show: true })
   return wrapper
 }
 
 describe('UserAllowedGroupsModal load readiness', () => {
+  it('accepts zero for both group kinds, rejects negative rates and sends null only when clearing', async () => {
+    mocks.list.mockResolvedValueOnce({ items: [response.items[0], { ...response.items[0], id: 8, name: 'Public', is_exclusive: false }] })
+    const wrapper = await openDialog()
+    await flushPromises()
+    const [exclusive, shared] = wrapper.findAll<HTMLInputElement>('input[type="number"]')
+    const save = wrapper.get('button.btn-primary')
+    await exclusive.setValue('0')
+    await shared.setValue('-1')
+    await save.trigger('click')
+    expect(mocks.update).not.toHaveBeenCalled()
+    await shared.setValue('0')
+    expect(exclusive.element.checkValidity()).toBe(true)
+    expect(shared.element.checkValidity()).toBe(true)
+    await save.trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(1, expect.objectContaining({ group_rates: { 7: 0, 8: 0 } }))
+    await exclusive.setValue('')
+    await save.trigger('click')
+    expect(mocks.update).toHaveBeenLastCalledWith(1, expect.objectContaining({ group_rates: { 7: null, 8: 0 } }))
+  })
+
   it('cannot save an empty configuration while groups are loading', async () => {
     let resolve!: (value: typeof response) => void
     mocks.list.mockReturnValueOnce(new Promise(res => { resolve = res }))

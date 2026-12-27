@@ -1,9 +1,9 @@
 <template>
   <component :is="embedded ? 'div' : AppLayout" v-bind="embedded ? {} : { showPageTitle: false }">
     <div class="open-page">
-      <UpstreamChannelManager v-if="!embedded" @changed="load"><ProfitProviders v-if="auth.isAdmin" @changed="load" /></UpstreamChannelManager>
+      <UpstreamChannelManager v-if="!embedded || (dashboard && !accountUsage)" @changed="load"><ProfitProviders v-if="auth.isAdmin" @changed="load" /></UpstreamChannelManager>
       <AppHeading v-if="!embedded" as="h1" :id="headingId" variant="page">{{ t('profitOps.title') }}</AppHeading>
-      <h2 v-else :id="headingId" class="sr-only">{{ t('profitOps.title') }}</h2>
+      <h2 v-else-if="!dashboard" :id="headingId" class="sr-only">{{ t('profitOps.title') }}</h2>
       <TimePresetFilter :active="activePreset" :loading="loading" :label="t('profitOps.from')"
         :user-id="auth.user?.id" :test-id="preset => `${preset}-filter`" @select="selectTimeRange" />
       <FilterBar data-testid="profit-filters" :active="activeFilters" :resettable="false" @submit="apply">
@@ -24,16 +24,20 @@
           <RefreshButton data-testid="refresh-operations" :label="t('profitOps.refresh')" :spinning="loading" :disabled="loading" @click="load(false, true)" />
         </template>
       </FilterBar>
-      <p v-if="error" role="alert" class="text-red-600">{{ error }}</p><p v-if="loading" role="status">{{ t('profitOps.loading') }}</p>
+      <div v-if="error" class="flex flex-wrap items-center gap-3 text-[var(--ritel-danger)]">
+        <p role="alert">{{ error }}</p>
+        <button type="button" class="btn btn-secondary" @click="load()">{{ t('common.retry') }}</button>
+      </div>
+      <p v-if="loading" role="status">{{ t('profitOps.loading') }}</p>
       <template v-if="snapshot && !error">
-        <div v-if="snapshot.usage.catalog?.length" class="profit-presets" role="group" :aria-label="t('profitOps.discovery')" :title="t('profitOps.discoveryNote')">
+        <div v-if="scoped || snapshot.usage.catalog?.length" class="profit-presets" role="group" :aria-label="t('profitOps.discovery')" :title="t('profitOps.discoveryNote')">
           <button v-if="scoped" type="button" class="chip" data-testid="profit-overview" @click="overview"><Icon name="arrowLeft" size="xs" />{{ t('profitOps.overview') }}</button>
           <button v-for="c in snapshot.usage.catalog" :key="c.key" type="button" class="chip" :data-on="c.channel_id ? applied.channel_id === c.channel_id : applied.upstream === c.key" @click="selectUpstream(c.key, c.channel_id || 0)">{{ c.name }} <span class="opacity-70">{{ c.accounts }}</span></button>
         </div>
         <section v-if="scoped" class="card space-y-3 p-6"><AppHeading as="h2" variant="section">{{ t('profitOps.currentMembers') }}</AppHeading><p class="text-sm text-ink-muted">{{ t('profitOps.memberNote') }}</p><div class="flex flex-wrap gap-2"><button v-for="a in snapshot.usage.members" :key="a.id" class="btn btn-secondary" data-testid="member-drill" @click="selectAccount(a.id)">{{ a.name }} #{{ a.id }} <template v-if="!accountUsage">· {{ a.cost_basis }} × {{ number(a.multiplier,4) }}</template></button></div><p class="text-sm">{{ applied.page }} · {{ snapshot.usage.member_total }}</p></section>
         <section class="card card-tone-primary space-y-4 p-6" data-testid="profit-summary">
           <AppHeading as="h2" variant="section" >{{ t('profitOps.summary') }}</AppHeading>
-          <dl class="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6"><div v-for="key in amountKeys" :key="key"><dt class="text-sm">{{ metricLabel(key, snapshot.usage.summary) }}</dt><dd :data-field="key" class="ritel-number-display mt-1 break-words text-2xl font-semibold tabular-nums" :title="exact(snapshot.usage.summary, key)">{{ formatMetric(snapshot.usage.summary, key) }}</dd></div></dl>
+          <dl class="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6"><div v-for="key in amountKeys" :key="key"><dt class="text-sm">{{ metricLabel(key, snapshot.usage.summary) }}</dt><dd :data-field="key" class="ritel-number-display mt-1 break-words text-2xl font-semibold tabular-nums" :class="profitTone(snapshot.usage.summary, key)" :title="exact(snapshot.usage.summary, key)">{{ formatMetric(snapshot.usage.summary, key) }}</dd></div></dl>
           <p class="text-sm" data-testid="cost-source">{{ t('profitOps.costSource') }} · {{ sourceLabel(snapshot.usage.summary) }}</p>
         </section>
         <section class="card space-y-4 p-6">
@@ -47,7 +51,7 @@
                   <button v-if="applied.dimension !== 'model'" class="text-primary-600 underline" data-testid="drill-row" @click="drill(row)">{{ row.name }}</button><span v-else>{{ row.name }}</span>
                   <span v-if="applied.dimension === 'upstream'" class="block text-sm text-ink-muted">{{ t(`upstreamEntities.${row.assignment || (row.key.startsWith('unknown:') ? 'unbound_unknown' : 'unbound_url')}`) }}<span v-if="row.channel_id"> #{{ row.channel_id }} · {{ row.channel_code }} · {{ row.channel_remark }}</span></span>
                 </th>
-                <td v-for="key in amountKeys" :key="key" :data-label="metricLabel(key, row)" class="whitespace-nowrap p-2 tabular-nums"><span v-if="metricLabel(key, row) !== metricLabel(key, snapshot.usage.summary)" class="block text-sm text-ink-muted">{{ metricLabel(key, row) }}</span><span :data-field="key">{{ formatMetric(row, key) }}</span></td>
+                <td v-for="key in amountKeys" :key="key" :data-label="metricLabel(key, row)" class="whitespace-nowrap p-2 tabular-nums"><span v-if="metricLabel(key, row) !== metricLabel(key, snapshot.usage.summary)" class="block text-sm text-ink-muted">{{ metricLabel(key, row) }}</span><span :data-field="key" :class="profitTone(row, key)" :title="exact(row, key)">{{ formatMetric(row, key) }}</span></td>
                 <td :data-label="t('profitOps.costSource')" class="p-2"><span data-testid="cost-source">{{ sourceLabel(row) }}</span><span v-if="row.wallet_observed_at || row.wallet_error_at" class="block text-sm text-ink-muted">{{ formatTimestamp(row.wallet_observed_at || row.wallet_error_at || '') }}</span></td>
                 <td v-if="!accountUsage" data-label="P50 / P90 / P95 (ms)">{{ number(row.p50_ms, 0) }} / {{ number(row.p90_ms, 0) }} / {{ number(row.p95_ms, 0) }}<span class="block text-sm">{{ t('profitOps.samples') }} {{ row.samples }} / {{ t('profitOps.unknown') }} {{ row.unknown_samples }}</span></td><td v-if="!accountUsage" :data-label="t('profitOps.duration')">{{ number(row.duration_p90_ms,0) }}</td>
               </tr></tbody>
@@ -61,7 +65,7 @@
             <p class="break-words" data-testid="applied-scope">{{ formatTimestamp(snapshot.scope.from) }} ≤ t &lt; {{ formatTimestamp(snapshot.scope.until) }} · <span v-if="applied.channel_id" data-testid="profit-current-channel">{{ t('profitOps.entityScope') }} #{{ applied.channel_id }} · </span>{{ snapshot.currency }} · {{ t('profitOps.queried') }} {{ formatTimestamp(snapshot.queried_at) }}<span v-if="snapshot.usage.wallet_synced_at" data-testid="wallet-synced"> · {{ t('profitOps.walletSynced', { time: formatTimestamp(snapshot.usage.wallet_synced_at) }) }}</span></p>
             <p v-if="!accountUsage" class="leading-6 text-ink-muted">{{ t('profitOps.subscription') }} {{ snapshot.usage.summary.subscription_requests }} · {{ t('profitOps.deleted') }} {{ snapshot.usage.summary.deleted_account_requests }} · {{ t('profitOps.unknownUpstream') }} {{ snapshot.usage.summary.unknown_upstream_requests }}</p>
             <p v-if="snapshot.usage.summary.cost_source === 'procurement_coverage'" class="text-ink-muted">{{ t('profitOps.costEvidence', { settled: number(snapshot.usage.summary.covered_reconciled_cost), estimated: number(snapshot.usage.summary.covered_estimated_cost), unknown: number(snapshot.usage.summary.unknown_cost_income), current: snapshot.usage.summary.current_config_requests }) }}</p>
-            <p v-else-if="!accountUsage" class="text-ink-muted">{{ t('profitOps.unknownIncome') }} {{ snapshot.usage.summary.unknown_income_requests }} · {{ t('profitOps.unknownStandard') }} {{ snapshot.usage.summary.unknown_standard_requests }} · {{ t('profitOps.unmeteredZero') }} {{ snapshot.usage.summary.unmetered_zero_records }}<br />{{ t('profitOps.configUpdated') }} {{ snapshot.usage.summary.oldest_config_updated_at || '—' }} → {{ snapshot.usage.summary.latest_config_updated_at || '—' }}</p>
+            <p v-else-if="!accountUsage" class="text-ink-muted">{{ t('profitOps.unknownIncome') }} {{ snapshot.usage.summary.unknown_income_requests }} · {{ t('profitOps.unknownStandard') }} {{ snapshot.usage.summary.unknown_standard_requests }} · {{ t('profitOps.unmeteredZero') }} {{ snapshot.usage.summary.unmetered_zero_records }}<br />{{ t('profitOps.configUpdated') }} {{ formatTimestamp(snapshot.usage.summary.oldest_config_updated_at) || '—' }} → {{ formatTimestamp(snapshot.usage.summary.latest_config_updated_at) || '—' }}</p>
             <p>{{ t(accountUsage ? 'profitOps.accountUsageAttribution' : 'profitOps.attribution') }}</p><p>{{ t(accountUsage ? 'profitOps.accountUsageFormula' : 'profitOps.formula') }}</p><p v-if="!accountUsage">{{ t('profitOps.incomeNote') }}</p><p v-if="!accountUsage">{{ t('profitOps.unknownNote') }}</p>
           </div>
         </details>
@@ -88,7 +92,7 @@ import AppHeading from '@/components/common/AppHeading.vue'
 import UpstreamChannelManager from './UpstreamChannelManager.vue'
 import ProfitProviders from './ProfitProviders.vue'
 import { readProfitOperations, type OperationsQuery, type OperationsSnapshot, type OperationsRow, type ProfitMetrics } from '@/api/admin/profitOperations'
-const props = withDefaults(defineProps<{ embedded?: boolean; headingId?: string; active?: boolean; scope?: Partial<OperationsQuery> }>(), {active:true})
+const props = withDefaults(defineProps<{ embedded?: boolean; dashboard?: boolean; headingId?: string; active?: boolean; scope?: Partial<OperationsQuery> }>(), {active:true})
 const emit = defineEmits<{ scope: [value: OperationsQuery]; refreshed: [] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -101,17 +105,17 @@ const at = new Date(), start = new Date(at)
 start.setHours(0,0,0,0)
 const local = (d: Date) => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
 const from=ref(local(start)), until=ref(local(at))
-const initial: OperationsQuery = { from:start.toISOString(),until:at.toISOString(),upstream:'',channel_id:0,account_id:0,group_id:0,model:'',model_scope:'public',dimension:'upstream',sort:'requests',direction:'desc',page:1,page_size:20 }
-Object.assign(initial, props.scope)
+const defaults: OperationsQuery = { from:start.toISOString(),until:at.toISOString(),upstream:'',channel_id:0,account_id:0,group_id:0,model:'',model_scope:'public',dimension:'upstream',sort:'requests',direction:'desc',page:1,page_size:20 }
+const initial = { ...defaults, ...props.scope }
 from.value=local(new Date(initial.from)); until.value=local(new Date(initial.until))
 const draft=ref<OperationsQuery>({...initial}), applied=ref<OperationsQuery>({...initial})
 const snapshot=ref<OperationsSnapshot|null>(null), loading=ref(false), error=ref('')
-const activePreset = ref<TimePreset | ''>(props.scope?.from ? '' : 'today')
+const activePreset = ref<TimePreset | ''>(props.scope?.from || props.scope?.until ? '' : 'today')
 const scoped = computed(() => !!(applied.value.channel_id || applied.value.upstream || applied.value.account_id))
 const activeFilters = computed(() => [!activePreset.value, draft.value.account_id, draft.value.group_id, draft.value.upstream, draft.value.model_scope !== 'public', draft.value.sort !== 'requests', draft.value.direction !== 'desc'].filter(Boolean).length)
-const accountUsage = computed(() => !snapshot.value || snapshot.value.usage.basis === 'account_usage')
+const accountUsage = computed<boolean>(previous => snapshot.value ? snapshot.value.usage.basis === 'account_usage' : previous ?? true)
 let request=0, alive=true, controller: AbortController|undefined
-function number(v: number|null|undefined, decimals=6) { return v==null || !Number.isFinite(v) ? t('profitOps.unknown') : v.toLocaleString(undefined,{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) }
+function number(v: number|null|undefined, decimals=2) { return v==null || !Number.isFinite(v) ? t('profitOps.unknown') : v.toLocaleString(undefined,{minimumFractionDigits:decimals,maximumFractionDigits:decimals}) }
 function metricLabel(key: Metric, m: ProfitMetrics) {
  if (accountUsage.value && key === 'upstream_cost') return t('profitOps.profitCost')
  if (accountUsage.value && key === 'request_income') return t('profitOps.accountUsageIncome')
@@ -141,13 +145,16 @@ function sourceLabel(m: ProfitMetrics) {
   default: return m.supplier_requests === 0 ? (estimate || estimateText(m)) : t('profitOps.unknown')
  }
 }
-// 金额看两位就够；不足 1 的零头保留六位，否则会显示成 0.00。
-function moneyDecimals(v: number|null|undefined) { return v && Math.abs(v) < 1 ? 6 : 2 }
-function exact(m: ProfitMetrics, key: Metric) { return key === 'gross_margin' || key === 'requests' || m[key] == null ? undefined : number(m[key]) }
+function profitTone(metrics: ProfitMetrics, key: Metric) {
+  if (key !== 'gross_profit' && key !== 'gross_margin') return
+  const value = metrics[key]
+  if (value) return value > 0 ? 'text-[var(--ritel-leaf-deep)]' : 'text-[var(--ritel-danger)]'
+}
+function exact(m: ProfitMetrics, key: Metric) { return key === 'gross_margin' || key === 'requests' || m[key] == null ? undefined : number(m[key], 6) }
 function formatMetric(m: ProfitMetrics, key: Metric) {
  if (isCostMetric(key) && (m.cost_source === 'wallet_unavailable' || m.cost_source === 'wallet_not_split' || m.cost_source === 'wallet_currency')) return t('profitOps.amountUnavailable')
  if (key === 'gross_margin') return m.gross_margin == null || !Number.isFinite(m.gross_margin) ? t('profitOps.unknown') : `${(m.gross_margin * 100).toFixed(2)}%`
- return number(m[key], key === 'requests' ? 0 : moneyDecimals(m[key]))
+ return number(m[key], key === 'requests' ? 0 : 2)
 }
 async function load(forceWallet = false, forceReport = false) {
  if(props.active===false)return
@@ -178,10 +185,11 @@ function drill(row:OperationsRow){if(applied.value.dimension==='upstream'){const
 function selectUpstream(key:string,channelID=0){applied.value={...applied.value,upstream:channelID?'':key,channel_id:channelID,account_id:0,dimension:'account',page:1};draft.value={...applied.value};void load()}
 function selectAccount(id:number){applied.value={...applied.value,account_id:id,dimension:'model',page:1};draft.value={...applied.value};void load()}
 function overview(){applied.value={...applied.value,upstream:'',channel_id:0,account_id:0,dimension:'upstream',page:1};draft.value={...applied.value};void load()}
-watch(() => props.scope, scope => {
- if (!scope) return
- const next={...applied.value,...scope}
+watch(() => props.scope, (scope, previous) => {
+ if (!scope || JSON.stringify(scope) === JSON.stringify(previous)) return
+ const next={...defaults,...scope}
  if(JSON.stringify(next)===JSON.stringify(applied.value)) return
+ activePreset.value = scope.from || scope.until ? '' : 'today'
  applied.value=next; draft.value={...next}; from.value=local(new Date(next.from));until.value=local(new Date(next.until));void load()
 }, {deep:true})
 watch(() => props.active, (active,previous) => { if(active && previous===false && (!snapshot.value || JSON.stringify(snapshot.value.scope)!==JSON.stringify(applied.value))) void load() })

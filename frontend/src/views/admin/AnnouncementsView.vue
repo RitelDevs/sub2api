@@ -111,17 +111,17 @@
             <p :id="fieldLabelScope + '-ends-hint'" class="input-hint">{{ t('admin.announcements.form.endsAtHint') }}</p>
           </div>
         </div>
-        <div class="flex items-center justify-between gap-4 rounded-[22px] bg-surface-2 px-5 py-4">
-          <div>
-            <div class="flex items-center gap-2">
-              <label for="announcement-header" class="font-semibold">{{ t('admin.announcements.form.showInHeader') }}</label>
-              <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.announcementHeader" :user-id="authStore.user?.id" />
-            </div>
-            <p id="announcement-header-hint" class="input-hint">{{ t('admin.announcements.form.showInHeaderHint') }}</p>
-          </div>
-          <Toggle id="announcement-header" v-model="form.show_in_header" aria-describedby="announcement-header-hint" />
-        </div>
         <p v-if="invalidRange" class="input-error-text" role="alert">{{ t('dates.invalidRange') }}</p>
+        <div class="space-y-4 rounded-[22px] bg-surface-2 px-5 py-4">
+          <SwitchField id="announcement-header" v-model="form.show_in_header" hint-id="announcement-header-hint"
+            :label="t('admin.announcements.form.showInHeader')" :hint="t('admin.announcements.form.showInHeaderHint')">
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.announcementHeader" :user-id="authStore.user?.id" />
+          </SwitchField>
+          <SwitchField id="announcement-subsites" v-model="form.targeting.include_subsites" hint-id="announcement-subsites-hint"
+            :label="t('admin.announcements.form.includeSubsites')" :hint="t('admin.announcements.form.includeSubsitesHint')">
+            <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.announcementSubsites" :user-id="authStore.user?.id" />
+          </SwitchField>
+        </div>
         <AnnouncementTargetingEditor v-model="form.targeting" :groups="subscriptionGroups" />
       </form>
       <template #footer>
@@ -177,7 +177,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
-import Toggle from '@/components/common/Toggle.vue'
+import SwitchField from '@/components/common/SwitchField.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -246,7 +246,12 @@ function displayStatus(row: Announcement) {
   return 'active'
 }
 
-const targetingSummary = (targeting: AnnouncementTargeting) => {
+function targetingSummary(targeting: AnnouncementTargeting) {
+  const sites = t(targeting?.include_subsites ? 'admin.announcements.allSites' : 'admin.announcements.mainOnly')
+  return `${sites} · ${audienceSummary(targeting)}`
+}
+
+function audienceSummary(targeting: AnnouncementTargeting) {
   const anyOf = targeting?.any_of ?? []
   if (!anyOf || anyOf.length === 0) return t('admin.announcements.targetingSummaryAll')
   if (onlyTargetsSpecificUsers(targeting)) {
@@ -290,6 +295,10 @@ const editingAnnouncement = ref<Announcement | null>(null)
 
 const isEditing = computed(() => !!editingAnnouncement.value)
 
+function targetingDraft(source?: AnnouncementTargeting) {
+  return { ...source, any_of: source?.any_of ?? [], include_subsites: source?.include_subsites ?? false }
+}
+
 const form = reactive({
   title: '',
   content: '',
@@ -298,7 +307,7 @@ const form = reactive({
   show_in_header: false,
   starts_at_str: '',
   ends_at_str: '',
-  targeting: { any_of: [] } as AnnouncementTargeting
+  targeting: targetingDraft()
 })
 
 const subscriptionGroups = ref<AdminGroup[]>([])
@@ -321,7 +330,7 @@ function resetForm() {
   form.show_in_header = false
   form.starts_at_str = ''
   form.ends_at_str = ''
-  form.targeting = { any_of: [] }
+  form.targeting = targetingDraft()
 }
 
 function fillFormFromAnnouncement(a: Announcement) {
@@ -335,7 +344,7 @@ function fillFormFromAnnouncement(a: Announcement) {
   form.starts_at_str = a.starts_at ? formatDateTimeLocalInput(Math.floor(new Date(a.starts_at).getTime() / 1000)) : ''
   form.ends_at_str = a.ends_at ? formatDateTimeLocalInput(Math.floor(new Date(a.ends_at).getTime() / 1000)) : ''
 
-  form.targeting = a.targeting ?? { any_of: [] }
+  form.targeting = targetingDraft(a.targeting)
 }
 
 function openCreateDialog() {
@@ -394,8 +403,8 @@ function buildUpdatePayload(original: Announcement) {
     payload.ends_at = newEnds === null ? 0 : newEnds
   }
 
-  // targeting: do shallow compare by JSON
-  if (JSON.stringify(form.targeting ?? {}) !== JSON.stringify(original.targeting ?? {})) {
+  // Legacy announcements omit the default site scope and empty conditions.
+  if (JSON.stringify(form.targeting) !== JSON.stringify(targetingDraft(original.targeting))) {
     payload.targeting = form.targeting
   }
 

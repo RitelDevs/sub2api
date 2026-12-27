@@ -9,6 +9,28 @@ const isRecord = value => value !== null && typeof value === 'object' && !Array.
 const nonProduction = /\/(__tests__|__fixtures__|__mocks__)\/|\.(spec|test)\.[^.]+$|\.d\.[cm]?ts$/
 const domainSource = /^src\/(features|composables)\/.*\.(vue|[cm]?[jt]sx?)$/
 
+// These entry points were replaced by AppLayout, the brand tokens and the
+// settings feature modules. Upstream merges must port behavior to those owners.
+const retired = new Set([
+  'src/components/layout/AppSidebar.vue', 'src/stores/onboarding.ts',
+  'src/components/admin/theme/ThemeCustomizer.vue', 'src/composables/useSiteTheme.ts',
+  'src/api/admin/siteTheme.ts', 'src/theme/palettes.ts',
+  'vite.settingsFields.ts', 'src/utils/settingsFields.ts', 'src/constants/settingsFieldLabels.ts',
+])
+
+export function compareBudgets(config, previous) {
+  const issues = []
+  function reject(message) { issues.push({ path: configPath, line: 1, rule: 'debt-growth', message }) }
+  for (const kind of kinds) {
+    if (config?.budgets?.[kind] > previous.budgets[kind]) reject(`不能提高 ${kind} 预算。`)
+  }
+  for (const [path, entry] of Object.entries(config?.entries ?? {})) {
+    const limit = previous.entries[path]?.maxLines
+    if (!limit || entry?.maxLines > limit) reject(`${path} 不能新增豁免或提高 maxLines。`)
+  }
+  return issues
+}
+
 function budgetKind(path) {
   const name = posix.basename(path)
   if (name.endsWith('View.vue')) return 'route'
@@ -108,6 +130,9 @@ export function inspectArchitecture(config, paths, readSource) {
   const issues = []
   const report = (path, line, rule, message) => issues.push({ path, line, rule, message })
   for (const path of files) {
+    if (retired.has(path) || path.startsWith('src/design/console/')) {
+      report(path, 1, 'retired', '已移除的界面实现，请将业务逻辑接入现有控制台。')
+    }
     if (!path.startsWith('src/') || nonProduction.test(path)) continue
     const kind = budgetKind(path)
     const checkImports = domainSource.test(path)

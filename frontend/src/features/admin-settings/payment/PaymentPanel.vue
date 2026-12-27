@@ -375,13 +375,13 @@ function setFee(value: string) {
 
     <section class="open-settings-section">
       <div class="flex flex-wrap items-center gap-2">
-        <AppHeading as="h2" id="catfk-enabled-label">{{ t('admin.settings.payment.catfkEnabled') }}</AppHeading>
+        <AppHeading as="h2" id="settings-section-payment-catfk" tabindex="-1">{{ t('admin.settings.payment.catfkEnabled') }}</AppHeading>
         <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.catfkRecharge" :user-id="authStore.user?.id" />
       </div>
       <div class="settings-section-fields space-y-4">
         <div class="flex items-center justify-between gap-4">
-          <p class="text-sm text-ink-muted">{{ t('admin.settings.payment.catfkHint') }}</p>
-          <Toggle v-model="form.catfk_enabled" aria-labelledby="catfk-enabled-label" data-testid="catfk-enabled-toggle" />
+          <p id="catfk-enabled-hint" class="text-sm text-ink-muted">{{ t('admin.settings.payment.catfkHint') }}</p>
+          <Toggle v-model="form.catfk_enabled" :aria-label="t('admin.settings.payment.catfkEnabled')" aria-describedby="catfk-enabled-hint" data-testid="catfk-enabled-toggle" />
         </div>
         <div v-if="form.catfk_enabled">
           <label class="input-label" for="catfk-shop-url">{{ t('admin.settings.payment.catfkShop') }}</label>

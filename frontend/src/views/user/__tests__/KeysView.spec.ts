@@ -2745,19 +2745,22 @@ describe('user KeysView column settings', () => {
       expect(showError).not.toHaveBeenCalled()
     })
 
-    it.each([0.5, 0, null])('refreshes the row after an override changes to %s', async (rate) => {
-      const wrapper = await mountView()
-      expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('1.3x')
-      getAvailableGroups.mockResolvedValue([{ ...group, rate_multiplier: 0.4 }])
-      getUserGroupRates.mockResolvedValue(rate === null ? {} : { 42: rate })
+    it.each([[0.5, '0.5x'], [0.2, '0.4x0.2x'], [0, '0.4x0x'], [null, '0.4x']] as const)(
+      'refreshes the row after an override changes to %s', async (rate, expected) => {
+        const wrapper = await mountView()
+        expect(wrapper.getComponent({ name: 'GroupBadge' }).text()).toContain('1.3x')
+        getAvailableGroups.mockResolvedValue([{ ...group, rate_multiplier: 0.4 }])
+        getUserGroupRates.mockResolvedValue(rate === null ? {} : { 42: rate })
 
-      await wrapper.get('button[title="Refresh"]').trigger('click')
-      await flushPromises()
+        await wrapper.get('button[title="Refresh"]').trigger('click')
+        await flushPromises()
 
-      const badge = wrapper.getComponent({ name: 'GroupBadge' })
-      expect(badge.text()).toBe(`${group.name}0.4x${rate === null ? '' : `${rate}x`}`)
-      expect(getAvailableGroups).toHaveBeenCalledTimes(2)
-    })
+        const badge = wrapper.getComponent({ name: 'GroupBadge' })
+        expect(badge.text()).toBe(`${group.name}${expected}`)
+        expect(badge.find('.line-through').exists()).toBe(rate != null && rate < 0.4)
+        expect(getAvailableGroups).toHaveBeenCalledTimes(2)
+      }
+    )
 
     it.each(['create', 'edit'])('refreshes pricing when opening the %s dialog', async (mode) => {
       const wrapper = await mountView()

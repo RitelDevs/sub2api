@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
   auth: {
     checkAuth: vi.fn(),
+    user: null as { supplier_id?: number } | null,
     isAuthenticated: false,
     isAdmin: false,
     isObserver: false,
@@ -49,6 +50,7 @@ vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: vi.fn() }))
 const anonymous = { isAuthenticated: false, isAdmin: false }
 const user = { isAuthenticated: true, isAdmin: false }
 const admin = { isAuthenticated: true, isAdmin: true }
+const supplier = { ...user, user: { supplier_id: 7 } }
 const simpleUser = { ...user, isSimpleMode: true }
 const simpleAdmin = { ...admin, isSimpleMode: true }
 const loginFor = (redirect: string) => ({ path: '/login', query: { redirect } })
@@ -58,7 +60,7 @@ type Case = [string, Partial<typeof state.auth>, string, unknown]
 let router: typeof import('@/router')['default']
 beforeAll(async () => { router = (await import('@/router')).default })
 beforeEach(() => {
-  Object.assign(state.auth, anonymous, { isSimpleMode: false, hasPendingAuthSession: false })
+  Object.assign(state.auth, anonymous, { user: null, isObserver: false, canManageAccounts: false, isSimpleMode: false, hasPendingAuthSession: false })
   state.app.backendModeEnabled = false
   state.getSetupStatus.mockReset().mockResolvedValue({ needs_setup: true })
 })
@@ -77,6 +79,21 @@ async function visit(auth: Partial<typeof state.auth>, path: string, redirectedF
 
 describe('route guard', () => {
   it.each<Case>([
+    ['anonymous', anonymous, '/supplier/accounts', loginFor('/supplier/accounts')],
+    ['user', user, '/supplier', '/dashboard'],
+    ['admin', admin, '/SUPPLIER/billing/', '/dashboard'],
+    ['observer', { ...user, isObserver: true, canManageAccounts: true }, '/admin/suppliers', '/dashboard'],
+    ['user', user, '/admin/profit-operations', '/dashboard'],
+    ['admin', admin, '/admin/suppliers', undefined],
+    ['admin', admin, '/admin/profit-operations', undefined],
+    ['supplier', supplier, '/login', '/supplier'],
+    ['supplier', supplier, '/login?redirect=/supplier/accounts', '/supplier/accounts'],
+    ['supplier', supplier, '/register', '/supplier'],
+    ['supplier', supplier, '/admin/suppliers', '/supplier'],
+    ['supplier', supplier, '/keys', '/supplier'],
+    ['supplier', supplier, '/supplier', undefined],
+    ['supplier', supplier, '/supplier/usage', undefined],
+    ['supplier', supplier, '/supplier/unknown', '/supplier'],
     ['anonymous', anonymous, '/dashboard', loginFor('/dashboard')],
     ['anonymous', anonymous, '/admin/dashboard', loginFor('/admin/dashboard')],
     ['anonymous', anonymous, '/login', undefined],
@@ -103,6 +120,8 @@ describe('route guard', () => {
   })
 
   it.each<Case>([
+    ['supplier', supplier, '/login', undefined],
+    ['supplier', supplier, '/supplier', '/login'],
     ['anonymous', anonymous, '/home', '/login'],
     ['anonymous', anonymous, '/login', undefined],
     ['anonymous', anonymous, '/key-usage', undefined],

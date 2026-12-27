@@ -1,11 +1,11 @@
 <template>
   <header class="console-header">
-    <HeaderNotice v-if="authStore.user" @open="bell?.openDetail($event)" />
+    <HeaderNotice v-if="authStore.user && !authStore.user.supplier_id" @open="bell?.openDetail($event)" />
     <AppHeading v-if="showTitle" variant="page" as="h1" class="console-title">{{ title }}</AppHeading>
     <div v-if="$slots.actions" class="console-actions"><slot name="actions" /></div>
     <div class="console-tools">
-      <FeatureSearch :items="searchItems" @navigate="handleNavigate" />
-      <AnnouncementBell v-if="authStore.user" ref="bell" />
+      <FeatureSearch v-if="searchItems.length" :items="searchItems" @navigate="handleNavigate" />
+      <AnnouncementBell v-if="authStore.user && !authStore.user.supplier_id" ref="bell" />
     </div>
   </header>
 </template>

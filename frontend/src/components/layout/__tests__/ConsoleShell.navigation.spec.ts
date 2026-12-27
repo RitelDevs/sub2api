@@ -638,14 +638,16 @@ describe('optional smart operations navigation', () => {
     const children = () => navigation!.adminNavItems.value.find(item => item.path === '/admin/smart-ops')!.children!
     expect(children().map(item => item.path)).toEqual([
       '/admin/lottery', '/admin/auto-config', '/admin/priority-scheduling', '/admin/qqbot/overview',
-      '/admin/channel-config', '/admin/account-quality', '/admin/controlled-experiments', '/admin/pelican-tests',
+      '/admin/channel-config', '/admin/profit-operations', '/admin/account-quality', '/admin/controlled-experiments', '/admin/pelican-tests',
       '/admin/group-cache-tests', '/admin/request-captures', '/admin/token-guard-v2', '/admin/ai-ops',
       '/admin/usage-discount', '/admin/load-balancer', '/admin/collaboration', '/admin/oauth-apps',
     ])
     expect(children().filter(item => item.noticeId).map(item => [item.path, item.noticeId])).toEqual([
       ['/admin/auto-config', NEW_FEATURE_NOTICES.oauthInitialModelSelection],
+      ['/admin/priority-scheduling', NEW_FEATURE_NOTICES.prioritySchedulingDashboard],
       ['/admin/qqbot/overview', NEW_FEATURE_NOTICES.qqCommunity],
       ['/admin/channel-config', NEW_FEATURE_NOTICES.channelConfig],
+      ['/admin/profit-operations', NEW_FEATURE_NOTICES.providerProfit],
       ['/admin/account-quality', NEW_FEATURE_NOTICES.qualityRetestRest],
       ['/admin/ai-ops', NEW_FEATURE_NOTICES.aiOpsCodex],
       ['/admin/usage-discount', NEW_FEATURE_NOTICES.usageDiscountPreview],
@@ -661,10 +663,13 @@ describe('optional smart operations navigation', () => {
     adminState.smartOpsHiddenMenuItems = SMART_OPS_MENU_ITEMS.map(item => item.path)
     mountShell()
     const group = () => tree('adminNavItems').find(item => item.path === '/admin/smart-ops')
-    expect(group()?.children?.map(item => item.path)).toEqual(['/admin/ai-ops'])
-    adminState.smartOpsHiddenMenuItems.push('/admin/ai-ops')
-    await nextTick()
     expect(group()).toBeUndefined()
+    for (const path of ['/admin/ai-ops', '/admin/profit-operations']) {
+      for (const paths of directoryPaths()) expect(paths).not.toContain(path)
+      adminState.smartOpsHiddenMenuItems = adminState.smartOpsHiddenMenuItems.filter(item => item !== path)
+      await nextTick()
+      for (const paths of directoryPaths()) expect(paths.filter(item => item === path)).toHaveLength(1)
+    }
     adminState.requestCaptureEnabled = false
     adminState.smartOpsHiddenMenuItems = []
     await nextTick()
@@ -705,7 +710,7 @@ describe('optional smart operations navigation', () => {
     expect(tree('adminNavItems').some(item => item.path === path)).toBe(false)
     authState.user = { id: 52, role: 'observer' }
     await nextTick()
-    expect(hasEntry()).toBe(false)
+    expect(tree('adminNavItems')).toEqual([])
     expect(matchingEntries()).toHaveLength(0)
   })
 })

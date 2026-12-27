@@ -85,7 +85,10 @@
             <span v-else class="text-sm text-ink">¥{{ formatAmount(row.pay_amount) }}</span>
           </template>
           <template #cell-rebate_amount="{ row }">
-            <AmountText :value="row.rebate_amount" strong />
+            <div class="flex flex-wrap items-center gap-2">
+              <AmountText :value="row.rebate_amount" strong />
+              <StatusBadge v-if="row.action === 'reverse'" status="reverse" tone="warning" :label="t('admin.affiliates.records.refundReversal')" />
+            </div>
           </template>
           <template #cell-action="{ row }">
             <span :class="['badge whitespace-nowrap', row.action === 'withdraw' ? 'badge-warning' : 'badge-primary']">
@@ -142,8 +145,8 @@
           <OverviewStat :label="t('admin.affiliates.overview.rebateRate')" :value="formatPercent(selectedOverview.rebate_rate_percent)" />
           <OverviewStat :label="t('admin.affiliates.overview.invitedCount')" :value="String(selectedOverview.invited_count)" />
           <OverviewStat :label="t('admin.affiliates.overview.rebatedInviteeCount')" :value="String(selectedOverview.rebated_invitee_count)" />
-          <OverviewStat :label="t('admin.affiliates.overview.availableQuota')" :value="'$' + formatAmount(selectedOverview.available_quota)" />
-          <OverviewStat :label="t('admin.affiliates.overview.historyQuota')" :value="'$' + formatAmount(selectedOverview.history_quota)" />
+          <OverviewStat :label="t('admin.affiliates.overview.availableQuota')" :value="formatAffiliateMoney(selectedOverview.available_quota)" />
+          <OverviewStat :label="t('admin.affiliates.overview.historyQuota')" :value="formatAffiliateMoney(selectedOverview.history_quota)" />
         </div>
       </div>
     </BaseDialog>
@@ -153,6 +156,8 @@
 <script setup lang="ts">
 import FilterBar from '@/components/common/FilterBar.vue'
 import RefreshButton from '@/components/common/RefreshButton.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { formatAffiliateMoney } from '@/features/user-affiliate/affiliateMoney'
 import { displayOrderNumber, formatAmount } from '@/utils/consoleDisplay'
 import { computed, defineComponent, h, onMounted, onUnmounted, watch, reactive, ref, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -364,10 +369,12 @@ const AmountText = defineComponent({
   },
   setup(amountProps) {
     return () => h('span', {
-      class: amountProps.strong
-        ? 'text-sm font-semibold text-[var(--ritel-leaf-deep)]'
-        : 'text-sm text-ink',
-    }, `$${formatAmount(amountProps.value)}`)
+      class: !amountProps.strong
+        ? 'text-sm text-ink'
+        : amountProps.value < 0
+          ? 'text-sm font-semibold text-[var(--ritel-danger)]'
+          : 'text-sm font-semibold text-[var(--ritel-leaf-deep)]',
+    }, formatAffiliateMoney(amountProps.value))
   },
 })
 

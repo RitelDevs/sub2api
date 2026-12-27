@@ -30,8 +30,8 @@ export interface SubsiteGroup {
   group_name: string;
   enabled: boolean;
   display_name: string;
-  purchase_multiplier: number;
-  sell_multiplier: number;
+  purchase_multiplier: number | null;
+  sell_multiplier: number | null;
 }
 
 export interface SubsiteOwnerGroup {
@@ -42,9 +42,7 @@ export interface SubsiteOwnerGroup {
   effective_sell_multiplier: number;
   source: string;
   markup_override: number | null;
-  sell_multiplier: number;
-  enabled: boolean;
-  purchase_multiplier: number;
+  sell_multiplier: number | null;
 }
 
 export interface SubsiteCustomer {
@@ -80,7 +78,6 @@ export interface SubsiteOpeningConfig {
 }
 
 export interface SubsiteCreatePayload {
-  admin_password?: string;
   site_name: string;
   logo_url?: string;
   domain_mode: "platform" | "custom" | "none";
@@ -120,8 +117,6 @@ export const subsitesAPI = {
     (await apiClient.put(`/my-sites/${id}/markup`, { markup_rate })).data,
   groups: async (id: number) =>
     (await apiClient.get<SubsiteOwnerGroup[]>(`/my-sites/${id}/groups`)).data,
-  saveGroup: async (id: number, group: SubsiteGroup) =>
-    (await apiClient.put("/my-sites/" + id + "/groups", group)).data,
   saveOverride: async (id: number, group_id: number, markup_override: number) =>
     (
       await apiClient.put(`/my-sites/${id}/groups`, {

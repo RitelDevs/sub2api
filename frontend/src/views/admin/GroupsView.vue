@@ -49,7 +49,7 @@
           <span v-if="capacityFailed">{{ local('capacityFailed') }}</span>
           <button type="button" class="btn btn-secondary" @click="retrySummaries">{{ t('common.retry') }}</button>
         </div>
-        <DataTable :columns="columns" :data="groups" :loading="loading" :actions-count="simple ? 2 : 5" row-key="id"
+        <DataTable :columns="columns" :data="groups" :loading="loading" :actions-count="simple ? 2 : 7" row-key="id"
           server-side-sort default-sort-key="sort_order" default-sort-order="asc" @sort="sort" @column-reorder="setColumnOrder">
           <template #cell-name="{ value, row }">
             <span class="inline-flex max-w-full items-center gap-2 font-semibold text-ink">
@@ -97,7 +97,9 @@
             <StatusBadge :status="value" :tone="value === 'active' ? 'success' : 'danger'" :label="t(`admin.accounts.status.${value}`)" />
           </template>
           <template #cell-actions="{ row }">
-            <GroupRowActions :simple="simple" :composite="row.platform === 'composite'" :duplicating="duplicating.has(row.id)" @action="act($event, row)" />
+            <GroupRowActions :simple="simple" :composite="row.platform === 'composite'" :duplicating="duplicating.has(row.id)" @action="act($event, row)">
+              <template #stats><RowStatsButton v-if="canViewStats" kind="group" :id="row.id" :name="row.name" @open="openStats(row)" /></template>
+            </GroupRowActions>
           </template>
           <template #empty>
             <EmptyState v-if="list.error.value" :title="t('admin.groups.failedToLoad')" icon="exclamationCircle" />
@@ -115,6 +117,8 @@
       </template>
     </TablePageLayout>
 
+    <RowStatsDialog v-if="statsTarget" :key="statsTarget.key" :target="statsTarget" @close="closeStats" />
+
     <GroupFormDialog v-if="editor" :key="editor.key" :group="editor.group" :media-entry="editor.media" :visible-groups="groups" :submitting="saving"
       @close="editor = undefined" @save="save" />
     <GroupOrderDialog v-if="sorting" @close="sorting = false" @saved="sorting = false; reload()" />
@@ -129,6 +133,9 @@
 </template>
 
 <script setup lang="ts">
+import RowStatsButton from '@/features/admin-statistics/RowStatsButton.vue'
+import RowStatsDialog from '@/features/admin-statistics/RowStatsDialog.vue'
+import { useRowStats } from '@/features/admin-statistics/useRowStats'
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -175,6 +182,7 @@ const simple = computed(() => auth.isSimpleMode)
 const { columns, orderedColumns, hiddenColumns, toggleColumn, setColumnOrder, resetColumns } = useGroupColumns(() => simple.value)
 const { filters, list, hasFilters, reload, clear, search, sort } = useGroupList(() => simple.value)
 const { items: groups, loading } = list
+const { canViewStats, statsTarget, openStats, closeStats } = useRowStats('group', groups)
 const { usage, usageLoading, usageIssue, capacity, capacityFailed, retry: retrySummaries } = useGroupSummaries(() => groups.value, () => simple.value)
 const platformOptions = computed(() => [{ value: '', label: t('admin.groups.allPlatforms') }, ...GROUP_PLATFORM_OPTIONS])
 const accountRows = [

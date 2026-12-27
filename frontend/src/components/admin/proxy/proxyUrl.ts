@@ -1,15 +1,18 @@
+import { formatProxyAddress } from '@/utils/proxyUrl'
 import type { Proxy, ProxyProtocol } from '@/types'
 
 export const protocols = ['http', 'https', 'socks5', 'socks5h'] as const satisfies readonly ProxyProtocol[]
 
 type Endpoint = Pick<Proxy, 'protocol' | 'host' | 'port' | 'username' | 'password'>
 
-export function proxyAddress({ host, port }: Pick<Endpoint, 'host' | 'port'>) {
-  return `${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${port}`
+export function proxyAddress({ protocol, host, port }: Pick<Endpoint, 'protocol' | 'host' | 'port'>) {
+  if (protocol !== 'ipv6' && host.includes(':') && !host.startsWith('[')) host = `[${host}]`
+  return formatProxyAddress({ protocol, host, port })
 }
 
 export function proxyCopyFormats(row: Endpoint) {
   const host = proxyAddress(row)
+  if (row.protocol === 'ipv6') return [{ label: host, value: host }]
   const user = encodeURIComponent(row.username || '')
   const auth = row.password ? `${user}:${encodeURIComponent(row.password)}@` : user ? `${user}@` : ''
   const preview = row.password ? `${user}:••••••@` : auth

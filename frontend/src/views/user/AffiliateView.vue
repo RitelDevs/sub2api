@@ -44,6 +44,9 @@
               <button v-if="detail.aff_quota > 0" type="button" class="btn btn-tonal" data-testid="affiliate-transfer" :disabled="transferring || loading" :aria-busy="transferring" @click="transferQuota">
                 {{ transferring ? t('affiliate.transfer.transferring') : local('transfer') }}
               </button>
+              <p v-else-if="detail.aff_quota < 0" class="text-sm text-[var(--ritel-orange-deep)]">
+                {{ t('affiliate.transfer.debt', { amount: money(-detail.aff_quota) }) }}
+              </p>
               <p v-else class="text-sm text-ink-muted">{{ t('affiliate.transfer.empty') }}</p>
             </div>
             <dl class="mt-auto grid gap-2 pt-5">
@@ -115,7 +118,8 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { useConfirmation } from '@/composables/useConfirmation'
-import { formatAdaptiveMoney as money, formatTimestamp } from '@/utils/consoleDisplay'
+import { formatAffiliateMoney as money } from '@/features/user-affiliate/affiliateMoney'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 const { t } = useI18n()
@@ -131,7 +135,7 @@ const loading = ref(false)
 const refreshing = computed(() => loading.value || ledger.value?.loading || prices.value?.loading)
 const detail = ref<UserAffiliateDetail | null>(null)
 const showRechargeRebate = computed(() => app.cachedPublicSettings?.affiliate_enabled !== false)
-const showEarnings = computed(() => showRechargeRebate.value || (detail.value?.aff_quota ?? 0) > 0 || (detail.value?.aff_frozen_quota ?? 0) > 0)
+const showEarnings = computed(() => showRechargeRebate.value || (detail.value?.aff_quota ?? 0) !== 0 || (detail.value?.aff_frozen_quota ?? 0) > 0)
 const bonus = computed(() => detail.value?.first_recharge_bonus ?? 0)
 const minimum = computed(() => detail.value?.first_recharge_min_amount ?? 0)
 const rate = computed(() => `${Math.round((detail.value?.effective_rebate_rate_percent ?? 0) * 100) / 100}%`)

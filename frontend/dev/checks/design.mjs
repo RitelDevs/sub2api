@@ -31,6 +31,9 @@ export function inspectDesign(path, source) {
     const line = loc.start.line
     if ((node.type === 2 || node.type === 5) && triangle.test(node.type === 2 ? node.content : node.loc.source)) report(line, 'marker', '使用 details > summary 的公共展开图标')
     if (tag) {
+      if (parent?.layout && (tag === 'main' || tag === 'h1')) {
+        report(line, 'layout-heading', '控制台主区域和一级标题由 AppLayout 提供，页面操作请放在 #actions。')
+      }
       const classes = bindings(node, 'class')
       const styles = bindings(node, 'style')
       const type = attribute(node, 'type')
@@ -83,7 +86,7 @@ export function inspectDesign(path, source) {
     const sortHeader = parent?.sortHeader || (tag === 'th' && bindings(node, 'aria-sort'))
     const checkbox = parent?.checkbox || (tag && attribute(node, 'role') === 'checkbox')
     const pageActions = parent?.pageActions || (tag === 'template' && parent?.tag === 'AppLayout' && slotName(node) === 'actions')
-    for (const child of node.children ?? []) template(child, { tag, label: ancestor, sortHeader, checkbox, pageActions }, inSummary || tag === 'summary')
+    for (const child of node.children ?? []) template(child, { tag, layout: tag === 'AppLayout' || parent?.layout, label: ancestor, sortHeader, checkbox, pageActions }, inSummary || tag === 'summary')
   }
   function stylesheet(css, offset = 0) {
     const root = postcss.parse(css, { from: path })

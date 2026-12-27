@@ -17,11 +17,28 @@ import {
   batchUpdateLimits,
   bindUserAuthIdentity,
   update,
+  updateBalance,
   type AdminBindAuthIdentityRequest,
   type AdminBoundAuthIdentity,
   type BatchUpdateUserLimitsRequest,
   type BatchUpdateUserLimitsResponse,
 } from '@/api/admin/users'
+
+describe('admin balance requests', () => {
+  it.each([
+    ['subtract', true, { reverse_affiliate_rebate: true }],
+    ['subtract', false, { reverse_affiliate_rebate: false }],
+    ['subtract', undefined, {}],
+    ['add', false, {}],
+    ['set', true, {}],
+  ] as const)('sends only an explicit refund choice for %s (%s)', async (operation, reverse, expected) => {
+    post.mockResolvedValueOnce({ data: { id: 9 } })
+    await updateBalance(9, 2, operation, 'reviewed', reverse)
+    expect(post.mock.lastCall).toStrictEqual(['/admin/users/9/balance', {
+      balance: 2, operation, notes: 'reviewed', ...expected,
+    }])
+  })
+})
 
 describe('admin users api auth identity binding', () => {
   beforeEach(() => {

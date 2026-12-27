@@ -1,34 +1,42 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import AppLayout from '@/components/layout/AppLayout.vue'
+import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
+import ProfitAnalytics from '@/components/admin/operations/ProfitAnalytics.vue'
+import ProfitRecharge from '@/components/admin/operations/ProfitRecharge.vue'
+import { useAuthStore } from '@/stores/auth'
+import { profitScopeFromQuery } from './channelConfigScope'
+
+const { t } = useI18n()
+const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+const basis = computed(() => route.query.basis === 'cash' ? 'cash' : 'usage')
+const scope = computed(() => profitScopeFromQuery(route.query))
+const visited = ref(new Set<string>())
+watch([basis, () => auth.user?.id], ([key, id], previous) => {
+  if (id !== previous?.[1]) visited.value.clear()
+  visited.value.add(key)
+}, { immediate: true })
+function select(key: string) {
+  void router.replace({ query: { ...route.query, basis: key }, hash: route.hash })
+}
+</script>
+
 <template>
   <AppLayout>
-    <div class="min-w-0 space-y-5">
-      <SmartOpsNav />
-      <header>
-        <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('profitOps.title') }}</h1>
-        <p class="mt-1.5 text-sm leading-6 text-gray-500 dark:text-gray-400">{{ t('profitOps.description') }}</p>
-      </header>
-      <ConsoleTabs id="profit" v-model="basis" :label="t('profitOps.title')" :items="[
+    <div :key="auth.user?.id" class="open-page">
+      <ConsoleTabs id="profit" :model-value="basis" :label="t('profitOps.title')" :items="[
         { key: 'usage', label: t('profitOps.usageTab') }, { key: 'cash', label: t('profitOps.cashTab') }
-      ]" />
+      ]" @update:model-value="select" />
       <section v-show="basis === 'usage'" id="profit-panel-usage" role="tabpanel" aria-labelledby="profit-tab-usage">
-        <ProfitAnalytics embedded dashboard />
+        <ProfitAnalytics v-if="visited.has('usage')" embedded dashboard :scope="scope" />
       </section>
       <section v-show="basis === 'cash'" id="profit-panel-cash" role="tabpanel" aria-labelledby="profit-tab-cash">
-        <ProfitRecharge v-if="cashOpened" />
+        <ProfitRecharge v-if="visited.has('cash')" :active="basis === 'cash'" />
       </section>
     </div>
   </AppLayout>
 </template>
-<script setup lang="ts">
-import { ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-import AppLayout from '@/components/layout/AppLayout.vue'
-import ConsoleTabs from '@/components/common/ConsoleTabs.vue'
-import SmartOpsNav from '@/components/admin/operations/SmartOpsNav.vue'
-import ProfitAnalytics from '@/components/admin/operations/ProfitAnalytics.vue'
-import ProfitRecharge from '@/components/admin/operations/ProfitRecharge.vue'
-
-const { t } = useI18n()
-const basis = ref('usage')
-const cashOpened = ref(false)
-watch(basis, value => { if (value === 'cash') cashOpened.value = true })
-</script>

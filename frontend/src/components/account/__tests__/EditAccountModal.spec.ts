@@ -71,6 +71,7 @@ vi.mock('@/stores/app', () => ({
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
     user: { id: 41, role: 'admin' },
+    isAdmin: true,
     get isSimpleMode() {
       return authIsSimpleMode.value
     }
@@ -80,6 +81,8 @@ vi.mock('@/stores/auth', () => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     proxies: {
+      getNativeIpv6Status: vi.fn().mockResolvedValue({ configured: false }),
+      allocateNativeIpv6: vi.fn(),
       getProxyAccounts: vi.fn().mockResolvedValue([]),
       testProxy: vi.fn().mockResolvedValue({ success: true, message: 'Connected', latency_ms: 12 }),
     },
@@ -375,7 +378,7 @@ async function save(wrapper: ReturnType<typeof mountModal>) {
   await flushPromises()
 }
 
-function mountModal(account = buildAccount(), renderGroupSelector = false, realWhitelist = false) {
+function mountModal(account = buildAccount(), renderGroupSelector = false, realWhitelist = false, renderProxy = false) {
   mountedAccount = account
   return mount(EditAccountModal, {
     props: {
@@ -390,7 +393,8 @@ function mountModal(account = buildAccount(), renderGroupSelector = false, realW
         RouterLink: true,
         Select: SelectStub,
         Icon: true,
-        ProxySelector: true,
+        Teleport: renderProxy,
+        ProxySelector: !renderProxy,
         GroupSelector: renderGroupSelector ? false : GroupSelectorStub,
         ModelWhitelistSelector: realWhitelist ? false : ModelWhitelistSelectorStub
       }
@@ -399,6 +403,33 @@ function mountModal(account = buildAccount(), renderGroupSelector = false, realW
 }
 
 describe('EditAccountModal', () => {
+  it.each(['oauth', 'apikey'])('can replace a dedicated %s exit missing from the catalog and waits for allocation', async type => {
+    const proxy = { id: 17, protocol: 'ipv6', host: '2001:db8::17', port: 0, name: 'Previous', account_count: 1 }
+    const account = { ...(type === 'oauth' ? buildOpenAIOAuthParentAccount() : buildAccount()), id: 7, proxy_id: 17, proxy }
+    vi.mocked(adminAPI.proxies.getNativeIpv6Status).mockResolvedValueOnce({
+      configured: true, available: true, auto_assign: true, interface: 'eth0', prefix: '2001:db8::/64', ready: 1, pending: 0
+    })
+    let finish!: () => void
+    vi.mocked(adminAPI.proxies.allocateNativeIpv6).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ ...proxy, id: 22, host: '2001:db8::22', name: 'New', account_count: 0 } as any)
+    }))
+    const wrapper = mountModal(account, false, false, true)
+    await flushPromises()
+    const picker = wrapper.getComponent({ name: 'ProxySelector' })
+    expect(picker.text()).toContain('ipv6://[2001:db8::17]')
+    await picker.get('.select-trigger').trigger('click')
+    expect(picker.find('[data-testid="proxy-direct"]').exists()).toBe(false)
+    expect(picker.text()).not.toContain('admin.accounts.ipv6Assigned')
+    await picker.get('[data-testid="allocate-ipv6"]').trigger('click')
+    await save(wrapper)
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    finish()
+    await flushPromises()
+    expect(picker.text()).toContain('ipv6://[2001:db8::22]')
+    await save(wrapper)
+    expect(updateAccountMock).toHaveBeenCalledWith(7, expect.objectContaining({ proxy_id: 22 }))
+  })
+
   it('loads and submits stream_only independently of account protection', async () => {
     const wrapper = mountModal({ ...buildAccount(), stream_only: true })
     await flushPromises()
@@ -2552,7 +2583,7 @@ describe('EditAccountModal', () => {
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled')
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadFramesOnly')
     const audio = wrapper.get('[data-testid="edit-codex-video-read-audio"]')
-    expect(audio.attributes('aria-checked')).toBe('false')
+    expect((audio.element as HTMLSelectElement).value).toBe('frames')
 
     await wrapper.get('[data-testid="edit-codex-video-read-bridge-select"]').setValue('disabled')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
@@ -2564,7 +2595,7 @@ describe('EditAccountModal', () => {
 
     updateAccountMock.mockClear()
     await wrapper.get('[data-testid="edit-codex-video-read-bridge-select"]').setValue('enabled')
-    await audio.trigger('click')
+    await audio.setValue('required')
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadWithAudio')
     await wrapper.get('form#edit-account-form').trigger('submit.prevent')
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe(true)
@@ -2577,13 +2608,16 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge_enabled')
   })
 
-  it('video_read preserves the inherited account mode when turning off original audio', async () => {
-    const account = { ...buildAccount(), type: 'oauth', extra: { codex_video_read_audio: true } }
+  it.each([[true, 'required'], ['auto', 'auto']] as const)('video_read retains %s and lets an editor explicitly disable audio', async (value, mode) => {
+    const account = { ...buildAccount(), type: 'oauth', extra: { codex_video_read_audio: value } }
     const wrapper = mountModal(account)
-    const toggle = wrapper.get('[data-testid="edit-codex-video-read-audio"]')
-    expect(toggle.attributes('aria-checked')).toBe('true')
+    const audio = wrapper.get<HTMLSelectElement>('[data-testid="edit-codex-video-read-audio"]')
+    expect(audio.element.value).toBe(mode)
     expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeInherit')
-    await toggle.trigger('click')
+    await save(wrapper)
+    expect(updateAccountMock.mock.calls[0][1].extra.codex_video_read_audio).toBe(value)
+    updateAccountMock.mockClear()
+    await audio.setValue('frames')
     await save(wrapper)
     const extra = updateAccountMock.mock.calls[0]?.[1]?.extra
     expect(extra?.codex_video_read_audio).toBe(false)

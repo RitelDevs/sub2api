@@ -15,38 +15,44 @@
               <input :id="`${id}-name`" v-model="form.name" type="text" class="input" required autocomplete="off"
                 :aria-invalid="invalid === 'name'" :placeholder="t('admin.proxies.enterProxyName')" />
             </label>
-            <label class="min-w-0">
-              <span class="input-label">{{ t('admin.proxies.protocol') }}</span>
-              <select v-model="form.protocol" class="input" :disabled="managed">
-                <option v-for="protocol in protocols" :key="protocol" :value="protocol">{{ t(`admin.proxies.protocols.${protocol}`) }}</option>
-              </select>
-            </label>
-            <label class="min-w-0">
-              <span class="input-label">{{ t('admin.proxies.host') }}</span>
-              <input :id="`${id}-host`" v-model="form.host" type="text" class="input" required :disabled="managed"
-                :aria-invalid="invalid === 'host'" :placeholder="t('admin.proxies.form.hostPlaceholder')" autocomplete="off" />
-            </label>
-            <label class="min-w-0">
-              <span class="input-label">{{ t('admin.proxies.port') }}</span>
-              <input :id="`${id}-port`" v-model.number="form.port" type="number" class="input" required min="1" max="65535"
-                :aria-invalid="invalid === 'port'" :disabled="managed" inputmode="numeric" :placeholder="t('admin.proxies.form.portPlaceholder')" />
-            </label>
-            <label class="min-w-0">
-              <span class="input-label">{{ t('admin.proxies.username') }}</span>
-              <input v-model="form.username" type="text" class="input" autocomplete="off" :disabled="managed" />
-            </label>
-            <div class="min-w-0">
-              <label class="input-label" :for="`${id}-password`">{{ t('admin.proxies.password') }}</label>
-              <div class="relative">
-                <input :id="`${id}-password`" v-model="form.password" :type="passwordVisible ? 'text' : 'password'"
-                  class="input pr-12" :disabled="managed" autocomplete="new-password" @input="form.passwordDirty = true"
-                  :placeholder="proxy && !form.passwordDirty ? t('admin.proxies.leaveEmptyToKeep') : undefined" />
-                <button type="button" class="password-toggle" :disabled="managed" @click="passwordVisible = !passwordVisible"
-                  :aria-label="t(passwordVisible ? 'consoleFields.hidePassword' : 'consoleFields.showPassword')">
-                  <Icon :name="passwordVisible ? 'eyeOff' : 'eye'" size="md" />
-                </button>
-              </div>
+            <div v-if="native" data-testid="ipv6-locked" class="min-w-0">
+              <code class="break-all text-sm">{{ native }}</code>
+              <p class="input-hint">{{ t('admin.proxies.nativeIpv6.locked') }}</p>
             </div>
+            <template v-else>
+              <label class="min-w-0">
+                <span class="input-label">{{ t('admin.proxies.protocol') }}</span>
+                <select v-model="form.protocol" class="input" :disabled="managed">
+                  <option v-for="protocol in protocols" :key="protocol" :value="protocol">{{ t(`admin.proxies.protocols.${protocol}`) }}</option>
+                </select>
+              </label>
+              <label class="min-w-0">
+                <span class="input-label">{{ t('admin.proxies.host') }}</span>
+                <input :id="`${id}-host`" v-model="form.host" type="text" class="input" required :disabled="managed"
+                  :aria-invalid="invalid === 'host'" :placeholder="t('admin.proxies.form.hostPlaceholder')" autocomplete="off" />
+              </label>
+              <label class="min-w-0">
+                <span class="input-label">{{ t('admin.proxies.port') }}</span>
+                <input :id="`${id}-port`" v-model.number="form.port" type="number" class="input" required min="1" max="65535"
+                  :aria-invalid="invalid === 'port'" :disabled="managed" inputmode="numeric" :placeholder="t('admin.proxies.form.portPlaceholder')" />
+              </label>
+              <label class="min-w-0">
+                <span class="input-label">{{ t('admin.proxies.username') }}</span>
+                <input v-model="form.username" type="text" class="input" autocomplete="off" :disabled="managed" />
+              </label>
+              <div class="min-w-0">
+                <label class="input-label" :for="`${id}-password`">{{ t('admin.proxies.password') }}</label>
+                <div class="relative">
+                  <input :id="`${id}-password`" v-model="form.password" :type="passwordVisible ? 'text' : 'password'"
+                    class="input pr-12" :disabled="managed" autocomplete="new-password" @input="form.passwordDirty = true"
+                    :placeholder="proxy && !form.passwordDirty ? t('admin.proxies.leaveEmptyToKeep') : undefined" />
+                  <button type="button" class="password-toggle" :disabled="managed" @click="passwordVisible = !passwordVisible"
+                    :aria-label="t(passwordVisible ? 'consoleFields.hidePassword' : 'consoleFields.showPassword')">
+                    <Icon :name="passwordVisible ? 'eyeOff' : 'eye'" size="md" />
+                  </button>
+                </div>
+              </div>
+            </template>
           </div>
           <label v-if="proxy" class="block">
             <span class="input-label">{{ t('admin.proxies.status') }}</span>
@@ -54,37 +60,39 @@
               <option v-for="status in editableStatuses" :key="status" :value="status">{{ t(`admin.accounts.status.${status}`) }}</option>
             </select>
           </label>
-          <fieldset class="min-w-0 space-y-2">
-            <legend class="input-label">{{ t('admin.proxies.expiresAt') }}</legend>
-            <div class="flex flex-wrap gap-2">
-              <button v-for="days in expiryPresets" :key="days" type="button" class="chip" :aria-pressed="expiresDays === days" @click="expiresDays = days">
-                {{ t('admin.proxies.nDays', { days }) }}
-              </button>
-            </div>
-            <div class="grid min-w-0 gap-2 sm:grid-cols-2">
-              <label class="min-w-0">
-                <span class="sr-only">{{ t('admin.proxies.expiryDaysPlaceholder') }}</span>
-                <input v-model.number="expiresDays" type="number" min="0" :max="maxDays" class="input" inputmode="numeric"
-                  :placeholder="t('admin.proxies.neverExpires')" />
-              </label>
-              <label class="min-w-0">
-                <span class="sr-only">{{ t('admin.proxies.expiresAt') }}</span>
-                <input v-model="form.expires_at" type="date" max="9999-12-31" class="input min-w-0" />
-              </label>
-            </div>
-            <p class="input-hint">{{ t('admin.proxies.expiryDaysPlaceholder') }}</p>
-          </fieldset>
-          <label class="block">
-            <span class="input-label">{{ t('admin.proxies.fallbackMode') }}</span>
-            <select v-model="form.fallback_mode" class="input" :aria-describedby="`${id}-hint`">
-              <option value="none">{{ t('admin.proxies.fallbackNone') }}</option>
-              <option value="proxy">{{ t('admin.proxies.fallbackProxy') }}</option>
-              <option value="direct">{{ t('admin.proxies.fallbackDirect') }}</option>
-            </select>
-          </label>
-          <ProxyBackupSelect v-if="form.fallback_mode === 'proxy'" :id="`${id}-backup`" v-model="form.backup_proxy_id"
-            :exclude="proxy?.id" :disabled="saving" :invalid="invalid === 'backup'" />
-          <p :id="`${id}-hint`" class="input-hint">{{ t('admin.proxies.fallbackModeHint') }}</p>
+          <template v-if="!native">
+            <fieldset class="min-w-0 space-y-2">
+              <legend class="input-label">{{ t('admin.proxies.expiresAt') }}</legend>
+              <div class="flex flex-wrap gap-2">
+                <button v-for="days in expiryPresets" :key="days" type="button" class="chip" :aria-pressed="expiresDays === days" @click="expiresDays = days">
+                  {{ t('admin.proxies.nDays', { days }) }}
+                </button>
+              </div>
+              <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+                <label class="min-w-0">
+                  <span class="sr-only">{{ t('admin.proxies.expiryDaysPlaceholder') }}</span>
+                  <input v-model.number="expiresDays" type="number" min="0" :max="maxDays" class="input" inputmode="numeric"
+                    :placeholder="t('admin.proxies.neverExpires')" />
+                </label>
+                <label class="min-w-0">
+                  <span class="sr-only">{{ t('admin.proxies.expiresAt') }}</span>
+                  <input v-model="form.expires_at" type="date" max="9999-12-31" class="input min-w-0" />
+                </label>
+              </div>
+              <p class="input-hint">{{ t('admin.proxies.expiryDaysPlaceholder') }}</p>
+            </fieldset>
+            <label class="block">
+              <span class="input-label">{{ t('admin.proxies.fallbackMode') }}</span>
+              <select v-model="form.fallback_mode" class="input" :aria-describedby="`${id}-hint`">
+                <option value="none">{{ t('admin.proxies.fallbackNone') }}</option>
+                <option value="proxy">{{ t('admin.proxies.fallbackProxy') }}</option>
+                <option value="direct">{{ t('admin.proxies.fallbackDirect') }}</option>
+              </select>
+            </label>
+            <ProxyBackupSelect v-if="form.fallback_mode === 'proxy'" :id="`${id}-backup`" v-model="form.backup_proxy_id"
+              :exclude="proxy?.id" :disabled="saving" :invalid="invalid === 'backup'" />
+            <p :id="`${id}-hint`" class="input-hint">{{ t('admin.proxies.fallbackModeHint') }}</p>
+          </template>
         </template>
       </fieldset>
     </form>
@@ -109,6 +117,7 @@ import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import type { Proxy } from '@/types'
+import { formatProxyUrl } from '@/utils/proxyUrl'
 import { formatLocalDate } from '@/utils/dateRange'
 import ProxyBackupSelect from './ProxyBackupSelect.vue'
 import ProxyBatchInput from './ProxyBatchInput.vue'
@@ -125,6 +134,7 @@ const app = useAppStore()
 const id = useId()
 const formId = props.proxy ? 'edit-proxy-form' : 'create-proxy-form'
 const title = computed(() => t(props.proxy ? 'admin.proxies.editProxy' : 'admin.proxies.createProxy'))
+const native = props.proxy?.protocol === 'ipv6' ? formatProxyUrl(props.proxy) : ''
 const managed = !!props.proxy?.mihomo_node_id
 const form = reactive(createProxyDraft(props.proxy))
 const passwordVisible = ref(false)
@@ -144,7 +154,7 @@ const submitLabel = computed(() => {
   return t(props.saving ? 'admin.proxies.creating' : 'common.create')
 })
 const attempted = ref(false)
-const validation = computed(() => validateProxyDraft(form))
+const validation = computed(() => validateProxyDraft(form, props.proxy))
 const invalid = computed(() => attempted.value ? validation.value?.field : undefined)
 
 function close() {

@@ -19,8 +19,8 @@
         <option v-for="option in options" :key="option" :value="option">{{ t(prefix + optionKeys[option]) }}</option>
       </select>
     </div>
-    <div v-if="scope !== 'channel' && !apiKey" class="flex items-center justify-between gap-4">
-      <div>
+    <div v-if="scope !== 'channel' && !apiKey" class="flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0 flex-1 basis-52">
         <div class="flex flex-wrap items-center gap-2">
           <label :id="`${scope}-video-audio-label`" :for="bulk ? 'bulk-edit-codex-video-read-audio-enabled' : `${scope}-video-audio`"
             class="input-label mb-0 flex items-center gap-2">
@@ -29,10 +29,19 @@
           </label>
           <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.codexVideoReadAudio" :user-id="userId" />
         </div>
-        <p :id="`${scope}-video-audio-hint`" class="input-hint">{{ t('admin.accounts.openai.codexVideoReadAudioDesc') }}</p>
+        <div :id="`${scope}-video-audio-hint`" class="input-hint">
+          <p>{{ t('admin.accounts.openai.codexVideoReadAudioDesc') }}</p>
+          <p class="flex items-center gap-2">
+            {{ t('admin.accounts.openai.codexVideoReadAutoHint') }}
+            <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.codexVideoAutoAudio" :user-id="userId" />
+          </p>
+        </div>
       </div>
-      <Toggle :id="`${scope}-video-audio`" v-model="audio" :aria-labelledby="`${scope}-video-audio-label`"
-        :aria-describedby="`${scope}-video-audio-hint`" :data-testid="`${scope}-codex-video-read-audio`" :disabled="bulk && !applyAudio" />
+      <select :id="`${scope}-video-audio`" v-model="audio" class="input sm:w-44" :disabled="bulk && !applyAudio"
+        :aria-labelledby="`${scope}-video-audio-label`" :aria-describedby="`${scope}-video-audio-hint`"
+        :data-testid="`${scope}-codex-video-read-audio`">
+        <option v-for="(label, value) in audioLabels" :key="value" :value="value">{{ label }}</option>
+      </select>
     </div>
     <p v-if="scope !== 'channel'" class="text-sm font-medium text-ink-muted" role="status">{{ summary }}</p>
   </div>
@@ -43,8 +52,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
-import Toggle from '@/components/common/Toggle.vue'
-import type { VideoReadMode } from '@/utils/codexVideoRead'
+import type { VideoAudioMode, VideoReadMode } from '@/utils/codexVideoRead'
 
 const props = defineProps<{
   scope: 'create' | 'edit' | 'bulk' | 'channel'
@@ -52,7 +60,7 @@ const props = defineProps<{
   apiKey?: boolean
 }>()
 const mode = defineModel<VideoReadMode>('mode', { required: true })
-const audio = defineModel<boolean>('audio', { default: false })
+const audio = defineModel<VideoAudioMode>('audio', { default: 'frames' })
 const applyBridge = defineModel<boolean>('applyBridge', { default: false })
 const applyAudio = defineModel<boolean>('applyAudio', { default: false })
 const { t } = useI18n()
@@ -64,6 +72,11 @@ const optionKeys = {
   inherit: 'codexVideoReadBridgeInherit', enabled: 'codexVideoReadBridgeEnabled', disabled: 'codexVideoReadBridgeDisabled'
 }
 const options = computed<VideoReadMode[]>(() => props.apiKey ? ['disabled', 'enabled'] : ['inherit', 'enabled', 'disabled'])
+const audioLabels = computed<Record<VideoAudioMode, string>>(() => ({
+  frames: t('admin.accounts.openai.codexVideoReadFramesOnly'),
+  auto: t('admin.accounts.openai.codexVideoReadAutoAudio'),
+  required: t('admin.accounts.openai.codexVideoReadWithAudio')
+}))
 const summary = computed(() => {
   const bridge = bulk.value && !applyBridge.value ? t('admin.accounts.openai.codexVideoReadBridgeUnchanged')
     : mode.value === 'inherit' ? t('admin.accounts.openai.codexVideoReadBridgeBadgeInherit')
@@ -71,7 +84,7 @@ const summary = computed(() => {
     : t('admin.accounts.openai.codexVideoReadBridgeBadgeDisabled')
   if (props.apiKey) return bridge
   const track = bulk.value && !applyAudio.value ? t('admin.accounts.openai.codexVideoReadAudioUnchanged')
-    : audio.value ? t('admin.accounts.openai.codexVideoReadWithAudio') : t('admin.accounts.openai.codexVideoReadFramesOnly')
+    : audioLabels.value[audio.value]
   return [bridge, track].join(' · ')
 })
 </script>

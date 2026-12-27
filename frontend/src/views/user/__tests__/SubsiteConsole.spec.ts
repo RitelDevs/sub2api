@@ -1,6 +1,7 @@
-import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Component } from 'vue'
 import common from '@/i18n/locales/en/common'
 import companySites from '@/i18n/locales/en/companySites'
@@ -8,12 +9,14 @@ import SubsiteConsoleView from '../SubsiteConsoleView.vue'
 import SubsitePricingView from '../SubsitePricingView.vue'
 import SubsiteCustomersView from '../SubsiteCustomersView.vue'
 
+enableAutoUnmount(afterEach)
+const reset = vi.hoisted(() => vi.fn())
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }))
 const app = vi.hoisted(() => ({ fetchPublicSettings: vi.fn(), cachedPublicSettings: {}, showSuccess: vi.fn(), showError: vi.fn() }))
 vi.mock('@/api/client', () => ({ apiClient: client }))
 vi.mock('@/stores', () => ({ useAppStore: () => app, useAuthStore: () => ({ user: { balance: 25 } }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
-vi.mock('@/components/CaptchaChallenge.vue', () => ({ default: { template: '<div />', methods: { reset: vi.fn() } } }))
+vi.mock('@/components/CaptchaChallenge.vue', () => ({ default: { name: 'CaptchaChallenge', template: '<div />', methods: { reset, reportFailure: vi.fn() } } }))
 
 const site = { id: 7, site_name: 'Demo', site_subtitle: '', logo_url: '', contact_url: '', footer_text: '', status: 'active' }
 const config = {
@@ -32,6 +35,7 @@ beforeEach(() => {
   data = {
     '/my-sites': [site], '/my-sites/opening-config': config, '/my-sites/7/domains': [],
     '/my-sites/7/markup': { markup_rate: 0.3 }, '/my-sites/7/groups': [group],
+    '/my-sites/7/commissions': { frozen: '2', available: '4.50', lifetime: '6.5', debt: '0', entries: [], more: false },
     '/my-sites/7/customers': [], '/my-sites/7/ledger': { totals: { commission: 0, pending: 0, settled: 0 }, entries: [] }
   }
   client.get.mockImplementation(async path => {
@@ -46,7 +50,7 @@ beforeEach(() => {
 async function render(view: Component) {
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, companySites } } })
   const wrapper = mount(view, {
-    global: { plugins: [i18n], stubs: { RouterLink: RouterLinkStub, SubsiteDomainGuidePanel: true } }
+    global: { plugins: [createPinia(), i18n], stubs: { RouterLink: RouterLinkStub } }
   })
   await flushPromises()
   expect(wrapper.findAllComponents(RouterLinkStub).slice(0, 3).map(link => link.props('to')))
@@ -60,10 +64,12 @@ describe('Subsite opening and settings', () => {
     data['/my-sites/opening-config'] = { ...config, platform_domain_suffixes: [] }
     client.post.mockResolvedValue({ data: { site } })
     const wrapper = await render(SubsiteConsoleView)
-    expect(wrapper.find('[value="platform"]').exists()).toBe(false)
+    const modes = wrapper.findAll('[role=radio]')
+    expect(modes.map(mode => mode.text())).toEqual([companySites.opening.domainCustom, companySites.opening.domainLater])
     await wrapper.get('#site-name').setValue('Demo')
     await wrapper.get('[name="custom_domain"]').setValue('invalid')
-    await wrapper.get('[value="none"]').setValue()
+    await modes[1].trigger('click')
+    expect(wrapper.find('[name=custom_domain]').exists()).toBe(false)
     for (const check of wrapper.findAll('input[type="checkbox"]')) await check.setValue(true)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -107,7 +113,7 @@ describe('Subsite opening and settings', () => {
     client.post.mockRejectedValueOnce({ metadata: { custom_domain: 'DOMAIN_TAKEN' } }).mockResolvedValue({ data: { site, domain } })
     const wrapper = await render(SubsiteConsoleView)
     await wrapper.get('#site-name').setValue('Demo')
-    await wrapper.get('[value="custom"]').setValue()
+    await wrapper.findAll('[role=radio]').find(mode => mode.text() === companySites.opening.domainCustom)!.trigger('click')
     const input = wrapper.get('[name="custom_domain"]')
     await input.setValue('https://example.com')
     expect(wrapper.text()).toContain(companySites.opening.invalidDomain)
@@ -117,6 +123,7 @@ describe('Subsite opening and settings', () => {
     challenge.vm.$emit('verify', 'first')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
+    expect(reset).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain(companySites.opening.domainUnavailable)
     expect(wrapper.text()).toContain(companySites.opening.captchaRequired)
     await input.setValue(domain.domain)
@@ -126,30 +133,33 @@ describe('Subsite opening and settings', () => {
     expect(client.post).toHaveBeenLastCalledWith('/my-sites', {
       site_name: 'Demo', domain_mode: 'custom', custom_domain: domain.domain, turnstile_token: 'second'
     })
-    expect(wrapper.text()).toContain('_sub2api-verification.new.example.com TXT proof')
+    expect(wrapper.findAll('li dd code').map(field => field.text())).toEqual(['TXT', '_sub2api-verification.new.example.com', 'proof'])
   })
 
   it('saves only branding fields and adds and verifies a domain without fetching prices', async () => {
     const wrapper = await render(SubsiteConsoleView)
-    const [branding, domains] = wrapper.findAll('form')
+    const branding = wrapper.get('#subsite-console-panel-brand')
     await branding.get('input').setValue('Updated')
     await branding.trigger('submit')
     await flushPromises()
     expect(client.put).toHaveBeenCalledWith('/my-sites/7/brand', {
       site_name: 'Updated', site_subtitle: '', logo_url: '', contact_url: '', footer_text: ''
     })
+    await wrapper.get('#subsite-console-tab-domains').trigger('click')
+    const domains = wrapper.get('#subsite-console-panel-domains form')
     const domain = { id: 2, domain: 'demo.example.com', status: 'pending', kind: 'custom' }
     data['/my-sites/7/domains'] = [domain]
     client.post.mockResolvedValue({ data: { ...domain, verification_token: 'txt-proof' } })
     await domains.get('input').setValue(domain.domain)
     await domains.trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('TXT txt-proof')
+    expect(wrapper.findAll('li dd code').map(field => field.text())).toEqual(['TXT', '_sub2api-verification.demo.example.com', 'txt-proof'])
     await wrapper.get('li button').trigger('click')
     await flushPromises()
     expect(client.post).toHaveBeenLastCalledWith('/my-sites/7/domains/2/verify')
     expect(wrapper.text()).not.toContain('txt-proof')
     expect(client.get).not.toHaveBeenCalledWith('/my-sites/7/groups')
+    expect(client.get.mock.calls.map(([path]) => path)).toEqual(['/my-sites', '/my-sites/7/domains', '/my-sites/7/domains', '/my-sites/7/domains'])
   })
 })
 
@@ -230,6 +240,31 @@ describe('Subsite channel pricing', () => {
 })
 
 describe('Subsite customers and settlements', () => {
+  it('opens the owner wallet and reuses the operation ID after an interrupted redemption', async () => {
+    const page = await render(SubsiteCustomersView)
+    const wallet = page.get('[data-testid=commission-wallet]')
+    expect(wallet.text()).toContain(companySites.wallet.title)
+    expect(wallet.text()).toContain('$4.50')
+    expect(wallet.find('[name=reason]').exists()).toBe(false)
+    expect(wallet.find('[name=subsite_id]').exists()).toBe(false)
+    await wallet.get('[name=action]').setValue('redeem_issue')
+    const amount = wallet.get('[name=amount]')
+    const submit = async () => { await wallet.findAll('form')[1].trigger('submit'); await flushPromises() }
+    await amount.setValue('-1')
+    await submit()
+    expect(client.post).not.toHaveBeenCalled()
+    await amount.setValue('1.25')
+    client.post.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ data: { code: 'demo-code' } })
+    await submit()
+    expect(wallet.get('[role=alert]').text()).toBe('Offline')
+    await submit()
+    const operation = client.post.mock.calls[0][1].operation_id
+    expect(operation.length).toBeGreaterThanOrEqual(8)
+    const call = ['/my-sites/7/commissions', { source: 'redeem_issue', amount: '1.25', reason: '', operation_id: operation }]
+    expect(client.post.mock.calls).toEqual([call, call])
+    expect(wallet.get('output').text()).toBe('demo-code')
+  })
+
   it('shows customer balances, all totals and ledger details', async () => {
     data['/my-sites/7/customers'] = [{ id: 9, username: 'Ava', email: 'ava@example.com', balance: 30, status: 'active' }]
     data['/my-sites/7/ledger'] = {

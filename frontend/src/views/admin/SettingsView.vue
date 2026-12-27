@@ -183,6 +183,8 @@ const groupedNotices = computed(() => ({
   ],
   features: [
     { id: NEW_FEATURE_NOTICES.protocolFeatureSwitches, label: t('consoleInline.protocolFeatures_782e70') },
+    { id: NEW_FEATURE_NOTICES.sidebarVisibility, label: t('admin.settings.features.smartOpsSidebar.title') },
+    { id: NEW_FEATURE_NOTICES.groupFailover, label: t('admin.settings.features.groupFailover.title') },
     { id: NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy, label: t('admin.settings.features.apiKeyMultiGroup.title') },
     { id: NEW_FEATURE_NOTICES.publicTransit, label: t('admin.settings.features.publicTransit.title') },
     { id: NEW_FEATURE_NOTICES.modelPlazaMode, label: t('admin.settings.features.modelPlaza.mode') },

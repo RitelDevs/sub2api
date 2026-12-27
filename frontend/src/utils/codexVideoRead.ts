@@ -1,6 +1,17 @@
 import type { Account } from '@/types'
 
 export type VideoReadMode = 'inherit' | 'enabled' | 'disabled'
+export type VideoAudioMode = 'frames' | 'auto' | 'required'
+
+export function videoAudioMode(value: unknown): VideoAudioMode {
+  return value === 'auto' ? 'auto' : value === true ? 'required' : 'frames'
+}
+
+// Only auto needs a new wire value. Older gateways expect booleans for the other modes.
+export function videoAudioSetting(mode: VideoAudioMode): boolean | 'auto' {
+  return mode === 'auto' ? 'auto' : mode === 'required'
+}
+
 type VideoAccount = Pick<Account, 'platform' | 'type' | 'parent_account_id' | 'credentials' | 'extra'>
 
 export function isVideoOAuthIdentity(account: VideoAccount): boolean {

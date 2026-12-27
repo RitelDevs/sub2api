@@ -4,6 +4,7 @@
       <Icon name="edit" size="sm" /><span class="sr-only">{{ t('common.edit') }}</span>
     </button>
     <template v-if="!simple">
+      <slot name="stats" />
       <button type="button" class="btn btn-ghost btn-icon" data-testid="group-duplicate" :disabled="duplicating"
         :title="duplicateLabel" @click="emit('action', 'duplicate')"><Icon name="copy" size="sm" /><span class="sr-only">{{ duplicateLabel }}</span></button>
       <button v-if="composite" type="button" class="btn btn-ghost btn-icon" data-testid="group-composite-routes"
@@ -44,6 +45,7 @@ const duplicateLabel = computed(() => t(props.duplicating ? 'admin.groups.duplic
 
 <style scoped>
 @media (max-width: 767px) {
+  .workspace-row-actions { flex-wrap: wrap; }
   .workspace-row-actions :deep(button) { min-width: 44px; min-height: 44px; }
 }
 </style>

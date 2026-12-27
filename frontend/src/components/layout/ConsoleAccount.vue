@@ -11,8 +11,8 @@
           <span>{{ copy.available }}</span><strong class="ritel-number-display">{{ formatMoney(balance) }}</strong>
           <small v-if="frozen > 0">{{ copy.frozen }} {{ formatMoney(frozen) }}</small>
         </component>
-        <a v-if="centralAccountEnabled" :href="accountPageURL()" class="dropdown-item"><Icon name="userCircle" aria-hidden="true" />{{ t('consoleExperience.accountLink') }}</a>
-        <router-link v-else to="/profile" class="dropdown-item"><Icon name="userCircle" aria-hidden="true" />{{ t('consoleExperience.accountLink') }}</router-link>
+        <a v-if="centralAccountEnabled && !user.supplier_id" :href="accountPageURL()" class="dropdown-item"><Icon name="userCircle" aria-hidden="true" />{{ t('consoleExperience.accountLink') }}</a>
+        <router-link v-else-if="!user.supplier_id" to="/profile" class="dropdown-item"><Icon name="userCircle" aria-hidden="true" />{{ t('consoleExperience.accountLink') }}</router-link>
         <router-link v-if="security" :to="security.path" class="dropdown-item"><Icon name="shield" aria-hidden="true" />{{ security.label }}</router-link>
         <div class="account-setting"><span>{{ copy.theme }}</span><SegmentedControl :model-value="preference" :options="themes" :label="copy.theme" @update:model-value="setTheme"><template #default="{ option }"><Icon :name="themeIcons[option.value]" size="md" :stroke-width="2" aria-hidden="true" /><span class="sr-only">{{ option.label }}</span></template></SegmentedControl></div>
         <div class="account-setting"><span>{{ copy.language }}</span><LocaleSwitcher /></div>

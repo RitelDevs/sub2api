@@ -5,8 +5,8 @@
 
 import dashboardAPI from './dashboard'
 import usersAPI from './users'
-import * as groupsModule from './groups'
-import * as accountsModule from './accounts'
+import groupsAPI from './groups'
+import accountsAPI from './accounts'
 import proxiesAPI from './proxies'
 import redeemAPI from './redeem'
 import promoAPI from './promo'
@@ -36,9 +36,6 @@ import riskControlAPI from './riskControl'
 import adminComplianceAPI from './compliance'
 import auditAPI from './audit'
 import pluginsAPI from './plugins'
-
-const groupsAPI = 'default' in groupsModule ? groupsModule.default : groupsModule
-const accountsAPI = 'default' in accountsModule ? accountsModule.default : accountsModule
 
 /**
  * Unified admin API object for convenient access

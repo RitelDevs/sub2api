@@ -588,7 +588,7 @@ describe('IQTestModal account model capabilities', () => {
     global.fetch = vi.fn().mockResolvedValue(streamResponse([{ type: 'content', text: '21' }, { type: 'test_complete', success: true }]))
   })
 
-  it('uses account-specific model efforts, rejects an unsupported none default and leaves empty capabilities unset', async () => {
+  it('keeps every effort selectable while using the model capabilities for the initial value', async () => {
     getAvailableModels.mockImplementation(async (id: number) => id === 42
       ? [{ id: 'gpt-6-astra', display_name: 'Astra' }, { id: 'gpt-6.1-sol', display_name: 'Sol' }, { id: 'unknown-model', display_name: 'Unknown' }]
       : [{ id: 'claude-opus-5-5', display_name: 'Claude' }])
@@ -603,24 +603,34 @@ describe('IQTestModal account model capabilities', () => {
     try {
       await flushPromises()
       const vm = wrapper.vm as any
+      const picker = () => wrapper.get<HTMLSelectElement>('[data-testid="pelican-reasoning"]')
+      const options = () => picker().findAll('option').map(item => item.attributes('value'))
+      const levels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
       expect(getAvailableModels).toHaveBeenCalledWith(42)
       expect(vm.reasoningOptions.map((option: { value: string }) => option.value)).toEqual(['low', 'medium', 'high'])
       expect(vm.reasoningEffort).toBe('low')
+      expect(options()).toEqual(levels)
       vm.modelId = 'gpt-6.1-sol'; await flushPromises()
       expect(getModelReasoning).toHaveBeenLastCalledWith(42, 'gpt-6.1-sol')
       expect(vm.reasoningOptions.map((option: { value: string }) => option.value)).toEqual(['none', 'low', 'xhigh'])
       expect(vm.reasoningEffort).toBe('xhigh')
+      expect(options()).toEqual(levels)
       vm.modelId = 'unknown-model'; await flushPromises()
       expect(vm.reasoningOptions).toEqual([])
       expect(vm.reasoningEffort).toBe('')
+      expect(options()).toEqual(['', ...levels])
       await vm.startTest(); await flushPromises()
       expect(JSON.parse(vi.mocked(global.fetch).mock.calls[0][1]!.body as string)).not.toHaveProperty('reasoning_effort')
+      await picker().setValue('ultra')
+      await vm.startTest(); await flushPromises()
+      expect(JSON.parse(vi.mocked(global.fetch).mock.lastCall![1]!.body as string)).toMatchObject({ reasoning_effort: 'ultra' })
       await wrapper.setProps({ account: { id: 43, name: 'Claude', platform: 'anthropic', type: 'oauth', status: 'active' } as any })
       await flushPromises()
       expect(getAvailableModels).toHaveBeenLastCalledWith(43)
       expect(vm.modelId).toBe('claude-opus-5-5')
       expect(vm.reasoningOptions.map((option: { value: string }) => option.value)).toEqual(['low', 'max'])
       expect(vm.reasoningEffort).toBe('max')
+      expect(options()).toEqual(levels)
     } finally { wrapper.unmount() }
   })
 

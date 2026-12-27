@@ -2,6 +2,7 @@
 import SettingsGroup from '../SettingsGroup.vue'
 import { useI18n } from 'vue-i18n'
 import GroupQualityRoutingSettings from '@/components/admin/GroupQualityRoutingSettings.vue'
+import GroupFailoverSettings from '@/components/admin/GroupFailoverSettings.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue'
 import SmartOpsSidebarSettings from '@/components/settings/SmartOpsSidebarSettings.vue'
@@ -45,6 +46,10 @@ const authStore = useAuthStore()
       v-model="form.api_key_group_quality_routing_enabled"
       :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id"
     />
+    <GroupFailoverSettings
+      v-model="form.api_key_group_failover_enabled"
+      :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id"
+    />
   </SettingsGroup>
   <SettingsGroup task="protocols">
     <SettingsSection
@@ -69,7 +74,9 @@ const authStore = useAuthStore()
     <ChannelSettings :form="form" />
   </SettingsGroup>
   <SettingsGroup task="services">
-    <SmartOpsSidebarSettings v-model="form.smart_ops_hidden_menu_items" />
+    <SmartOpsSidebarSettings
+      v-model="form.smart_ops_hidden_menu_items" v-model:hidden="form.sidebar_hidden_menu_items" :settings="form"
+    />
     <SiteServices :form="form" />
   </SettingsGroup>
   <SettingsGroup task="rewards">

@@ -12,6 +12,7 @@ import FastPolicy from './FastPolicy.vue'
 import ClientRules from './ClientRules.vue'
 import SchedulingSettings from './SchedulingSettings.vue'
 import ForwardingSettings from './ForwardingSettings.vue'
+import ReasoningEffortFallback from './ReasoningEffortFallback.vue'
 import WebSearchPanel from './WebSearchPanel.vue'
 import UsageVisibility from './UsageVisibility.vue'
 
@@ -46,6 +47,7 @@ defineExpose({ dirty, save, discard })
     <ClientRules :form="form" :edit="edit" />
   </SettingsGroup>
   <SettingsGroup task="forward">
+    <ReasoningEffortFallback v-model="form.reasoning_effort_fallback_enabled" v-model:effort="form.reasoning_effort_fallback_default" />
     <ForwardingSettings :form="form" :edit="edit" />
   </SettingsGroup>
   <SettingsGroup task="bridge">

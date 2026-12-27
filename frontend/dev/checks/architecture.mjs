@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { configPath, inspectArchitecture } from './architectureRules.mjs'
+import { configPath, inspectArchitecture, compareBudgets } from './architectureRules.mjs'
 
 const readSource = path => readFileSync(path, 'utf8')
 let config
@@ -15,7 +16,18 @@ const paths = readdirSync('src', { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile())
   .map(entry => join(entry.parentPath, entry.name).replaceAll('\\', '/'))
   .sort()
+if (existsSync('vite.settingsFields.ts')) paths.push('vite.settingsFields.ts')
 const { reports, issues } = inspectArchitecture(config, paths, readSource)
+// A source archive has no history. A checkout compares the manifest to the
+// reviewed revision, including committed changes when a base is supplied.
+const base = process.env.RITEL_REVIEW_BASE
+if (base || existsSync('../.git')) {
+  const git = args => execFileSync('git', args, { encoding: 'utf8' }).trim()
+  const commit = git(['rev-parse', '--verify', '--end-of-options', `${base || 'HEAD'}^{commit}`])
+  const previous = git(['ls-tree', '--name-only', commit, '--', configPath])
+  if (previous) issues.push(...compareBudgets(config, JSON.parse(git(['show', `${commit}:frontend/${configPath}`]))))
+  else if (base) throw new Error(`找不到 ${base} 的架构清单，请选择包含 2027 前端的基线。`)
+}
 const composables = reports.filter(file => file.kind === 'composable').length
 const overBudget = reports.filter(file => file.lines > file.budget).length
 console.log(`架构检查覆盖 ${reports.length - composables} 个 Vue 文件、${composables} 个组合函数，${overBudget} 个文件超出预算，发现 ${issues.length} 处问题。`)

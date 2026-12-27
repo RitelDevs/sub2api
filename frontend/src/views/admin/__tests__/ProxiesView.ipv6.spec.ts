@@ -13,6 +13,8 @@ describe('proxy batch URL parsing (IPv6 support)', () => {
     // bare IPv6 without brackets is ambiguous with host:port — rejected
     ['socks5://2001:db8::1:1080', false],
     // unsupported schemes / malformed ports stay invalid
+    ['ipv6://[2001:db8::1]', false],
+    ['ipv6://[2001:db8::1]:80', false],
     ['ftp://example.com:21', false],
     ['socks5://example.com:port', false],
     ['http://example.com:0', false],

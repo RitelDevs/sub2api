@@ -141,6 +141,18 @@ describe('AffiliateView', () => {
     wrapper.unmount()
   })
 
+  it.each([true, false])('shows outstanding refunds without a transfer action when rebates are %s', async enabled => {
+    settings.affiliate_enabled = enabled
+    getAffiliateDetail.mockResolvedValueOnce({ ...await getAffiliateDetail(), aff_quota: -12.345 })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).toContain('-$12.345')
+    expect(wrapper.text()).toContain('affiliate.transfer.debt $12.345')
+    expect(wrapper.text()).not.toContain('affiliate.transfer.empty')
+    expect(wrapper.find('[data-testid=affiliate-transfer]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('retains frozen and transferable earnings when rebates and price editing are off', async () => {
     settings.affiliate_enabled = settings.agent_reseller_enabled = false
     getAffiliateDetail.mockResolvedValueOnce({ ...await getAffiliateDetail(), is_agent: true, aff_quota: 12, aff_frozen_quota: 4, first_recharge_bonus: 5 })
@@ -195,6 +207,8 @@ describe('AffiliateView', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="first-recharge-bonus"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('10');
+    expect(wrapper.text()).toContain('affiliate.transfer.empty')
+    expect(wrapper.text()).not.toContain('affiliate.transfer.debt')
   });
 
   it('copies the full affiliate code and invitation link', async () => {

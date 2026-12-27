@@ -725,9 +725,11 @@
               <ProxyAdBanner />
             </div>
             <OpenAIProxySettings v-if="supportsProxyList" v-model:mode="proxyEditorMode" v-model:single-proxy-id="form.proxy_id"
-              v-model:proxy-ids="proxyList" :proxies="proxies" :loading="proxiesLoading" :load-error="proxiesLoadError"
+              v-model:proxy-ids="proxyList" :proxies="proxyOptions" :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6"
+              :loading="proxiesLoading" :load-error="proxiesLoadError"
               role="group" :aria-labelledby="`field-${fieldLabelScope}-proxy`" :user-id="authStore.user?.id" @retry="emit('retry-proxies')" />
-            <ProxySelector v-else v-model="form.proxy_id" :proxies="proxies" :disabled="proxiesLoading || proxiesLoadError" :aria-labelledby="`field-${fieldLabelScope}-proxy`" />
+            <ProxySelector v-else v-model="form.proxy_id" :proxies="proxyOptions" :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6"
+              :disabled="proxiesLoading || proxiesLoadError" :aria-labelledby="`field-${fieldLabelScope}-proxy`" />
             <p v-if="isOpenAITwoFA && proxyEditorMode === 'request'" class="input-hint" role="alert" data-testid="openai-proxy-two-fa-hint">{{ t('admin.accounts.openai.proxyTwoFAFirstImport') }}</p>
             <p v-if="proxiesLoadError && (!supportsProxyList || proxyEditorMode === 'single')" class="input-hint" role="status">
               {{ t('admin.accounts.openai.bpsProxyLoadFailed') }}
@@ -913,7 +915,7 @@
         <button
           type="submit"
           form="create-account-form"
-          :disabled="submitting"
+          :disabled="submitting || nativeIpv6?.allocating"
           class="btn btn-primary"
           data-testid="account-form-submit"
         >
@@ -1326,6 +1328,9 @@ import AccountBasicFields from './AccountBasicFields.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
+import { useCreateAccountProxies } from '@/composables/useAccountProxies'
+import { isProxyAvailable, isSharedProxy } from '@/utils/oauthProxyPool'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import OpenAIProxySettings from './OpenAIProxySettings.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
@@ -1523,6 +1528,7 @@ const currentSessionId = computed(() => {
 })
 
 const currentOAuthLoading = computed(() => {
+  if (preparing.value) return true
   if (form.platform === 'openai') return openaiOAuth.loading.value
   if (form.platform === 'gemini') return geminiOAuth.loading.value
   if (form.platform === 'antigravity') return antigravityOAuth.loading.value
@@ -1531,6 +1537,7 @@ const currentOAuthLoading = computed(() => {
 })
 
 const currentOAuthError = computed(() => {
+  if (proxyError.value) return proxyError.value
   if (form.platform === 'openai') return openaiOAuth.error.value
   if (form.platform === 'gemini') return geminiOAuth.error.value
   if (form.platform === 'antigravity') return antigravityOAuth.error.value
@@ -1547,18 +1554,17 @@ const openaiTwoFA = ref(false)
 const supportsProxyList = computed(() => form.platform === 'openai' && accountCategory.value === 'oauth-based')
 const proxyEditorMode = ref<'single' | 'request'>('single')
 const proxyList = ref<number[]>([])
-const usableProxy = (proxy: Proxy) => proxy.status === 'active' && (!proxy.expires_at || Date.parse(proxy.expires_at) > Date.now())
-const firstRequestProxy = () => proxyList.value.find(id => props.proxies.some(proxy => proxy.id === id && usableProxy(proxy)))
+const firstRequestProxy = () => proxyList.value.find(id => props.proxies.some(proxy => proxy.id === id && isSharedProxy(proxy) && isProxyAvailable(proxy)))
 const proxyFingerprint = (proxy: Proxy) => JSON.stringify([proxy.protocol, proxy.host, proxy.port, proxy.username ?? '', proxy.password ?? ''])
 let authorizationExit: { session: string; mode: 'single' | 'request'; id: number | null; fingerprint?: string } | null = null
 function authorizationExitMatches() {
   const exit = authorizationExit
   if (!exit || exit.session !== openaiOAuth.sessionId.value || exit.mode !== proxyEditorMode.value) return false
   if (exit.mode === 'single' && form.proxy_id !== exit.id) return false
-  if (exit.id === null) return exit.mode === 'single'
-  const proxy = props.proxies.find(p => p.id === exit.id)
-  return !props.proxiesLoading && !props.proxiesLoadError && proxy && usableProxy(proxy) && proxyFingerprint(proxy) === exit.fingerprint &&
-    (exit.mode === 'single' || proxyList.value.includes(exit.id))
+  if (exit.id === null || exit.id === 0) return exit.mode === 'single'
+  const proxy = proxyOptions.value.find(p => p.id === exit.id)
+  return !props.proxiesLoading && !props.proxiesLoadError && proxy && isProxyAvailable(proxy) && proxyFingerprint(proxy) === exit.fingerprint &&
+    (exit.mode === 'single' || (isSharedProxy(proxy) && proxyList.value.includes(exit.id)))
 }
 function discardAuthorization(message: string) {
   authorizationExit = null
@@ -1981,22 +1987,10 @@ const isManualInputMethod = computed(() => {
   return oauthFlowRef.value?.inputMethod === 'manual'
 })
 
-const canExchangeCode = computed(() => {
-  const authCode = oauthFlowRef.value?.authCode || ''
-  if (form.platform === 'openai') {
-    return authCode.trim() && openaiOAuth.sessionId.value && !openaiOAuth.loading.value
-  }
-  if (form.platform === 'gemini') {
-    return authCode.trim() && geminiOAuth.sessionId.value && !geminiOAuth.loading.value
-  }
-  if (form.platform === 'antigravity') {
-    return authCode.trim() && antigravityOAuth.sessionId.value && !antigravityOAuth.loading.value
-  }
-  if (form.platform === 'grok') {
-    return authCode.trim() && grokOAuth.sessionId.value && !grokOAuth.loading.value
-  }
-  return authCode.trim() && oauth.sessionId.value && !oauth.loading.value
-})
+const { proxyOptions, nativeIpv6, autoAssignIpv6, preparing, proxyError, prepareOAuthProxy } =
+  useCreateAccountProxies(props, form, proxyEditorMode, () => step.value === 2 && isManualInputMethod.value)
+const canExchangeCode = computed(() => !currentOAuthLoading.value && !proxyError.value &&
+  !!currentSessionId.value && !!oauthFlowRef.value?.authCode.trim())
 
 // A late response must not replace a different account draft or edits made while loading.
 watch(() => props.show && form.platform === 'antigravity', async (active, _, onCleanup) => {
@@ -2224,6 +2218,7 @@ async function runChannelCreation<T>(kind: string, payload: unknown, operation: 
 }
 function createAccountWithUpstream(payload: CreateAccountRequest) {
  payload = { ...payload, stream_only: form.stream_only }
+ if (autoAssignIpv6.value && payload.proxy_id === null) delete payload.proxy_id
  if (providerImportMode.value && payload.type === 'apikey' && providerSelection.value) {
    const credentials = { ...payload.credentials }
    delete credentials.api_key
@@ -2298,7 +2293,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       openMixedChannelDialog({ message: error.response?.data?.message, onConfirm: () => submitCreateAccount(payload) })
       return
     }
-    appStore.showError(error.response?.data?.message || error.response?.data?.detail || t('admin.accounts.failedToCreate'))
+    appStore.showError(extractApiErrorMessage(error, t('admin.accounts.failedToCreate')))
   } finally {
     if (isCurrent()) submitting.value = false
   }
@@ -2530,7 +2525,7 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 }
 
 const handleSubmit = async () => {
-  if (mixed.busy.value || submitting.value) return
+  if (mixed.busy.value || submitting.value || nativeIpv6.value?.allocating) return
   if (!validProxyDraft()) return
   const quotaError = quota.validate(form)
   if (quotaError) {
@@ -2799,12 +2794,12 @@ const goBackToBasicInfo = () => {
 }
 
 const handleGenerateUrl = async () => {
+  if (currentOAuthLoading.value || !validProxyDraft() || !await prepareOAuthProxy()) return
   if (form.platform === 'openai') {
-    if (!validProxyDraft()) return
     const mode = proxyEditorMode.value
     const single = form.proxy_id
     const routing = mode === 'request' ? { mode, ids: [...proxyList.value] } : undefined
-    const fingerprints = new Map(props.proxies.filter(p => routing ? routing.ids.includes(p.id) : p.id === single).map(p => [p.id, proxyFingerprint(p)]))
+    const fingerprints = new Map(proxyOptions.value.filter(p => routing ? routing.ids.includes(p.id) : p.id === single).map(p => [p.id, proxyFingerprint(p)]))
     authorizationExit = null
     if (await openaiOAuth.generateAuthUrl(routing ? undefined : single, undefined, isOpenAIBPSOAuth.value ? 'excel' : 'codex', routing)) {
       const selected = openaiOAuth.authorizationProxyId.value
@@ -3166,14 +3161,15 @@ const handleOpenAIExchange = async (authCode: string) => {
       return
     }
 
-    // The single-mode session already owns its URL. In request mode validate only its bound member.
+    // Dedicated exits retain their assigned ID. Request routing validates only the bound member.
     const exit = authorizationExit
     authorizationExit = null
+    const dedicated = exit?.mode === 'single' && proxyOptions.value.some(p => p.id === exit.id && p.protocol === 'ipv6')
     const tokenInfo = await oauthClient.exchangeAuthCode(
       authCode.trim(),
       oauthClient.sessionId.value,
       stateToUse,
-      undefined,
+      dedicated ? exit.id : undefined,
       exit?.mode === 'request' && exit.id !== null ? { mode: 'request', ids: [exit.id] } : undefined
     )
     if (!tokenInfo) {
@@ -3215,7 +3211,7 @@ const handleOpenAIExchange = async (authCode: string) => {
     emit('created')
     handleClose()
   } catch (error: any) {
-    oauthClient.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    oauthClient.error.value = extractApiErrorMessage(error, t('admin.accounts.oauth.authFailed'))
     appStore.showError(oauthClient.error.value)
   } finally {
     oauthClient.loading.value = false

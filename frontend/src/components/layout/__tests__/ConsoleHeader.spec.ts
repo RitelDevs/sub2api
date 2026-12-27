@@ -43,7 +43,7 @@ describe('console header', () => {
     expect(nav.handleNavigate).toHaveBeenCalledWith('/keys')
     nav.searchItems.value = []
     await nextTick()
-    expect(search.props('items')).toEqual([])
+    expect(view.find('.search').exists()).toBe(false)
     expect(view.find('a[href="/connect"]').exists()).toBe(false)
   })
   it('opens a header notice in the bell and hides both without a user', async () => {

@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-3" data-testid="openai-proxy-settings">
+  <div class="space-y-3" data-testid="openai-proxy-settings" :aria-labelledby="ariaLabelledby">
     <div class="flex flex-wrap gap-4">
       <label class="flex items-center gap-1.5 text-sm">
         <input :checked="mode === 'single'" :name="modeName" type="radio" value="single"
@@ -15,7 +15,8 @@
         {{ t('admin.accounts.openai.proxyModeRequest') }}
       </label>
     </div>
-    <ProxySelector v-if="mode === 'single'" :model-value="singleProxyId" :proxies="proxies" :disabled="loading"
+    <ProxySelector v-if="mode === 'single'" :model-value="singleProxyId" :proxies="proxies" :disabled="loading || loadError"
+      :native-ipv6="nativeIpv6" :auto-assign-ipv6="autoAssignIpv6" :aria-labelledby="ariaLabelledby"
       @update:model-value="emit('update:singleProxyId', $event)" />
     <p v-if="mode === 'request'" class="text-sm text-[var(--ritel-gold-deep)]" role="note" data-testid="openai-proxy-risk">
       {{ t('admin.accounts.openai.proxyRequestRisk') }}
@@ -30,6 +31,7 @@
 import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Proxy } from '@/types'
+import type { AccountNativeIpv6 } from '@/composables/useAccountProxies'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import BPSProxyRoutingSettings from './BPSProxyRoutingSettings.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -40,6 +42,9 @@ defineProps<{
   singleProxyId: number | null
   proxyIds: number[]
   proxies: Proxy[]
+  ariaLabelledby?: string
+  nativeIpv6?: AccountNativeIpv6
+  autoAssignIpv6?: boolean
   currentAccountId?: number | null
   userId?: number | null
   loading?: boolean

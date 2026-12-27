@@ -1,5 +1,5 @@
 <template>
-  <nav class="nav-list" :class="{ 'is-personal': personal }" :aria-label="secondaryOnly ? navText.sections.more : navText.navigation">
+  <nav ref="list" class="nav-list" :class="{ 'is-personal': personal }" :aria-label="secondaryOnly ? navText.sections.more : navText.navigation">
     <component :is="group.collapsible ? 'details' : 'div'" v-for="group in groups" :key="group.key" :open="group.open" class="nav-group">
       <summary v-if="group.collapsible" class="nav-more"><Icon name="grid" class="nav-icon" aria-hidden="true" />{{ navText.sections.more }}</summary>
       <div v-for="entry in group.items" :key="entry.path" class="nav-row" :class="{ 'is-secondary': !entry.primary }">
@@ -8,6 +8,7 @@
           <span class="nav-label">{{ entry.label }}</span>
           <span v-if="entry.count" class="nav-badge" :aria-label="copy.unread(entry.count)">{{ formatNavBadge(entry.count) }}</span>
         </router-link>
+        <NewFeatureBadge v-if="entry.noticeId" :notice-id="entry.noticeId" :user-id="auth.user?.id" />
         <router-link v-if="entry.shortcut" :to="entry.shortcut.to" class="btn btn-icon btn-ghost nav-shortcut" :class="{ 'rail-create': entry.path === '/keys' }"
           :title="entry.shortcut.label" :aria-label="entry.shortcut.label" @click="handleNavigate(entry.path)">
           <Icon name="plus" aria-hidden="true" />
@@ -23,19 +24,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores'
+import { useAppStore, useAuthStore } from '@/stores'
 import { useConsoleNav } from '@/navigation/useConsoleNavSource'
 import { primarySections, sectionBadge, visoraHref, type ConsoleSection } from '@/navigation/consoleNavigation'
 import { consoleSectionIcon, type ConsoleIcon } from '@/navigation/consoleSectionIcon'
 import { consoleShellCopy, formatNavBadge } from '@/utils/consoleShellUi'
 import { sanitizeUrl } from '@/utils/url'
 import Icon from '@/components/icons/Icon.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 
 const props = defineProps<{ secondaryOnly?: boolean }>()
 const { locale } = useI18n()
 const app = useAppStore()
+const auth = useAuthStore()
 const { sections, activeLocation, workspace, navText, handleNavigate } = useConsoleNav()
 const copy = computed(() => consoleShellCopy(locale.value))
 const visible = computed(() => sections.value.filter(section => !section.hidden))
@@ -54,11 +58,13 @@ const links = computed(() => visible.value.flatMap(section => {
     const icon: ConsoleIcon = split && link.path === '/keys' ? 'key'
       : split && link.path === '/usage?view=records' ? 'document' : consoleSectionIcon(section.key)
     const tucked = personal.value && !props.secondaryOnly && ['rewards', 'integrations', 'extensions'].includes(section.key)
-    return { path: link.path, label: link.label, primary, active, icon, shortcut, tucked, count: sectionBadge(section) }
+    // Single destinations and split desktop links have no visible section tabs.
+    const noticeId = 'item' in link ? link.item.noticeId : section.tabs.length === 1 ? section.tabs[0]?.item.noticeId : undefined
+    return { path: link.path, label: link.label, primary, active, icon, shortcut, tucked, noticeId, count: sectionBadge(section) }
   })
 }))
 const extras = computed(() => {
-  if (workspace.value !== 'personal') return []
+  if (workspace.value !== 'personal' || !visible.value.length) return []
   const guide = sanitizeUrl(app.docUrl || '')
   const links: { href: string; label: string; icon: ConsoleIcon }[] = [{ href: visoraHref, label: 'Visora', icon: 'image' }]
   if (guide) links.push({ href: guide, label: copy.value.guide, icon: 'book' })
@@ -70,6 +76,15 @@ const groups = computed(() => {
   if (!tucked.length) return [direct]
   return [direct, { key: 'tools', collapsible: true, open: tucked.some(link => link.active), items: tucked, extras: extras.value }]
 })
+
+// Selecting the current result in search does not change the route or re-render <details>.
+const list = ref<HTMLElement>()
+const stop = useRouter().afterEach?.((to, from) => {
+  if (to.fullPath !== from.fullPath) return
+  const group = list.value?.querySelector<HTMLDetailsElement>('details:has([aria-current="page"])')
+  if (group) group.open = true
+})
+if (stop) onScopeDispose(stop)
 </script>
 
 <style scoped>

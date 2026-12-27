@@ -695,6 +695,8 @@ export interface SystemSettings {
   openai_409_omit_encrypted_history_enabled: boolean;
   openai_same_user_continuation_enabled: boolean;
   openai_400_omit_encrypted_history_enabled: boolean;
+  reasoning_effort_fallback_enabled?: boolean;
+  reasoning_effort_fallback_default?: string;
 
   // Per-platform account auto-pause thresholds (100 = disabled)
   account_scheduling_thresholds: AccountSchedulingThresholdsMap;
@@ -868,6 +870,7 @@ export interface SystemSettings {
   subscription_enabled: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
+  api_key_group_failover_enabled?: boolean;
   public_transit_enabled: boolean;
   public_transit_page_enabled: boolean;
 
@@ -1133,6 +1136,8 @@ export interface UpdateSettingsRequest {
   openai_409_omit_encrypted_history_enabled?: boolean;
   openai_same_user_continuation_enabled?: boolean;
   openai_400_omit_encrypted_history_enabled?: boolean;
+  reasoning_effort_fallback_enabled?: boolean;
+  reasoning_effort_fallback_default?: string;
   account_scheduling_thresholds?: AccountSchedulingThresholdsMap;
   enable_identity_patch?: boolean;
   identity_patch_prompt?: string;
@@ -1275,6 +1280,7 @@ export interface UpdateSettingsRequest {
   subscription_enabled?: boolean;
   api_key_multi_group_enabled?: boolean;
   api_key_group_quality_routing_enabled?: boolean;
+  api_key_group_failover_enabled?: boolean;
   public_transit_enabled?: boolean;
   public_transit_page_enabled?: boolean;
 

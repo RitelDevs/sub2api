@@ -12,6 +12,7 @@ import { normalizeRegistrationEmailSuffixDomains } from '@/utils/registrationEma
 import { normalizeForwardedClientIpHeaders } from './security/useSecurityFilters'
 import { DEFAULT_LOGIN_AGREEMENT_UPDATED_AT, loginAgreementDocumentsForEdit, normalizeLoginAgreementMode } from './general/agreement'
 import { defaultClaudeOAuthSystemPromptBlocks } from './gateway/promptBlocks'
+import { fallbackEffort } from './gateway/reasoningEffortFallback'
 import type { Translate } from './validation'
 import type { SettingsForm } from './settingsForm'
 
@@ -41,7 +42,10 @@ export function hydrateSettings(form: SettingsForm, settings: SystemSettings, t:
   form.login_agreement_documents = loginAgreementDocumentsForEdit(settings.login_agreement_documents, t)
   form.model_plaza_mode = settings.model_plaza_mode === 'v2' ? 'v2' : 'v1'
   form.model_plaza_performance_enabled = settings.model_plaza_performance_enabled === true
+  form.sidebar_hidden_menu_items = [...(settings.sidebar_hidden_menu_items ?? [])]
   form.smart_ops_hidden_menu_items = [...(settings.smart_ops_hidden_menu_items ?? DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS)];
+  form.reasoning_effort_fallback_enabled = settings.reasoning_effort_fallback_enabled !== false
+  form.reasoning_effort_fallback_default = fallbackEffort(settings.reasoning_effort_fallback_default)
   // For this optional override, null explicitly selects per-account rates.
   if (settings.openai_oauth_scheduling_rate_multiplier === null) {
     form.openai_oauth_scheduling_rate_multiplier = null;
@@ -60,6 +64,7 @@ export function hydrateSettings(form: SettingsForm, settings: SystemSettings, t:
     settings.channel_monitor_hide_user_ranking
   );
   form.api_key_group_quality_routing_enabled = settings.api_key_group_quality_routing_enabled === true;
+  form.api_key_group_failover_enabled = settings.api_key_group_failover_enabled === true
   form.api_key_multi_group_enabled = settings.api_key_multi_group_enabled !== false;
   form.excel_bps_enabled = settings.excel_bps_enabled !== false;
   form.prism_browser_enabled = Boolean(settings.prism_browser_enabled);

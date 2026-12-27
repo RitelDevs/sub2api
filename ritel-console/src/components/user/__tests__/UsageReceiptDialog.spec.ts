@@ -66,6 +66,15 @@ describe('request receipt', () => {
     expect(wrapper.get('header').text()).toContain('#18')
   })
 
+  it('separates missing standard cost from an explicit zero while preserving the charge', async () => {
+    const historical = await open({ total_cost: undefined, rate_multiplier: 0.5 })
+    expect(historical.get('.receipt-pricing dt').text()).toBe('Standard price')
+    expect(historical.get('.receipt-pricing dd').text()).toBe('—')
+    expect(historical.get('footer strong').text()).toBe('$0.012')
+    const free = await open({ total_cost: 0, actual_cost: 0, rate_multiplier: 0.5 })
+    expect(free.get('.receipt-pricing dd').text()).toBe('$0.00')
+  })
+
   it('counts image tokens only once and copies only the usage request ID', async () => {
     const wrapper = await open()
     expect(wrapper.get('.receipt-labels').text()).toContain('130')

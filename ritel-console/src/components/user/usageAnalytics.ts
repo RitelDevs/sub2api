@@ -38,6 +38,8 @@ export function usageBuckets(points: readonly UsageTrendPoint[], granularity: 'h
   const rows: UsageTrendPoint[] = []
   for (let at = first; at <= last; at += step) {
     const label = new Date(at).toISOString()
+    // Labels are browser-local wall times. A spring gap has no billable hour to fill.
+    if (granularity === 'hour' && !known.has(at) && new Date(label.slice(0, 19)).getHours() !== Number(label.slice(11, 13))) continue
     rows.push(known.get(at) ?? { date: granularity === 'hour' ? `${label.slice(0, 10)} ${label.slice(11, 16)}` : label.slice(0, 10), requests: 0, total_tokens: 0, actual_cost: 0, cost: 0, input_tokens: 0, output_tokens: 0, cache_creation_tokens: 0, cache_read_tokens: 0 })
   }
   return rows

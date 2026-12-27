@@ -1131,6 +1131,40 @@ describe('user UsageView', () => {
     }
   })
 
+  it('drops a pending receipt when the today preset moves to a disjoint day', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 26, 23, 59, 59))
+    const detail = pendingPage<unknown>()
+    getById.mockReturnValueOnce(detail.promise)
+    const router = await usageRouter('/usage?view=records&range=today&usage_id=42#requests')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      query.mockResolvedValue({ items: [], total: 0, pages: 0 })
+      await vi.advanceTimersByTimeAsync(1000)
+      detail.resolve({ ...usageLog, id: 42 })
+      await flushPromises()
+      expect(wrapper.getComponent(UsageTable).props('data')).toEqual([])
+      expect(router.currentRoute.value.fullPath).toBe('/usage?view=records&range=today#requests')
+      expect(query).toHaveBeenCalledTimes(2)
+    } finally { wrapper.unmount(); vi.useRealTimers() }
+  })
+
+  it('reads the final total once when an open fixed day ends without changing dates', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(new Date(2026, 11, 26, 23, 59, 59))
+    const router = await usageRouter('/usage?view=analysis&start_date=2026-12-26&end_date=2026-12-26&api_key_id=2')
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(1000)
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+      expect(getStats).toHaveBeenCalledTimes(2)
+      expect(getStats.mock.lastCall![0]).toMatchObject({ start_date: '2026-12-26', end_date: '2026-12-26', api_key_id: 2, nocache: 1 })
+    } finally { wrapper.unmount(); vi.useRealTimers() }
+  })
+
   it('rolls today at local midnight and drops yesterday’s records even if the new read fails', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     vi.setSystemTime(new Date(2026, 11, 12, 23, 58))
@@ -2569,6 +2603,29 @@ describe('user UsageView', () => {
         'Time,API Key Name,Model,Reasoning Effort,Inbound Endpoint,IP Address,Type,Billing Mode,Input Tokens,Output Tokens,Cache Read Tokens,Cache Creation Tokens,Rate Multiplier,Billed Cost,Original Cost,First Token (ms),Duration (ms)',
         '2026-03-08T00:00:00Z,demo-key,gpt-5.4,-,,203.0.113.10,Sync,Token,4057,101,278272,4,1,0.00195313,0.09288300,12,345',
       ].join('\n'))
+    })
+
+    it('keeps unrelated key labels out of records, related failures and CSV', async () => {
+      const row = { ...usageLog, user_id: 41, api_key_id: 2 }
+      query.mockResolvedValue({ items: [
+        { ...row, api_key: { id: 2, user_id: 42, name: 'wrong-owner' } },
+        { ...row, id: 2, api_key: { id: 3, user_id: 41, name: 'wrong-id' } },
+        { ...row, id: 3, api_key: { id: 2, user_id: 41, name: 'my-key' } },
+      ], total: 3, pages: 1 })
+      const router = await usageRouter('/usage?view=records')
+      const wrapper = mountUsageView(router)
+      try {
+        await flushPromises()
+        const rows = wrapper.getComponent(UsageTable).props('data')
+        expect(rows.map(row => row.api_key?.name)).toEqual([undefined, undefined, 'my-key'])
+        await startExport(wrapper)
+        await flushPromises()
+        expect(csvContent).not.toContain('wrong-')
+        expect(csvContent).toContain(',my-key,')
+        wrapper.getComponent(UsageRecordsPanel).vm.$emit('related', rows[0])
+        await flushPromises()
+        expect(listMyErrorRequests.mock.lastCall![0].api_key_id).toBeUndefined()
+      } finally { wrapper.unmount() }
     })
 
     it('keeps labels containing credentials out of the personal list, comparison URL and export', async () => {

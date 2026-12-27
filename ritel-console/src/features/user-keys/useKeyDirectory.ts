@@ -11,6 +11,7 @@ import { formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
 import { getDatePresetRange } from '@/utils/dateRange'
 import type { ApiKey } from '@/types'
 import { isPersonalKey, redactManagedKey } from './keyAccess'
+import { rateLimits } from './keyDraft'
 import { beijingDay, dailyResetCountdown } from './dailyQuota'
 import { useKeyUsage } from './useKeyUsage'
 import { useKeyLookup } from './useKeyLookup'
@@ -177,21 +178,34 @@ export function useKeyDirectory() {
   }
   useEventListener(window, 'offline', pauseUsage)
 
-  function refreshStats(reason: 'tick' | 'resume' | 'online' | 'stale') {
+  let checkedAt = now.value.getTime()
+  async function refreshStats(reason: 'tick' | 'resume' | 'online' | 'stale') {
     if (document.hidden || navigator.onLine === false) return
     const resumed = hidden
     hidden = false
     const previousDay = quotaDay.value
     now.value = new Date()
-    const newBudgetDay = previousDay !== quotaDay.value && Array.from(records.value.values()).some(key => key.rate_limit_1d > 0)
+    const since = checkedAt
+    checkedAt = now.value.getTime()
     if (refreshUsageCalendar()) return
-    if (reason === 'stale') return void loadApiKeys()
+    // The batch endpoint only returns daily quotas. Re-read other windows once at expiry.
+    const current = Array.from(records.value.values())
+    const windowEnded = current.some(key => rateLimits.some(({ field, reset }) => {
+      if (!(key[field] > 0) || !key[reset]) return false
+      const at = Date.parse(key[reset])
+      return since < at && at <= checkedAt
+    }))
+    if (reason === 'stale' || windowEnded) return void loadApiKeys()
+    const newBudgetDay = previousDay !== quotaDay.value && current.some(key => key.rate_limit_1d > 0)
     if (reason === 'online' && listError.value) return void retryKeys()
     if (newBudgetDay) usage.reset()
     if (pendingUsage.value.size && (resumed || reason === 'online')) return usage.load([...pendingUsage.value.keys()])
     if (reason === 'online' && failedUsage.value.size) return retryUsage()
     if (loading.value || loadingMore.value || refreshing.value) return
-    if (newBudgetDay || resumed || reason === 'tick') void usage.poll()
+    if (newBudgetDay || resumed || reason === 'tick') {
+      const quotas = await usage.poll()
+      if (newBudgetDay && quotas && current.some(key => key.rate_limit_1d > 0 && !quotas[key.id])) void loadApiKeys()
+    }
   }
   useConsoleResume(refreshStats, pauseUsage)
 

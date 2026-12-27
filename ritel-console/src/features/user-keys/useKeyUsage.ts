@@ -60,7 +60,9 @@ export function useKeyUsage(keys: ComputedRef<Map<number, ApiKey>>, range: () =>
     const quota = response.quotas?.[id]
     // A successful reset can replace this record while its initial spending read is pending.
     if (quota && requested.get(id) === key) applyQuota(key, quota)
-    const row = response.stats?.[id]
+    const entry = response.stats?.[id]
+    // Older replies may only carry the map key. Never use a conflicting embedded ID.
+    const row = entry?.api_key_id == null || entry.api_key_id === id ? entry : undefined
     const complete = Number.isFinite(row?.today_actual_cost) && Number.isFinite(row?.total_actual_cost)
     if (complete) failedUsage.value.delete(id)
     else if (poll) return
@@ -118,6 +120,7 @@ export function useKeyUsage(keys: ComputedRef<Map<number, ApiKey>>, range: () =>
         Object.assign(quotas, response.quotas)
       }
       for (const id of ids) publish(id, requested, { stats, quotas }, true)
+      return quotas
     } catch {
       // A transient poll failure leaves the published readings in place until the next tick.
     } finally {

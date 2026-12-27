@@ -55,7 +55,7 @@ const receipt = computed(() => {
   // A discounted service tier can store provider prices in the raw component
   // columns. Only quote those columns when the customer evidence allows it.
   const snapshot = customerCostSnapshot(row)
-  const unavailable = !snapshot && (!!row.customer_cost_details || customerCostsUnknown(row))
+  const unavailable = !snapshot && (!Number.isFinite(row.total_cost) || !!row.customer_cost_details || customerCostsUnknown(row))
   const source = snapshot ?? row
   const usage: { component: CostComponent; label: string; tokens?: number; value: string }[] = []
   function addUsage(component: CostComponent, label: string, tokens: number | undefined) {
@@ -76,7 +76,9 @@ const receipt = computed(() => {
     charges.push({ label: t('usage.serviceTier'), value: tier }, ...modelSaleLines(snapshot, t, usageCharge))
   } else {
     const rate = snapshot?.multiplier ?? row.rate_multiplier
-    if (!unavailable && Number.isFinite(source.total_cost) && (source.total_cost !== row.actual_cost || rate !== 1)) {
+    if (!Number.isFinite(source.total_cost)) {
+      charges.push({ label: copy.value.dashboard.standard, value: '—' })
+    } else if (!unavailable && (source.total_cost !== row.actual_cost || rate !== 1)) {
       charges.push({ label: copy.value.dashboard.standard, value: usageCharge(source.total_cost) })
     }
     if (!unavailable && Number.isFinite(rate) && rate !== 1) charges.push({ label: t('usage.rate'), value: `× ${rate}` })

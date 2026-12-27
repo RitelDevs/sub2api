@@ -1,6 +1,6 @@
 import { computed, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
-import { requestModel } from '@/components/user/dashboard/overviewRequests'
+import { matchingKey, requestModel } from '@/components/user/dashboard/overviewRequests'
 import type { UsageRecordFilter } from '@/components/user/usageAnalytics'
 import { isErrorLocation, isUsageDetailChange } from '@/router/usageNavigation'
 import { useAppStore } from '@/stores/app'
@@ -31,11 +31,19 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
   const records = useUsageRecords(query)
   const csv = useUsageExport(query, records.total)
   const busy = computed(() => pending.value || (query.value.task === 'analysis' ? analysis.pending.value : records.pending.value))
-  const calendar = useUsageRefresh(query, (next, mode, manual) => {
+  const calendar = useUsageRefresh(query, (next, mode, source) => {
     if (pending.value) return
+    // Detail loads are independent of list pagination. Retire both on a new day.
+    if (mode === 'reset' && next.usageId) {
+      void records.showDetail()
+      next = { ...next, usageId: undefined }
+      if (source !== 'manual' && router && route) {
+        void router.replace({ path: route.path, query: { ...route.query, usage_id: undefined }, hash: route.hash })
+      }
+    }
     query.value = next
-    if (manual) syncLocation()
-    read(mode, manual)
+    if (source === 'manual') syncLocation()
+    read(mode, source === 'manual' || source === 'final')
   })
 
   // A single task owns the current read. A retry leaves successful sections and
@@ -127,7 +135,7 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
     const day = formatTimestamp(row.created_at, true)
     const task = query.value.task === 'errors' ? 'usage' : 'errors'
     if (!day || (task === 'errors' && !allowErrors.value)) return
-    const key = 'api_key_id' in row ? row.api_key_id : query.value.filters.api_key_id
+    const key = 'api_key_id' in row ? matchingKey(row)?.id : query.value.filters.api_key_id
     apply({
       ...query.value, task, start: day, end: day, preset: null, granularity: 'hour',
       filters: { api_key_id: key || undefined, model: requestModel(row) },

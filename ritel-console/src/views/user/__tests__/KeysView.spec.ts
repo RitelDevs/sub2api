@@ -1738,6 +1738,21 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it('rechecks the directory when a new Beijing day has no batch quota for a capped key', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-24T15:59:59Z'))
+    const key = { ...createApiKey(), rate_limit_1d: 10, usage_1d: 10 }
+    setKeys(key)
+    const wrapper = await mountView()
+    expect(wrapper.find('.daily-exhausted').exists()).toBe(true)
+    setKeys({ ...key, usage_1d: 0 })
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    expect(wrapper.find('.daily-exhausted').exists()).toBe(false)
+    expect(listKeys).toHaveBeenCalledTimes(2)
+  })
+
   it('refreshes at Beijing midnight without overriding inactive status', async () => {
     vi.useRealTimers()
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
@@ -3569,6 +3584,19 @@ describe('user KeysView column settings', () => {
       await flushPromises()
       expect(showError).toHaveBeenCalledTimes(1)
       expect(wrapper.find('[data-test="retry-key-usage"]').exists()).toBe(false)
+    })
+
+    it('withholds contradictory batch key IDs and accepts a matching retry', async () => {
+      setKeys(createApiKey())
+      const amounts = { today_actual_cost: 0.25, total_actual_cost: 4 }
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: { 1: { ...amounts, api_key_id: 2 } } })
+      const wrapper = await mountView()
+      expect(wrapper.get('[data-testid=key-today-usage]').text()).toBe('—')
+      expect(wrapper.find('button[data-testid=key-period-analysis]').exists()).toBe(false)
+      getDashboardApiKeysUsage.mockResolvedValueOnce({ stats: { 1: { ...amounts, api_key_id: 1 } } })
+      await wrapper.get('[data-test=retry-key-usage]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('button[data-testid=key-today-usage]').text()).toBe('$0.25')
     })
 
     it('shows available spending fields and retries only incomplete rows in workspace and full management', async () => {

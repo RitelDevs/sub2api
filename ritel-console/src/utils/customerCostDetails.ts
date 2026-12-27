@@ -78,13 +78,16 @@ export function modelSaleLines(
   return lines
 }
 
+// A presentation-only flag on personal rows. Never infer it from a wire field or apply it to other tables.
+export const missingPersonalPrice = Symbol('missingPersonalPrice')
+
 // No current group settings or catalogue prices. A complete token-only
 // Priority breakdown with a different charge has no recoverable customer quote.
 // Mixed modalities, per-request prices and additive fees can legitimately use
 // different rates: retain their recorded display when no snapshot exists.
 export function customerCostsUnknown(row: UsageLog | null): boolean {
   if (!row || customerCostSnapshot(row)) return false
-  if (row.customer_cost_details?.model_sale != null) return true
+  if (missingPersonalPrice in row || row.customer_cost_details?.model_sale != null) return true
   if (!['priority', 'fast', 'ultrafast'].includes(row.service_tier ?? '')) return false
   if (row.customer_cost_details) return true
   if (row.billing_mode && row.billing_mode !== 'token') return false

@@ -271,8 +271,10 @@ function setFee(value: string) {
         <div class="settings-section-fields space-y-5">
           <div class="payment-fields">
             <Input
-              v-for="{ field, label } in limits" :key="field" type="number" step="0.01" min="0"
-              :label="t(`admin.settings.payment.${label}`)" :placeholder="t('admin.settings.payment.noLimit')"
+              v-for="{ field, label } in limits" :key="field" :id="field" type="number" step="0.01" min="0"
+              :label="t(`admin.settings.payment.${label}`)"
+              :placeholder="field === 'payment_min_amount' ? '1' : t('admin.settings.payment.noLimit')"
+              :hint="field === 'payment_min_amount' ? t('admin.settings.payment.minAmountDefault') : undefined"
               :model-value="form[field] || ''" @update:model-value="form[field] = Number($event) || 0"
             />
           </div>

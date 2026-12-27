@@ -8,6 +8,10 @@ export const securitySwitchKeys = [
   'totp_enabled', 'passkey_enabled', 'session_binding_enabled', 'step_up_enabled',
 ] as const
 
+// SiteServices edits these two flags as one billing mode. The payment panel
+// owns payment_enabled, which Features only reads for its navigation preview.
+export const billingModeKeys = ['subscription_enabled', 'payment_balance_disabled'] as const
+
 // Display defaults for partial GETs. Keep required fields and legacy compatibility payloads intact.
 export const optionalPreferences: ReadonlySet<string> = new Set([
   'ccs_import_config', 'quick_key_default_groups',
@@ -278,15 +282,13 @@ const fields = {
       'prism_browser_enabled',
       'excel_bps_enabled',
       'affiliate_admin_recharge_enabled',
-      'payment_enabled',
       'risk_control_enabled',
       'cyber_policy_user_allowlist',
       'cyber_session_block_enabled',
       'cyber_session_identity_strict_enabled',
-      'payment_balance_disabled',
+      ...billingModeKeys,
       'channel_monitor_enabled',
       'available_channels_enabled',
-      'subscription_enabled',
       'api_key_multi_group_enabled',
       'api_key_group_quality_routing_enabled',
       'api_key_group_failover_enabled',
@@ -347,7 +349,6 @@ const fields = {
       'catfk_enabled',
       'catfk_shop_url',
       'payment_enabled',
-      'payment_balance_disabled',
       'payment_recharge_bonus_mode',
       'payment_recharge_bonus_notice',
       'payment_enabled_types',
@@ -410,6 +411,8 @@ const fields = {
     edited: [],
   },
 } as const satisfies Record<SettingsTab, { direct: readonly (keyof UpdateSettingsRequest & keyof SettingsForm)[]; edited: readonly (keyof SettingsForm | 'auth_source_defaults')[] }>
+
+export type PaymentField = (typeof fields.payment.direct | typeof fields.payment.edited)[number]
 
 export const SETTINGS_SECTION_FIELDS: Record<SettingsTab, readonly string[]> = Object.fromEntries(
   Object.entries(fields).map(([tab, { direct, edited }]) => [tab, [...direct, ...edited]])

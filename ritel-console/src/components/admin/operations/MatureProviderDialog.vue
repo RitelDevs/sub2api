@@ -52,6 +52,16 @@
           </label>
         </div>
         <p class="text-sm text-ink-muted">{{ t('matureProviders.costNote') }}</p>
+        <div v-if="shared || limitChanged" class="space-y-1">
+          <div class="flex flex-wrap items-center gap-1">
+            <label :for="`${formId}-limit`">{{ t('matureProviders.maxConcurrency') }}</label>
+            <NewFeatureBadge v-if="shared" :notice-id="NEW_FEATURE_NOTICES.providerSharing" :user-id="auth.user?.id" />
+          </div>
+          <input :id="`${formId}-limit`" v-model.number="limit" type="number" inputmode="numeric" min="0" :max="maxConcurrency" step="1"
+            :placeholder="t('matureProviders.unlimited')" class="input w-full" data-testid="provider-limit" />
+          <p class="text-sm text-ink-muted">{{ t('matureProviders.limitNote') }}</p>
+          <p v-if="!shared" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ t('matureProviders.usageFailed') }}</p>
+        </div>
         <label class="block">{{ t('matureProviders.refreshInterval') }}
           <input v-model.number="draft.refresh_interval_seconds" type="number" min="0" max="86400" step="1" class="input mt-1 w-full" />
         </label>
@@ -65,26 +75,33 @@
     </form>
     <template #footer>
       <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('matureProviders.cancel') }}</button>
-      <button type="submit" :form="formId" class="btn btn-primary" :disabled="saving">{{ t('matureProviders.save') }}</button>
+      <button type="submit" :form="formId" class="btn btn-primary" :disabled="saving || (limitChanged && !shared)">{{ t('matureProviders.save') }}</button>
     </template>
   </BaseDialog>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, useId } from 'vue'
+import { computed, reactive, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveProvider, type MatureProvider, type ProviderInput } from '@/api/admin/matureProviders'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import SwitchField from '@/components/common/SwitchField.vue'
+import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { hasConcurrencyField, maxConcurrency, validConcurrency } from '@/features/admin-mature-providers/providerConcurrency'
+import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{ provider: MatureProvider | null }>()
+const props = defineProps<{ provider: MatureProvider | null; shared?: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const { t } = useI18n()
+const auth = useAuthStore()
 const formId = useId()
 const saving = ref(false)
 const error = ref('')
 // The host mounts one editor per task. Keep its identity and revision together.
 const initial = props.provider
+const limit = ref<number | ''>(initial?.max_concurrency ?? '')
+const limitChanged = computed(() => Number(limit.value) !== (initial?.max_concurrency ?? 0))
 const draft = reactive({
   name: initial?.name ?? '',
   site_type: initial?.site_type ?? 'sub2api',
@@ -108,7 +125,11 @@ function changeAuthentication() {
 }
 function close() { if (!saving.value) emit('close') }
 async function save() {
-  if (saving.value) return
+  if (saving.value || (limitChanged.value && !props.shared)) return
+  if (props.shared && !validConcurrency(limit.value)) {
+    error.value = t('matureProviders.invalidLimit')
+    return
+  }
   // Changing an existing identity field clears the stored credential server-side.
   // Keep hidden fields intact for unrelated edits to a legacy token/password site.
   const sameMode = initial?.site_type === draft.site_type && initial?.auth_mode === draft.auth_mode
@@ -121,6 +142,9 @@ async function save() {
     refresh_interval_seconds: Number(draft.refresh_interval_seconds),
     cost_multiplier: cost.value === '' ? null : Number(cost.value),
     low_balance_threshold: threshold.value === '' ? null : Number(threshold.value),
+  }
+  if (limitChanged.value && (!initial || hasConcurrencyField(initial))) {
+    input.max_concurrency = Number(limit.value)
   }
   if (input.auth_mode === 'password' && credential.value) input.password = credential.value
   if (input.auth_mode === 'token') {

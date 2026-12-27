@@ -111,6 +111,61 @@ const provider = {
   notes: '', cost_multiplier: 1, low_balance_threshold: 20, suppress_low_balance_alert: false, observed_at: ago(1), updated_at: ago(60),
 }
 const connection = { channel_id: 1, channel_name: '北线中转', cost_mode: 'estimate' }
+
+// 共享账号只用于本地演示。仅在请求中匹配三个固定值，不保存密钥或请求体。
+const providers = [{ ...provider, max_concurrency: 6 }, { ...provider, id: 2, name: '北线备用', max_concurrency: null, has_credential: false, status: 'unknown' }]
+let nextProviderId = 3, nextMemberId = 35
+const member = (id, name, concurrency, platform = 'openai') => ({ id, name, platform, status: 'active', schedulable: true, concurrency, in_use: 0 })
+const membersByProvider = {
+  1: [{ ...member(31, 'North', 5), in_use: 1, remote_group: 'VIP' }, member(32, 'Performance-2', 0, 'anthropic')],
+  2: [member(33, '备用账号', 4)],
+}
+function providerRoutes({ method, query, body }, [, id, action, accountId]) {
+  if (id === 'usage' && method === 'GET') {
+    const ids = (query.get('ids') || '').split(',').map(Number)
+    if (ids.some(id => !Number.isSafeInteger(id) || id < 1) || ids.length > 100) return { __status: 400 }
+    return { items: ids.map(provider_id => {
+      const accounts = membersByProvider[provider_id] ?? []
+      // #32 的两个请求只占用服务商槽位。
+      const in_use = provider_id === 2 ? null : accounts.reduce((sum, row) => sum + (row.id === 32 ? 2 : row.in_use), 0)
+      return { provider_id, in_use, accounts }
+    }) }
+  }
+  if (!id && method === 'GET') return paged(providers, query, ['name'])
+  if (!id && method === 'POST') {
+    if (!/^https:\/\/[^@?#]+$/.test(body.base_url)) return { __status: 400 }
+    const site = { ...provider, id: nextProviderId++, name: body.name, site_type: body.site_type, base_url: body.base_url,
+      revision: 1, max_concurrency: body.max_concurrency || null, has_credential: false, user_id: '', status: 'unknown' }
+    providers.unshift(site); return site
+  }
+  const site = providers.find(row => row.id === Number(id))
+  if (!site) return { __status: 404 }
+  if (!action && method === 'PUT') {
+    if (body.revision !== site.revision) return conflict
+    if (body.max_concurrency != null) site.max_concurrency = body.max_concurrency || null
+    return Object.assign(site, { name: body.name ?? site.name, revision: site.revision + 1, updated_at: ago(0) })
+  }
+  if (!action && method === 'DELETE' && body?.confirm) {
+    providers.splice(providers.indexOf(site), 1); delete membersByProvider[site.id]
+    return { deleted: site.id }
+  }
+  if (action === 'refresh' && method === 'POST') return Object.assign(site, { observed_at: ago(0) })
+  const members = membersByProvider[site.id] ??= []
+  if (!accountId && method === 'POST' && action === 'accounts') return { items: body.items.map((row, index) => {
+    if (row.api_key === 'mock-elsewhere') return { index, status: 'failed', reason: 'PROVIDER_ACCOUNT_ELSEWHERE', account_id: 33 }
+    if (row.api_key === 'mock-member') return { index, status: 'member', account_id: 31 }
+    const link = row.api_key === 'mock-link'
+    const account = link ? member(34, '待关联账号', 8) : member(nextMemberId++, row.name, row.concurrency || body.concurrency || site.max_concurrency || 0, body.platform)
+    if (!members.some(item => item.id === account.id)) members.push(account)
+    return { index, status: link ? 'linked' : 'created', account_id: account.id }
+  }) }
+  if (action === 'accounts' && accountId && method === 'DELETE') {
+    const index = members.findIndex(item => item.id === Number(accountId))
+    return index < 0 ? { __status: 404 } : { removed: members.splice(index, 1)[0].id }
+  }
+  return { __status: 404 }
+}
+
 function observations(query) {
   const result = profit(query)
   const { usage } = result
@@ -170,8 +225,8 @@ export default function channelRoutes(context) {
   if (path === '/admin/profit-operations/snapshot') return profit(query)
   if (path === '/admin/profit-operations/channel-accounts') return { account_ids: accounts.filter(a => a.channel_id === Number(query.get('channel_id'))).map(a => a.id) }
   if (path === '/admin/upstream-operations/snapshot') return observations(query)
-  if (path === '/admin/providers' && method === 'GET') return paged([provider], query)
-  if (path === '/admin/providers/1/refresh') { provider.observed_at = ago(0); return provider }
+  const providerPath = path.match(/^\/admin\/providers(?:\/(usage|\d+)(?:\/(refresh|accounts)(?:\/(\d+))?)?)?$/)
+  if (providerPath) return providerRoutes(context, providerPath)
   if (path === '/admin/providers/1/profit-channel') {
     connection.channel_id = body.channel_id || null
     connection.channel_name = upstreams.find(c => c.id === body.channel_id)?.name ?? null

@@ -1,3 +1,4 @@
+import type { ProviderMember, ProviderAccountResult } from './console.generated'
 import api from '@/api/client'
 
 export interface ProviderMetrics {
@@ -8,6 +9,8 @@ export interface ProviderMetrics {
   currency: string
 }
 export interface MatureProvider {
+  /** Absent on older catalogs. An explicit null means unlimited. */
+  max_concurrency?: number | null
   refresh_interval_seconds: number
   id: number
   revision: number
@@ -29,6 +32,8 @@ export interface MatureProvider {
   last_error?: string
 }
 export interface ProviderInput {
+  /** Omit to preserve the limit, send zero to remove it. */
+  max_concurrency?: number
   refresh_interval_seconds?: number
   name: string
   site_type: 'sub2api' | 'newapi'
@@ -54,3 +59,28 @@ export const refreshProvider = async (p: MatureProvider) =>
   (await api.post<MatureProvider>(`/admin/providers/${p.id}/refresh`, { revision: p.revision })).data
 export const deleteProvider = async (p: MatureProvider) =>
   (await api.delete(`/admin/providers/${p.id}`, { data: { revision: p.revision, confirm: true } })).data
+
+export type { ProviderMember }
+export interface ProviderUsage {
+  provider_id: number
+  in_use: number | null
+  accounts: ProviderMember[]
+}
+export const providerAccountPlatforms = ['openai', 'anthropic', 'gemini', 'grok'] as const
+export interface AddProviderAccountsInput {
+  platform: typeof providerAccountPlatforms[number]
+  group_ids: number[]
+  items: { name: string; api_key: string; concurrency: number }[]
+}
+export type AddProviderAccountResult = ProviderAccountResult
+
+export const getProviderUsage = async (ids: number[], signal?: AbortSignal) =>
+  (await api.get<{ items: ProviderUsage[] }>('/admin/providers/usage', { params: { ids: ids.join(',') }, signal })).data.items
+
+export const addProviderAccounts = async (id: number, input: AddProviderAccountsInput) =>
+  (await api.post<{ items: AddProviderAccountResult[] }>(`/admin/providers/${id}/accounts`, input, {
+    headers: { 'Idempotency-Key': crypto.randomUUID() }, timeout: 130_000,
+  })).data.items
+
+export const removeProviderAccount = async (id: number, accountId: number) =>
+  (await api.delete<{ removed: number }>(`/admin/providers/${id}/accounts/${accountId}`)).data.removed

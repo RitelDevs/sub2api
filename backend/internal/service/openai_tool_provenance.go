@@ -633,8 +633,6 @@ func (s *OpenAIGatewayService) verifyOpenAIToolHistory(ctx context.Context, r *o
 	if _, reason := inspectOpenAIWSCompletedToolInput(items); reason != "" {
 		return openAIRecoveryDiagnosticError("owner_conflict", reason, r)
 	}
-	allowReadableUnprovenTools := !discoveryOnly && r != nil && r.owner == nil &&
-		len(r.completedOwners) == 0 && openAI409HasReadableIntent(body)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var records map[string]string
@@ -685,6 +683,8 @@ func (s *OpenAIGatewayService) verifyOpenAIToolHistory(ctx context.Context, r *o
 		if !prefetched {
 			raw, err = s.toolProofGet(ctx, key)
 		}
+		// Only the explicit client-history projection may carry an unproven
+		// call as text. A missing proof on any other route is a refusal.
 		if prefetched && raw == "" && kind != "tool_search_call" {
 			projection.missingTools = append(projection.missingTools, key)
 			continue
@@ -719,9 +719,6 @@ func (s *OpenAIGatewayService) verifyOpenAIToolHistory(ctx context.Context, r *o
 		}
 		var proof openAIToolProof
 		if raw == "" {
-			if allowReadableUnprovenTools && kind != "tool_search_call" {
-				continue
-			}
 			return openAIToolProvenanceRefusal(ctx, r, "record_missing")
 		}
 		if len(raw) > OpenAIToolProvenanceMaxBytes || json.Unmarshal([]byte(raw), &proof) != nil {

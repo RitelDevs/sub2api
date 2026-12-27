@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -58,7 +58,7 @@ func applyCodexRequestCompression(req *http.Request, account *Account) error {
 		return nil
 	}
 
-	bodyReader, err := req.GetBody()
+	bodyReader, err := transportdiag.LocalBodyCopy(req)
 	if err != nil {
 		return fmt.Errorf("read codex request body for compression: %w", err)
 	}
@@ -80,11 +80,7 @@ func applyCodexRequestCompression(req *http.Request, account *Account) error {
 	if req.Body != nil {
 		_ = req.Body.Close()
 	}
-	req.Body = io.NopCloser(bytes.NewReader(compressed))
-	req.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(compressed)), nil
-	}
-	req.ContentLength = int64(len(compressed))
+	transportdiag.ReplaceBodyBytes(req, compressed, nil)
 	req.Header.Del("Content-Length")
 	req.Header.Set("Content-Encoding", codexRequestContentEncoding)
 	return nil

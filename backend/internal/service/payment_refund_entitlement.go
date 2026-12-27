@@ -21,7 +21,10 @@ type refundEntitlementReceipt struct {
 	Subscription    *refundSubscriptionHold `json:"subscription,omitempty"`
 }
 
+var errRefundFromPriorTerm = errors.New("cannot confirm the current subscription term belongs to this order")
+
 type refundSubscriptionHold struct {
+	OriginalStart  *time.Time `json:"originalStart,omitempty"`
 	ID             int64      `json:"id"`
 	GroupID        int64      `json:"groupID"`
 	OriginalStatus string     `json:"originalStatus"`
@@ -56,8 +59,14 @@ func (s *PaymentService) holdRefundEntitlement(ctx context.Context, tx *dbent.Tx
 	if sub.Status != SubscriptionStatusActive || !sub.ExpiresAt.After(now) {
 		return receipt, errors.New("subscription is no longer active for refund")
 	}
+	// The active row can be reused after expiry or an explicit restart.
+	// Recheck inside the deduction transaction, even after a successful prepare.
+	if p.Order.CompletedAt == nil || sub.StartsAt.After(*p.Order.CompletedAt) {
+		return receipt, errRefundFromPriorTerm
+	}
 	days := min(p.SubDaysToDeduct, MaxValidityDays)
-	hold := &refundSubscriptionHold{ID: sub.ID, GroupID: sub.GroupID, OriginalStatus: sub.Status, OriginalExpiry: sub.ExpiresAt}
+	hold := &refundSubscriptionHold{ID: sub.ID, GroupID: sub.GroupID, OriginalStatus: sub.Status,
+		OriginalStart: &sub.StartsAt, OriginalExpiry: sub.ExpiresAt}
 	update := refundSubscriptionUpdate(tx, sub).Where(usersubscription.DeletedAtIsNil())
 	hold.HeldExpiry = sub.ExpiresAt.AddDate(0, 0, -days)
 	if hold.HeldExpiry.After(now) {
@@ -94,6 +103,14 @@ func (s *PaymentService) releaseRefundEntitlement(ctx context.Context, tx *dbent
 		usersubscription.GroupIDEQ(hold.GroupID)).Only(mixins.SkipSoftDelete(ctx))
 	if err != nil {
 		return fmt.Errorf("load held subscription: %w", err)
+	}
+	// An extension within the same term preserves StartsAt. A new term can
+	// reuse both the row ID and the old expiry. Never add time across terms.
+	if hold.OriginalStart != nil && !sub.StartsAt.Equal(*hold.OriginalStart) {
+		return refundNeedsReview("subscription term changed while refund was pending")
+	}
+	if hold.OriginalStart == nil && !sub.ExpiresAt.Equal(hold.HeldExpiry) {
+		return refundNeedsReview("legacy hold lacks a term start for the changed subscription")
 	}
 	update := refundSubscriptionUpdate(tx, sub)
 	expiry := sub.ExpiresAt
@@ -132,7 +149,8 @@ func (s *PaymentService) releaseRefundEntitlement(ctx context.Context, tx *dbent
 
 func refundSubscriptionUpdate(tx *dbent.Tx, sub *dbent.UserSubscription) *dbent.UserSubscriptionUpdate {
 	return tx.UserSubscription.Update().Where(usersubscription.IDEQ(sub.ID), usersubscription.UserIDEQ(sub.UserID),
-		usersubscription.GroupIDEQ(sub.GroupID), usersubscription.ExpiresAtEQ(sub.ExpiresAt), usersubscription.StatusEQ(sub.Status))
+		usersubscription.GroupIDEQ(sub.GroupID), usersubscription.StartsAtEQ(sub.StartsAt),
+		usersubscription.ExpiresAtEQ(sub.ExpiresAt), usersubscription.StatusEQ(sub.Status))
 }
 
 func applyRefundSubscriptionUpdate(ctx context.Context, update *dbent.UserSubscriptionUpdate) error {

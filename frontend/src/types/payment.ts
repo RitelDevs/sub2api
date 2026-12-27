@@ -202,6 +202,7 @@ export interface PaymentOrder {
   binance_pay?: { receiver_id: string; exact_amount: string; reference: string; receive_link?: string }
   coupon?: { id: number; name: string; discount_amount: number; bonus_amount: number; review_required: boolean }
   payment_review_required?: boolean
+  subscription_restart_review?: boolean
   id: number
   user_id: number
   amount: number

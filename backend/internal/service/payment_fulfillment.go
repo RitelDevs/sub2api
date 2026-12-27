@@ -572,8 +572,11 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	staleBefore := now.Add(-paymentFulfillmentLeaseDuration)
-	leaseUpdate := s.entClient.PaymentOrder.Update()
-	if isGelvPaymentType(o.PaymentType) {
+	// A stale PAID read must not reclaim a FAILED order that has since been held for review.
+	leaseUpdate := s.entClient.PaymentOrder.Update().Where(paymentorder.StatusEQ(o.Status))
+	if o.Status == OrderStatusFailed && o.ProviderSnapshot == nil {
+		leaseUpdate.Where(paymentorder.ProviderSnapshotIsNil())
+	} else if o.Status == OrderStatusFailed || isGelvPaymentType(o.PaymentType) {
 		leaseUpdate.Where(gelvSnapshotUnchanged(o))
 	}
 	updated, err := leaseUpdate.Where(
@@ -891,6 +894,9 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 		return nil
 	}
 	if err := s.doSub(ctx, o, lease); err != nil {
+		if errors.Is(err, errRestartReviewHeld) {
+			return nil // Receipt retained. Stop before rebates and completion.
+		}
 		s.markFailed(ctx, oid, lease, err)
 		return err
 	}
@@ -945,13 +951,20 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 		case lookupErr != nil && !errors.Is(lookupErr, ErrSubscriptionNotFound):
 			return fmt.Errorf("check existing subscription assignment: %w", lookupErr)
 		default:
+			checkRestart := func(locked *UserSubscription) error {
+				return checkPaymentRestart(txCtx, txClient, o, locked)
+			}
 			if _, _, err := s.subscriptionSvc.assignOrRenewPaidSubscription(txCtx, &AssignSubscriptionInput{
 				UserID:       o.UserID,
 				GroupID:      groupID,
 				ValidityDays: days,
 				AssignedBy:   0,
 				Notes:        orderNote,
-			}, renewalMode, true); err != nil {
+			}, renewalMode, true, checkRestart); err != nil {
+				var review *restartReview
+				if errors.As(err, &review) {
+					return holdPaymentRestart(txCtx, tx, o, review.sub)
+				}
 				return fmt.Errorf("assign subscription: %w", err)
 			}
 		}
@@ -1282,6 +1295,11 @@ func (s *PaymentService) RetryFulfillmentWithApproval(ctx context.Context, oid i
 	}
 	if !isSupportedPaymentOrderType(o.OrderType) {
 		return infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported order type")
+	}
+	// Generic payment approval verifies the receipt only. It cannot authorize
+	// shortening a different term or resetting its usage.
+	if PaymentRestartNeedsReview(o) {
+		return infraerrors.Conflict("SUBSCRIPTION_RESTART_REVIEW_REQUIRED", "Reconcile the subscription term before granting this payment")
 	}
 	if review, _ := o.ProviderSnapshot["payment_review_required"].(bool); review {
 		if !confirmed {

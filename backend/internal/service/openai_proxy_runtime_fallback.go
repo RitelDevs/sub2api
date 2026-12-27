@@ -15,6 +15,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
+	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
@@ -402,7 +403,7 @@ func gatewayBorrowRequiredUpstreamRequest(req *http.Request, a *Account) (string
 	if req.GetBody == nil {
 		return "", false, denyOpenAITurn("gateway_borrow_request_model_unavailable")
 	}
-	body, err := req.GetBody()
+	body, err := transportdiag.LocalBodyCopy(req)
 	if err != nil {
 		return "", false, denyOpenAITurn("gateway_borrow_request_model_unavailable")
 	}

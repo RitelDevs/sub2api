@@ -24,6 +24,8 @@ const routeState = vi.hoisted(() => ({
 const routerReplace = vi.hoisted(() => vi.fn())
 const routerPush = vi.hoisted(() => vi.fn())
 const routerResolve = vi.hoisted(() => vi.fn(() => ({ href: '/payment/stripe?mock=1' })))
+const pollOrderStatus = vi.hoisted(() => vi.fn())
+const cancelOrder = vi.hoisted(() => vi.fn())
 const createOrder = vi.hoisted(() => vi.fn())
 const refreshUser = vi.hoisted(() => vi.fn())
 const fetchActiveSubscriptions = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
@@ -76,7 +78,7 @@ vi.mock('@/stores/auth', () => ({
 
 vi.mock('@/stores/payment', () => ({
   usePaymentStore: () => ({
-    createOrder,
+    createOrder, pollOrderStatus,
   }),
 }))
 
@@ -110,6 +112,7 @@ vi.mock('@/stores', async () => {
 
 vi.mock('@/api/payment', () => ({
   paymentAPI: {
+    cancelOrder,
     getCheckoutInfo,
   },
 }))
@@ -438,6 +441,9 @@ describe('PaymentView subscription renewal mode', () => {
   it('does not show renewal choices for a first subscription purchase', async () => {
     const wrapper = await mountSubscriptionConfirm()
     expect(wrapper.find('[data-test="renewal-mode-selector"]').exists()).toBe(false)
+    createOrder.mockResolvedValue({})
+    await submitSubscription(wrapper)
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ renewal_mode: 'extend' }))
   })
 })
 
@@ -570,6 +576,7 @@ describe('PaymentView subscription confirmation amounts', () => {
 
 describe('PaymentView payment recovery', () => {
   beforeEach(() => {
+    pollOrderStatus.mockReset().mockResolvedValue({ id: 42, status: 'PENDING', expires_at: '2099-01-01T00:10:00Z', out_trade_no: 'sub2_42' })
     vi.useRealTimers()
     routeState.path = '/purchase'
     routeState.query = {}
@@ -585,6 +592,81 @@ describe('PaymentView payment recovery', () => {
     bridgeInvoke.mockReset()
     window.localStorage.clear()
     ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
+  })
+
+  const snapshot = {
+    orderId: 42, amount: 10, payAmount: 10, qrCode: '', payUrl: '', clientSecret: '',
+    expiresAt: '2099-01-01T00:10:00Z', paymentType: 'custom', orderType: 'subscription',
+    outTradeNo: 'sub2_42', paymentMode: 'popup', resumeToken: '', createdAt: Date.now(),
+  }
+  function recover() {
+    return shallowMount(PaymentView, { global: { stubs: {
+      AppLayout: { template: '<main><slot /></main>' }, PaymentStatusPanel: false,
+    } } })
+  }
+
+  it('withholds a stored checkout until a matching unpaid order is confirmed', async () => {
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    let resolve!: (order: unknown) => void
+    pollOrderStatus.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({ ...snapshot, payUrl: 'https://pay.example.com/42' }))
+    const wrapper = recover()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('payment.qr.openPayWindow')
+    expect(pollOrderStatus).toHaveBeenCalledWith(42)
+    resolve({ id: 42, status: 'PAID' })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('payment.qr.openPayWindow')
+    expect(wrapper.text()).toContain('payment.status.paid')
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('protects the newer checkout when the old tab receives a cancellation', async () => {
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify(snapshot))
+    const wrapper = recover()
+    await flushPromises()
+    const newer = JSON.stringify({ ...snapshot, orderId: 43, outTradeNo: 'sub2_43' })
+    window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, newer)
+    cancelOrder.mockResolvedValueOnce({ data: { message: 'cancelled' } })
+    await wrapper.findAll('button').find(b => b.text() === 'payment.qr.cancelOrder')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('payment.qr.cancelled')
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBe(newer)
+  })
+
+  it('resumes a closed checkout after its payment deadline and refreshes the subscription only at completion', async () => {
+    vi.useFakeTimers()
+    try {
+      getCheckoutInfo.mockResolvedValue(checkoutInfoFixture())
+      const expiresAt = new Date(Date.now() + 2000).toISOString()
+      window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({ ...snapshot, expiresAt }))
+      let finish!: (value: unknown) => void
+      cancelOrder.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      const first = recover()
+      await flushPromises()
+      await first.findAll('button').find(b => b.text() === 'payment.qr.cancelOrder')!.trigger('click')
+      first.unmount()
+      finish({ data: { message: 'already_paid' } })
+      await vi.advanceTimersByTimeAsync(4000)
+      pollOrderStatus.mockReset().mockResolvedValueOnce({ id: 42, status: 'RECHARGING' })
+        .mockResolvedValueOnce({ id: 42, status: 'COMPLETED', amount: 10, pay_amount: 10 })
+      const second = recover()
+      await flushPromises()
+      expect(pollOrderStatus).toHaveBeenCalledWith(42)
+      expect(second.text()).not.toContain('payment.qr.cancelOrder')
+      expect(routerPush).not.toHaveBeenCalled()
+      expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).not.toBeNull()
+      fetchActiveSubscriptions.mockClear()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '42', out_trade_no: 'sub2_42' } })
+      expect(fetchActiveSubscriptions).toHaveBeenCalledWith(true, { afterWrite: true })
+      expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('restores a custom EasyPay method as the selected payment method', async () => {
@@ -674,6 +756,20 @@ describe('PaymentView WeChat JSAPI flow', () => {
     }
   })
 
+  it.each(['PAID', 'RECHARGING'])('retains the original %s checkout on a WeChat resume', async status => {
+    createOrder.mockResolvedValueOnce({ ...jsapiOrderFixture('resume-existing'), status })
+    shallowMount(PaymentView, { global: { stubs: { AppHeading: false, Teleport: true } } })
+    await flushPromises()
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    expect(bridgeInvoke).not.toHaveBeenCalled()
+    expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: {
+      order_id: '123', out_trade_no: 'sub2_jsapi_123', resume_token: 'resume-existing',
+    } })
+    expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!)).toMatchObject({
+      orderId: 123, confirmation: 'checking',
+    })
+  })
+
   it('resets payment state and redirects to /payment/result after JSAPI reports success', async () => {
     createOrder.mockResolvedValue(jsapiOrderFixture('resume-token-123'))
     bridgeInvoke.mockImplementation((_action, _payload, callback) => {
@@ -700,7 +796,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
         resume_token: 'resume-token-123',
       },
     })
-    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+    expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!)).toMatchObject({ orderId: 123, confirmation: 'checking' })
   })
 
   it('checks the original order after a JSAPI failure instead of creating a replacement', async () => {
@@ -712,7 +808,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
     expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '123', out_trade_no: 'sub2_jsapi_123', resume_token: 'resume-token-123' } })
   })
 
-  it('resets payment state when JSAPI reports cancellation', async () => {
+  it('checks the original order after a JSAPI dismissal without assuming cancellation', async () => {
     createOrder.mockResolvedValue(jsapiOrderFixture('resume-token-cancel'))
     bridgeInvoke.mockImplementation((_action, _payload, callback) => {
       callback({ err_msg: 'get_brand_wcpay_request:cancel' })
@@ -729,9 +825,12 @@ describe('PaymentView WeChat JSAPI flow', () => {
     await flushPromises()
     await flushPromises()
 
-    expect(showInfo).toHaveBeenCalledWith('payment.qr.cancelled')
-    expect(routerPush).not.toHaveBeenCalled()
-    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+    expect(showInfo).not.toHaveBeenCalledWith('payment.qr.cancelled')
+    expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: {
+      order_id: '123', out_trade_no: 'sub2_jsapi_123', resume_token: 'resume-token-cancel',
+    } })
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!)).toMatchObject({ orderId: 123, confirmation: 'checking' })
   })
 
   it('checks the original order when JSAPI never becomes available without creating another order', async () => {
@@ -758,11 +857,11 @@ describe('PaymentView WeChat JSAPI flow', () => {
     )
     expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '123', out_trade_no: 'sub2_jsapi_123', resume_token: 'resume-token-missing-bridge' } })
     expect(createOrder).toHaveBeenCalledTimes(1)
-    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+    expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!)).toMatchObject({ orderId: 123, confirmation: 'checking' })
     expect(wrapper.html()).not.toContain('payment-status-panel-stub')
   })
 
-  it('clears a stale recovery snapshot before handling wechat resume callback params', async () => {
+  it('preserves an unrelated snapshot if WeChat resume cannot create the order', async () => {
     createOrder.mockRejectedValueOnce(new Error('resume failed'))
     window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, JSON.stringify({
       orderId: 999,
@@ -798,7 +897,7 @@ describe('PaymentView WeChat JSAPI flow', () => {
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({
       wechat_resume_token: 'resume-token-123',
     }))
-    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
+    expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!)).toMatchObject({ orderId: 999 })
   })
 
   it('keeps subscription resume context for token-only WeChat callbacks', async () => {

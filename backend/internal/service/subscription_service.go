@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand/v2"
@@ -301,6 +302,7 @@ func (s *SubscriptionService) assignOrRenewPaidSubscription(
 	input *AssignSubscriptionInput,
 	mode SubscriptionRenewalMode,
 	deferCacheInvalidation bool,
+	checkRestart func(*UserSubscription) error,
 ) (*UserSubscription, bool, error) {
 	normalizedMode, err := NormalizeSubscriptionRenewalMode(string(mode))
 	if err != nil {
@@ -317,6 +319,9 @@ func (s *SubscriptionService) assignOrRenewPaidSubscription(
 	}
 
 	existingSub, err := s.userSubRepo.GetByUserIDAndGroupID(ctx, input.UserID, input.GroupID)
+	if err != nil && !errors.Is(err, ErrSubscriptionNotFound) {
+		return nil, false, fmt.Errorf("check paid subscription: %w", err)
+	}
 	if err != nil {
 		existingSub = nil
 	}
@@ -324,7 +329,7 @@ func (s *SubscriptionService) assignOrRenewPaidSubscription(
 	validityDays := normalizeAssignValidityDays(input.ValidityDays)
 	if existingSub != nil {
 		if mode == SubscriptionRenewalModeRestart {
-			err = s.restartExistingSubscriptionTerm(ctx, existingSub.ID, validityDays, input.Notes)
+			err = s.restartExistingSubscriptionTerm(ctx, existingSub.ID, validityDays, input.Notes, checkRestart)
 		} else {
 			err = s.updateExistingSubscriptionTerm(ctx, existingSub.ID, validityDays, input.Notes, false)
 		}
@@ -430,11 +435,17 @@ func (s *SubscriptionService) updateExistingSubscriptionTerm(
 	})
 }
 
-func (s *SubscriptionService) restartExistingSubscriptionTerm(ctx context.Context, subscriptionID int64, validityDays int, notes string) error {
+func (s *SubscriptionService) restartExistingSubscriptionTerm(ctx context.Context, subscriptionID int64, validityDays int, notes string, checkRestart func(*UserSubscription) error) error {
 	return s.withSubscriptionUpdateTx(ctx, func(txCtx context.Context) error {
 		existingSub, err := s.userSubRepo.GetByIDForUpdate(txCtx, subscriptionID)
 		if err != nil {
 			return fmt.Errorf("lock subscription for renewal restart: %w", err)
+		}
+
+		if checkRestart != nil {
+			if err := checkRestart(existingSub); err != nil {
+				return err
+			}
 		}
 
 		now := time.Now()

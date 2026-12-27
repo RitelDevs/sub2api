@@ -17,7 +17,7 @@ const fixtures = ['CANCELLED', 'EXPIRED'].map((status, i) => ({
 describe('coupon recovery manual review', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    api.getOrders.mockResolvedValue({ data: { items: [...fixtures, { id: 99, status: 'CANCELLED', paid_at: null }], total: 3 } })
+    api.getOrders.mockResolvedValue({ data: { items: [...fixtures, { id: 99, status: 'CANCELLED', paid_at: null }, { id: 98, status: 'FAILED', payment_review_required: true, subscription_restart_review: true }], total: 4 } })
     api.retryRecharge.mockResolvedValue({ data: {} })
     api.retryRecharge.mockClear()
   })
@@ -38,6 +38,8 @@ describe('coupon recovery manual review', () => {
       expect(api.retryRecharge).not.toHaveBeenCalled()
     }
     expect(w.get('[data-order="99"]').text()).not.toContain('payment.admin.retry')
+    expect(w.get('[data-order="98"]').text()).not.toContain('payment.admin.retry')
+    expect(w.get('[data-order="98"]').text()).toContain('payment.admin.restartReview')
     confirm.mockReturnValue(true)
     await w.get('[data-order="11"]').findAll('button').find(b => b.text() === 'payment.admin.retry')!.trigger('click')
     await flushPromises()
@@ -63,6 +65,25 @@ describe('coupon recovery manual review', () => {
     await retry.trigger('click'); await flushPromises()
     expect(api.retryRecharge).toHaveBeenCalledTimes(1)
     expect(api.retryRecharge).toHaveBeenCalledWith(42, true)
+    w.unmount()
+  })
+
+  it('exposes refund without retry for a paid subscription restart hold', async () => {
+    api.getOrders.mockResolvedValue({ data: { items: [{
+      id: 77, status: 'FAILED', payment_type: 'stripe', paid_at: '2026-12-27T00:00:00Z',
+      payment_review_required: true, subscription_restart_review: true,
+    }], total: 1 } })
+    const w = mount(AdminOrdersView, { global: { stubs: {
+      AppLayout: { template: '<main><slot /></main>' },
+      OrderTable: { props: ['orders'], template: '<div><div v-for="row in orders" :key="row.id" :data-order="row.id"><slot name="actions" :row="row" /></div></div>' },
+      MoreActions: { template: '<div><slot /></div>' },
+      Select: true, Icon: true, Pagination: true, BaseDialog: true, AdminRefundDialog: true,
+    } } })
+    await flushPromises()
+    const row = w.get('[data-order="77"]')
+    expect(row.text()).toContain('payment.admin.restartReview')
+    expect(row.text()).not.toContain('payment.admin.retry')
+    expect(row.text()).toContain('payment.admin.refund')
     w.unmount()
   })
 })

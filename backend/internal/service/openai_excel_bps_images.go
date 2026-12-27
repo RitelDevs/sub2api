@@ -351,6 +351,9 @@ func (s *OpenAIGatewayService) forwardExcelBPSImages(ctx context.Context, c *gin
 
 	SetActualOpenAIUpstreamEndpoint(c, endpoint)
 	usage, imageCount, imageOutputSizes, err := s.handleCodexDirectImagesNonStreamingResponse(resp, c, parsed)
+	if errors.Is(err, errRejectedImageOutput) {
+		return nil, false, writeOpenAIImagesTerminalError(c, account, resp, nil, false)
+	}
 	if err != nil {
 		if _, _, ok := OpenAIUpstreamStreamReadErrorDetails(err); ok {
 			if lease != nil && ctx.Err() == nil {

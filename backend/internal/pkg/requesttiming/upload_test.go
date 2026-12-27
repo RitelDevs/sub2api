@@ -2,7 +2,9 @@ package requesttiming
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 	"time"
@@ -44,5 +46,41 @@ func TestUploadControlSeparation(t *testing.T) {
 	h := http.Header{"Content-Encoding": {"gzip"}, "content-encoding": {"zstd"}}
 	if uploadEncoding(h) != "other" {
 		t.Fatal("ambiguous encoding")
+	}
+}
+
+func TestUploadControlWriteCallbacks(t *testing.T) {
+	for _, seq := range []string{"f", "s", "ff", "fs", "sf", "ss"} {
+		t.Run(seq, func(t *testing.T) {
+			now := time.Now()
+			c := newCollector(now, 5, func() time.Time { return now })
+			req, err := http.NewRequestWithContext(With(t.Context(), c), "POST", "https://synthetic.invalid/v1/responses", strings.NewReader("dummy"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, par := StartAttempt(req, 12, -1)
+			par.PrepareUpload(5, false, 0, -1, false)
+			wire, _ := StartTransport(req)
+			ObserveUpload(wire, "off", 0, "", 0)
+			tr := httptrace.ContextClientTrace(wire.Context())
+			tr.WroteHeaders()
+			for _, char := range seq {
+				now = now.Add(time.Millisecond)
+				info := httptrace.WroteRequestInfo{}
+				if char == 'f' {
+					info.Err = io.ErrUnexpectedEOF
+				}
+				tr.WroteRequest(info)
+			}
+			c.Finish(502, false)
+			c.WhenFinished(func(s Snapshot) {
+				if s.Attempts[1].Upload.Ambiguous != (len(seq) > 1) {
+					t.Errorf("incorrect ambiguity flag for %s", seq)
+				}
+				if first := strings.IndexByte(seq, 'f'); first >= 0 && s.Attempts[1].Events["request_write_failed"] != float64(first+1) {
+					t.Errorf("lost first failure: %v", s.Attempts[1].Events)
+				}
+			})
+		})
 	}
 }

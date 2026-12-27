@@ -18,7 +18,8 @@
     <template #cell-payment_type="{ value }">
       <span class="text-sm text-gray-700 dark:text-gray-300">{{ t(value === 'gelv_alipay' ? 'gelv.alipayName' : value === 'gelv' ? 'gelv.name' : 'payment.methods.' + value, value) }}</span>
     </template>
-    <template #cell-status="{ value }">
+    <template #cell-status="{ value, row }">
+      <span v-if="isPaidOrderOnHold(row)" class="mr-1 text-xs">{{ t('payment.status.paid') }}</span>
       <OrderStatusBadge :status="value" />
     </template>
     <template #cell-created_at="{ value }">
@@ -39,6 +40,7 @@ import { useI18n } from 'vue-i18n'
 import type { PaymentOrder } from '@/types/payment'
 import type { Column } from '@/components/common/types'
 import DataTable from '@/components/common/DataTable.vue'
+import { isPaidOrderOnHold } from './orderPaymentState'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 
 const { t } = useI18n()

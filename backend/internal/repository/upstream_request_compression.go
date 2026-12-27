@@ -17,6 +17,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"github.com/Wei-Shaw/sub2api/internal/requestcapture"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/transportdiag"
 	"github.com/klauspost/compress/zstd"
 	"golang.org/x/net/http/httpguts"
 )
@@ -95,10 +96,7 @@ func (t *upstreamRequestCompressionTransport) RoundTrip(req *http.Request) (*htt
 	// continue to see the original body and re-evaluate the destination rule.
 	defer func() { _ = req.Body.Close() }()
 	wire := req.Clone(req.Context())
-	encoded := compressed.Bytes()
-	wire.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(encoded)), nil }
-	wire.Body, _ = wire.GetBody()
-	wire.ContentLength = int64(len(encoded))
+	transportdiag.ReplaceBodyBytes(wire, compressed.Bytes(), nil)
 	for name := range wire.Header {
 		if strings.EqualFold(name, "Content-Length") {
 			delete(wire.Header, name)
@@ -243,7 +241,7 @@ func compressUpstreamRequestBody(req *http.Request, coding string, dst io.Writer
 	if req.Context().Err() != nil {
 		return false
 	}
-	src, err := req.GetBody()
+	src, err := transportdiag.LocalBodyCopy(req)
 	if err != nil || src == nil {
 		return false
 	}

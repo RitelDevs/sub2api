@@ -246,9 +246,19 @@ func TestCouponPostgresLifecycle(t *testing.T) {
 	require.Len(t, templates, 2)
 }
 
+// A manual cancellation must verify an unpaid order against its original instance.
+func pendingCouponProvider(t *testing.T, s *PaymentService) *payment.InstanceSelection {
+	t.Helper()
+	inst := s.entClient.PaymentProviderInstance.Create().SetProviderKey(payment.TypeAlipay).SetName("coupon-test").SetConfig("{}").SetSupportedTypes(payment.TypeAlipay).SetEnabled(true).SaveX(t.Context())
+	s.loadBalancer = &captureLoadBalancer{}
+	t.Cleanup(replacePaymentProviderFactoryForTest(t, &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusPending}}))
+	return &payment.InstanceSelection{InstanceID: fmt.Sprint(inst.ID), ProviderKey: payment.TypeAlipay}
+}
+
 func TestCouponPaymentFulfillmentAndManualReview(t *testing.T) {
 	s, _ := couponTestDB(t)
 	ctx := context.Background()
+	selected := pendingCouponProvider(t, s)
 	u := matureCouponTestUser(t, s.entClient)
 	template, err := s.SaveCouponTemplate(ctx, 0, CouponTemplate{Name: "test", Kind: "fixed", Currency: "CNY", MinAmount: 100, Value: 10, ValidDays: 7, Enabled: true})
 	require.NoError(t, err)
@@ -260,7 +270,7 @@ func TestCouponPaymentFulfillmentAndManualReview(t *testing.T) {
 		require.NoError(t, e)
 		q, e := couponRechargeQuote(c, cfg, 100, "CNY")
 		require.NoError(t, e)
-		o, e := s.createOrderInTx(ctx, CreateOrderRequest{UserID: u.ID, CouponID: id, Amount: 100, OrderType: payment.OrderTypeBalance, couponQuote: q}, &User{ID: u.ID, Email: u.Email}, nil, cfg, q.Credited, q.PayBase, 0, q.PayAmount, q.BonusAmount, nil)
+		o, e := s.createOrderInTx(ctx, CreateOrderRequest{UserID: u.ID, CouponID: id, Amount: 100, PaymentType: payment.TypeAlipay, OrderType: payment.OrderTypeBalance, couponQuote: q}, &User{ID: u.ID, Email: u.Email}, nil, cfg, q.Credited, q.PayBase, 0, q.PayAmount, q.BonusAmount, selected)
 		require.NoError(t, e)
 		return o
 	}
@@ -303,8 +313,9 @@ func TestCouponPaymentFulfillmentAndManualReview(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "reserved", c.Status)
 	require.Equal(t, latest.ID, *c.OrderID)
-	_, err = s.cancelCore(ctx, latest, OrderStatusCancelled, "user", "test cancel")
+	outcome, err := s.cancelCore(ctx, latest, OrderStatusCancelled, "user", "test cancel")
 	require.NoError(t, err)
+	require.Equal(t, checkPaidResultCancelled, outcome)
 	c, err = coupon.ReadOwned(ctx, s.entClient, ids[1], u.ID, false)
 	require.NoError(t, err)
 	require.Equal(t, "available", c.Status)
@@ -329,6 +340,7 @@ func TestCouponOrderSummaryDoesNotExposeProviderCredentials(t *testing.T) {
 func TestCouponCancellationPaymentRaceAndExpiredReservation(t *testing.T) {
 	s, db := couponTestDB(t)
 	ctx := context.Background()
+	selected := pendingCouponProvider(t, s)
 	u := matureCouponTestUser(t, s.entClient)
 	tpl, err := s.SaveCouponTemplate(ctx, 0, CouponTemplate{Name: "race", Kind: "fixed", Currency: "CNY", MinAmount: 100, Value: 10, ValidDays: 7, Enabled: true})
 	require.NoError(t, err)
@@ -346,7 +358,7 @@ func TestCouponCancellationPaymentRaceAndExpiredReservation(t *testing.T) {
 		require.NoError(t, e)
 		q, e := couponRechargeQuote(c, cfg, 100, "CNY")
 		require.NoError(t, e)
-		o, e := s.createOrderInTx(ctx, CreateOrderRequest{UserID: u.ID, CouponID: id, Amount: 100, OrderType: payment.OrderTypeBalance, couponQuote: q}, &User{ID: u.ID, Email: u.Email}, nil, cfg, q.Credited, q.PayBase, 0, q.PayAmount, q.BonusAmount, nil)
+		o, e := s.createOrderInTx(ctx, CreateOrderRequest{UserID: u.ID, CouponID: id, Amount: 100, PaymentType: payment.TypeAlipay, OrderType: payment.OrderTypeBalance, couponQuote: q}, &User{ID: u.ID, Email: u.Email}, nil, cfg, q.Credited, q.PayBase, 0, q.PayAmount, q.BonusAmount, selected)
 		require.NoError(t, e)
 		if i == 0 {
 			_, e = db.Exec(`UPDATE user_recharge_coupons SET expires_at=NOW()-INTERVAL '1 second' WHERE id=$1`, id)

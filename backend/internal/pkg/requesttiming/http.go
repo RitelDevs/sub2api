@@ -87,8 +87,23 @@ func (t *Trace) update(fn func(*Attempt)) {
 }
 func (t *Trace) mark(name string) {
 	t.update(func(a *Attempt) {
-		if _, repeated := a.Events[name]; repeated && a.Upload != nil && (name == "headers_written" || name == "request_written") {
-			a.Upload.Ambiguous = true
+		_, repeated := a.Events[name]
+		switch name {
+		case "headers_written":
+			if repeated && a.Upload != nil {
+				a.Upload.Ambiguous = true
+			}
+		case "request_written", "request_write_failed":
+			// Both outcomes belong to WroteRequest. Two callbacks make the
+			// upload ambiguous even when their outcomes differ.
+			_, success := a.Events["request_written"]
+			_, failure := a.Events["request_write_failed"]
+			if (success || failure) && a.Upload != nil {
+				a.Upload.Ambiguous = true
+			}
+			if repeated {
+				return // keep the first timestamp for each outcome
+			}
 		}
 		a.Events[name] = t.c.offset(t.c.now())
 	})

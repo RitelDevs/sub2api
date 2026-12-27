@@ -15,9 +15,10 @@ import (
 // ordered selection for delivery, size tiers and per-image billing. Never
 // synthesize missing results or replay a completed generation.
 type nativeImageDelivery struct {
-	body  []byte
-	count int
-	sizes []string
+	body     []byte
+	count    int
+	sizes    []string
+	rejected bool
 }
 
 // Codex direct requires b64_json for its existing validation and size detection.
@@ -27,14 +28,22 @@ func selectNativeImageData(ctx context.Context, body []byte, req *OpenAIImagesRe
 	if req == nil || req.Stream || !gjson.ValidBytes(body) {
 		return nativeImageDelivery{}, false
 	}
-	data := gjson.GetBytes(body, "data")
-	if !data.IsArray() || gjson.GetBytes(body, "error").Type != gjson.Null {
+	root := gjson.ParseBytes(body)
+	// Error envelopes are diagnostics. Never fall back to the requested n,
+	// fetch URLs or transform an image attached to a top-level error.
+	if root.Get("error").Type != gjson.Null {
+		return nativeImageDelivery{body: body}, !codexDirect
+	}
+	data := root.Get("data")
+	if !data.IsArray() {
 		return nativeImageDelivery{}, false
 	}
 	limit := max(1, req.N)
 	var rows []string
 	var sizes []string
 	changed := false
+	rejected := false
+	rejectedRoot := rejectedOpenAIImageOutput(root)
 	upstreamRows := 0
 	dualFields := 0
 	data.ForEach(func(_, row gjson.Result) bool {
@@ -43,14 +52,16 @@ func selectNativeImageData(ctx context.Context, body []byte, req *OpenAIImagesRe
 			changed = true
 			return true
 		}
-		if !row.IsObject() || row.Get("error").Type != gjson.Null || row.Get("is_image_safe").Type == gjson.False {
+		b64, url := row.Get("b64_json"), row.Get("url")
+		if rejectedRoot || !row.IsObject() || rejectedOpenAIImageOutput(row) {
+			rejected = rejected || b64.Exists() || url.Exists()
 			changed = true
 			return true
 		}
-		b64, url := row.Get("b64_json"), row.Get("url")
 		hasB64 := b64.Type == gjson.String && strings.TrimSpace(b64.Str) != ""
 		hasURL := url.Type == gjson.String && strings.TrimSpace(url.Str) != ""
 		if !hasB64 && (codexDirect || !hasURL) {
+			rejected = rejected || (b64.Type != gjson.Null && b64.Type != gjson.String) || (url.Type != gjson.Null && url.Type != gjson.String)
 			changed = true
 			return true
 		}
@@ -72,9 +83,9 @@ func selectNativeImageData(ctx context.Context, body []byte, req *OpenAIImagesRe
 		}
 		return true
 	})
-	// Keep the original diagnostic payload when no usable image exists. The
-	// caller's established empty/error handling still applies, with no new retry.
-	if changed && len(rows) > 0 {
+	// Preserve metadata-only diagnostics, but never return rejected image
+	// bytes to a caller that could reinterpret them as successful outputs.
+	if changed && (len(rows) > 0 || rejected) {
 		array := []byte{'['}
 		for i, raw := range rows {
 			if i != 0 {
@@ -93,5 +104,23 @@ func selectNativeImageData(ctx context.Context, body []byte, req *OpenAIImagesRe
 			zap.Int("requested_n", limit), zap.Int("upstream_rows", upstreamRows),
 			zap.Int("selected_images", len(rows)), zap.Int("selected_dual_fields", dualFields))
 	}
-	return nativeImageDelivery{body: body, count: len(rows), sizes: sizes}, true
+	return nativeImageDelivery{body: body, count: len(rows), sizes: sizes, rejected: rejected}, true
+}
+
+// A final Responses item may still say generating or in_progress. Reject
+// explicit failures and preview fields, never arbitrary text in metadata.
+func rejectedOpenAIImageOutput(item gjson.Result) bool {
+	if item.Get("error").Type != gjson.Null || item.Get("is_image_safe").Type == gjson.False {
+		return true
+	}
+	switch strings.TrimSpace(item.Get("status").String()) {
+	case "failed", "canceled", "cancelled", "error", "rejected":
+		return true
+	}
+	kind := strings.TrimSpace(item.Get("type").String())
+	return kind == "error" || strings.HasSuffix(kind, ".error") ||
+		kind == "partial_image" || strings.HasSuffix(kind, ".partial_image") ||
+		item.Get("partial_image_index").Type != gjson.Null ||
+		item.Get("partial_image_b64").Type != gjson.Null ||
+		item.Get("partial_image").Type != gjson.Null
 }

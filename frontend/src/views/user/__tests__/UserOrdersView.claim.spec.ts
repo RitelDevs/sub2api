@@ -54,6 +54,18 @@ describe('receipt claim order entry', () => {
     expect(wrapper.find('[data-test="open-square-order"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('payment.orders.requestRefund')
   })
+  it.each(['already_paid', 'timeout', 'unexpected'])('routes back to the exact order on %s', async result => {
+    const wrapper = await page('PENDING', 'alipay')
+    if (result === 'timeout') api.cancelOrder.mockRejectedValueOnce(new Error('timeout'))
+    else api.cancelOrder.mockResolvedValueOnce({ data: { message: result } })
+    await wrapper.findAll('button').find(b => b.text() === 'payment.orders.cancel')!.trigger('click')
+    wrapper.findComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(api.cancelOrder.mock.calls).toEqual([[42]])
+    expect(showSuccess).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '42' } })
+  })
+
   it('submits cancellation once and refuses cancel while its request is pending', async () => {
     let finish!: () => void
     api.cancelOrder.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))

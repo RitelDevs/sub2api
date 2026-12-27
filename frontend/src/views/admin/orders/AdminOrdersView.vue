@@ -40,15 +40,16 @@
               <Icon name="eye" size="sm" />
               {{ t('common.view') }}
             </button>
-            <button v-if="row.status === 'PENDING'" @click="handleCancelOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
+            <button v-if="row.status === 'PENDING'" :disabled="cancelling.has(row.id)" @click="handleCancelOrder(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
               <Icon name="x" size="sm" />
               {{ t('payment.orders.cancel') }}
             </button>
-            <button v-if="row.status === 'FAILED' || (row.paid_at && row.coupon?.review_required && ['CANCELLED', 'EXPIRED'].includes(row.status))" @click="handleRetryOrder(row)" class="theme-action-button inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium">
+            <span v-if="row.subscription_restart_review" class="text-xs text-amber-700 dark:text-amber-400">{{ t('payment.admin.restartReview') }}</span>
+            <button v-else-if="row.status === 'FAILED' || (row.paid_at && row.coupon?.review_required && ['CANCELLED', 'EXPIRED'].includes(row.status))" @click="handleRetryOrder(row)" class="theme-action-button inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium">
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retry') }}
             </button>
-            <MoreActions v-if="row.payment_type !== 'squarespace' && ['REFUND_REQUESTED', 'REFUND_FAILED', 'REFUNDING', 'REFUND_PENDING', 'COMPLETED', 'PARTIALLY_REFUNDED'].includes(row.status)">
+            <MoreActions v-if="row.payment_type !== 'squarespace' && (['REFUND_REQUESTED', 'REFUND_FAILED', 'REFUNDING', 'REFUND_PENDING', 'COMPLETED'].includes(row.status) || (row.status === 'FAILED' && !!row.paid_at && !!row.subscription_restart_review && row.payment_type !== 'balance'))">
             <template v-if="row.payment_type !== 'squarespace' && row.status === 'REFUND_REQUESTED'">
               <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ creditedAmountSymbol }}{{ formatDisplayAmount(row.refund_amount, 2) }}</span>
               <button @click="openRefundDialog(row)" class="theme-action-button inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium">
@@ -64,7 +65,7 @@
               <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
               {{ t(row.status === 'REFUNDING' ? 'payment.admin.resumeRefund' : 'payment.admin.queryRefundStatus') }}
             </button>
-            <button v-else-if="row.payment_type !== 'squarespace' && row.payment_type !== 'balance' && (row.status === 'COMPLETED' || row.status === 'PARTIALLY_REFUNDED')" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
+            <button v-else-if="row.payment_type !== 'squarespace' && row.payment_type !== 'balance' && (row.status === 'COMPLETED' || (row.status === 'FAILED' && !!row.paid_at && !!row.subscription_restart_review))" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
               <Icon name="dollar" size="sm" />
               {{ t('payment.admin.refund') }}
             </button></MoreActions>
@@ -76,7 +77,7 @@
 
     <!-- Order Detail Dialog -->
     <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" width="wide" @close="showDetailDialog = false">
-      <p v-if="selectedOrder?.payment_review_required" class="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-700 dark:bg-dark-800 dark:text-amber-400">{{ t('payment.admin.paymentReviewConfirm') }}</p>
+      <p v-if="selectedOrder?.payment_review_required || selectedOrder?.subscription_restart_review" class="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-700 dark:bg-dark-800 dark:text-amber-400">{{ t(selectedOrder.subscription_restart_review ? 'payment.admin.restartReviewDetail' : 'payment.admin.paymentReviewConfirm') }}</p>
       <div v-if="selectedOrder?.coupon" class="mb-4 rounded-lg bg-primary-50 p-3 text-sm dark:bg-dark-800">
         {{ selectedOrder.coupon.name }} · {{ t('coupon.discount') }} {{ selectedOrder.currency }} {{ selectedOrder.coupon.discount_amount }} · {{ t('coupon.couponBonus') }} USD {{ selectedOrder.coupon.bonus_amount }}
         <p v-if="selectedOrder.coupon.review_required" class="mt-2 text-amber-600">{{ t('coupon.honorConfirm') }}</p>
@@ -85,7 +86,7 @@
         <div class="grid grid-cols-2 gap-4">
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</p><p class="font-mono text-sm font-medium text-gray-900 dark:text-white">#{{ selectedOrder.id }}</p></div>
           <div class="min-w-0"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="break-all text-sm font-medium text-gray-900 dark:text-white">{{ displayOrderNumber(selectedOrder.out_trade_no) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><OrderStatusBadge :status="selectedOrder.status" /></div>
+          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><span v-if="isPaidOrderOnHold(selectedOrder)" class="mr-1 text-xs">{{ t('payment.status.paid') }}</span><OrderStatusBadge :status="selectedOrder.status" /></div>
           <AdminRetailOrderAmounts v-if="selectedOrder.retail_quote" :quote="selectedOrder.retail_quote" :order="selectedOrder" class="col-span-2" />
           <div v-else><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ formatDisplayAmount(selectedOrder.amount, 2) }}</p></div>
           <div v-if="!selectedOrder.retail_quote"><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ formatDisplayAmount(selectedOrder.pay_amount, 2) }}</p></div>
@@ -153,6 +154,7 @@ import { objectQueryId } from '../objectContext'
 import ConsoleObjectLinks from '@/components/admin/ConsoleObjectLinks.vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
+import { cancellationOutcome, isPaidOrderOnHold } from '@/components/payment/orderPaymentState'
 import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { formatOrderDateTime } from '@/components/payment/orderUtils'
@@ -227,12 +229,17 @@ watch(contextUserId, () => { void resetOrders() })
 watch(ordersError, error => {
   if (error) appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
 })
-onUnmounted(() => { if (debounceTimer) clearTimeout(debounceTimer) })
+let disposed = false
+onUnmounted(() => {
+  disposed = true
+  if (debounceTimer) clearTimeout(debounceTimer)
+})
 
 const statusFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allStatuses') },
   { value: 'PENDING', label: t('payment.status.pending') },
   { value: 'PAID', label: t('payment.status.paid') },
+  { value: 'RECHARGING', label: t('payment.status.recharging') },
   { value: 'COMPLETED', label: t('payment.status.completed') },
   { value: 'EXPIRED', label: t('payment.status.expired') },
   { value: 'CANCELLED', label: t('payment.status.cancelled') },
@@ -261,25 +268,44 @@ const orderTypeFilterOptions = computed(() => [
   { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
 ])
 
+let detailRequest = 0
 async function showOrderDetail(order: PaymentOrder) {
+  const request = ++detailRequest
   selectedOrder.value = order
   orderAuditLogs.value = []
   showDetailDialog.value = true
   try {
     const res = await adminPaymentAPI.getOrder(order.id)
-    if (selectedOrder.value?.id !== order.id || !showDetailDialog.value) return
+    if (disposed || request !== detailRequest || selectedOrder.value?.id !== order.id || !showDetailDialog.value) return
     const data = res.data as unknown as Record<string, unknown>
     if (data.order) selectedOrder.value = data.order as PaymentOrder
     orderAuditLogs.value = ((data.auditLogs || data.audit_logs || []) as unknown) as OrderAuditLog[]
   } catch (_err: unknown) { /* keep cached order data */ }
 }
 
+const cancelling = reactive(new Set<number>())
+
 async function handleCancelOrder(order: PaymentOrder) {
-  try { await adminPaymentAPI.cancelOrder(order.id); appStore.showSuccess(t('payment.admin.orderCancelled')); loadOrders() }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
+  if (cancelling.has(order.id)) return
+  cancelling.add(order.id)
+  const previousDetail = detailRequest
+  try {
+    const { message, error } = await cancellationOutcome(adminPaymentAPI.cancelOrder(order.id))
+    if (disposed) return
+    if (message === 'cancelled') {
+      appStore.showSuccess(t('payment.admin.orderCancelled'))
+    } else {
+      if (error) appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+      if (previousDetail === detailRequest || selectedOrder.value?.id === order.id) await showOrderDetail(order)
+    }
+    if (!disposed) await loadOrders()
+  } finally {
+    cancelling.delete(order.id)
+  }
 }
 
 async function handleRetryOrder(order: PaymentOrder) {
+  if (order.subscription_restart_review) return
   const confirmedReview = Boolean(order.payment_review_required || order.coupon?.review_required)
   const confirmationKey = order.payment_review_required ? 'payment.admin.paymentReviewConfirm' : 'coupon.honorConfirm'
   if (confirmedReview && !window.confirm(t(confirmationKey))) return

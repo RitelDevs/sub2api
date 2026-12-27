@@ -779,6 +779,13 @@ func psHandlerPaymentURL(order *dbent.PaymentOrder) string {
 	if order == nil || order.PayURL == nil || service.PaymentOrderSquarespacePaused(order) || service.PaymentOrderRefundReconciliationPending(order) {
 		return ""
 	}
+	// UID transfers use a dedicated, owned-order page. Keep the stored
+	// checkout URL out of list, detail and signed resume responses. Only
+	// the verified customer projection may supply payment instructions.
+	switch order.PaymentType {
+	case payment.TypeBinancePay, payment.TypeOKXPay:
+		return ""
+	}
 	return *order.PayURL
 }
 

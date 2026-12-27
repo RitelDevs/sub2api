@@ -25,6 +25,7 @@ const (
 	rateLimitUnitHour          = "hour"
 	rateLimitModeFixed         = "fixed"
 	checkPaidResultAlreadyPaid = "already_paid"
+	checkPaidResultUnpaid      = "unpaid"
 	checkPaidResultCancelled   = "cancelled"
 	// checkPaidResultQueryFailed means the upstream status is unknown: the
 	// order may already be paid, so expiry must not close it yet.
@@ -159,7 +160,13 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 				}
 			}
 		} else {
-			switch s.checkPaid(ctx, o) {
+			result := s.checkPaid(ctx, o)
+			// Manual cancellation requires an explicit unpaid result. Recheck
+			// the order after an uncertain response or a concurrent payment.
+			if fs == OrderStatusCancelled && result != checkPaidResultUnpaid {
+				return s.currentCancellationResult(ctx, o.ID, fs)
+			}
+			switch result {
 			case checkPaidResultAlreadyPaid:
 				return checkPaidResultAlreadyPaid, nil
 			case checkPaidResultQueryFailed:
@@ -174,7 +181,7 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	c, err := tx.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending)).SetStatus(fs).Save(ctx)
+	c, err := tx.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil()).SetStatus(fs).Save(ctx)
 	if err != nil {
 		return "", fmt.Errorf("update order status: %w", err)
 	}
@@ -192,15 +199,30 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 			auditAction = "ORDER_EXPIRED"
 		}
 		s.writeAuditLog(ctx, o.ID, auditAction, op, map[string]any{"detail": ad})
-		return checkPaidResultCancelled, nil
-	}
-	if current, getErr := s.entClient.PaymentOrder.Get(ctx, o.ID); getErr == nil && current != nil {
-		if current.Status == OrderStatusPaid || current.Status == OrderStatusRecharging || current.Status == OrderStatusCompleted {
-			return checkPaidResultAlreadyPaid, nil
-		}
-		if current.Status == fs {
+		if fs == OrderStatusExpired {
 			return checkPaidResultCancelled, nil
 		}
+	}
+	return s.currentCancellationResult(ctx, o.ID, fs)
+}
+
+func (s *PaymentService) currentCancellationResult(ctx context.Context, orderID int64, target string) (string, error) {
+	current, err := s.entClient.PaymentOrder.Get(ctx, orderID)
+	if err != nil {
+		return "", fmt.Errorf("reload payment order: %w", err)
+	}
+	// Coupon recovery and failed-create review retain the receipt on the
+	// original status until an administrator resolves the hold.
+	if current.PaidAt != nil {
+		return checkPaidResultAlreadyPaid, nil
+	}
+	switch current.Status {
+	case OrderStatusPaid, OrderStatusRecharging, OrderStatusCompleted:
+		return checkPaidResultAlreadyPaid, nil
+	case target:
+		return checkPaidResultCancelled, nil
+	case OrderStatusPending:
+		return "", infraerrors.Conflict("PAYMENT_STATUS_UNKNOWN", "Unable to confirm payment status. Refresh this order.")
 	}
 	return "", infraerrors.Conflict("INVALID_STATUS", "order status changed during cancellation")
 }
@@ -219,7 +241,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	}
 	if psStringValue(o.ProviderKey) == "squarespace" && PaymentOrderClaimMode(o) == "receipt_otp" {
 		if strings.TrimSpace(o.PaymentTradeNo) == "" {
-			return ""
+			return checkPaidResultUnpaid
 		}
 		paid, err := s.ReconcileBoundSquarespaceReceipt(ctx, o)
 		if err != nil {
@@ -240,6 +262,10 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	}
 	queryRef := paymentOrderQueryReference(o, prov)
 	if queryRef == "" {
+		// An unbound Squarespace link is local until the bridge supplies an ID.
+		if prov.ProviderKey() == payment.TypeSquarespace {
+			return checkPaidResultUnpaid
+		}
 		return ""
 	}
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
@@ -347,15 +373,18 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		}
 		return checkPaidResultAlreadyPaid
 	}
-	if !opts.cancelIfUnpaid {
+	if !opts.cancelIfUnpaid || (resp.Status != payment.ProviderStatusPending && resp.Status != payment.ProviderStatusFailed) {
 		return ""
 	}
 	if cp, ok := prov.(payment.CancelableProvider); ok {
 		finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
-		_ = cp.CancelPayment(ctx, queryRef)
+		closeErr := cp.CancelPayment(ctx, queryRef)
 		finishProviderCall()
+		if closeErr != nil {
+			return ""
+		}
 	}
-	return ""
+	return checkPaidResultUnpaid
 }
 
 func requeryPaidOrderOnce(ctx context.Context, prov payment.Provider, queryRef string) (*payment.QueryOrderResponse, bool) {
@@ -442,14 +471,18 @@ func (s *PaymentService) VerifyOrderByOutTradeNo(ctx context.Context, outTradeNo
 	}
 	// Only verify orders that are still pending or recently expired
 	if o.Status == OrderStatusPending || o.Status == OrderStatusExpired || ((psStringValue(o.ProviderKey) == payment.TypeBinancePay || psStringValue(o.ProviderKey) == payment.TypeOKXPay) && o.Status == OrderStatusCancelled) {
-		result := s.reconcilePaid(ctx, o)
-		if result == checkPaidResultAlreadyPaid {
-			// Reload order to get updated status
-			o, err = s.entClient.PaymentOrder.Get(ctx, o.ID)
-			if err != nil {
-				return nil, fmt.Errorf("reload order: %w", err)
-			}
-		}
+		return s.reconcileOrderForResponse(ctx, o)
+	}
+	return s.paymentOrderForResponse(ctx, o), nil
+}
+
+// A concurrent notification can commit even when the provider returns an older
+// pending result or the query fails. Respond from the current order in either case.
+func (s *PaymentService) reconcileOrderForResponse(ctx context.Context, o *dbent.PaymentOrder) (*dbent.PaymentOrder, error) {
+	s.reconcilePaid(ctx, o)
+	o, err := s.entClient.PaymentOrder.Get(ctx, o.ID)
+	if err != nil {
+		return nil, fmt.Errorf("reload order: %w", err)
 	}
 	return s.paymentOrderForResponse(ctx, o), nil
 }

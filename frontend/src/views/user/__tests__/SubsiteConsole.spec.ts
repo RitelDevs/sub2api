@@ -10,6 +10,7 @@ import SubsitePricingView from '../SubsitePricingView.vue'
 import SubsiteCustomersView from '../SubsiteCustomersView.vue'
 
 enableAutoUnmount(afterEach)
+afterEach(() => vi.unstubAllGlobals())
 const reset = vi.hoisted(() => vi.fn())
 const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }))
 const app = vi.hoisted(() => ({ fetchPublicSettings: vi.fn(), cachedPublicSettings: {}, showSuccess: vi.fn(), showError: vi.fn() }))
@@ -26,6 +27,10 @@ const config = {
 const group = {
   group_id: 15, group_name: 'Channel One', floor: 1.2, effective_sell_multiplier: 1.56,
   markup_override: null, sell_multiplier: null, source: 'markup_rate'
+}
+const pendingEntry = {
+  id: 81, user_id: 9, group_id: 15, created_at: '2026-01-02T12:05:00',
+  actual_cost: 24, purchase_amount: 19, commission_amount: 5, settlement_status: 'pending',
 }
 let data: Record<string, unknown>
 
@@ -178,11 +183,43 @@ describe('Subsite channel pricing', () => {
     }]
     const wrapper = await render(SubsitePricingView)
     const row = wrapper.get('tbody tr')
+    expect(row.attributes('data-row-id')).toBe('15')
     expect(row.text()).toContain('Local channel')
+    expect(row.text()).toContain(group.group_name)
     expect(row.text()).toContain('0.1×')
     expect(row.text()).toContain('0.125×')
     expect(row.text()).toContain('Override · 25%')
     expect(client.put).not.toHaveBeenCalled()
+  })
+
+  it('keeps a zero override and retries a failed edit on the same channel on mobile', async () => {
+    vi.stubGlobal('innerWidth', 390)
+    const free = {
+      ...group, group_id: 42, group_name: 'Trial', display_name: '', floor: 0,
+      effective_sell_multiplier: 0, markup_override: 0, source: 'override',
+    }
+    data['/my-sites/7/groups'] = [group, free]
+    const wrapper = await render(SubsitePricingView)
+    expect(wrapper.get('[data-status="override"]').text()).toBe('Override · 0%')
+    expect(wrapper.findAll('[data-field="floor"]')[1].text()).toContain('0×')
+    expect(wrapper.findAll('[data-field="effective_sell_multiplier"]')[1].text()).toContain('0×')
+    const actions = wrapper.findAll('[data-field="actions"]')[1]
+    expect(actions.text()).toContain(companySites.restoreGlobal)
+    await actions.get('button').trigger('click')
+    const input = actions.get('input')
+    expect(input.element.value).toBe('0')
+    await input.setValue('12.3456')
+    client.put.mockRejectedValueOnce(new Error('Offline'))
+    await actions.get('form').trigger('submit')
+    await flushPromises()
+    expect(app.showError).toHaveBeenCalledWith('Offline')
+    expect(actions.get('input').element.value).toBe('12.3456')
+    data['/my-sites/7/groups'] = [group, { ...free, markup_override: 0.123456 }]
+    await actions.get('form').trigger('submit')
+    await flushPromises()
+    const call = ['/my-sites/7/groups', { group_id: 42, markup_override: 0.123456 }]
+    expect(client.put.mock.calls).toEqual([call, call])
+    expect(wrapper.get('[data-status="override"]').text()).toBe('Override · 12.3456%')
   })
 
   it('uses server prices, converts percentages, supports a zero override and deletes it to inherit', async () => {
@@ -266,15 +303,34 @@ describe('Subsite customers and settlements', () => {
   })
 
   it('shows customer balances, all totals and ledger details', async () => {
-    data['/my-sites/7/customers'] = [{ id: 9, username: 'Ava', email: 'ava@example.com', balance: 30, status: 'active' }]
+    data['/my-sites/7/customers'] = [
+      { id: 9, username: 'Ava', email: 'ava@example.com', balance: 30, status: 'active' },
+      { id: 23, username: '', email: 'lee@example.com', balance: 0.0035, status: 'disabled' },
+    ]
     data['/my-sites/7/ledger'] = {
       totals: { commission: 15, pending: 5, settled: 10 },
-      entries: [{ id: 1, user_id: 9, actual_cost: 24, purchase_amount: 19, commission_amount: 5, settlement_status: 'pending' }]
+      entries: [
+        pendingEntry,
+        { ...pendingEntry, id: 72, created_at: '2026-01-01T14:10:00', actual_cost: 20, purchase_amount: 10, commission_amount: 10, settlement_status: 'settled' },
+      ]
     }
     const wrapper = await render(SubsiteCustomersView)
-    expect(wrapper.findAll('.stat-value').map(item => item.text())).toEqual(['$15.00', '$5.00', '$10.00'])
+    const totals = wrapper.get('dl')
+    expect(totals.findAll('dt').map(item => item.text())).toEqual([companySites.commission, companySites.pending, companySites.settled])
+    expect(totals.findAll('dd').map(item => item.text())).toEqual(['$15.00', '$5.00', '$10.00'])
     for (const value of ['Ava', '$30.00', '$24.00', '$19.00', companySites.settlementHint]) expect(wrapper.text()).toContain(value)
     expect(wrapper.findAll('tbody')[1].text()).toContain(companySites.pending)
+    const customer = wrapper.get('[data-row-id="9"]')
+    expect(customer.text()).toContain('#9 · ava@example.com')
+    expect(customer.get('[data-status="active"]').text()).toBe(common.common.active)
+    const disabled = wrapper.get('[data-row-id="23"]')
+    expect(disabled.text()).toContain('lee@example.com')
+    expect(disabled.text()).toContain('#23')
+    expect(disabled.get('[data-status="disabled"]').text()).toBe(common.common.disabled)
+    expect(disabled.text()).toContain('$0.0035')
+    expect(wrapper.get('[data-row-id="81"]').findAll('td').map(cell => cell.text()))
+      .toEqual(['2026-01-02 12:05', '#9', '$24.00', '$19.00', '$5.00', companySites.pending])
+    expect(wrapper.get('[data-row-id="72"] [data-status="settled"]').text()).toBe(companySites.settled)
   })
 
   it('does not treat a failed request as an unopened site and retries to empty tables', async () => {
@@ -285,5 +341,27 @@ describe('Subsite customers and settlements', () => {
     await flushPromises()
     expect(wrapper.text()).toContain(companySites.noCustomers)
     expect(wrapper.text()).toContain(companySites.noEntries)
+  })
+
+  it('pages mobile customers independently of the current ledger and wallet', async () => {
+    vi.stubGlobal('innerWidth', 390)
+    const customer = { id: 51, username: 'Lee', email: 'lee@example.com', balance: -0.0025, status: 'active' }
+    data['/my-sites/7/customers'] = Array.from({ length: 50 }, (_, i) => ({
+      ...customer, id: i + 1, username: `User ${i}`, email: `user${i}@example.com`, balance: 0,
+    }))
+    data['/my-sites/7/ledger'] = { totals: { commission: 5, pending: 5, settled: 0 }, entries: [pendingEntry] }
+    const wrapper = await render(SubsiteCustomersView)
+    const next = wrapper.findAll('button').find(button => button.text() === common.common.next)!
+    client.get.mockClear()
+    data['/my-sites/7/customers'] = [customer]
+    await next.trigger('click')
+    await flushPromises()
+    expect(client.get.mock.calls).toEqual([['/my-sites/7/customers', { params: { page: 2, page_size: 50 } }]])
+    expect(next.element.disabled).toBe(true)
+    expect(wrapper.get('[data-field="username"]').text()).toContain('#51 · lee@example.com')
+    expect(wrapper.get('[data-field="balance"]').text()).toContain('-$0.0025')
+    expect(wrapper.get('[data-field="user_id"]').text()).toContain('#9')
+    expect(wrapper.get('[data-field="commission_amount"]').text()).toContain('$5.00')
+    expect(wrapper.get('[data-testid=commission-wallet]').text()).toContain('$4.50')
   })
 })

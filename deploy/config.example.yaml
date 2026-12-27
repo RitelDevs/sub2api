@@ -389,6 +389,11 @@ gateway:
   openai_upload_timeout_seconds: 0
   # Shared HTTP time budget until model output; does not cap normal long SSE.
   openai_pre_output_budget_seconds: 0
+  # 指定调用方 API Key 的流式 POST /v1/responses 重试窗口，已启用托管聊天网络工具的 Key 除外。
+  # 两项均为 0 时关闭。启用时填写正整数 Key ID（int64，勿填密钥原文）和 1–86400 秒的整数窗口。
+  # 窗口从请求开始计时，仅限制新的重试提交，到期不会中断正在传输的流。
+  responses_retry_api_key_id: 0
+  responses_retry_window_seconds: 0
   # Optional high/xhigh/max override (seconds, 0=use the standard timeout)
   openai_high_effort_first_output_timeout_seconds: 0
   # Max request body size in bytes (default: 256MB)

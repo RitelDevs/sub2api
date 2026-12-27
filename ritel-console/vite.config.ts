@@ -125,7 +125,7 @@ export default defineConfig(({ mode }) => {
     __INTLIFY_JIT_COMPILATION__: true
   },
   build: {
-    outDir: accountOrigin ? 'dist' : '../backend/internal/web/dist',
+    outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
       output: {

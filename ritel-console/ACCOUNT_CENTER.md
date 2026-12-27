@@ -1,6 +1,6 @@
 # Central account console integration
 
-This frontend is opt-in at build time through `VITE_RITEL_ACCOUNT_ORIGIN` (see `.env.account.example`). The value must be the exact HTTPS origin, without a trailing slash, credentials, path, query, fragment or whitespace. Vite rejects an invalid configured value. Omitted/empty keeps native auth. Central builds go to `frontend/dist` by default; the legacy default output remains unchanged. For a scoped legacy check use `vite build --outDir dist` explicitly.
+Central login is opt-in at build time through `VITE_RITEL_ACCOUNT_ORIGIN` (see `.env.account.example`). The value must be the exact HTTPS origin, without a trailing slash, credentials, path, query, fragment or whitespace. Vite rejects an invalid configured value. Omitted/empty keeps native auth. Both modes default to `ritel-console/dist/`. Use `make build-frontend` from the repository root to target the Go embed directory explicitly.
 
 ## Browser/BFF contract
 
@@ -22,7 +22,7 @@ Admin sensitive operations keep the original Go handler. `UserEditModal` recover
 
 ## Verification boundary
 
-Validation performed on the final frontend:
+Historical validation before the directory move (paths refer to that checkout):
 
 - `pnpm run typecheck`: passed (after fixing the runtime module declaration by importing through a variable).
 - `VITE_RITEL_ACCOUNT_ORIGIN=https://account.ritel.si pnpm exec vite build --outDir dist`: passed, 1618 modules, 38.85 seconds; outputs under frontend/dist. Log: `frontend/node_modules/.cache/account-center-build.log`.
@@ -40,4 +40,4 @@ The only canonical console UI is `https://dash.ritel.si`; `console.ritel.si` is 
 
 Build with both `VITE_RITEL_ACCOUNT_ORIGIN=https://account.ritel.si` and `VITE_RITEL_CONSOLE_ORIGIN=https://dash.ritel.si` explicitly set. `.env.account.example` is documentation, not an automatically loaded production env file. Keep the variable name for compatibility; it identifies the dash UI origin. Browser API/auth/WS URLs remain same-origin.
 
-The native `data/public` override only replaces asset paths already present in the embedded filesystem. Its settings-aware middleware reads index.html from the embedded filesystem and handles SPA/index requests before checking overrides; a new hashed JS asset plus a replacement index.html cannot be activated through this mechanism. Build the frontend, copy its full output to `backend/internal/web/dist`, and rebuild Go with `-tags embed` without changing backend source. Root owns image assembly, proxy/BFF/OIDC changes and deployment.
+The settings-aware middleware reads index.html from the embedded filesystem before checking `data/public` overrides. Replacing index.html there cannot activate a new bundle. For a manual embedded build, set both origins and run `make build` at the repository root. Root owns image assembly, proxy/BFF/OIDC changes and deployment.

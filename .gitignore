@@ -34,8 +34,10 @@ backend/.gocache/
 # ===================
 node_modules/
 frontend/node_modules
+ritel-console/node_modules
 .pnpm-store/
 frontend/dist/
+ritel-console/dist/
 *.local
 *.tsbuildinfo
 vite.config.d.ts
@@ -94,6 +96,9 @@ temp/
 # ===================
 dist/
 build/
+!/ritel-console/build/
+/ritel-console/build/*
+!/ritel-console/build/*.ts
 release/
 
 # 后端嵌入的前端构建产物
@@ -131,6 +136,7 @@ code-reviews/
 AGENTS.md
 !/AGENTS.md
 !/frontend/AGENTS.md
+!/ritel-console/AGENTS.md
 backend/cmd/server/server
 deploy/docker-compose.override.yml
 .gocache/
@@ -138,6 +144,7 @@ vite.config.js
 user-traffic-pending/
 docs/*
 !docs/RITEL_MERGE.md
+!docs/console-backlog.md
 !docs/NETWORK_TOOLS.md
 !docs/ccs-import-settings.md
 !docs/gelv-miniapp-payments.md
@@ -206,6 +213,7 @@ docs/*
 .serena/
 .codex/
 frontend/coverage/
+ritel-console/coverage/
 aicodex
 output/
 .codegraph/
@@ -266,11 +274,18 @@ tools/local-worker/
 
 !docs/subscription-overflow.md
 
-# Shared typography validation is shipped source, not local operational scripts.
+# Keep the upstream mirror's scripts and the Ritel console checks visible.
 !/frontend/scripts/
 /frontend/scripts/*
+!/frontend/scripts/screenshot-agent-reseller.mjs
+!/frontend/scripts/screenshot-issue1100.mjs
+!/frontend/scripts/verify-usage-details.mjs
 !/frontend/scripts/verify-responsive-console.mjs
 !/frontend/scripts/check-css-vars.mjs
+!/ritel-console/scripts/
+/ritel-console/scripts/*
+!/ritel-console/scripts/verify-responsive-console.mjs
+!/ritel-console/scripts/check-css-vars.mjs
 !docs/key-risk-patrol.md
 
 # Reproducible Free Fast customer-cost evidence runners.

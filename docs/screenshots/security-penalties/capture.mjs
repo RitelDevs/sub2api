@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { consoleRevision } from '../../../ritel-console/dev/consoleRevision.mjs'
 const { values } = parseArgs({ options: { repo: { type: 'string' }, 'playwright-module': { type: 'string' }, baseline: { type: 'string', default: 'd70a3b1e427fba8968c929fdbe24be2e29e13f14' } } })
 if (!values.repo || !values['playwright-module']) throw Error('Required: --repo --playwright-module')
-const repo = resolve(values.repo), root = join(repo, 'frontend'), output = join(repo, 'docs/screenshots/security-penalties')
+const repo = resolve(values.repo), root = join(repo, 'ritel-console'), output = join(repo, 'docs/screenshots/security-penalties')
 const require = createRequire(join(root, 'package.json'))
 const { createServer } = await import(pathToFileURL(join(root, 'node_modules/vite/dist/node/index.js')).href)
 const vue = (await import(pathToFileURL(require.resolve('@vitejs/plugin-vue')).href)).default
@@ -34,7 +35,8 @@ const errors = [], screenshots = [], interactions = []
 try {
   process.chdir(root)
   mkdirSync(output, { recursive: true })
-  writeFileSync(join(root, beforeName), execFileSync('git', ['show', `${values.baseline}:frontend/src/views/user/ProfileView.vue`], { cwd: repo }))
+  const baseline = consoleRevision(repo, values.baseline)
+  writeFileSync(join(root, beforeName), execFileSync('git', ['show', `${baseline.commit}:${baseline.directory}/src/views/user/ProfileView.vue`], { cwd: repo }))
   writeFileSync(join(root, entryName), `
 import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createI18n} from 'vue-i18n';import {createRouter,createMemoryHistory} from 'vue-router';
 import Profile from '/src/views/user/ProfileView.vue';import Before from '/${beforeName}';import Records from '/src/features/security-penalties/SecurityRecordsView.vue';import Policy from '/src/features/security-penalties/PenaltyPolicyPanel.vue';import zh from '/src/i18n/locales/zh/index.ts';import '/src/style.css';

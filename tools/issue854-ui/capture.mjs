@@ -6,10 +6,11 @@ import * as fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { archiveConsole } from '../../ritel-console/dev/consoleRevision.mjs'
 const [repo, output, baseline, candidate] = process.argv.slice(2)
 assert(repo && output && baseline && candidate)
 fs.mkdirSync(output, { recursive: true, mode: 0o700 })
-const require = createRequire(path.join(repo, 'frontend/package.json'))
+const require = createRequire(path.resolve(repo, 'ritel-console/package.json'))
 const { createServer } = await import(path.join(path.dirname(require.resolve('vite/package.json')), 'dist/node/index.js'))
 const { default: vue } = await import(require.resolve('@vitejs/plugin-vue'))
 const { chromium } = await import(process.env.ISSUE854_PLAYWRIGHT_MODULE || 'playwright')
@@ -40,18 +41,16 @@ const manifest = { baseline, candidate, fixtureSHA256: hash(JSON.stringify(rows,
 const browser = await chromium.launch({ executablePath: process.env.ISSUE854_CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox','--disable-dev-shm-usage'] })
 manifest.versions.browser = browser.version()
 try {
-for (const [label, sha] of [['before', baseline], ['after', candidate]]) {
-  const root = path.join(output, label)
+for (const [label, revision] of [['before', baseline], ['after', candidate]]) {
+  const root = path.resolve(output, label)
   fs.mkdirSync(root, { recursive: true })
-  execFileSync('tar', ['-x', '-C', root], { input: git('archive', sha, 'frontend') })
-  const front = path.join(root, 'frontend')
-  fs.symlinkSync(path.join(repo, 'frontend/node_modules'), path.join(front, 'node_modules'), 'dir')
+  const { commit: sha, front, directory, brand } = archiveConsole(path.resolve(repo), revision, root)
   fs.writeFileSync(path.join(front, 'Evidence.vue'), fixedApp)
-  fs.writeFileSync(path.join(front, 'evidence.ts'), main)
+  fs.writeFileSync(path.join(front, 'evidence.ts'), brand + main)
   fs.writeFileSync(path.join(front, 'index.html'), '<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Issue854 synthetic evidence</title></head><body><div id="app"></div><script type="module" src="/evidence.ts"></script></body></html>')
-  const blobFiles = ['frontend/src/views/admin/ops/components/OpsErrorLogTable.vue','frontend/src/views/admin/ops/components/OpsErrorDetailModal.vue','frontend/src/utils/errorCategory.ts','frontend/src/style.css','frontend/tailwind.config.js','frontend/pnpm-lock.yaml']
+  const blobFiles = ['src/views/admin/ops/components/OpsErrorLogTable.vue','src/views/admin/ops/components/OpsErrorDetailModal.vue','src/utils/errorCategory.ts','src/style.css','tailwind.config.js','pnpm-lock.yaml'].map(file => `${directory}/${file}`)
   manifest.snapshots.push({label, sha, tree: git('rev-parse', sha+'^{tree}').toString().trim(), blobs: Object.fromEntries(blobFiles.map(p=>[p,git('rev-parse',sha+':'+p).toString().trim()])) })
-  const server = await createServer({ configFile: false, root: front, plugins: [vue()], resolve: { alias: { '@': path.join(front,'src'), 'vue-i18n': require.resolve('vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') } }, define: { __INTLIFY_JIT_COMPILATION__: true }, css: { postcss: { plugins: [require('tailwindcss')({ ...((await import(path.join(front,'tailwind.config.js'))).default), content: [path.join(front,'src/**/*.{vue,js,ts,jsx,tsx}'), path.join(front,'Evidence.vue')] }),require('autoprefixer')()] } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [front, path.join(repo,'frontend')] } } })
+  const server = await createServer({ configFile: false, root: front, optimizeDeps: { exclude: ['virtual:admin-settings-index'] }, cacheDir: path.join(root, 'vite-cache'), plugins: [vue()], resolve: { alias: { '@': path.join(front,'src'), 'vue-i18n': require.resolve('vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') } }, define: { __INTLIFY_JIT_COMPILATION__: true }, css: { postcss: { plugins: [require('tailwindcss')({ ...((await import(path.join(front,'tailwind.config.js'))).default), content: [path.join(front,'src/**/*.{vue,js,ts,jsx,tsx}'), path.join(front,'Evidence.vue')] }),require('autoprefixer')()] } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [front, path.resolve(repo,'ritel-console')] } } })
   await server.listen()
   const url = server.resolvedUrls.local[0]
   try {
@@ -82,7 +81,7 @@ for (const [label, sha] of [['before', baseline], ['after', candidate]]) {
       const hintText = await httpRow.locator('p').allTextContents()
       assert.equal(hintText.length, label==='after' ? 1 : 0, 'HTTP200 failure hint delta')
       assert((await wsRow.innerText()).includes(locale==='en'?'Platform error':'平台错误'))
-      const css = await page.locator('section').evaluate(e => getComputedStyle(e.querySelector('.card')).borderRadius)
+      const css = await page.locator('section').evaluate(e => getComputedStyle(e.querySelector('.open-section, .card')).borderRadius)
       assert.notEqual(css, '0px', 'real project CSS must load')
       manifest.assertions.push({label,locale,device,check:'table HTTP200 failure hint and WS logical409',pass:true,tableText})
       const shot = async (view) => {
@@ -120,7 +119,7 @@ for (const [label, sha] of [['before', baseline], ['after', candidate]]) {
         manifest.assertions.push({label,locale,device,check:kind+' status card viewport bounds',pass:true,box})
         await shot(kind+'-detail-status')
         if(kind==='ws') { await dialog.locator('pre').first().scrollIntoViewIfNeeded(); await shot('ws-detail-diagnostics') }
-        await dialog.getByRole('button',{name:'Close modal',exact:true}).click()
+        await dialog.locator('button.modal-close, button[aria-label="Close modal"]').click()
       }
       await context.close()
     }

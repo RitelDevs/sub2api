@@ -12,11 +12,12 @@
 !THIRD_PARTY_NOTICES.md
 !deploy/DOCKER.md
 docs/
-# admin-compliance gate (LegalDocumentView.vue) build-time imports
-# docs/legal/*.md?raw into the frontend bundle; keep that subtree in the
-# Docker build context even though docs/ is otherwise excluded.
+# Keep the console's shared inputs at their repository-relative paths.
 !docs/legal/
 !docs/legal/*.md
+!contracts/console.openapi.json
+!contracts/fixtures/
+!contracts/fixtures/*.json
 
 # IDE
 .idea/
@@ -31,19 +32,29 @@ Thumbs.db
 # Build artifacts
 dist/
 build/
-frontend/dist/
+# Only the Ritel console is a build input. Keep its Vite plugin source.
+frontend/
+!ritel-console/build/
+!ritel-console/build/*.ts
+ritel-console/dist/
+ritel-console/coverage/
+ritel-console/.cache/
+ritel-console/.vite/
 backend/internal/web/dist/
 backend/bin/
 backend/sub2api
 backend/server
 backend/main
-frontend/*.tsbuildinfo
+ritel-console/*.tsbuildinfo
+ritel-console/vite.config.js
+ritel-console/vite.config.mjs
+ritel-console/vite.config.d.ts
 backend/.gocache/
 **/__pycache__/
 **/*.pyc
 
 # Node modules (will be installed in container)
-frontend/node_modules/
+ritel-console/node_modules/
 node_modules/
 
 # Go build cache (will be built in container)
@@ -59,6 +70,8 @@ coverage/
 .env
 .env.*
 !.env.example
+ritel-console/.env
+ritel-console/.env.*
 
 # 本地闭源插件目录可能包含发布签名私钥，绝不能进入 Docker 构建上下文。
 /plugins/

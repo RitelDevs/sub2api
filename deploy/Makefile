@@ -14,9 +14,7 @@ build:
 	@echo "构建完成: bin/server"
 
 build-embed:
-	@echo "构建后端（嵌入前端）..."
-	@go build -tags embed -ldflags="$(LDFLAGS)" -o bin/server ./cmd/server
-	@echo "构建完成: bin/server (with embedded frontend)"
+	@$(MAKE) -C "$(dir $(abspath $(firstword $(MAKEFILE_LIST))))../backend" build-embedded
 
 test-unit:
 	@go test -tags unit ./... -count=1

@@ -186,12 +186,11 @@ FRONTEND_CRITICAL_VITEST := \
 	src/features/channel-monitor-v2/__tests__/monitorFormat.spec.ts \
 	src/features/channel-monitor-v2/__tests__/monitorZoom.spec.ts
 
-# 一键编译前后端
+# Keep the embed step ordered even under make -j. frontend/ mirrors Ranxi.
 build: build-frontend
 	@$(MAKE) -C backend build-embedded
 
-# Production artifact + embedded frontend manifest, built on the local machine.
-# BUILD_ARGS may supply --output, --go, --version or --offline.
+# Local release builder. BUILD_ARGS also accepts --console-only or --console DIR.
 build-ritel:
 	@python3 deploy/build-local.py --ritel $(BUILD_ARGS)
 
@@ -199,9 +198,9 @@ build-ritel:
 build-backend:
 	@$(MAKE) -C backend build
 
-# 编译前端（需要已安装依赖）
+# Explicit Go embed output. A standalone console build writes ritel-console/dist.
 build-frontend:
-	@pnpm --dir frontend run build --outDir ../backend/internal/web/dist
+	@pnpm --dir ritel-console run build --config vite.config.ts --outDir ../backend/internal/web/dist
 
 # 运行测试（后端 + 前端）
 test: test-backend test-frontend
@@ -210,9 +209,9 @@ test-backend:
 	@$(MAKE) -C backend test
 
 test-frontend:
-	@pnpm --dir frontend run lint:check
-	@pnpm --dir frontend run typecheck
-	@pnpm --dir frontend exec vitest run --maxWorkers=2 --minWorkers=1
+	@pnpm --dir ritel-console run lint:check
+	@pnpm --dir ritel-console run typecheck
+	@pnpm --dir ritel-console exec vitest run --maxWorkers=2 --minWorkers=1
 
 FRONTEND_CRITICAL_VITEST += src/views/user/__tests__/BinancePaymentView.spec.ts src/components/payment/__tests__/binanceNotices.spec.ts
 
@@ -238,7 +237,7 @@ FRONTEND_CRITICAL_VITEST += \
 	src/views/user/__tests__/ConnectHubView.spec.ts
 
 test-frontend-critical:
-	@pnpm --dir frontend exec vitest run $(FRONTEND_CRITICAL_VITEST) src/components/admin/usage/__tests__/UsageConnections.spec.ts
+	@pnpm --dir ritel-console exec vitest run $(FRONTEND_CRITICAL_VITEST) src/components/admin/usage/__tests__/UsageConnections.spec.ts
 
 FRONTEND_CRITICAL_VITEST += src/views/user/__tests__/OKXPaymentView.spec.ts
 FRONTEND_CRITICAL_VITEST += src/components/common/__tests__/NewFeatureSurfaces.spec.ts

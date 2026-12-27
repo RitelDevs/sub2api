@@ -4,6 +4,7 @@ project_name: sub2api
 
 before:
   hooks:
+    - make -C backend check-embedded
     - go mod tidy -C backend
 
 builds:

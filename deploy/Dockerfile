@@ -22,7 +22,7 @@ ARG VITE_RITEL_CONSOLE_ORIGIN=
 ENV VITE_RITEL_ACCOUNT_ORIGIN=${VITE_RITEL_ACCOUNT_ORIGIN}
 ENV VITE_RITEL_CONSOLE_ORIGIN=${VITE_RITEL_CONSOLE_ORIGIN}
 
-WORKDIR /app/frontend
+WORKDIR /app/ritel-console
 ENV NODE_OPTIONS=--max-old-space-size=1536
 
 # Install pnpm. Keep this pinned to the lockfile-compatible major version so
@@ -30,17 +30,15 @@ ENV NODE_OPTIONS=--max-old-space-size=1536
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 
 # Install dependencies first (better caching)
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
+COPY ritel-console/package.json ritel-console/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
-# Copy frontend source and build.
-# LegalDocumentView.vue (admin-compliance gate) build-time imports
-# ../../../../docs/legal/*.md?raw, so docs/legal/ must sit beside frontend/
-# in the image (WORKDIR /app/frontend -> resolves to /app/docs/legal/*.md).
-# Copy only that subtree to keep the build dependency minimal.
-COPY frontend/ ./
+# Keep sibling paths used by Vue type checks and Vite raw Markdown imports.
+COPY ritel-console/ ./
+COPY contracts/console.openapi.json /app/contracts/console.openapi.json
+COPY contracts/fixtures/ /app/contracts/fixtures/
 COPY docs/legal/ /app/docs/legal/
-RUN pnpm run build --outDir dist
+RUN pnpm run build --config vite.config.ts --outDir dist
 
 # -----------------------------------------------------------------------------
 # Stage 2: Backend Builder
@@ -71,7 +69,7 @@ RUN go mod download
 COPY backend/ ./
 
 # Copy frontend dist from previous stage (must be after backend copy to avoid being overwritten)
-COPY --from=frontend-builder /app/frontend/dist ./internal/web/dist
+COPY --from=frontend-builder /app/ritel-console/dist ./internal/web/dist
 
 # Build the binary (BuildType=release for CI builds, embed frontend)
 # Version precedence: build arg VERSION > exact git tag > cmd/server/VERSION

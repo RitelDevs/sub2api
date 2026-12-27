@@ -43,11 +43,17 @@
 - `src/architecture/page-debt.json` 记录本仓库采用的行数上限。`*View.vue` 和普通 Vue 文件为 900 行，`*Modal.vue`、`*Dialog.vue`、`*Editor.vue`、`*Form.vue` 为 700 行，`features` 与 `composables` 的 `use*.ts` 为 900 行。行数按换行符计，只用于发现持续膨胀的文件。
 - 清单里的三个旧账号表单有各自的上限和待拆职责。本地默认对照 `HEAD`，审查整个分支时用 `RITEL_REVIEW_BASE` 指定含该清单的改版基线。改小后同步收紧上限，回到正常范围后删除登记。禁止为新文件添加豁免或把大文件挪到不检查的目录。静态分析无法判定两份业务规则语义相同，评审时仍要核对是否只需改一处。
 
+在 `ritel-console/` 内运行以下命令。双前端提交只读取 `ritel-console/` 的预算。迁移前的提交（如 `791cff1dd`）沿用当时的 `frontend/`。指定基线缺少清单时检查失败。
+
 ```sh
 pnpm run verify:local
 pnpm exec vitest run --maxWorkers=4 --minWorkers=1
 pnpm run build
-node scripts/verify-responsive-console.mjs ../backend/internal/web/dist
+node scripts/verify-responsive-console.mjs dist
 ```
+
+独立构建输出到 `ritel-console/dist/`。构建和测试时，保持根目录的 `docs/legal/`、`contracts/console.openapi.json` 和 `contracts/fixtures/` 与控制台的相对位置。
+
+从仓库根目录运行 `make build-frontend` 可显式生成 `backend/internal/web/dist/`，随后可用 `make -C backend build-embedded` 复用这份产物。`make build` 按顺序完成两步。手动嵌入和 GoReleaser 会检查入口及共享偏好脚本。上游镜像 `frontend/` 的默认构建也会写入嵌入目录，做上游对照时须另指定 `--outDir dist`。
 
 浏览器依赖和模拟接口见 [逐页验收](DESIGN.md#逐页验收)。

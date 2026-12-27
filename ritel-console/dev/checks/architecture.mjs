@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { consoleRevision } from '../consoleRevision.mjs'
 import { configPath, inspectArchitecture, compareBudgets } from './architectureRules.mjs'
 
 const readSource = path => readFileSync(path, 'utf8')
@@ -22,11 +23,13 @@ const { reports, issues } = inspectArchitecture(config, paths, readSource)
 // reviewed revision, including committed changes when a base is supplied.
 const base = process.env.RITEL_REVIEW_BASE
 if (base || existsSync('../.git')) {
-  const git = args => execFileSync('git', args, { encoding: 'utf8' }).trim()
-  const commit = git(['rev-parse', '--verify', '--end-of-options', `${base || 'HEAD'}^{commit}`])
-  const previous = git(['ls-tree', '--name-only', commit, '--', configPath])
-  if (previous) issues.push(...compareBudgets(config, JSON.parse(git(['show', `${commit}:frontend/${configPath}`]))))
-  else if (base) throw new Error(`找不到 ${base} 的架构清单，请选择包含 2027 前端的基线。`)
+  const { commit, directory } = consoleRevision('..', base || 'HEAD')
+  const path = `${directory}/${configPath}`
+  const git = args => execFileSync('git', args, { cwd: '..', encoding: 'utf8' }).trim()
+  if (!git(['ls-tree', '--name-only', commit, '--', path])) {
+    throw new Error(`找不到 ${base || 'HEAD'} 的 ${path}，请选择包含 2027 控制台的基线。`)
+  }
+  issues.push(...compareBudgets(config, JSON.parse(git(['show', `${commit}:${path}`]))))
 }
 const composables = reports.filter(file => file.kind === 'composable').length
 const overBudget = reports.filter(file => file.lines > file.budget).length

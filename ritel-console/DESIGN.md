@@ -83,7 +83,7 @@
 
 ## 逐页验收
 
-在 `frontend/` 目录下运行。模拟后端和 Vite 分别开在两个终端，均仅监听本机。预览用 Node 22、Playwright 和已安装的 Chrome。如果 Playwright 安装在其他目录，设置 `PLAYWRIGHT_MODULE` 为模块绝对路径。模拟后端提供虚构账户和业务数据，改动被其他路由导入的公共数据后要重启模拟后端。
+在 `ritel-console/` 目录下运行。模拟后端和 Vite 分别开在两个终端，均仅监听本机。预览用 Node 22、Playwright 和已安装的 Chrome。如果 Playwright 安装在其他目录，设置 `PLAYWRIGHT_MODULE` 为模块绝对路径。模拟后端提供虚构账户和业务数据，改动被其他路由导入的公共数据后要重启模拟后端。
 
 ```bash
 node dev/mock/server.mjs 8911
@@ -102,8 +102,8 @@ node dev/shot.mjs /tmp/ritel-keys /keys --click='[data-testid="keys-create-btn"]
 构建后可独立验证表单反馈、抽屉焦点、长用户名、设置保存提示、账务和收入图表。这个脚本直接载入构建文件并拦截请求，不需要启动服务。若没有 Playwright 对应版本的浏览器，用 `BROWSER_EXECUTABLE` 指向 Chrome 可执行文件。
 
 ```bash
-node_modules/.bin/vue-tsc -b && node_modules/.bin/vite build
-node scripts/verify-responsive-console.mjs ../backend/internal/web/dist
+pnpm run build
+node scripts/verify-responsive-console.mjs dist
 ```
 
 模拟接口位于 `dev/mock/routes/`。`http://127.0.0.1:8911/__missing` 列出尚未模拟的请求。提交前用 `node scripts/check-css-vars.mjs` 检查未定义的 CSS 变量。

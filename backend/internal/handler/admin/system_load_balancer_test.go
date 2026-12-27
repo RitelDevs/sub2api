@@ -4,11 +4,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,20 +30,29 @@ func TestLoadBalancerDisabledDoesNotAcceptMutations(t *testing.T) {
 	require.Equal(t, 503, post.Code)
 }
 
-func TestLoadBalancerForwardsOnlyFixedPathsOverUnixSocket(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "control.sock")
-	l, err := net.Listen("unix", socket)
+// t.TempDir includes the full subtest name, which can exceed macOS's Unix socket path limit.
+func serveTestLoadBalancer(t *testing.T, handler http.HandlerFunc) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "lb-")
 	require.NoError(t, err)
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/tasks", r.URL.Path)
-		require.Empty(t, r.Header.Get("Authorization"))
+	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(dir)) })
+	socket := filepath.Join(dir, "control.sock")
+	listener, err := net.Listen("unix", socket)
+	require.NoError(t, err)
+	server := &http.Server{Handler: handler}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	t.Setenv("SUB2API_LB_SOCKET", socket)
+}
+
+func TestLoadBalancerForwardsOnlyFixedPathsOverUnixSocket(t *testing.T) {
+	serveTestLoadBalancer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/tasks", r.URL.Path)
+		assert.Empty(t, r.Header.Get("Authorization"))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(202)
 		_, _ = w.Write([]byte(`{"code":0,"data":{"id":"fixture"}}`))
-	})}
-	go func() { _ = server.Serve(l) }()
-	t.Cleanup(func() { _ = server.Close() })
-	t.Setenv("SUB2API_LB_SOCKET", socket)
+	})
 	r := gin.New()
 	r.POST("/cluster", (&SystemHandler{}).LoadBalancerAction)
 	out := httptest.NewRecorder()
@@ -80,17 +91,11 @@ func TestStandaloneUpdaterAllowedWithoutTrafficSplitting(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			socket := filepath.Join(t.TempDir(), "control.sock")
-			l, err := net.Listen("unix", socket)
-			require.NoError(t, err)
-			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				require.Equal(t, "/state", r.URL.Path)
+			serveTestLoadBalancer(t, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/state", r.URL.Path)
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(tc.state))
-			})}
-			go func() { _ = server.Serve(l) }()
-			t.Cleanup(func() { _ = server.Close() })
-			t.Setenv("SUB2API_LB_SOCKET", socket)
+			})
 			r := gin.New()
 			r.POST("/update", func(c *gin.Context) {
 				if requireStandaloneUpdater(c) {

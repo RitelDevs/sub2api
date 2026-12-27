@@ -43,6 +43,21 @@ def classify(base, local, upstream, result):
     return 'both-edited'
 
 
+def workflow_status(path, kind, ours, theirs, final):
+    if path in final:
+        return 'active-workflow'
+    # Unchanged inputs produce no diff, but retiring them still requires an exact archive.
+    if path in ours and ours[path] == theirs.get(path):
+        expected = ours[path]
+    elif kind in ('lost-local', 'lost-upstream'):
+        expected = (ours if kind == 'lost-local' else theirs)[path]
+    else:
+        # Preserve intentional deletions and unresolved two-sided conflicts.
+        return kind
+    archived = path.replace('.github/workflows/', '.github/workflow-archive/ritel-2027/', 1)
+    return 'archived-verbatim' if final.get(archived) == expected else 'lost-workflow'
+
+
 def reviewed_ports(path, upstream, candidate, ours, theirs, final):
     if not path:
         return {}
@@ -81,21 +96,15 @@ def audit(local, upstream, candidate, frontend=None, verbose=False, ports=None):
         kind = classify(base.get(path), ours.get(path), theirs.get(path), final.get(path))
         if kind == 'lost-upstream' and path in moved:
             kind = 'reviewed-port'
-        if kind in ('lost-local', 'lost-upstream') and path.startswith('.github/workflows/') and path not in final:
-            archived = path.replace('.github/workflows/', '.github/workflow-archive/ritel-2027/', 1)
-            source = ours if kind == 'lost-local' else theirs
-            if archived in final and final[archived] == source.get(path):
-                kind = 'archived-verbatim'
+        if path.startswith('.github/workflows/') and path.endswith(('.yml', '.yaml')):
+            kind = workflow_status(path, kind, ours, theirs, final)
         if kind:
             counts[kind] += 1
             if verbose or kind != 'both-edited':
                 print(f'[{kind}] {path}')
-        if path in final and path.startswith('.github/workflows/') and path.endswith(('.yml', '.yaml')):
-            counts['active-workflow'] += 1
-            print(f'[active-workflow] {path}')
     print(' '.join(f'{k}={v}' for k, v in sorted(counts.items())))
     print('Review both-* paths manually. Tree comparison cannot prove that individual hunks survived.')
-    return int(any(counts[k] for k in ('lost-local', 'lost-upstream', 'lost-both', 'active-workflow')))
+    return int(any(kind.startswith('lost-') or kind == 'active-workflow' for kind in counts))
 
 
 if __name__ == '__main__':

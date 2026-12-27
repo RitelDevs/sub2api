@@ -14,11 +14,12 @@
 python3 tools/audit_upstream_merge.py 600b449d3 v2.32.5 HEAD \
   --frontend 791cff1dd --ports tools/ranxi-v2.32.5-ports.json --verbose
 git diff --check 600b449d3..HEAD
+python3 -B -m unittest tools/test_audit_upstream_merge.py
 ```
 
 - 工具只读已提交的树。`lost-*` 表示至少一侧改动被整文件还原或删除，`active-workflow` 表示活动工作流回流，任一项会让命令失败。未提交变更另用 `git diff` 与 `git ls-files --others --exclude-standard` 检查。
 - `both-kept-local` 和 `both-kept-upstream` 必须复核另一侧意图。`both-edited` 也可能漏掉单个分支、赋值或回调。用 `git diff <共同祖先> <单侧提交> -- <文件>` 分别检查两侧，再对照候选。以 `be01c7a56` 为例，SMTP 备用投递及 IPv6 保存成功标记都属于局部丢失。
-- 只有核对过的上游新增文件迁移可以用 `--ports` 记录。记录绑定上游、已审提交和实际目标文件内容。目标变化后重新评审。本版两份分站表单复用 `src/features/subsites/`。三份旧搜索实现改由 `vite.adminSettingsSearch.ts`、`src/utils/adminSettingsIndex.ts` 及已有分区字段表承接。`archived-verbatim` 核对相应工作流的归档内容。
+- 只有核对过的上游新增文件迁移可以用 `--ports` 记录。记录绑定上游、已审提交和实际目标文件内容。目标变化后重新评审。本版两份分站表单复用 `src/features/subsites/`。三份旧搜索实现改由 `vite.adminSettingsSearch.ts`、`src/utils/adminSettingsIndex.ts` 及已有分区字段表承接。`archived-verbatim` 核对工作流归档，包含两侧内容相同的文件。当前基线应有 19 份。缺失或改写会报 `lost-workflow`。已由一侧删除、另一侧没有改动的旧入口无需恢复。
 - 本轮统计导出从 `3b2600b77` 和 `04a9f7ae5` 移入，退订只取 `fb705c113`，不要再次合并原工作树。保留 `dac433362`、`33c7d240a`、`600b449d3` 的行为并检查后续变动。完整性不能仅靠祖先关系确认。
 
 ## 验证

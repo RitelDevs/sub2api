@@ -22,7 +22,7 @@ go test -tags=unit ./internal/package -run TestRelevantBehavior
 
 For storage and transaction changes, use disposable PostgreSQL and Redis instances.
 The repository harness accepts `SUB2API_TEST_POSTGRES_DSN` and `SUB2API_TEST_REDIS_URL`
-together. Without both, use Docker. Some other suites require Docker even with
+together. Use a `postgres://` URL for PostgreSQL. Suites that create their own fixture databases replace its database path and require `CREATEDB` on the isolated instance. Without both, use Docker. Some other suites require Docker even with
 these variables. Report skips separately. Never use a production endpoint.
 
 ## 本机验收与发布

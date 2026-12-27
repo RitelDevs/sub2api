@@ -4,15 +4,53 @@ Source compilation belongs on the development machine (Windows WSL for the
 Ritel deployment). Production only receives verified artifacts. No script in
 this document accesses a production host or changes Compose.
 
-## Build an embedded artifact
+## Build locally
 
-Use Python 3.11 or later. Install the exact `packageManager` from `frontend/package.json` and the Go
-toolchain specified by `backend/go.mod`. Prepare dependencies with
-`pnpm --dir frontend install --frozen-lockfile` and `go mod download` from
-`backend/`. Neither the release builder nor image packaging runs `go mod tidy`
-or changes dependency versions.
+Use Python 3.11 or later for releases. The builder and its offline tests also
+work with the macOS system Python 3.9.6. Run commands from the repository root.
+Builds require a clean, committed checkout. `ritel-console/` is the Ritel UI.
+`frontend/` is a Ranxi mirror and is never a build input here.
 
-Commit the intended source, then run:
+| Mode | Tools and inputs | Output |
+| --- | --- | --- |
+| `--console-only` | Git, Node, pinned pnpm, Ritel sources and installed dependencies | Portable `dist/` and `console.json` |
+| `--check-console DIR` | Python, the portable directory and the local contract | JSON verification result on stdout, no writes |
+| `--console DIR` | Git, Go, backend sources and the portable directory | Linux server, resources and `manifest.json` |
+| Default | Both build toolchains | Same server release plus a reusable `console/` directory |
+
+All modes use `contracts/console.openapi.json`. To prepare a frontend build,
+use the Node version range and exact `packageManager` in `ritel-console/package.json`
+and run `pnpm --dir ritel-console install --frozen-lockfile`. For server builds,
+use the exact Go version in `backend/go.mod` and prepare modules with
+`go mod download` in `backend/`. The builder never installs dependencies or runs
+`go mod tidy`. `--offline` requests cached dependencies and disables Go module
+and toolchain downloads. It does not isolate the build process from the network.
+
+### Build once and reuse the console
+
+```sh
+console="$HOME/.cache/sub2api-build/my-console"
+python3 deploy/build-local.py --ritel --console-only --offline --output "$console"
+python3 deploy/build-local.py --ritel --check-console "$console"
+python3 deploy/build-local.py --ritel --console "$console" --offline \
+  --arch arm64 --output "$HOME/.cache/sub2api-build/my-server-arm64"
+```
+
+Pass the directory containing `console.json` and `dist/`. Copy these two entries
+together to move the artifact between machines. Both consumers verify the original
+manifest and payload without loading either UI source tree or invoking Node or
+pnpm. `--check-console` also works with a dirty checkout and without Git or Go.
+It checks the current contract on disk and exits nonzero on failure.
+
+Use the same origin options at each step. `--ritel` selects exactly
+`https://account.ritel.si` and `https://dash.ritel.si`. Omit it for native login
+(both origins empty) or supply both `--account-origin` and `--console-origin`
+as exact HTTPS origins for a custom installation. The builder rejects conflicting
+`--ritel` overrides, strips inherited `VITE_` settings and rejects active local
+`.env` files and shadow Vite configurations in `ritel-console/`. It invokes
+`vite.config.ts` explicitly with a fresh output directory outside the checkout.
+
+### Build both in one command
 
 ```sh
 python3 deploy/build-local.py --ritel \
@@ -21,32 +59,50 @@ python3 deploy/build-local.py --ritel \
   --output /home/ritel/.cache/sub2api-build/RELEASE
 ```
 
-`--ritel` sets only the public `https://account.ritel.si` and
-`https://dash.ritel.si` build origins. Generic upstream builds omit `--ritel`;
-other installations can pass both `--account-origin` and `--console-origin`.
-The builder rejects active frontend `.env` files and ignores inherited `VITE_`
-variables, keeping release configuration explicit. No `.env` file is copied
-into an artifact or packaging context. Release builds explicitly use
-`frontend/vite.config.ts`. If `frontend/vite.config.js` or `frontend/vite.config.mjs`
-is present, the builder stops before creating output: Vite would normally
-prefer these files even when Git ignores them. Use a fresh checkout of the
-same commit rather than deleting local files.
+`./ritel build` runs the local mirror check and forwards build options with
+`--ritel`. `make build-ritel` forwards `BUILD_ARGS` with `--ritel`. `--plan`
+shows build commands and paths without executing them. An external console is verified even
+when planning. `--output` must be a new directory outside the source tree and
+outside the input artifact. Without it, the builder prints a path under
+`${XDG_CACHE_HOME:-~/.cache}/sub2api-build/<commit>/`. Local builds distinguish
+version, epoch and origins. Reuse builds include the target architecture and the
+console's `artifact_sha256` so different consoles can be paired with one backend.
+The final JSON line reports the manifest path, its SHA-256 and the console directory.
 
-The builder first builds the frontend into `frontend/dist`, compares every
-file while copying it into `backend/internal/web/dist`, runs embedded web tests
-on the build host, then compiles `CGO_ENABLED=0`, `linux/amd64`, `-tags embed`, `-trimpath`,
-and `-mod=readonly`. Use `--arch arm64` when needed. It records the full commit,
-tree, public origins, exact tool versions, frontend/resource hashes, module and
-lockfile hashes, and binary SHA in `manifest.json`. The default build date is
-the commit timestamp; `SOURCE_DATE_EPOCH` can override it. Repeated builds with
-the same source, toolchains, inputs, origins and timestamp can be compared by
-binary SHA. `--offline` requires cached Go modules. Build output must be a new
-directory outside the source tree; failures keep their logs for inspection.
+Server builds replace `backend/internal/web/dist` with a verified copy, run the
+embedded web tests on the host and compile for `linux/amd64` by default with
+`CGO_ENABLED=0`, `-tags embed`, `-trimpath` and `-mod=readonly`. Run server
+builds in separate checkouts if building concurrently. `--console-only` leaves
+the embedded directory alone. Failed commands leave logs in the output directory.
 
-`--plan` prints the commands without building. `make build-ritel` calls this
-builder (`BUILD_ARGS` supplies options). The generic `make build` also builds
-the frontend before compiling its embedded backend, including under `make -j`.
-`make build-backend` remains the lightweight non-embedded development build.
+### Inspect provenance
+
+- `console.json` format 1 records the producer's commit, repository tree, clean
+  state, source path, version, timestamps, Node and pnpm versions, public origins
+  and input SHA-256 values for `package.json`, `pnpm-lock.yaml`, `vite.config.ts`
+  and the contract. `files` maps every relative path in `dist/` to its SHA-256.
+  `artifact_sha256` covers the sorted compact JSON excluding this field.
+- `manifest.json` keeps format 1. Top-level `source`, `version`, `build_date`
+  and `source_date_epoch` describe the Go build. `console` carries the original
+  console metadata plus `manifest_sha256` for the exact bytes of `console.json`.
+  Its file map stays in `frontend`. Top-level `tools` and `inputs` combine the
+  recorded frontend values with the current Go version and module hashes.
+  `binary` and `resources` retain their existing packaging fields.
+- `--console-only` defaults to the console package version. Server builds use
+  `backend/scripts/resolve-version.sh` as before. `--version` overrides the
+  release being built. The default epoch is the commit timestamp and
+  `SOURCE_DATE_EPOCH` overrides it. Neither option relabels an external console.
+
+Verification rejects symlinks in the artifact, missing, extra or changed files,
+broken local script, link and image references in `index.html`, origin mismatches
+and any byte difference in `inputs["contracts/console.openapi.json"]` versus the
+local contract. A matching contract covers only the APIs described there. The
+checksums detect corruption. Verify the printed manifest SHA-256 against a trusted
+producer receipt when accepting an artifact from another machine. A party able
+to replace both files and hashes can forge unsigned metadata.
+
+Run the offline build and packaging tests with `python3 -B -m unittest deploy/tests/test_build_pipeline.py`.
+They use temporary fixtures and simulate compilation and Docker operations.
 
 ## Package on a fixed runtime
 

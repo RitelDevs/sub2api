@@ -1,3 +1,4 @@
+import { containsApiKey } from '@/utils/maskApiKey'
 import type { ApiKey, GroupPlatform, PublicSettings } from '@/types'
 import { connectionStatus } from '@/features/user-keys/keyAccess'
 import { getCcSwitchApplicationProfiles } from '@/utils/ccswitchImport'
@@ -41,9 +42,9 @@ export function readSetupId(raw: unknown): number | undefined {
   return Number.isSafeInteger(id) ? id : undefined
 }
 
-export function readModelHint(raw: unknown): string | undefined {
+export function readModelHint(raw: unknown, secret?: string): string | undefined {
   if (typeof raw !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.+:/@-]{0,255}$/.test(raw)) return
-  return raw
+  if (!raw.includes('://') && !containsApiKey(raw, secret)) return raw
 }
 
 export function isConnectKeyUsable(key: ApiKey, now = Date.now()): boolean {

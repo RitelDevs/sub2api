@@ -509,7 +509,7 @@ const setupSelection = computed(() => {
   const client = APPLICATION_IDS.find(id => id === activeApplication.value)
   if (!client || !modelSetupReady.value) return
   const model = nativeClaude.value ? importContext.value.selectedModel : selectedModel.value
-  return { client, tool: mode.value, model: model && !model.includes(props.apiKey) ? readModelHint(model) : undefined }
+  return { client, tool: mode.value, model: readModelHint(model, props.apiKey) }
 })
 const editedSelection = computed(() => {
   const next = setupSelection.value

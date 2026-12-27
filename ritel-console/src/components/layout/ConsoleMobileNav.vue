@@ -62,4 +62,9 @@ watch(() => route.fullPath, () => { open.value = false })
 .dock-item[data-on='true'] { flex-grow: 1.3; background: var(--ritel-primary-container); color: var(--ritel-on-primary-container); font-weight: 650; }
 .dock-dot { position: absolute; top: 6px; right: calc(50% - 20px); width: 10px; height: 10px; background: var(--ritel-dot); clip-path: var(--ritel-shape-clover); }
 .sheet { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; }
+@media (max-width: 379px) {
+  .dock { right: 8px; left: 8px; padding-inline: 5px; }
+  .dock-item { min-width: 44px; flex-basis: auto; font-size: .75rem; }
+  .dock-item[data-on='true'] { flex-grow: 1; }
+}
 </style>

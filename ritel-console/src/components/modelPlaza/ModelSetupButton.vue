@@ -1,12 +1,12 @@
 <template>
-  <span v-if="!selected || !model" class="inline-flex items-center gap-1 text-sm text-ink-muted" data-setup-unavailable :title="statusLabel">
+  <span v-if="hasConnect && !canStart" class="inline-flex items-center gap-1 text-sm text-ink-muted" data-setup-unavailable :title="statusLabel">
     <Icon :name="checking ? 'clock' : 'lock'" size="sm" aria-hidden="true" />
-    <span :class="{ 'sr-only': compactStatus && !selected }">{{ statusLabel }}</span>
+    <span :class="{ 'sr-only': compactStatus && !eligible.length }">{{ statusLabel }}</span>
   </span>
-  <button v-else type="button" class="btn btn-sm btn-icon model-setup" :class="tonal ? 'btn-tonal' : 'btn-ghost'"
+  <button v-else-if="canStart" type="button" class="btn btn-sm btn-icon model-setup" :class="tonal ? 'btn-tonal' : 'btn-ghost'"
     :aria-label="label" :title="label" aria-haspopup="dialog" @click.stop="start"
   ><Icon name="link" size="md" aria-hidden="true" /></button>
-  <BaseDialog v-if="open && selected && hints" show :title="text('setup')" close-on-click-outside @close="open = false">
+  <BaseDialog v-if="open && canStart" show :title="text('setup')" close-on-click-outside @close="open = false">
     <div class="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
       <div class="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-surface-2 px-4 py-3">
         <code class="min-w-0 font-semibold">{{ name }}</code>
@@ -15,9 +15,9 @@
       <fieldset class="min-w-0">
         <legend class="mb-2 font-semibold">{{ t('modelPlaza.filters.groupLabel') }}</legend>
         <ul class="segmented">
-          <li v-for="{ group, allowed } in choices" :key="group.id" :data-selected="selected.id === group.id">
+          <li v-for="{ group, allowed } in choices" :key="group.id" :data-selected="selected?.id === group.id">
             <label class="flex min-h-12 flex-wrap items-center gap-2 px-4 py-3" :class="allowed ? 'cursor-pointer' : 'text-ink-muted'">
-              <input v-if="choices.length > 1" v-model="chosen" type="radio" :name="field" :value="group.id" :disabled="!allowed" />
+              <input v-if="choices.length > 1 || !selected" v-model="chosen" type="radio" :name="field" :value="group.id" :disabled="!allowed" />
               <span class="min-w-0 flex-auto font-semibold">{{ group.name }}</span>
               <StatusBadge v-if="allowed && group.is_exclusive" status="exclusive" tone="violet" :label="t('modelPlaza.badges.exclusive')" />
               <StatusBadge v-if="allowed && group.subscription_type === 'subscription'" status="subscription" tone="info" :label="t('modelPlaza.badges.subscription')" />
@@ -29,12 +29,13 @@
       <p v-if="!auth.isAuthenticated" class="text-sm text-ink-muted">{{ text('signIn') }}</p>
     </div>
     <template #footer>
-      <RouterLink v-if="auth.isAuthenticated" data-setup-create class="btn btn-secondary"
+      <RouterLink v-if="hints && auth.isAuthenticated && hasKeys" data-setup-create class="btn btn-secondary"
         :to="createKeyLocation(hints)"
       >{{ text('createKey') }}</RouterLink>
-      <RouterLink data-setup-connect class="btn btn-primary" :to="destination">
+      <RouterLink v-if="hints" data-setup-connect class="btn btn-primary" :to="destination">
         {{ auth.isAuthenticated ? text('useKey', { client: clientName(hints.client) }) : text('login') }}
       </RouterLink>
+      <span v-else role="status" class="text-sm text-ink-muted">{{ text('chooseGroup') }}</span>
     </template>
   </BaseDialog>
 </template>
@@ -48,6 +49,7 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { CONNECT_CLIENTS, clientName, quickClient, readSetupId, readModelHint, type ConnectClient } from '@/data/connectHub'
 import { createKeyLocation, setupQuery } from '@/features/user-keys/setupNavigation'
+import { useConsoleDestination } from '@/navigation/consoleContext'
 import { useAuthStore } from '@/stores/auth'
 import ModelCopyButton from './ModelCopyButton.vue'
 import { usePlazaGroupAccess } from './plazaAccess'
@@ -63,6 +65,9 @@ const props = defineProps<{
   compactStatus?: boolean
 }>()
 const auth = useAuthStore()
+// Both actions end at /connect. Only the standalone plaza lacks a console provider.
+const hasConnect = useConsoleDestination('/connect', true)
+const hasKeys = useConsoleDestination('/keys', true)
 const { t } = useI18n()
 const text = useModelText()
 const label = computed(() => props.groups.length === 1
@@ -83,16 +88,19 @@ const choices = computed(() => props.groups.map(group => ({
     (available?.value?.has(group.id) ?? (auth.isAuthenticated || !group.is_exclusive))
 })))
 const eligible = computed(() => choices.value.filter(item => item.allowed).map(item => item.group))
-const preferred = computed(() => eligible.value.find(group => group.id === props.preferredId) ?? eligible.value[0])
-const selected = computed(() => eligible.value.find(group => group.id === chosen.value) ?? preferred.value)
+const canStart = computed(() => hasConnect.value && !!model.value && eligible.value.length > 0)
+const selected = computed(() => eligible.value.find(group => group.id === chosen.value))
 function start() {
-  chosen.value = preferred.value?.id
-  open.value = !!chosen.value
+  // Never substitute another quote for a displayed or explicitly chosen group.
+  const preferred = props.preferredId ?? eligible.value[0]?.id
+  chosen.value = eligible.value.find(group => group.id === preferred)?.id
+  open.value = canStart.value
 }
+watch(canStart, allowed => {
+  if (!allowed) open.value = false
+})
 watch(selected, group => {
-  if (!open.value) return
-  if (!group) open.value = false
-  chosen.value = group?.id
+  if (!group) chosen.value = undefined
 })
 
 function preferredClient(platform: string, group: SetupGroup): ConnectClient {

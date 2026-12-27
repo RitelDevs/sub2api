@@ -11,11 +11,11 @@
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
 
 
-**Sub2API fork maintained by tosky.io**
+**[Ritel.SI development guide](DEV_GUIDE.md)**
 
-[Releases](https://github.com/ranxi2001/sub2api/releases) · [User documentation](https://tosky.io/docs/)
+[Ritel build and verification guide](docs/RITEL_MERGE.md) · [Upstream releases](https://github.com/ranxi2001/sub2api/releases) · [Upstream documentation](https://tosky.io/docs/)
 
-Based on [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api), with selected upstream updates and independently maintained features. The default branch is `production`.
+Ritel development uses `main` in [RitelDevs/sub2api](https://github.com/RitelDevs/sub2api). We track the `production` branch of [Ranxi](https://github.com/ranxi2001/sub2api), the fork of [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) maintained by tosky.io.
 
 [中文（默认）](README.md) | English | [日本語](README_JA.md)
 
@@ -71,6 +71,8 @@ Nginx drops headers containing underscores by default (e.g. `session_id`), which
 ---
 
 ## Deployment
+
+Methods 1–3 use upstream releases or source. For the Ritel console, start with [Method 4](#method-4-build-from-source).
 
 ### Method 1: Script Installation (Recommended)
 
@@ -325,33 +327,31 @@ This is an operator-managed local workflow; Docker Compose remains the recommend
 
 ### Method 4: Build from Source
 
-Build and run from source code for development or customization.
+Develop and build the [Ritel console](ritel-console/DESIGN.md) in `ritel-console/`. The `frontend/` directory is a read-only mirror of Ranxi's UI.
 
 #### Prerequisites
 
-- Go 1.21+
-- Node.js 18+
+- Go as specified in [backend/go.mod](backend/go.mod)
+- Node.js 22+ and pnpm 9.15.9 as specified in [ritel-console/package.json](ritel-console/package.json)
+- Make
 - PostgreSQL 15+
 - Redis 6.0+
 
 #### Build Steps
 
 ```bash
-# 1. Clone the repository
-git clone --branch production https://github.com/ranxi2001/sub2api.git
+# 1. Clone the Ritel repository
+git clone --branch main https://github.com/RitelDevs/sub2api.git
 cd sub2api
 
-# 2. Install pnpm (if not already installed)
-npm install -g pnpm
+# 2. Install console dependencies
+pnpm --dir ritel-console install --frozen-lockfile
 
-# 3. Build frontend
-cd frontend
-pnpm install
-pnpm run build
-# Output will be in ../backend/internal/web/dist/
+# 3. Write the console assets to backend/internal/web/dist/ for Go to embed
+make build-frontend
 
-# 4. Build backend with embedded frontend
-cd ../backend
+# 4. Embed the console in the server binary
+cd backend
 VERSION="$(./scripts/resolve-version.sh)"
 go build -tags embed -ldflags="-X main.Version=${VERSION}" -o sub2api ./cmd/server
 
@@ -362,7 +362,9 @@ cp ../deploy/config.example.yaml ./config.yaml
 nano config.yaml
 ```
 
-> **Note:** The `-tags embed` flag embeds the frontend into the binary. Without this flag, the binary will not serve the frontend UI.
+For a standalone build, run `pnpm build` inside `ritel-console/`. The default output is `ritel-console/dist/`. This leaves the Go embed directory unchanged.
+
+To reuse a console build, run `./ritel build --console-only` from the repository root in a clean checkout. From the same root, run `./ritel build --console PATH` to build the server. Replace `PATH` with the directory containing both `console.json` and `dist/`. See the [Ritel build and verification guide](docs/RITEL_MERGE.md).
 
 **Key configuration in `config.yaml`:**
 
@@ -551,13 +553,11 @@ Because step 5 above pre-creates `config.yaml`, the setup wizard will be **skipp
 #### Development Mode
 
 ```bash
-# Backend (with hot reload)
-cd backend
-go run ./cmd/server
+# Terminal 1, from the repository root
+(cd backend && go run ./cmd/server)
 
-# Frontend (with hot reload)
-cd frontend
-pnpm run dev
+# Terminal 2, from the repository root
+pnpm --dir ritel-console run dev
 ```
 
 #### Code Generation
@@ -716,7 +716,8 @@ sub2api/
 │   │   └── gateway/          # API gateway core
 │   └── resources/            # Static resources
 │
-├── frontend/                 # Vue 3 frontend
+├── frontend/                 # Read-only mirror of the upstream UI
+├── ritel-console/            # Ritel console (Vue 3)
 │   └── src/
 │       ├── api/              # API calls
 │       ├── stores/           # State management

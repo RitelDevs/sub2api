@@ -72,13 +72,12 @@
 
 充值和新抽奖按「用户 → 设置行共享锁 → 奖池」顺序加锁，总开关更新等待在途赠送/抽奖事务结束；退款始终保留处理能力，不受总开关和删除状态影响。奖池/奖品删除与配置修改均先锁奖池，与抽奖串行化。
 
-工具链按仓库要求使用 Go 1.27.4、Node 22+、pnpm 9、PostgreSQL 16 和 Redis 7。前端先构建，后端用 `embed` 标签包含静态资源：
+Go、Node.js 和 pnpm 版本见 [backend/go.mod](../backend/go.mod) 和 [ritel-console/package.json](../ritel-console/package.json)。测试环境使用 PostgreSQL 16 和 Redis 7。各段命令分别从仓库根目录开始。`make build-frontend` 将控制台写入 `backend/internal/web/dist/`，供 Go 嵌入。
 
 ```sh
-cd frontend
-pnpm install --frozen-lockfile
-pnpm run build
-cd ../backend
+pnpm --dir ritel-console install --frozen-lockfile
+make build-frontend
+cd backend
 go build -tags embed -o sub2api ./cmd/server
 ```
 
@@ -93,8 +92,8 @@ LOTTERY_TEST_DSN='postgres://USER:PASSWORD@HOST:5432/sub2api_lottery_test?sslmod
 前端覆盖转盘权重、无次数状态、请求重试、订阅刷新、奖池默认关闭、规则锁定及库存版本等行为。
 
 ```sh
-cd frontend
-pnpm exec vitest run src/components/lottery/wheel.spec.ts \
+cd ritel-console
+pnpm exec vitest run src/components/lottery/ \
   src/views/user/__tests__/LotteryView.spec.ts \
   src/views/admin/__tests__/LotteryView.spec.ts \
   src/views/user/__tests__/RedeemView.spec.ts \

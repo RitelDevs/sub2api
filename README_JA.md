@@ -67,6 +67,8 @@ Nginx はデフォルトでアンダースコアを含むヘッダー（例: `se
 
 ## デプロイ
 
+方法1〜3では上流版のリリースまたはソースを使います。Ritel コンソールの開発には[方法4](#方法4-ソースからビルド)を参照してください。
+
 ### 方法1: スクリプトによるインストール（推奨）
 
 GitHub Releases からビルド済みバイナリをダウンロードするワンクリックインストールスクリプトです。
@@ -321,33 +323,31 @@ cd sub2api/deploy
 
 ### 方法4: ソースからビルド
 
-開発やカスタマイズのためにソースコードからビルドして実行します。
+[Ritel コンソール](ritel-console/DESIGN.md)の開発とビルドには `ritel-console/` を使います。`frontend/` は上流の Ranxi 版を保持する読み取り専用ミラーです。
 
 #### 前提条件
 
-- Go 1.21+
-- Node.js 18+
+- [backend/go.mod](backend/go.mod) で指定されたバージョンの Go
+- [ritel-console/package.json](ritel-console/package.json) で指定された Node.js 22 以上と pnpm 9.15.9
+- Make
 - PostgreSQL 15+
 - Redis 6.0+
 
 #### ビルド手順
 
 ```bash
-# 1. リポジトリをクローン
-git clone --branch production https://github.com/ranxi2001/sub2api.git
+# 1. Ritel のリポジトリをクローン
+git clone --branch main https://github.com/RitelDevs/sub2api.git
 cd sub2api
 
-# 2. pnpm をインストール（未インストールの場合）
-npm install -g pnpm
+# 2. コンソールの依存関係をインストール
+pnpm --dir ritel-console install --frozen-lockfile
 
-# 3. フロントエンドをビルド
-cd frontend
-pnpm install
-pnpm run build
-# 出力先: ../backend/internal/web/dist/
+# 3. Go に埋め込む静的ファイルを backend/internal/web/dist/ に出力
+make build-frontend
 
-# 4. フロントエンドを組み込んだバックエンドをビルド
-cd ../backend
+# 4. コンソールを埋め込んだサーバーをビルド
+cd backend
 VERSION="$(./scripts/resolve-version.sh)"
 go build -tags embed -ldflags="-X main.Version=${VERSION}" -o sub2api ./cmd/server
 
@@ -358,7 +358,9 @@ cp ../deploy/config.example.yaml ./config.yaml
 nano config.yaml
 ```
 
-> **注意:** `-tags embed` フラグはフロントエンドをバイナリに組み込みます。このフラグがない場合、バイナリはフロントエンド UI を提供しません。
+コンソールを単独でビルドするには、`ritel-console/` で `pnpm build` を実行します。デフォルトの出力先は `ritel-console/dist/` です。Go の埋め込み用ディレクトリは更新されません。
+
+ビルド結果を再利用する場合は、未コミットの変更がない状態でリポジトリのルートから `./ritel build --console-only` を実行します。次に同じルートで `./ritel build --console PATH` を実行してサーバーをビルドします。`PATH` には `console.json` と `dist/` を含むディレクトリを指定します。詳細は [Ritel のビルドと検証手順](docs/RITEL_MERGE.md)を参照してください。
 
 **`config.yaml` の主要設定:**
 
@@ -480,13 +482,11 @@ URL バリデーションまたはレスポンスヘッダーフィルタリン�
 #### 開発モード
 
 ```bash
-# バックエンド（ホットリロード付き）
-cd backend
-go run ./cmd/server
+# ターミナル 1（リポジトリのルートから）
+(cd backend && go run ./cmd/server)
 
-# フロントエンド（ホットリロード付き）
-cd frontend
-pnpm run dev
+# ターミナル 2（リポジトリのルートから）
+pnpm --dir ritel-console run dev
 ```
 
 #### コード生成
@@ -551,7 +551,8 @@ sub2api/
 │   │   └── gateway/          # API ゲートウェイコア
 │   └── resources/            # 静的リソース
 │
-├── frontend/                 # Vue 3 フロントエンド
+├── frontend/                 # 上流 UI の読み取り専用ミラー
+├── ritel-console/            # Ritel コンソール（Vue 3）
 │   └── src/
 │       ├── api/              # API 呼び出し
 │       ├── stores/           # 状態管理

@@ -50,13 +50,15 @@ Content-Type: application/json
 
 ## 定向验证
 
+以下两组命令分别从仓库根目录运行。
+
 ```bash
 cd backend
 go test -tags=unit ./internal/service ./internal/handler ./internal/server/routes -run 'MiniMaxH3|Grok.*(Video|Media)|Seedance|Video.*(Cost|Pric|Billing)|NormalizeVideo|Inflight' -count=1
 ```
 
 ```bash
-pnpm --dir frontend exec vitest run src/views/admin/__tests__/MiniMaxH3VideoPricing.spec.ts src/i18n/__tests__/localeKeyCompleteness.spec.ts
+pnpm --dir ritel-console exec vitest run src/views/admin/__tests__/MiniMaxH3VideoPricing.spec.ts src/i18n/__tests__/localeKeyCompleteness.spec.ts
 ```
 
 用例覆盖协议透传、价格与时长校验、分组路由隔离、任务归属、完成后单次结算、内容重定向和小数输入。真实生成会产生上游费用，需另外授权；离线测试不创建视频。

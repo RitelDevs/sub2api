@@ -40,7 +40,7 @@ cd backend
 go test -tags=unit ./internal/mihomo ./internal/service ./internal/repository -run 'BPS|Excel|Collection|Country|Scheduler.*Extra' -count=1
 go test -race ./internal/mihomo -count=1
 MIHOMO_INSTALL_SMOKE=1 go test ./internal/mihomo -run '^TestCollectionWithOfficialKernel$' -count=1
-cd ../frontend
+cd ../ritel-console
 pnpm test:run src/components/account/__tests__/EditAccountModal.spec.ts src/components/account/__tests__/BulkEditAccountModal.spec.ts
 pnpm build
 ```

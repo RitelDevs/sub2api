@@ -82,8 +82,14 @@ go test -race ./internal/pkg/emailguard
 go test -race -tags=integration ./internal/repository -run '^Test(EmailCode|EmailCache_)'
 ```
 
-在 `frontend` 中执行设置页、用户重发倒计时、搜索定位和新功能提示回归。
+在 `ritel-console/` 中执行设置页、用户重发倒计时、搜索定位和新功能提示回归。
 
 ```sh
-pnpm exec vitest run --minWorkers=1 --maxWorkers=1 src/components/user/profile/__tests__/{ProfileBalanceNotifyCard,Totp.errors,ProfileIdentityBindingsSection}.spec.ts src/views/admin/__tests__/SettingsView.spec.ts src/utils/__tests__/settingsSearch.spec.ts src/components/common/__tests__/NewFeatureBadge.spec.ts
+pnpm exec vitest run --minWorkers=1 --maxWorkers=1 \
+  src/components/user/profile/__tests__/BalanceNotifyEmailVerification.spec.ts \
+  src/components/user/profile/__tests__/Totp.errors.spec.ts \
+  src/components/user/profile/__tests__/ProfileIdentityBindingsSection.spec.ts \
+  src/views/admin/__tests__/SettingsView.spec.ts \
+  src/utils/__tests__/settingsSearch.spec.ts \
+  src/components/common/__tests__/NewFeatureBadge.spec.ts
 ```

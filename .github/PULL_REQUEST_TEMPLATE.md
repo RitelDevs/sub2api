@@ -1,5 +1,6 @@
 <!--
-目标仓库：ranxi2001/sub2api；base 分支通常为 production，提交前核实。
+向 RitelDevs/sub2api 的 main 分支提交 PR，提交前核实目标。
+控制台改动与验证在 ritel-console/ 进行。frontend/ 是 Ranxi 上游只读镜像。
 先读根目录 CONTRIBUTING.md。保留相关小节；不适用项写“不适用 + 原因”，小型文档 PR 可简化复现和风险说明，但必须保留 Agent 使用声明。
 不要把未执行的命令写成通过。日志、截图、请求样例和附件必须脱敏。
 -->
@@ -25,7 +26,7 @@
 
 <!-- 下列字段与清单逐项填写，非适用项写“不适用 + 原因”。此处是审查要求，不能把清单当作已执行运行时测试的证据。 -->
 
-- 提示 ID 与 `frontend/src/constants/newFeatureNotices.ts` 登记项（稳定且唯一）：
+- 提示 ID 与 [ritel-console/src/constants/newFeatureNotices.ts](../ritel-console/src/constants/newFeatureNotices.ts) 登记项（稳定且唯一）：
 - 所有 `NewFeatureBadge` 展示位置：
 - 关闭行为（同一功能多入口共用 ID，点击任一标签后同步隐藏；不同新功能使用不同 ID）：
 - ID 沿用 / 重新公告说明（普通修复、文案调整、重复发版不换旧 ID；同功能重新通知须明确为新公告登记新 ID）：
@@ -65,6 +66,8 @@
 </details>
 
 ## 实际验证
+
+<!-- 涉及控制台构建时，注明在 ritel-console/ 运行 pnpm build 得到的 dist/，或在仓根运行 make build-frontend 得到的 backend/internal/web/dist/。复用制品时记录来源，流程见 docs/RITEL_MERGE.md。 -->
 
 <!-- 一行写一个实际检查；结果填写“通过 / 失败 / 未运行”。补充失败内容、未运行原因、mock/离线/集成环境边界。本机验证记录应对应当前提交，并标明模拟与真实服务的范围。 -->
 

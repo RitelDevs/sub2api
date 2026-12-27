@@ -4,7 +4,8 @@
 
 ## 一、开发环境
 
-- 工具版本以 `backend/go.mod`、`frontend/package.json` 和 `pnpm-lock.yaml` 为准。当前使用 Go 1.27.5、Node.js 22 或更高版本和 pnpm 9.15.9。更改时同步检查各 Dockerfile。
+- Ritel 控制台在 `ritel-console/` 开发、测试和构建。先读[控制台开发约定](ritel-console/AGENTS.md)。`frontend/` 是 Ranxi 上游的只读镜像，仅供对照。
+- 工具版本以 [backend/go.mod](backend/go.mod)、[ritel-console/package.json](ritel-console/package.json) 和[控制台锁文件](ritel-console/pnpm-lock.yaml)为准。当前使用 Go 1.27.5、Node.js 22 或更高版本和 pnpm 9.15.9。更改时同步检查各 Dockerfile。
 - 集成测试使用可丢弃的 PostgreSQL 与 Redis。下文的 Windows 示例仅供旧环境排查，不代表当前机器的安装位置或凭据。
 - GitHub Actions 已退出验收流程。历史定义保存在 `.github/workflow-archive`。
 
@@ -12,18 +13,24 @@
 
 ### 本地测试命令
 
+从仓库根目录按需执行。
+
 ```bash
 # 后端单元测试
-cd backend && go test -tags=unit ./...
+(cd backend && go test -tags=unit ./...)
 
 # 后端集成测试
-cd backend && go test -tags=integration ./...
+(cd backend && go test -tags=integration ./...)
 
 # 代码质量检查
-cd backend && golangci-lint run ./...
+(cd backend && golangci-lint run ./...)
 
-# 前端依赖安装（必须用 pnpm）
-cd frontend && pnpm install
+# 控制台首次安装或锁文件更新后
+pnpm --dir ritel-console install --frozen-lockfile
+
+# 控制台检查和全量测试
+pnpm --dir ritel-console run verify:local
+pnpm --dir ritel-console exec vitest run
 ```
 
 ## 三、常见坑点 & 解决方案
@@ -36,7 +43,7 @@ cd frontend && pnpm install
 
 **解决**：
 ```bash
-cd frontend
+cd ritel-console
 pnpm install  # 更新 pnpm-lock.yaml
 git add pnpm-lock.yaml
 git commit -m "chore: update pnpm-lock.yaml"
@@ -50,9 +57,9 @@ git commit -m "chore: update pnpm-lock.yaml"
 
 **解决**：
 ```bash
-cd frontend
+cd ritel-console
 rm -rf node_modules  # 或 PowerShell: Remove-Item -Recurse -Force node_modules
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ---
@@ -193,7 +200,7 @@ git add ent/       # 生成的文件也要提交
 - [ ] `go test -tags=unit ./...` 通过
 - [ ] `go test -tags=integration ./...` 通过
 - [ ] `golangci-lint run ./...` 无新增问题
-- [ ] `pnpm-lock.yaml` 已同步（如果改了 package.json）
+- [ ] 修改 `ritel-console/package.json` 后已同步 `ritel-console/pnpm-lock.yaml`
 - [ ] 所有 test stub 补全新接口方法（如果改了 interface）
 - [ ] Ent 生成的代码已提交（如果改了 schema）
 
@@ -201,7 +208,7 @@ git add ent/       # 生成的文件也要提交
 
 以下是贡献和审查要求，完整权威规则见[贡献指南：新功能提示登记与接入](CONTRIBUTING.md#新功能提示登记与接入)。按改动填写 PR 模板，非适用项逐项写“不适用 + 原因”：
 
-- [ ] 新增管理员可见功能、菜单、页签或设置项时，已在同一 PR 的 `frontend/src/constants/newFeatureNotices.ts` 登记稳定且唯一的新 ID，并在对应位置接入 `NewFeatureBadge`。
+- [ ] 新增管理员可见功能、菜单、页签或设置项时，已在同一 PR 的 [ritel-console/src/constants/newFeatureNotices.ts](ritel-console/src/constants/newFeatureNotices.ts) 登记稳定且唯一的新 ID，并在对应位置接入 `NewFeatureBadge`。
 - [ ] 同一功能多入口共用 ID，点击任一标签后相关入口同步隐藏；不同新功能使用不同 ID。
 - [ ] 普通修复、文案调整、重复发版沿用旧 ID；确需重新通知同一功能时，已明确作为新公告登记新 ID 并说明原因。
 - [ ] PR 已说明提示 ID、所有展示位置、关闭行为，并在同一 PR 补必要回归和证据，未留到 Release 发布后补录。
@@ -234,17 +241,30 @@ psql -U sub2api -h 127.0.0.1 -d sub2api -f migration.sql
 
 ### 前端操作
 
+从仓库根目录进入 `ritel-console/`，安装依赖并启动开发服务器。
+
 ```bash
-# 安装依赖（必须用 pnpm）
-cd frontend
-pnpm install
-
-# 开发服务器
+cd ritel-console
+pnpm install --frozen-lockfile
 pnpm dev
-
-# 构建
-pnpm build
 ```
+
+在 `ritel-console/` 内运行 `pnpm build`，默认写入 `ritel-console/dist/`，不会更新 Go 的嵌入资源。第二条命令用本机 Playwright 做[响应式检查](ritel-console/DESIGN.md#逐页验收)。
+
+```bash
+pnpm build
+node scripts/verify-responsive-console.mjs dist
+```
+
+以下命令均在**仓库根目录**执行，按需要选择构建方式。
+
+| 用途 | 命令 | 结果 |
+| --- | --- | --- |
+| 手动嵌入 | `make build-frontend`，再运行 `make -C backend build-embedded` | 先写入 `backend/internal/web/dist/`，再编译包含控制台的 `backend/bin/server` |
+| 生成可复用制品 | `./ritel build --console-only` | 输出中的 `console` 字段指向含 `console.json` 和 `dist/` 的目录 |
+| 复用制品构建服务器 | `./ritel build --console PATH` | 将 `PATH` 替换为上一步的 `console` 目录，校验制品后打包服务器 |
+
+`./ritel build` 要求工作树干净，构建产物保存在源码树外。完整流程见 [Ritel 合并与验收](docs/RITEL_MERGE.md)。
 
 ### 后端操作
 
@@ -267,7 +287,7 @@ golangci-lint run ./...
 ## 五、项目结构速览
 
 ```
-sub2api-bmai/
+sub2api/
 ├── backend/
 │   ├── cmd/server/          # 主程序入口
 │   ├── ent/                 # Ent ORM 生成代码
@@ -279,7 +299,8 @@ sub2api-bmai/
 │   │   └── server/          # 服务器配置
 │   ├── migrations/          # 数据库迁移脚本
 │   └── config.yaml          # 配置文件
-├── frontend/
+├── frontend/                # Ranxi 上游只读镜像
+├── ritel-console/           # Ritel 控制台
 │   ├── src/
 │   │   ├── api/             # API 调用
 │   │   ├── components/      # Vue 组件
@@ -301,4 +322,4 @@ sub2api-bmai/
 
 ### 发布候选门禁
 
-在合并或推送前，本机完成 `pnpm --dir frontend run verify:local`、全量 Vitest、生产构建、三语桌面与 390px 验收，以及 Go 测试、`-race`、`go vet`、`go build ./cmd/server` 和真实联调。远端 Actions 状态不参与判定。
+在合并或推送前，本机完成 `pnpm --dir ritel-console run verify:local`、全量 Vitest、控制台独立构建、三语桌面与 390px 验收，以及 Go 测试、`-race`、`go vet`、`go build ./cmd/server`、[嵌入构建](#前端操作)和真实联调。远端 Actions 状态不参与判定。

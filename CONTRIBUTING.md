@@ -4,6 +4,8 @@
 
 本项目的开发基线与 PR 目标为 `origin/main`。合入业务上游前核对 `upstream` 指向 Ranxi，并阅读[合并步骤](docs/RITEL_MERGE.md)。
 
+Ritel 控制台的代码、测试和依赖都在 `ritel-console/`，修改前先读[控制台开发约定](ritel-console/AGENTS.md)。`frontend/` 是 Ranxi 上游只读镜像，仅供对照。
+
 ## Agent 使用建议与披露
 
 **强烈建议使用 Astra 或 Opus 5.5 编写 PR。Fable 系列及其他模型也可以提交。** 这是使用建议，不是模型准入限制。
@@ -162,7 +164,7 @@ printf '证据保存在 %s；人工脱敏后只分享必要片段。\n' "$repro_
 
 新增管理员可见的功能、菜单、页签或设置项时，必须在同一个 PR 中完成以下事项，不能留到 Release 发布后补录：
 
-- 在[提示 ID 登记文件](frontend/src/constants/newFeatureNotices.ts)登记新的稳定且唯一的提示 ID，并在对应功能的所有展示位置接入 `NewFeatureBadge`；组件用法见[接入说明](frontend/src/components/common/README.md#newfeaturebadgevue)。
+- 在[提示 ID 登记文件](ritel-console/src/constants/newFeatureNotices.ts)登记新的稳定且唯一的提示 ID，并在对应功能的所有展示位置接入 `NewFeatureBadge`。组件用法见[接入说明](ritel-console/src/components/common/README.md#newfeaturebadgevue)。
 - 同一功能有多个入口时共用同一个 ID，点击任一标签后相关入口的提示同步隐藏；不同新功能使用不同 ID，避免关闭旧提示时连带隐藏新功能提示。
 - 普通修复、文案调整和重复发版不更换已有 ID。同一功能确需重新通知管理员时，明确作为一次新公告登记新 ID，并在 PR 中说明重新公告的原因。
 - PR 说明必须列出提示 ID、所有展示位置和关闭行为，并在同一个 PR 中补充必要的回归验证，记录操作或命令、实际结果及未覆盖的情况。不涉及管理员可见新功能时，相关字段和清单逐项填写“不适用 + 原因”。
@@ -182,14 +184,14 @@ printf '证据保存在 %s；人工脱敏后只分享必要片段。\n' "$repro_
 
 ### 环境与依赖
 
-工具链以 [backend/go.mod](backend/go.mod)、[frontend/package.json](frontend/package.json) 和锁文件为准。使用仓库声明的 pnpm 版本安装依赖。
+工具链以 [backend/go.mod](backend/go.mod)、[ritel-console/package.json](ritel-console/package.json) 和[控制台锁文件](ritel-console/pnpm-lock.yaml)为准。使用仓库声明的 pnpm 版本安装依赖。
 
 运行应用需要独立的 PostgreSQL/Redis 测试环境，配置与初始化方式见 [部署说明](deploy/README.md)。部分集成测试通过 testcontainers 启动依赖，需要可用的 Docker；缺少 Docker 或测试环境变量可能导致用例跳过，检查日志中的 skip 信息，不能仅凭退出码声称全部覆盖。
 
 从仓库根目录安装依赖：
 
 ```bash
-pnpm --dir frontend install --frozen-lockfile
+pnpm --dir ritel-console install --frozen-lockfile
 (cd backend && go mod download)
 ```
 
@@ -203,10 +205,10 @@ go run ./cmd/server
 
 ```bash
 # 终端 2：从仓库根目录执行，前端默认开发端口为 3000。
-pnpm --dir frontend run dev
+pnpm --dir ritel-console run dev
 ```
 
-前端默认代理到 `http://localhost:8080`；需要改动时使用 `frontend/vite.config.ts` 定义的 `VITE_DEV_PROXY_TARGET` 和 `VITE_DEV_PORT`。首次初始化参考部署说明，在隔离实例中完成。测试和联调优先使用 mock/离线输入；真实付费调用、支付、发邮件和生产操作不作为默认验证步骤。
+前端默认代理到 `http://localhost:8080`。需要改动时使用 [ritel-console/vite.config.ts](ritel-console/vite.config.ts) 定义的 `VITE_DEV_PROXY_TARGET` 和 `VITE_DEV_PORT`。首次初始化参考部署说明，在隔离实例中完成。测试和联调优先使用 mock/离线输入；真实付费调用、支付、发邮件和生产操作不作为默认验证步骤。
 
 ### 本机验收
 
@@ -222,18 +224,18 @@ pnpm --dir frontend run dev
 | 纯文档 / Issue / PR 模板 | 校对内容、相对链接、YAML 字段与必填项；不需要启动服务或运行完整应用测试 |
 | 后端 | 按 [TESTING.md](TESTING.md) 运行受影响包的定向测试；涉及真实存储/事务时选择对应 integration 用例。需要全量时只运行一次 `make -C backend test-all`，不再叠加 unit/integration 两轮 |
 | 后端并发/资源生命周期 | 对受影响包增加 `go test -race` 检查，记录 build tags 与测试范围 |
-| 前端 | 运行受影响功能的现有 Vitest 及适用的 lint/types；依赖不变时复用已安装依赖，只有需要交付构建时执行 `pnpm --dir frontend run build` |
-| 前端完整测试 | `make test-frontend` 已包含 lint、类型检查和完整保留套件；执行后不要再叠加 `test:run`。只需测试、无需 lint/types 时可单独运行 `pnpm --dir frontend run test:run` |
+| 前端 | 复用已安装的依赖，运行受影响功能的 Vitest 和适用的 lint/types。需要独立构建时运行 `pnpm --dir ritel-console run build`，默认输出到 `ritel-console/dist/` |
+| 前端完整测试 | `make test-frontend` 已包含 lint、类型检查和完整保留套件。执行后不要再叠加 `test:run`。只需测试、无需 lint/types 时可单独运行 `pnpm --dir ritel-console run test:run` |
 | Ent schema / Wire | `make -C backend generate`，检查生成文件，按 [迁移说明](backend/migrations/README.md) 验证新旧数据和升级路径 |
 | 部署脚本 / Compose | 对修改的脚本执行 `bash -n` / `sh -n`，运行对应的离线部署测试；不要用部署入口做语法测试 |
 | Release 辅助脚本 | 按脚本声明准备其 requirements，执行 `python3 -m unittest discover -s .github/release-tools -p 'test_release_matrix.py'` 及对应 shell 语法检查 |
 
 后端定向测试要使用文件对应的 build tags，例如 `(cd backend && go test -tags=unit ./internal/service -run 'Test具体名称' -count=1)`。更换为实际测试名称，确认输出中不是“no tests to run”。Bug 修复尽量验证同一回归用例在修改前失败、修改后通过；无法验证修复前行为时明确说明。
 
-需要验证内嵌前端的二进制构建时，先构建前端，再执行下面的命令。它只在本地生成文件，不部署服务；构建之前检查源码是否有未提交改动，并在 PR 中记录：
+验证内嵌控制台的二进制时，先在仓库根目录运行 `make build-frontend`，将静态文件写入 `backend/internal/web/dist/`，再用 `-tags embed` 编译。以下命令只生成本地文件。构建前检查是否有未提交改动，并在 PR 中记录。
 
 ```bash
-pnpm --dir frontend run build
+make build-frontend
 (
   cd backend
   VERSION="$(./scripts/resolve-version.sh)"
@@ -243,6 +245,8 @@ pnpm --dir frontend run build
     -o bin/sub2api ./cmd/server
 )
 ```
+
+复用控制台制品时，在干净的仓库根目录运行 `./ritel build --console-only`，再用 `./ritel build --console PATH` 构建服务器。`PATH` 指向包含 `console.json` 和 `dist/` 的制品目录。完整流程见 [Ritel 合并与验收](docs/RITEL_MERGE.md)。
 
 UI 改动补充可复核的前后截图、交互步骤与相关语言覆盖；截图上传到 PR 附件，不将 PR 对比图片提交到源码仓库。`docs/screenshots/` 仅保留文字验证说明与历史链接，长期使用的教程配图放在 `docs/images/`。性能改动补充硬件、并发、样本量、测量方法和前后结果。mock 测试、集成测试、CI 和生产验证分别说明，不把其中一种当成另一种。
 

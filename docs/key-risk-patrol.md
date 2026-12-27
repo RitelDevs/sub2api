@@ -45,7 +45,7 @@
 
 ```sh
 KEYRISK_TEST_POSTGRES_DSN='postgres://USER@127.0.0.1:PORT/keyrisk_task?sslmode=disable' go -C backend test -race ./internal/keyrisk
-cd frontend
+cd ritel-console
 ./node_modules/.bin/vitest run src/features/ip-audit/__tests__ src/i18n/__tests__/localeKeyCompleteness.spec.ts
 ./node_modules/.bin/vue-tsc --noEmit
 ```

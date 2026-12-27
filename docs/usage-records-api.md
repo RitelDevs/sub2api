@@ -57,13 +57,13 @@ Billed Cost, Original Cost, First Token (ms), Duration (ms)
 
 `Billing Mode` 默认使用英文，`Accept-Language: zh` 对应中文面板的单元格值。需要 `id`，`request_id` 或图片数时选 JSON。
 
-中文计费模式逐字沿用 `frontend/src/i18n/locales/zh/admin/resources.ts` 的值，包括 `按量`、`按次`、`按次(图片)` 和 `按次(视频)`。
+中文计费模式逐字沿用[控制台中文资源](../ritel-console/src/i18n/locales/zh/admin/resources.ts)的值，包括 `按量`、`按次`、`按次(图片)` 和 `按次(视频)`。
 
 启用区域鉴权快照的节点返回 HTTP 503，错误码为 `REGIONAL_USAGE_RECORDS_UNAVAILABLE`。仅启用区域调度预览的节点返回通用 HTTP 503。这两种情况请使用主站地址查询。沿用主库鉴权的区域资金模式可以正常查询。
 
 ## 每小时对账
 
-[可运行的 Python 3 示例](../frontend/src/components/usage/usage_records.py) 使用标准库。建议每小时第 10 分钟运行，定时任务使用固定的 SQLite 路径。
+[可运行的 Python 3 示例](../ritel-console/src/components/usage/usage_records.py) 使用标准库。建议每小时第 10 分钟运行，定时任务使用固定的 SQLite 路径。
 
 | 环境变量 | 说明 |
 | --- | --- |

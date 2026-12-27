@@ -13,7 +13,7 @@
 
 **Ritel.SI 网关与控制台**
 
-[开发指南](DEV_GUIDE.md) · [本地验证](TESTING.md) · [上游合并](docs/RITEL_MERGE.md) · [控制台设计](frontend/DESIGN.md)
+[开发指南](DEV_GUIDE.md) · [本地验证](TESTING.md) · [上游合并](docs/RITEL_MERGE.md) · [控制台设计](ritel-console/DESIGN.md)
 
 [维护方向](#本仓库的维护方向) · [快速开始](#快速开始) · [核心功能](#核心功能) · [贡献与协作](#贡献与协作)
 
@@ -161,7 +161,7 @@ gateway:
 
 欢迎围绕智能运维、团队与分站、UI 与客户体验、负载均衡、错误记录、协议兼容和支付计费提交改进。高质量贡献应尽量保持边界清晰，并在 PR 中说明请求路径、状态变化、兼容性影响和验证证据。
 
-开始前请阅读 [贡献指南](CONTRIBUTING.md)：包含最小复现、日志脱敏、开发环境、验证命令和 PR 流程。[提交 Issue](https://github.com/ranxi2001/sub2api/issues/new/choose) 时可选择 Bug、功能建议、文档或使用问题表单；提交 PR 时按模板填写行为变化和实际验证结果。
+开始前请阅读[贡献指南](CONTRIBUTING.md)，了解最小复现、日志脱敏、开发环境、验证命令和 PR 流程。向 Ritel [提交 Issue](https://github.com/RitelDevs/sub2api/issues/new/choose) 时可选择 Bug、功能建议、文档或使用问题表单。提交 PR 时按[模板](.github/PULL_REQUEST_TEMPLATE.md)填写行为变化和实际验证结果。
 
 建议按以下方式提交：
 
@@ -253,7 +253,16 @@ OAuth / Setup Token 的 GPT Image 1.5、2、2.5、2.6 图片请求以映射后�
 
 ## 界面
 
-前端按 ritel.si 品牌套件设计，规则、组件和本地预览方法见 [frontend/DESIGN.md](frontend/DESIGN.md)。
+Ritel 控制台的开发、测试和构建都使用 [ritel-console/](ritel-console/)。`frontend/` 是 Ranxi 上游的只读镜像。品牌规则、组件和本地预览方法见[控制台设计](ritel-console/DESIGN.md)。
+
+| 用途 | 执行目录 | 命令与产物 |
+| --- | --- | --- |
+| 本机独立构建 | `ritel-console/` | `pnpm build` 默认输出到 `ritel-console/dist/` |
+| 准备 Go 嵌入资源 | 仓库根目录 | `make build-frontend` 写入 `backend/internal/web/dist/`，再运行 `make -C backend build-embedded` 编译服务器 |
+| 单独打包控制台 | 仓库根目录 | `./ritel build --console-only` 生成含 `console.json` 和 `dist/` 的制品目录 |
+| 复用控制台构建服务器 | 仓库根目录 | `./ritel build --console PATH`，将 `PATH` 替换为上一步的制品目录 |
+
+依赖安装与开发命令见[开发指南](DEV_GUIDE.md#前端操作)。候选构建和验收按 [Ritel 合并流程](docs/RITEL_MERGE.md)执行。
 
 ## TypeSafe / Jev 使用说明
 

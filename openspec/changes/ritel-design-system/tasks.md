@@ -5,18 +5,18 @@
 ## 每个阶段都这样做
 
 1. 阶段 0 在 `redesign/brand-2027` 上做，从阶段 1 起每次从最新的 `main` 开分支。一件事一个提交，机械改写和手工修改分开。
-2. 收尾依次通过，任何一项失败都先修好：
+2. 从仓库根目录进入 `ritel-console/` 依次执行以下检查，任何一项失败都先修好。`frontend/` 是上游只读镜像。
 
    ```bash
-   cd frontend
+   cd ritel-console
    pnpm run verify:local
    pnpm exec vitest run
-   pnpm run build
-   node scripts/verify-responsive-console.mjs ../backend/internal/web/dist
+   pnpm build
+   node scripts/verify-responsive-console.mjs dist
    ```
 
    最后一条和 `dev/shot.mjs` 需要 Playwright。把环境变量 `PLAYWRIGHT_MODULE` 指向本机已有的 playwright 模块，不要加进 `package.json`。
-3. 涉及外观时，改之前和改之后各跑一次全页面截图（宽 1440 和 390，浅色和深色），逐页对比。用法见 [frontend/DESIGN.md](../../../frontend/DESIGN.md#逐页验收)。
+3. 涉及外观时，改之前和改之后各跑一次全页面截图（宽 1440 和 390，浅色和深色），逐页对比。用法见 [ritel-console/DESIGN.md](../../../ritel-console/DESIGN.md#逐页验收)。
 4. 不删断言、不加豁免、不放宽 `page-debt.json` 来换取通过。类名改名后，把测试里的旧类名换成新类名，这不算删断言。
 5. 批量改写用脚本完成，不要派子代理逐个文件改。
 6. 推送、开 PR 和合并由仓库所有者决定。
@@ -24,6 +24,8 @@
 ## 本轮验收门禁
 
 GitHub Actions 只保留为历史资料，不作为当前候选的通过依据。发布前必须在本机完成前端类型检查、ESLint、架构与设计检查、全量 Vitest、生产构建、三语响应式检查、Go 测试、-race、go vet、go build ./cmd/server、嵌入前端构建和真实浏览器联调。
+
+响应式检查使用 `pnpm build` 默认生成的 `ritel-console/dist/`。验证 Go 嵌入时，回到仓库根目录运行 `make build-frontend` 写入 `backend/internal/web/dist/`，再运行 `make -C backend build-embedded`。制品复用和验收流程见 [Ritel 合并与验收](../../../docs/RITEL_MERGE.md)。
 
 ## 阶段 0：收口并合进主干
 
@@ -58,7 +60,7 @@ GitHub Actions 只保留为历史资料，不作为当前候选的通过依据�
 ## 阶段 2：`@ritel/design`
 
 - [ ] 2.1 建 workspace 和空包，同步这些地方：
-  - `Dockerfile`、`deploy/Dockerfile`：安装依赖前复制 `pnpm-workspace.yaml` 和 `packages/`。`.dockerignore` 加 `**/node_modules/`。
+  - `Dockerfile`、`deploy/Dockerfile` 在安装依赖前复制 `ritel-console/pnpm-workspace.yaml` 和 `ritel-console/packages/`。`.dockerignore` 加 `**/node_modules/`。
   - `vitest.config.ts` 的测试和覆盖率范围、Tailwind 的 `content`、`tsconfig`、ESLint 范围。
   - `run.mjs`、`check-css-vars.mjs`、`architecture.mjs` 的扫描目录。
   - 根 `.gitignore` 会忽略 `scripts/`、`tests/`、`build/` 目录和 `AGENTS.md`、`vite.config.js`，包里不用这些名字。提交前看一眼 `git status --ignored`。
@@ -74,11 +76,11 @@ GitHub Actions 只保留为历史资料，不作为当前候选的通过依据�
 
 ## 阶段 3：Storybook 和页面模板
 
-- [ ] 3.1 安装 `storybook`、`@storybook/vue3-vite`、`@storybook/addon-docs`、`@storybook/addon-a11y`，版本 `~10.6.11`。使用独立的 Vite 配置，不要复用应用的 `vite.config.ts`（它会请求后端、改输出目录）。工具栏可切换深浅色和三种语言，并注册一个空路由。安装后运行 `tools/check_pnpm_audit_exceptions.py` 对应的依赖安全检查，做法见 `frontend-security.yml`。
+- [ ] 3.1 在 `ritel-console/` 安装 `storybook`、`@storybook/vue3-vite`、`@storybook/addon-docs`、`@storybook/addon-a11y`，版本 `~10.6.11`。使用独立的 Vite 配置，不要复用应用的 `vite.config.ts`。工具栏可切换深浅色和三种语言，并注册一个空路由。安装后在本机用[依赖检查脚本](../../../tools/check_pnpm_audit_exceptions.py)核对控制台的 `pnpm audit` 结果与[例外清单](../../../.github/audit-exceptions.yml)。
 - [ ] 3.2 基础页：颜色、字体、圆角、间距、动效、形状，直接从变量文件生成，不手抄。
 - [ ] 3.3 每个组件一个 story 文件，覆盖默认、禁用、加载、错误、空、长文本。一个测试文件用 `composeStories` 遍历所有 story，确认都能渲染且没有报错。
 - [ ] 3.4 五个页面模板：列表、详情、设置、总览、登录。每个都有加载、空、出错、手机状态。
-- [ ] 3.5 `DESIGN.md` 迁入包的 `README.md`：先写「新页面怎么做」五步，再写规则。`frontend/AGENTS.md` 指向它。
+- [ ] 3.5 将 [ritel-console/DESIGN.md](../../../ritel-console/DESIGN.md) 迁入包的 `README.md`，先写「新页面怎么做」五步，再写规则。更新 [ritel-console/AGENTS.md](../../../ritel-console/AGENTS.md) 中的链接。
 - [ ] 3.6 验证：用列表模板重写 `views/admin/RequestCaptureView.vue`（240 行，目前没用统一的列表布局）。功能和测试不变，页面里不出现自定义颜色和样式块。写的过程中缺什么，就补进模板或组件。
 - [ ] 3.7 本机检查增加 Storybook 构建。
 

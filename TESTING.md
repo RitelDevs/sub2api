@@ -12,7 +12,7 @@ expectations and coverage duplicated by another meaningful test are.
 Run the existing tests for the changed behavior, plus lint/types when appropriate:
 
 ```sh
-cd frontend
+cd ritel-console
 pnpm exec vitest run src/path/to/changed.spec.ts
 pnpm run verify:local
 
@@ -27,9 +27,19 @@ these variables. Report skips separately. Never use a production endpoint.
 
 ## 本机验收与发布
 
-- 本机执行 `pnpm --dir frontend run verify:local`、全量 Vitest 和 `pnpm --dir frontend run build`。前者检查设计、架构、三语、ESLint 和类型。生产构建也检查设计、架构和类型。
-- 后端按改动范围做 `go test -tags=unit`、`go vet ./...` 与重点包的 `-race`。完整环境使用 `make -C backend test-all`，检查 `integration` 的实际执行与跳过记录。
-- 发布前对嵌入前端执行 `go test -tags=embed ./internal/web` 和 `make -C backend build-embedded`，再用隔离数据库和真实浏览器验证。检查细节见[合并步骤](docs/RITEL_MERGE.md)。
+在仓根按实际影响选择，不重复运行已包含的套件。记录源码提交、制品版本、环境、通过数、失败和跳过。
+
+| 范围 | 命令 | 核对内容 |
+| --- | --- | --- |
+| 后端 | `./ritel verify backend` | Go `unit` 全包和 `go vet`，无需 Node。另跑改动包的 `-race`。嵌套收款模块用 `make -C backend test-collection`。 |
+| 自研控制台 | `./ritel verify console` | 镜像、契约生成一致性、设计、架构、三语、ESLint、类型和全量 Vitest，无需 Go。 |
+| 接口变化 | `./ritel verify compatibility` | 生成类型、实际前端调用、共享用量夹具、设置与实时指标 HTTP 行为。 |
+| 后端复用已验收制品 | `./ritel verify compatibility --console DIR` | 校验 Ritel 域名、契约和静态文件，运行后端行为测试。引用制品原有前端验收记录。 |
+| 工具链 | `python3 -B -m unittest tools.test_ritel tools.test_ritel_upstream_report tools.test_audit_upstream_merge deploy.tests.test_build_pipeline` | 临时 Git 仓、同步冲突、工作流归档、差异报告、构建及异常制品。 |
+
+- 在干净检出执行 `make -C backend verify-generated`。存储变更按上文使用临时数据库和 Redis，检查实际跳过项。发布前用 `./ritel build` 或 `./ritel build --console DIR` 构建并运行宿主机嵌入测试。交接、回滚和上游审计见[协作手册](docs/RITEL_MERGE.md)。
+- 原生登录模式用 `pnpm --dir ritel-console run build`，再在 `ritel-console/` 运行 `node scripts/verify-responsive-console.mjs dist`。浏览器复核三语、明暗、桌面和 390px。用隔离后端检查接入、密钥、工单、分站、供应商权限、退订、统计和超过一万行的 CSV。统计需点击真实入口，检查样本、零值、部分失败和重试。
+- 统一账号另用 `./ritel build --console-only`，在同级 `site-navigation` 用 `DASH_DIST` 指向该制品的 `dist/` 运行 `node tools/check-journeys.mjs`。模拟会话不能证明真实 OIDC、生产代理或蓝绿切换可用。
 
 Inspect actual UI interactions when changing them. Reuse previous evidence while
 its code and relevant conditions remain unchanged. Stop after the changed behavior

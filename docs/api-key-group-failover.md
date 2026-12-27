@@ -58,12 +58,12 @@ go test -p=1 -tags=unit ./internal/service -run 'TestBillingCacheService_CheckRP
 go build ./cmd/server
 ```
 
-在 `frontend/`：
+在 `ritel-console/` 运行回归测试和独立构建，默认产物位于该目录下的 `dist/`。
 
 ```sh
 pnpm exec vitest run src/components/admin/GroupFailoverSettings.spec.ts src/views/admin/__tests__/SettingsView.spec.ts src/i18n/__tests__/localeKeyCompleteness.spec.ts
 pnpm run typecheck
-pnpm run build
+pnpm build
 ```
 
 ## 本地真实 HTTP 验收与可操作体验台

@@ -64,7 +64,7 @@ CI runs the custom tag with PostgreSQL16 and Redis7 services, explicit required
 connection settings and race enabled. Missing settings fail tests rather than
 silently skipping them. Backend mocks are separate from these real repositories.
 
-The isolated browser entry is `frontend/src/__fixtures__/vip-auto-credit.html`.
+The isolated browser entry is [vip-auto-credit.html](../ritel-console/src/__fixtures__/vip-auto-credit.html).
 The recorded screenshot harness uses the actual component/project CSS, a
 fixture-only administrator and intercepted API; screenshots are local artifacts,
 not production evidence. Full production build/race/current-head CI remain

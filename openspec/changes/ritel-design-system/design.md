@@ -4,6 +4,8 @@
 
 ## 目标
 
+Ritel 控制台的前端路径以 [ritel-console/](../../../ritel-console/) 为基准。`frontend/` 是 Ranxi 上游只读镜像。
+
 以后写任何前端页面，装上 `@ritel/design`，挑一个页面模板，填数据和文案就能完成。风格由变量、组件和自动检查保证，不靠模仿旧页面。
 
 ## 现状
@@ -90,7 +92,7 @@ const color = name => `color-mix(in srgb, var(--ritel-${name}) calc(<alpha-value
 
 ### 5. 设计包
 
-位置 `frontend/packages/design`，用 pnpm workspace 接入。
+设计包计划放在 `ritel-console/packages/design`，用 pnpm workspace 接入。
 
 ```text
 packages/design/

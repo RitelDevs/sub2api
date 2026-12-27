@@ -74,6 +74,8 @@ CNY 通道的订阅购买沿用本站配置的订阅 USD/CNY 汇率；收款引�
 
 随集成引入的回归用例覆盖 RPC 故障切换、失败区块重试、非 EVM 回溯、并发订单状态转换和回调重试，保留外接网关漏回调后主动查单与订阅幂等交付测试。用例还覆盖真实引擎库的金额分配、钱包保护、配置重启保存、订单归属、确认后幂等充值，以及本地模拟 Base RPC 的区块扫描、USDC 转账匹配、40 区块确认和成功回调。**本 fork 接入时未在本地运行测试、构建或 UI 截图，结果以本 PR 的 CI 为准；尚未进行真实资金与所有网络节点联调**；上线时应先用准备开放的网络进行一笔小额付款，确认充值／订阅到账，再重复查单验证不会重复交付。
 
+从仓库根目录分别运行后端和控制台检查。
+
 ```bash
 cd backend
 make test-collection
@@ -82,7 +84,7 @@ go test -tags unit ./internal/payment/...
 ```
 
 ```bash
-cd frontend
+cd ritel-console
 pnpm exec vitest run src/components/payment/__tests__ src/views/user/__tests__/CryptoPaymentView.spec.ts
 pnpm run typecheck
 ```
@@ -97,4 +99,4 @@ pnpm run typecheck
 
 内置版本固定链接 BEpusdt `v1.24.3-0.20260930070044-aa3bd5097f25`。BEpusdt 使用 GPL-3.0，组合服务器的分发需遵守 GPL-3.0，保留声明并提供完整对应源码及构建说明；原 Sub2API 源码的 LGPL-3.0 与此兼容。参见 [第三方声明](../THIRD_PARTY_NOTICES.md) 与 [BEpusdt 许可证](../LICENSES/BEpusdt-GPL-3.0.txt)。Docker 镜像包含这两份文件。
 
-源码构建按仓库既有流程先构建前端，再在 `backend` 执行 `go build -tags embed ./cmd/server`。保留 `backend/third_party/bepusdt` 中包含补扫和节点故障恢复修复的源码，以及 `backend/third_party/glebarez-go-sqlite` 适配模块，它复用本站 SQLite 驱动，避免两套驱动重复注册。引擎入口为 `backend/internal/bepusdt/engine.go`，内置支付适配器为 `backend/internal/payment/provider/bepusdt_embedded.go`，后台钱包面板为 `frontend/src/components/payment/BEpusdtManager.vue`。
+源码构建时先在仓库根目录运行 `make build-frontend`，将控制台写入 `backend/internal/web/dist/`，再在 `backend/` 执行 `go build -tags embed ./cmd/server`。保留 `backend/third_party/bepusdt` 中包含补扫和节点故障恢复修复的源码，以及 `backend/third_party/glebarez-go-sqlite` 适配模块，它复用本站 SQLite 驱动，避免两套驱动重复注册。引擎入口为 `backend/internal/bepusdt/engine.go`，内置支付适配器为 `backend/internal/payment/provider/bepusdt_embedded.go`，后台钱包面板见 [BEpusdtManager.vue](../ritel-console/src/components/payment/BEpusdtManager.vue)。

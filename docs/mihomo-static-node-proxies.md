@@ -40,7 +40,7 @@ go test -tags=integration ./internal/repository -run '^TestProxyRepoSuite/TestMi
 MIHOMO_INSTALL_SMOKE=1 go test ./internal/mihomo -run '^TestStaticNodeBindingsWithOfficialKernel$' -count=1
 # 已有本地官方内核时，用 MIHOMO_KERNEL_BINARY=/path/to/mihomo 替代下载开关。
 
-cd ../frontend
+cd ../ritel-console
 pnpm exec vitest run src/views/admin/settings/MihomoSettings.spec.ts src/views/admin/__tests__/ProxiesView.management.spec.ts src/views/admin/__tests__/ProxiesView.credentials.spec.ts
-pnpm run build
+pnpm build
 ```

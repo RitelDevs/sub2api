@@ -17,7 +17,11 @@
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
           <PaymentStatusPanel
+            :key="paymentState.orderId"
             :order-id="paymentState.orderId"
+            :confirmation="paymentState.confirmation"
+            :restored="restoredOrderId === paymentState.orderId"
+            @view-order="redirectToPaymentResult(paymentState)"
             :amount="paymentState.amount"
             :pay-amount="paymentState.payAmount"
             :qr-code="paymentState.qrCode"
@@ -392,6 +396,7 @@ import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   buildCreateOrderPayload,
   clearPaymentRecoverySnapshot,
+  markPaymentConfirmation,
   decidePaymentLaunch,
   getVisibleMethods,
   normalizeVisibleMethod,
@@ -560,18 +565,24 @@ async function invokeWechatJsapiPayment(payload: Record<string, unknown>): Promi
   })
 }
 
+const restoredOrderId = ref<number | null>(null)
 const paymentState = ref<PaymentRecoverySnapshot>(emptyPaymentState())
 
 function resumeHostedCheckout(payUrl: string) {
   if (paymentState.value.paymentType !== 'gelv_alipay' || !isValidGelvAlipayPayURL(payUrl)) return
   paymentState.value = { ...paymentState.value, payUrl, refundReconciliationPending: false }
-  persistRecoverySnapshot(paymentState.value)
+  updateHostedSnapshot()
 }
 
 function holdHostedCheckout() {
   if (paymentState.value.paymentType !== 'gelv_alipay') return
   paymentState.value = { ...paymentState.value, payUrl: '', qrCode: '', refundReconciliationPending: true }
-  persistRecoverySnapshot(paymentState.value)
+  updateHostedSnapshot()
+}
+
+function updateHostedSnapshot() {
+  const saved = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))
+  if (saved?.orderId === paymentState.value.orderId && !saved.confirmation) persistRecoverySnapshot(paymentState.value)
 }
 
 function persistRecoverySnapshot(snapshot: PaymentRecoverySnapshot) {
@@ -581,13 +592,12 @@ function persistRecoverySnapshot(snapshot: PaymentRecoverySnapshot) {
 
 function removeRecoverySnapshot() {
   if (typeof window === 'undefined') return
-  clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY)
+  clearPaymentRecoverySnapshot(window.localStorage, { id: paymentState.value.orderId })
 }
 
 function resetPayment() {
   paymentPhase.value = 'select'
   paymentState.value = emptyPaymentState()
-  removeRecoverySnapshot()
 }
 
 async function redirectToPaymentResult(state: PaymentRecoverySnapshot): Promise<void> {
@@ -670,8 +680,8 @@ async function onPaymentSuccess() {
   await redirectToPaymentResult(completedPayment)
 }
 
-function onPaymentSettled() {
-  removeRecoverySnapshot()
+function onPaymentSettled(outcome: string) {
+  if (outcome === 'cancelled') removeRecoverySnapshot()
 }
 
 // All checkout data from single API call
@@ -1169,7 +1179,11 @@ async function confirmSubscribe() {
     } finally { submitting.value = false }
     return
   }
-  await createOrder(selectedPlan.value.price, 'subscription', selectedPlan.value.id, { renewalMode: renewalMode.value })
+  // A first purchase has no restart choice. Another order can finish before
+  // its callback, so the hidden default must preserve any intervening term.
+  await createOrder(selectedPlan.value.price, 'subscription', selectedPlan.value.id, {
+    renewalMode: selectedActiveSubscription.value ? renewalMode.value : 'extend',
+  })
 }
 
 async function createOrder(orderAmount: number, orderType: OrderType, planId?: number, options: CreateOrderOptions = {}) {
@@ -1281,8 +1295,15 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       airwallexRouteUrl,
     })
 
-    if (decision.kind === 'order_result') {
-      removeRecoverySnapshot()
+    if (decision.kind === 'order_result' || (decision.kind === 'unhandled' && result.order_id > 0)) {
+      // A resumed order may already be paid. Save its lookup before navigation
+      // without replacing another tab's active checkout.
+      if (decision.kind === 'unhandled' || result.status === 'PAID' || result.status === 'RECHARGING') {
+        const saved = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))
+        if (!saved || saved.orderId === result.order_id) {
+          persistRecoverySnapshot({ ...decision.recovery, confirmation: 'checking' })
+        }
+      }
       await redirectToPaymentResult(decision.paymentState)
       return
     }
@@ -1295,12 +1316,6 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
         orderAmount,
         renewalMode: effectiveRenewalMode,
       })
-      return
-    }
-
-    if (decision.kind === 'unhandled' && result.order_id > 0) {
-      // An order already exists. Inspect that exact order instead of creating another.
-      await redirectToPaymentResult(decision.paymentState)
       return
     }
 
@@ -1326,26 +1341,23 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       return
     }
     if (decision.kind === 'wechat_jsapi' && decision.jsapi) {
+      // Closing the WeChat sheet says nothing about the persisted order.
+      const original = decision.paymentState
+      markPaymentConfirmation(window.localStorage, original.orderId, 'checking')
+      const session = captureSession()
       try {
         const jsapiResult = await invokeWechatJsapiPayment(decision.jsapi as Record<string, unknown>)
+        if (!isCurrentSession(session) || paymentState.value.orderId !== original.orderId) return
         const errMsg = String(jsapiResult.err_msg || '').toLowerCase()
-        if (errMsg.includes('cancel')) {
-          appStore.showInfo(t('payment.qr.cancelled'))
-          resetPayment()
-        } else if (errMsg && !errMsg.includes('ok')) {
-          resetPayment()
+        if (errMsg && !errMsg.includes('ok') && !errMsg.includes('cancel')) {
           applyScenarioError({ reason: 'WECHAT_JSAPI_FAILED', message: errMsg }, visibleMethod)
-          await redirectToPaymentResult(decision.paymentState)
-        } else {
-          const resultState = { ...decision.paymentState }
-          resetPayment()
-          await redirectToPaymentResult(resultState)
         }
       } catch (err: unknown) {
-        resetPayment()
+        if (!isCurrentSession(session) || paymentState.value.orderId !== original.orderId) return
         applyScenarioError(err, visibleMethod)
-        await redirectToPaymentResult(decision.paymentState)
       }
+      resetPayment()
+      await redirectToPaymentResult(original)
       return
     }
     if (decision.kind === 'redirect_waiting' && decision.paymentState.paymentType !== 'gelv_alipay' && decision.paymentState.payUrl) {
@@ -1557,19 +1569,17 @@ onMounted(async () => {
       selectedMethod.value = sorted.find(type => visibleMethods.value[type]?.available !== false) || sorted[0]
     }
     if (typeof window !== 'undefined') {
-      if (hasWechatResumeQuery(route.query)) {
-        removeRecoverySnapshot()
-      }
       const routeResumeToken = typeof route.query.resume_token === 'string'
         ? route.query.resume_token
         : typeof route.query.wechat_resume_token === 'string'
           ? route.query.wechat_resume_token
           : undefined
-      const restored = readPaymentRecoverySnapshot(
+      const restored = hasWechatResumeQuery(route.query) ? null : readPaymentRecoverySnapshot(
         window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY),
         { resumeToken: routeResumeToken },
       )
       if (restored) {
+        restoredOrderId.value = restored.orderId
         paymentState.value = restored
         paymentPhase.value = 'paying'
         const restoredMethod = normalizeVisibleMethod(restored.paymentType)
@@ -1577,8 +1587,6 @@ onMounted(async () => {
         if (restoredMethod) {
           selectedMethod.value = restoredMethod
         }
-      } else {
-        removeRecoverySnapshot()
       }
     }
     await resumeWechatPaymentFromQuery()

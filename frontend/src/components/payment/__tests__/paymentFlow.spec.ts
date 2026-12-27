@@ -464,6 +464,13 @@ describe('readPaymentRecoverySnapshot', () => {
     })
 
     expect(restored?.orderId).toBe(33)
+    const checking = readPaymentRecoverySnapshot(JSON.stringify({
+      ...snapshot, expiresAt: '2000-01-01T00:00:00Z', confirmation: 'checking',
+      clientSecret: 'synthetic', intentId: 'synthetic', qrCode: 'synthetic',
+    }))
+    expect(checking).toMatchObject({
+      orderId: 33, confirmation: 'checking', payUrl: '', qrCode: '', intentId: '', clientSecret: '',
+    })
   })
 
   it('drops expired or mismatched recovery snapshots', () => {

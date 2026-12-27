@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import PaymentQRDialog from '../PaymentQRDialog.vue'
 import PaymentStatusPanel from '../PaymentStatusPanel.vue'
 import PaymentQRCodeView from '@/views/user/PaymentQRCodeView.vue'
@@ -11,15 +11,19 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 vi.mock('@/components/layout/AppLayout.vue', () => ({
   default: { template: '<div><slot /></div>' },
 }))
+const readOrder = vi.hoisted(() => vi.fn().mockResolvedValue(null))
 vi.mock('@/stores/payment', () => ({
-  usePaymentStore: () => ({ pollOrderStatus: vi.fn().mockResolvedValue(null) }),
+  usePaymentStore: () => ({ pollOrderStatus: readOrder }),
 }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ showError: vi.fn() }) }))
-vi.mock('@/api/payment', () => ({ paymentAPI: {} }))
+const cancelOrder = vi.hoisted(() => vi.fn())
+const push = vi.hoisted(() => vi.fn())
+const replace = vi.hoisted(() => vi.fn())
+vi.mock('@/api/payment', () => ({ paymentAPI: { cancelOrder } }))
 vi.mock('qrcode', () => ({ default: { toCanvas: vi.fn() } }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: { order_id: '42', expires_at: new Date(Date.now() + 120_000).toISOString() } }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push, replace }),
 }))
 
 enableAutoUnmount(afterEach)
@@ -42,6 +46,51 @@ async function open(kind: 'dialog' | 'panel' | 'page') {
   await wrapper.setProps({ show: true })
   return wrapper
 }
+
+it('checks the owned order again before opening a QR page link', async () => {
+  push.mockClear()
+  const paid = { id: 42, status: 'PAID', pay_url: 'https://pay.example.com/42' }
+  readOrder.mockResolvedValueOnce({ ...paid, status: 'PENDING', expires_at: '2099-01-01T00:00:00Z' }).mockResolvedValueOnce(paid)
+  const launch = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    const page = await open('page')
+    await flushPromises()
+    await page.findAll('button').find(b => b.text() === 'payment.qr.openPayWindow')!.trigger('click')
+    await flushPromises()
+    expect(push).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '42' } })
+    expect(launch).not.toHaveBeenCalled()
+  } finally { launch.mockRestore() }
+})
+
+it('reopens the status for a QR order closed mid-cancellation', async () => {
+  const key = 'payment.recovery.current'
+  window.localStorage.setItem(key, JSON.stringify({
+    orderId: 42, confirmation: 'checking', amount: 88, payAmount: 88, createdAt: 1, expiresAt: '2020-01-01T00:00:00Z',
+    paymentType: 'custom', qrCode: 'expired', payUrl: '', clientSecret: '', resumeToken: '', paymentMode: 'popup',
+  }))
+  try {
+    await vi.advanceTimersByTimeAsync(0) // Flush jsdom's storage event before measuring payment timers.
+    const page = await open('page')
+    expect(page.text()).not.toContain('payment.qr.cancelOrder')
+    expect(replace).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '42' } })
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    window.localStorage.removeItem(key)
+  }
+})
+
+it.each(['already_paid', 'cancelled', 'timeout'])('reopens the original QR order unless cancellation is confirmed: %s', async result => {
+  push.mockClear()
+  if (result === 'timeout') cancelOrder.mockRejectedValueOnce(new Error('timeout'))
+  else cancelOrder.mockResolvedValueOnce({ data: { message: result } })
+  const page = await open('page')
+  await page.findAll('button').find(b => b.text() === 'payment.qr.cancelOrder')!.trigger('click')
+  await flushPromises()
+  expect(push).toHaveBeenCalledTimes(1)
+  expect(push).toHaveBeenCalledWith(result === 'cancelled' ? '/purchase' : {
+    path: '/payment/result', query: { order_id: '42' },
+  })
+})
 
 describe.each(['dialog', 'panel', 'page'] as const)('payment countdown: %s', (kind) => {
   it('catches up after timers were suspended', async () => {

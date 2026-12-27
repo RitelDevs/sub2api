@@ -58,6 +58,7 @@ export interface PaymentRecoverySnapshot {
   orderType: OrderType | ''
   paymentMode: string
   resumeToken: string
+  confirmation?: 'checking' | 'paid'
   refundReconciliationPending?: boolean
   alipayMobilePrecreateDeepLink?: boolean
   createdAt: number
@@ -319,11 +320,39 @@ export function writePaymentRecoverySnapshot(
   storage.setItem(key, JSON.stringify(snapshot))
 }
 
-export function clearPaymentRecoverySnapshot(
-  storage: Pick<Storage, 'removeItem'>,
-  key = PAYMENT_RECOVERY_STORAGE_KEY,
+// A result or a cancellation can finish in an older tab. Read the owner again
+// at the point of mutation, including after the checkout URL has expired.
+function currentRecovery(storage: Pick<Storage, 'getItem'>): PaymentRecoverySnapshot | null {
+  try {
+    return JSON.parse(storage.getItem(PAYMENT_RECOVERY_STORAGE_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
+export function markPaymentConfirmation(
+  storage: Storage,
+  orderId: number,
+  confirmation: 'checking' | 'paid',
 ): void {
-  storage.removeItem(key)
+  const saved = currentRecovery(storage)
+  if (!saved || saved.orderId !== orderId || saved.confirmation === 'paid' || saved.confirmation === confirmation) return
+  try {
+    writePaymentRecoverySnapshot(storage, { ...saved, confirmation })
+  } catch {
+    // Storage quota must not stop the live order check.
+  }
+}
+
+export function clearPaymentRecoverySnapshot(
+  storage: Pick<Storage, 'getItem' | 'removeItem'>,
+  order: { id?: number; out_trade_no?: string },
+): void {
+  const saved = currentRecovery(storage)
+  if (!saved) return
+  const matches = order.id ? saved.orderId === order.id
+    : !!order.out_trade_no && saved.outTradeNo === order.out_trade_no
+  if (matches) storage.removeItem(PAYMENT_RECOVERY_STORAGE_KEY)
 }
 
 export function readPaymentRecoverySnapshot(
@@ -365,7 +394,9 @@ export function readPaymentRecoverySnapshot(
 
     const now = options.now ?? Date.now()
     const expiresAt = Date.parse(parsed.expiresAt)
-    if (Number.isFinite(expiresAt) && expiresAt <= now
+    const confirmation = parsed.confirmation === 'checking' || parsed.confirmation === 'paid'
+      ? parsed.confirmation : undefined
+    if (Number.isFinite(expiresAt) && expiresAt <= now && !confirmation
       && !(parsed.paymentType === 'gelv_alipay' && parsed.refundReconciliationPending === true)) {
       return null
     }
@@ -375,14 +406,16 @@ export function readPaymentRecoverySnapshot(
 
     return {
       orderId: parsed.orderId,
+      confirmation,
       amount: parsed.amount,
-      qrCode: parsed.paymentType === 'gelv_alipay' ? '' : parsed.qrCode,
+      // Confirmation survives checkout expiry only for reading the persisted order.
+      qrCode: confirmation || parsed.paymentType === 'gelv_alipay' ? '' : parsed.qrCode,
       expiresAt: parsed.expiresAt,
       paymentType: parsed.paymentType,
-      payUrl: parsed.payUrl,
+      payUrl: confirmation ? '' : parsed.payUrl,
       outTradeNo: parsed.outTradeNo || '',
-      clientSecret: parsed.clientSecret,
-      intentId: parsed.intentId || '',
+      clientSecret: confirmation ? '' : parsed.clientSecret,
+      intentId: confirmation ? '' : parsed.intentId || '',
       currency: parsed.currency || '',
       countryCode: parsed.countryCode || '',
       paymentEnv: parsed.paymentEnv || '',

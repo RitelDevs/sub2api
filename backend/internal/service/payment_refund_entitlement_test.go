@@ -21,9 +21,9 @@ func TestRefundSubscriptionEntitlement(t *testing.T) {
 			order := createCompletedRefundableOrderForTest(t, ctx, client, scenario)
 			group, err := client.Group.Create().SetName("group-" + scenario).Save(ctx)
 			require.NoError(t, err)
-			order, err = order.Update().SetOrderType(payment.OrderTypeSubscription).SetSubscriptionGroupID(group.ID).SetSubscriptionDays(5).Save(ctx)
-			require.NoError(t, err)
 			now := time.Now().UTC().Truncate(time.Microsecond)
+			order, err = order.Update().SetCompletedAt(now).SetOrderType(payment.OrderTypeSubscription).SetSubscriptionGroupID(group.ID).SetSubscriptionDays(5).Save(ctx)
+			require.NoError(t, err)
 			expires := now.AddDate(0, 0, 20)
 			if scenario == "conflicting-replacement" {
 				expires = now.AddDate(0, 0, 3)

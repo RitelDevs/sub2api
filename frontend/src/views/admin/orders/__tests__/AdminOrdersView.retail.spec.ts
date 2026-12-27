@@ -7,10 +7,10 @@ import { gelvOrder, order21Logs } from '@/components/admin/payment/__tests__/ord
 const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 vi.mock('vue-router', () => ({ useRoute: () => routeState }))
 vi.mock('@/components/admin/ConsoleObjectLinks.vue', () => ({ default: { template: '<nav />' } }))
-const { getOrders, getOrder, refundOrder, queryRefund, showError, showSuccess } = vi.hoisted(() => ({
-  getOrders: vi.fn(), getOrder: vi.fn(), refundOrder: vi.fn(), queryRefund: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
+const { getOrders, getOrder, cancelOrder, refundOrder, queryRefund, showError, showSuccess } = vi.hoisted(() => ({
+  getOrders: vi.fn(), getOrder: vi.fn(), cancelOrder: vi.fn(), refundOrder: vi.fn(), queryRefund: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
 }))
-vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getOrders, getOrder, refundOrder, queryRefund }, default: { getOrders, getOrder } }))
+vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getOrders, getOrder, cancelOrder, refundOrder, queryRefund }, default: { getOrders, getOrder } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError, showSuccess }) }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
@@ -54,6 +54,25 @@ describe('real admin orders route retail snapshots', () => {
     queryRefund.mockReset()
     showError.mockReset()
     showSuccess.mockReset()
+  })
+
+  it.each(['already_paid', 'timeout', 'cancelled'])('reconciles admin cancellation on %s', async result => {
+    getOrders.mockResolvedValueOnce({ data: { items: [{ ...order, status: 'PENDING' }], total: 1 } })
+    cancelOrder.mockReset()
+    if (result === 'timeout') cancelOrder.mockRejectedValueOnce(new Error('timeout'))
+    else cancelOrder.mockResolvedValueOnce({ data: { message: result } })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'payment.orders.cancel')!.trigger('click')
+    await flushPromises()
+    expect(cancelOrder).toHaveBeenCalledWith(order.id)
+    if (result === 'cancelled') expect(showSuccess).toHaveBeenCalledWith('payment.admin.orderCancelled')
+    else {
+      expect(showSuccess).not.toHaveBeenCalledWith('payment.admin.orderCancelled')
+      expect(getOrder).toHaveBeenCalledWith(order.id)
+    }
+    expect(wrapper.get('[data-order="1"]').text()).not.toContain('payment.orders.cancel')
+    wrapper.unmount()
   })
 
   it('passes an exact routed user_id to the real paginated order API', async () => {

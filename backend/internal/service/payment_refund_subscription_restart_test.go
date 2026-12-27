@@ -63,9 +63,9 @@ func TestRefundSubscriptionRevocationAfterDenial(t *testing.T) {
 			order := createCompletedRefundableOrderForTest(t, ctx, client, "subscription-revoke")
 			group, err := client.Group.Create().SetName("subscription-revoke").Save(ctx)
 			require.NoError(t, err)
-			order, err = order.Update().SetOrderType(payment.OrderTypeSubscription).SetSubscriptionGroupID(group.ID).SetSubscriptionDays(7).Save(ctx)
-			require.NoError(t, err)
 			now := time.Now().UTC().Truncate(time.Microsecond)
+			order, err = order.Update().SetCompletedAt(now).SetOrderType(payment.OrderTypeSubscription).SetSubscriptionGroupID(group.ID).SetSubscriptionDays(7).Save(ctx)
+			require.NoError(t, err)
 			original, err := client.UserSubscription.Create().SetUserID(order.UserID).SetGroupID(group.ID).
 				SetStartsAt(now.Add(-24 * time.Hour)).SetExpiresAt(now.Add(3*time.Hour + 4*time.Minute)).
 				SetStatus(SubscriptionStatusActive).SetDailyUsageUsd(7.5).Save(ctx)

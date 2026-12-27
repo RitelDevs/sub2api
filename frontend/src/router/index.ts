@@ -466,6 +466,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/payment/qrcode',
     name: 'PaymentQRCode',
+    // These order pages start their polling and timers at mount time.
+    props: route => ({ key: route.fullPath }),
     component: () => import('@/views/user/PaymentQRCodeView.vue'),
     meta: {
       requiresAuth: true,
@@ -478,6 +480,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/payment/result',
     name: 'PaymentResult',
+    props: route => ({ key: route.fullPath }),
     component: () => import('@/views/user/PaymentResultView.vue'),
     meta: {
       requiresAuth: false,

@@ -17,7 +17,7 @@ const fixtures = ['CANCELLED', 'EXPIRED'].map((status, i) => ({
 describe('coupon recovery manual review', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    api.getOrders.mockResolvedValue({ data: { items: [...fixtures, { id: 99, status: 'CANCELLED', paid_at: null }], total: 3 } })
+    api.getOrders.mockResolvedValue({ data: { items: [...fixtures, { id: 99, status: 'CANCELLED', paid_at: null }, { id: 98, status: 'FAILED', payment_review_required: true, subscription_restart_review: true }], total: 4 } })
     api.retryRecharge.mockResolvedValue({ data: {} })
     api.retryRecharge.mockClear()
   })
@@ -38,6 +38,8 @@ describe('coupon recovery manual review', () => {
       expect(api.retryRecharge).not.toHaveBeenCalled()
     }
     expect(w.get('[data-order="99"]').text()).not.toContain('payment.admin.retry')
+    expect(w.get('[data-order="98"]').text()).not.toContain('payment.admin.retry')
+    expect(w.get('[data-order="98"]').text()).toContain('payment.admin.restartReview')
     confirm.mockReturnValue(true)
     await w.get('[data-order="11"]').findAll('button').find(b => b.text() === 'payment.admin.retry')!.trigger('click')
     await flushPromises()

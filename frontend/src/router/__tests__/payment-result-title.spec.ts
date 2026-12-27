@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 
@@ -16,6 +18,37 @@ vi.mock('@/composables/useNavigationLoading', () => ({
 }))
 vi.mock('@/composables/useRoutePrefetch', () => ({ useRoutePrefetch: () => ({ triggerPrefetch: vi.fn() }) }))
 vi.mock('@/router/title', () => ({ resolveRouteDocumentTitle: () => 'Payment result' }))
+
+const pollOrderStatus = vi.hoisted(() => vi.fn())
+vi.mock('@/stores/payment', () => ({ usePaymentStore: () => ({ pollOrderStatus }) }))
+vi.mock('@/stores/lottery', () => ({ useLotteryStore: () => ({ enabled: false }) }))
+vi.mock('vue-i18n', async original => ({
+  ...await original<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
+
+it('binds the result to the new order when only the query changes', async () => {
+  const { default: appRouter } = await import('@/router')
+  const result = appRouter.options.routes.find(route => route.name === 'PaymentResult')!
+  const router = createRouter({ history: createMemoryHistory(), routes: [result] })
+  let finishFirst!: (order: unknown) => void
+  pollOrderStatus.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
+    .mockResolvedValueOnce({ id: 43, status: 'CANCELLED' })
+  await router.push('/payment/result?order_id=42')
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { OrderStatusBadge: true } } })
+  try {
+    await flushPromises()
+    await router.push('/payment/result?order_id=43')
+    await flushPromises()
+    finishFirst({ id: 42, status: 'EXPIRED' })
+    await flushPromises()
+    expect(pollOrderStatus.mock.calls).toEqual([[42], [43]])
+    expect(wrapper.text()).toContain('#43')
+    expect(wrapper.text()).not.toContain('#42')
+  } finally {
+    wrapper.unmount()
+  }
+})
 
 const statusKeys = ['success', 'subscriptionSuccess', 'processing', 'failed'] as const
 

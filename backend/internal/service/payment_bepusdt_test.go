@@ -206,7 +206,8 @@ func newBEpusdtLifecycleService(t *testing.T, upstream http.HandlerFunc) (*Payme
 	instanceID := strconv.FormatInt(instance.ID, 10)
 	selection := &payment.InstanceSelection{InstanceID: instanceID, ProviderKey: payment.TypeBEpusdt, Config: cfg}
 	order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPending, time.Now())
-	order, err = client.PaymentOrder.UpdateOneID(order.ID).
+	// The fulfillment helper includes a receipt. A new pending checkout has none.
+	order, err = client.PaymentOrder.UpdateOneID(order.ID).ClearPaidAt().
 		SetProviderKey(payment.TypeBEpusdt).SetProviderInstanceID(instanceID).SetPaymentType("usdt.trc20").
 		SetPaymentTradeNo("gateway-trade").SetPayAmount(28.88).
 		SetProviderSnapshot(buildPaymentOrderProviderSnapshot(selection, CreateOrderRequest{PaymentType: "usdt.trc20"})).Save(ctx)

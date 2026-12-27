@@ -45,6 +45,33 @@ describe('refund balance warning', () => {
     expect(wrapper.text()).not.toContain(warning)
   })
 
+  it.each([
+    ['CNY', 10, 70, '9.99', '69.93'],
+    ['USD', 2, 2.01, '1', '1.01'],
+    ['JPY', 100, 103, '50', '52'],
+  ] as const)('previews the rounded %s amount sent to the provider', async (currency, amount, paid, request, expected) => {
+    const wrapper = await openRefund({ currency, amount, pay_amount: paid })
+    await wrapper.get('input[type=number]').setValue(request)
+    expect(wrapper.text()).toContain(`${currency} ${expected}`)
+  })
+
+  it('requires a separate decision before taking subscription days on a partial refund', async () => {
+    const wrapper = await openRefund({ order_type: 'subscription' })
+    await wrapper.get('input[type=number]').setValue('20')
+    expect(wrapper.text()).toContain('payment.admin.partialSubscriptionReview')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+    await wrapper.get('#deduct-balance').setValue(false)
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('confirm')).toHaveLength(1)
+  })
+
+  it('blocks another approval on a partially refunded order', async () => {
+    const wrapper = await openRefund({ status: 'PARTIALLY_REFUNDED', refund_amount: 80 })
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+  })
+
   it('keeps the warning hidden when balance deduction is disabled', async () => {
     const wrapper = await openRefund()
     await wrapper.get('#deduct-balance').setValue(false)

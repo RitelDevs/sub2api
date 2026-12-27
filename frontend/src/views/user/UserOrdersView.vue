@@ -100,6 +100,8 @@ import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { billingMessages } from '@/components/user/billingNavigation'
+import { cancellationOutcome } from '@/components/payment/orderPaymentState'
+import { clearPaymentRecoverySnapshot, markPaymentConfirmation } from '@/components/payment/paymentFlow'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { PaymentOrder } from '@/types/payment'
@@ -160,10 +162,17 @@ function confirmCancel() {
   return cancelAction.run(async (isCurrent) => {
     actionLoading.value = true
     try {
-      await paymentAPI.cancelOrder(id)
+      markPaymentConfirmation(window.localStorage, id, 'checking')
+      const { message, error } = await cancellationOutcome(paymentAPI.cancelOrder(id))
       if (!isCurrent()) return
-      appStore.showSuccess(t('common.success'))
       cancelTargetId.value = null
+      if (message !== 'cancelled') {
+        if (error) appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+        await router.push({ path: '/payment/result', query: { order_id: String(id) } })
+        return
+      }
+      clearPaymentRecoverySnapshot(window.localStorage, { id })
+      appStore.showSuccess(t('payment.qr.cancelled'))
       await fetchOrders()
     } catch (err: unknown) {
       if (isCurrent()) appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))

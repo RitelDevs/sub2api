@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -28,30 +29,48 @@ func TestDashboardRealtimeDisabledSkipsCacheAndSampling(t *testing.T) {
 	ops := &OpsService{settingRepo: settings}
 	latency := &realtimeLatencyProbe{}
 	dashboard := ProvideDashboardService(latency, nil, nil, nil, ops)
-	measured := dashboard.GetRealtimeMetrics(t.Context())
-	require.True(t, measured.Enabled)
-	require.Equal(t, 23.5, measured.AverageResponseTime)
-	require.True(t, measured.Partial)
+	read := func(svc *DashboardService) map[string]any {
+		t.Helper()
+		data, err := json.Marshal(svc.GetRealtimeMetrics(t.Context()))
+		require.NoError(t, err)
+		var sample map[string]any
+		require.NoError(t, json.Unmarshal(data, &sample))
+		return sample
+	}
+	measured := read(dashboard)
+	require.Equal(t, true, measured["enabled"])
+	require.Equal(t, 23.5, measured["average_response_time"])
+	require.Equal(t, true, measured["partial"])
 
-	checkUnavailable := func() {
+	checkUnavailable := func(explicitlyDisabled bool) {
 		t.Helper()
 		for _, svc := range []*DashboardService{dashboard, ProvideDashboardService(latency, nil, nil, nil, ops)} {
-			got := svc.GetRealtimeMetrics(t.Context())
-			require.Equal(t, emptyDashboardRealtime(got.WindowEnd), got)
+			got := read(svc)
+			if explicitlyDisabled {
+				require.Equal(t, false, got["enabled"])
+			} else {
+				require.NotContains(t, got, "enabled")
+			}
+			require.Equal(t, false, got["available"])
+			require.Equal(t, 0.0, got["average_response_time"])
+			require.Equal(t, map[string]any{
+				"active_requests": "unavailable", "requests_per_minute": "unavailable",
+				"average_response_time": "unavailable", "error_rate": "unavailable",
+			}, got["availability"])
 		}
 		require.Equal(t, 1, latency.calls)
 	}
 
 	settings.getValueFn = func(string) (string, error) { return "", errors.New("settings unavailable") }
 	require.True(t, ops.IsRealtimeMonitoringEnabled(t.Context()))
-	checkUnavailable()
+	checkUnavailable(false)
 	settings.getValueFn = nil
 	settings.values[SettingKeyOpsRealtimeMonitoringEnabled] = "false"
 	require.False(t, ops.IsRealtimeMonitoringEnabled(t.Context()))
-	checkUnavailable()
+	checkUnavailable(true)
 	settings.values[SettingKeyOpsRealtimeMonitoringEnabled] = "true"
 	ops.cfg = &config.Config{}
-	checkUnavailable()
+	checkUnavailable(true)
 }
 
 type realtimeAccountProbe struct {

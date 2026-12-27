@@ -95,6 +95,26 @@ it.each(['wallet_unavailable', 'wallet_not_split', 'wallet_currency'] as const)(
   expect(w.get('[data-testid="profit-drilldown"] thead').text()).not.toContain(zhProfit.estimated_cost); w.unmount()
 })
 
+it('explains per-request estimates when accounts have different USD conversion settings', async () => {
+  snapshot = q => {
+    const data = readSnapshot(q)
+    for (const target of [data.usage.summary, ...data.usage.rows]) Object.assign(target, {
+      cost_source: 'estimate_mixed_usd_rate', estimated_requests: 2, request_income: 25,
+      upstream_cost: 9, gross_profit: 16, gross_margin: 0.64
+    })
+    return data
+  }
+  const w = open('zh'); await flushPromises()
+  for (const section of [w.get('[data-testid="profit-summary"]'), w.get('[data-testid="profit-drilldown"] tbody tr')]) {
+    expect(section.get('[data-testid="cost-source"]').text()).toContain('按请求估算（美元汇率设置不一致）')
+    expect(field(section, 'upstream_cost')).toBe('9.00')
+    expect(field(section, 'gross_profit')).toBe('16.00')
+    expect(field(section, 'gross_margin')).toBe('64.00%')
+  }
+  expect(w.get('[data-testid="profit-drilldown"] thead').text()).toContain(zhProfit.estimated_cost)
+  w.unmount()
+})
+
 it('labels an unbound URL and an explicit channel without a supplier as estimates, even in a mixed total', async () => {
   snapshot = q => {
     const data = readSnapshot(q), est = { ...providerRow, requests: 1, supplier_requests: 0, bill_requests: 0, estimated_requests: 1, request_income: 4, upstream_cost: 1, gross_profit: 3, gross_margin: .75, provider_id: 0, provider_site_type: '' as const, cost_source: 'estimate' as const }

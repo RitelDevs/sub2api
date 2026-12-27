@@ -92,6 +92,7 @@ export default {
   "partialBills": "账单已匹配 {bills}/{supplier} 笔",
   "awaitingBills": "尚未匹配账单（{bills}/{supplier} 笔）",
   "estimateCoverage": "倍率估算 {estimates}/{unbound} 笔",
+  "estimateMixedUsdRate": "按请求估算（美元汇率设置不一致）",
   "incomplete": "仅部分匹配",
   "pending": "尚未匹配",
   "upstream_cost": "上游成本",

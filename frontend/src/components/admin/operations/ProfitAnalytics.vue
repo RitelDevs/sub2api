@@ -119,7 +119,8 @@ function number(v: number|null|undefined, decimals=2) { return v==null || !Numbe
 function metricLabel(key: Metric, m: ProfitMetrics) {
  if (accountUsage.value && key === 'upstream_cost') return t('profitOps.profitCost')
  if (accountUsage.value && key === 'request_income') return t('profitOps.accountUsageIncome')
- return t(`profitOps.${m.requests > 0 && m.supplier_requests === 0 && isCostMetric(key) ? estimateLabels[key] : key}`)
+ const estimated = m.requests > 0 && (m.supplier_requests === 0 || m.cost_source === 'estimate_mixed_usd_rate')
+ return t(`profitOps.${estimated && isCostMetric(key) ? estimateLabels[key] : key}`)
 }
 function estimateText(m: ProfitMetrics) {
  const unbound = m.requests - m.supplier_requests
@@ -141,6 +142,7 @@ function sourceLabel(m: ProfitMetrics) {
   case 'wallet_unavailable': return m.wallet_error ? `${t('profitOps.walletUnavailable')} · ${m.wallet_error}` : t('profitOps.walletUnavailable')
   case 'wallet_not_split': return t('profitOps.walletNotSplit')
   case 'wallet_currency': return t('profitOps.walletCurrency', { currency: m.wallet_currency || t('profitOps.unknown') })
+  case 'estimate_mixed_usd_rate': return t('profitOps.estimateMixedUsdRate')
   case 'estimate': return estimate || estimateText(m)
   default: return m.supplier_requests === 0 ? (estimate || estimateText(m)) : t('profitOps.unknown')
  }

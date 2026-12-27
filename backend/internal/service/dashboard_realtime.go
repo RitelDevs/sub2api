@@ -28,7 +28,7 @@ type DashboardRealtimeMetrics struct {
 
 	WindowStart  time.Time                     `json:"window_start"`
 	WindowEnd    time.Time                     `json:"window_end"`
-	Enabled      bool                          `json:"enabled"`
+	Enabled      *bool                         `json:"enabled,omitempty"` // Absent when the switch could not be read.
 	Available    bool                          `json:"available"`
 	Partial      bool                          `json:"partial"`
 	Availability dashboardRealtimeAvailability `json:"availability"`
@@ -56,6 +56,12 @@ func emptyDashboardRealtime(end time.Time) DashboardRealtimeMetrics {
 	}
 }
 
+// The switch is checked per request. Keep its pointer out of shared samples.
+func (m DashboardRealtimeMetrics) withEnabled(enabled bool) DashboardRealtimeMetrics {
+	m.Enabled = &enabled
+	return m
+}
+
 // GetRealtimeMetrics shares one bounded, global sample across dashboard polls.
 // A disconnected waiter must not cancel the sample for other administrators.
 func (s *DashboardService) GetRealtimeMetrics(ctx context.Context) DashboardRealtimeMetrics {
@@ -67,11 +73,14 @@ func (s *DashboardService) GetRealtimeMetrics(ctx context.Context) DashboardReal
 	checkCtx, cancel := context.WithTimeout(ctx, dashboardRealtimeTimeout)
 	defer cancel()
 	enabled, err := s.ops.readRealtimeMonitoringEnabled(checkCtx)
-	if err != nil || !enabled || checkCtx.Err() != nil {
+	if err != nil || checkCtx.Err() != nil {
 		return emptyDashboardRealtime(time.Now().UTC())
 	}
+	if !enabled {
+		return emptyDashboardRealtime(time.Now().UTC()).withEnabled(false)
+	}
 	if cached := s.realtime.last.Load(); cached != nil && time.Since(cached.WindowEnd) < dashboardRealtimeTTL {
-		return *cached
+		return cached.withEnabled(true)
 	}
 	result := s.realtime.load.DoChan("global", func() (any, error) {
 		if cached := s.realtime.last.Load(); cached != nil && time.Since(cached.WindowEnd) < dashboardRealtimeTTL {
@@ -85,7 +94,7 @@ func (s *DashboardService) GetRealtimeMetrics(ctx context.Context) DashboardReal
 	})
 	select {
 	case r := <-result:
-		return r.Val.(DashboardRealtimeMetrics)
+		return r.Val.(DashboardRealtimeMetrics).withEnabled(true)
 	case <-ctx.Done():
 		return emptyDashboardRealtime(time.Now().UTC())
 	}
@@ -97,7 +106,6 @@ type dashboardLatencyReader interface {
 
 func (s *DashboardService) collectDashboardRealtime(ctx context.Context, end time.Time) DashboardRealtimeMetrics {
 	m := emptyDashboardRealtime(end)
-	m.Enabled = true
 	var wg sync.WaitGroup
 	// Distinct sources write disjoint fields. A slow/missing source cannot
 	// discard another source's successful measurement.

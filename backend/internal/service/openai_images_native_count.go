@@ -25,7 +25,7 @@ type nativeImageDelivery struct {
 // API-key relays may instead supply a URL. Run before optional URL backfill so
 // discarded URLs are never fetched and the opt-in backfill contract is preserved.
 func selectNativeImageData(ctx context.Context, body []byte, req *OpenAIImagesRequest, codexDirect bool) (nativeImageDelivery, bool) {
-	if req == nil || !gjson.ValidBytes(body) {
+	if req == nil || req.Stream || !gjson.ValidBytes(body) {
 		return nativeImageDelivery{}, false
 	}
 	root := gjson.ParseBytes(body)
@@ -48,8 +48,7 @@ func selectNativeImageData(ctx context.Context, body []byte, req *OpenAIImagesRe
 	dualFields := 0
 	data.ForEach(func(_, row gjson.Result) bool {
 		upstreamRows++
-		// A stream may fall back to JSON. Preserve all valid rows in that mode.
-		if !req.Stream && len(rows) == limit {
+		if len(rows) == limit {
 			changed = true
 			return true
 		}
@@ -67,7 +66,7 @@ func selectNativeImageData(ctx context.Context, body []byte, req *OpenAIImagesRe
 			return true
 		}
 		raw := row.Raw
-		if !req.Stream && b64.Exists() && url.Exists() {
+		if b64.Exists() && url.Exists() {
 			dualFields++
 			drop := "url"
 			if !hasB64 || (!codexDirect && req.ResponseFormat == "url" && hasURL) {

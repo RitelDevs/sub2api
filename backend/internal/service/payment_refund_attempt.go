@@ -149,7 +149,7 @@ func lockLegacyPendingRefund(ctx context.Context, tx *dbent.Tx, p *RefundPlan) e
 }
 
 func (s *PaymentService) beginRefundAttempt(ctx context.Context, p *RefundPlan) (*refundAttempt, error) {
-	if !psSliceContains([]string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}, p.Order.Status) {
+	if !psSliceContains([]string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}, p.Order.Status) && !IsRefundableRestartHold(p.Order) {
 		return nil, refundChanged()
 	}
 	a := &refundAttempt{

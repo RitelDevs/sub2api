@@ -83,3 +83,13 @@ func TestNativeImagesRejectedDelivery(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectNativeImageDataSkipsStreamingFallback(t *testing.T) {
+	_, ok := selectNativeImageData(
+		context.Background(),
+		[]byte("{\"data\":[{\"b64_json\":\"AQ==\"},{\"b64_json\":\"Aw==\"}]}"),
+		&OpenAIImagesRequest{Model: "gpt-image-2.6-sunburst", N: 1, Stream: true},
+		false,
+	)
+	require.False(t, ok)
+}

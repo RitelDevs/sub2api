@@ -315,3 +315,41 @@ func TestCancelOrderRequiresUsableReferenceAndRespectsReceipt(t *testing.T) {
 	require.Zero(t, prov.cancelCalls)
 	require.Zero(t, paymentCancellationAuditCount(t, svc, order.ID, "ORDER_CANCELLED"))
 }
+
+func TestCancelOrderAlreadyClosedUpstreamSkipsRedundantClose(t *testing.T) {
+	for _, key := range []string{payment.TypeStripe, payment.TypeAlipay, payment.TypeAirwallex, payment.TypeBEpusdt} {
+		for _, admin := range []bool{false, true} {
+			name := key + "/user"
+			if admin {
+				name = key + "/admin"
+			}
+			t.Run(name, func(t *testing.T) {
+				ctx := t.Context()
+				svc, order, _ := newPaymentCancellationFixture(t, OrderStatusPending)
+				order = order.Update().ClearPaidAt().SetPaymentType(key).SaveX(ctx)
+				svc.registry = payment.NewRegistry()
+				svc.providersLoaded = true
+				prov := &paymentOrderLifecycleQueryProvider{
+					key:  key,
+					resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusFailed},
+				}
+				// Already-closed upstream orders reject a second close call; cancellation must still succeed.
+				svc.registry.Register(rejectedCloseProvider{prov})
+				var (
+					outcome string
+					err     error
+				)
+				if admin {
+					outcome, err = svc.AdminCancelOrder(ctx, order.ID)
+				} else {
+					outcome, err = svc.CancelOrder(ctx, order.ID, order.UserID)
+				}
+				require.NoError(t, err)
+				require.Equal(t, checkPaidResultCancelled, outcome)
+				require.Equal(t, 1, prov.queryCalls)
+				require.Zero(t, prov.cancelCalls)
+				require.Equal(t, OrderStatusCancelled, svc.entClient.PaymentOrder.GetX(ctx, order.ID).Status)
+			})
+		}
+	}
+}

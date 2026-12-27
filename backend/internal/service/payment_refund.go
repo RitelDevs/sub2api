@@ -240,7 +240,7 @@ func (s *PaymentService) ProcessAdminRefund(ctx context.Context, oid int64, amou
 	}
 	// The existing plan deducts the entire term. A partial cash refund is not
 	// authority to take all of those days, even when force is requested.
-	if deduct && plan.Order.OrderType == payment.OrderTypeSubscription && amount < plan.Order.Amount {
+	if deduct && !IsRefundableRestartHold(plan.Order) && plan.Order.OrderType == payment.OrderTypeSubscription && amount < plan.Order.Amount {
 		return nil, refundNeedsReview("partial subscription refund requires an explicit entitlement decision")
 	}
 	return s.ExecuteRefund(ctx, plan)
@@ -259,7 +259,7 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	// REFUND_PENDING 只能通过 QueryAndFinalizeRefund 收敛：重新发起会重复扣减并向网关重复退款。
 	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}
-	if !psSliceContains(ok, o.Status) {
+	if !psSliceContains(ok, o.Status) && !IsRefundableRestartHold(o) {
 		return nil, nil, infraerrors.BadRequest("INVALID_STATUS", "order status does not allow refund")
 	}
 	if err := checkRefundStart(ctx, s.entClient, o); err != nil {
@@ -298,6 +298,9 @@ func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float
 	}
 	if rr == "" {
 		rr = fmt.Sprintf("refund order:%d", o.ID)
+	}
+	if IsRefundableRestartHold(o) {
+		deduct = false
 	}
 	p := &RefundPlan{OrderID: oid, Order: o, RefundAmount: amt, GatewayAmount: ga, Reason: rr, Force: force, DeductBalance: deduct, DeductionType: payment.DeductionTypeNone}
 	if deduct {

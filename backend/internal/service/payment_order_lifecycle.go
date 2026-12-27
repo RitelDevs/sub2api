@@ -380,12 +380,17 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	if !opts.cancelIfUnpaid || (resp.Status != payment.ProviderStatusPending && resp.Status != payment.ProviderStatusFailed) {
 		return ""
 	}
-	if cp, ok := prov.(payment.CancelableProvider); ok {
-		finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
-		closeErr := cp.CancelPayment(ctx, queryRef)
-		finishProviderCall()
-		if closeErr != nil {
-			return ""
+	// Providers other than WeChat Pay map only terminal closed/cancelled states
+	// to ProviderStatusFailed; closing them again fails on already-closed orders.
+	// WeChat Pay also maps PAYERROR (still open for another attempt) to Failed.
+	if resp.Status == payment.ProviderStatusPending || payment.GetBasePaymentType(prov.ProviderKey()) == payment.TypeWxpay {
+		if cp, ok := prov.(payment.CancelableProvider); ok {
+			finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
+			closeErr := cp.CancelPayment(ctx, queryRef)
+			finishProviderCall()
+			if closeErr != nil {
+				return ""
+			}
 		}
 	}
 	return checkPaidResultUnpaid

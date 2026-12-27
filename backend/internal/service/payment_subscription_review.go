@@ -11,6 +11,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentauditlog"
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
+	"github.com/Wei-Shaw/sub2api/ent/redeemcode"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
@@ -22,8 +23,17 @@ func (*restartReview) Error() string { return "subscription changed since checko
 
 // PaymentRestartNeedsReview exposes only the reason for a hold, never the provider snapshot.
 func PaymentRestartNeedsReview(o *dbent.PaymentOrder) bool {
+	if o == nil {
+		return false
+	}
 	held, _ := o.ProviderSnapshot["subscription_restart_review"].(bool)
 	return held
+}
+
+// IsRefundableRestartHold identifies a paid subscription order held before any
+// entitlement was granted so an administrator can refund it without deduction.
+func IsRefundableRestartHold(o *dbent.PaymentOrder) bool {
+	return o != nil && o.Status == OrderStatusFailed && o.PaidAt != nil && o.CompletedAt == nil && PaymentRestartNeedsReview(o)
 }
 
 // Called under the subscription row lock. A later extension may have added days
@@ -65,6 +75,19 @@ func checkPaymentRestart(ctx context.Context, client *dbent.Client, o *dbent.Pay
 		if audit != nil && audit.CreatedAt.After(o.CreatedAt) {
 			return &restartReview{sub}
 		}
+	}
+	redeemed, err := client.RedeemCode.Query().Where(
+		redeemcode.UsedByEQ(o.UserID),
+		redeemcode.GroupIDEQ(sub.GroupID),
+		redeemcode.TypeEQ(RedeemTypeSubscription),
+		redeemcode.ValidityDaysGTE(0),
+		redeemcode.UsedAtGT(o.CreatedAt),
+	).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if redeemed {
+		return &restartReview{sub}
 	}
 	return nil
 }

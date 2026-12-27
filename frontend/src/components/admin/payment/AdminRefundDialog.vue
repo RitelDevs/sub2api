@@ -52,7 +52,7 @@
 
       <!-- Deduct Balance -->
       <div>
-        <div class="flex items-center gap-2">
+        <div v-if="!unfulfilledRestartHold" class="flex items-center gap-2">
           <input
             id="deduct-balance"
             v-model="form.deduct_balance"
@@ -228,6 +228,9 @@ const maxRefundable = computed(() => {
   return props.order.amount - actuallyRefunded.value
 })
 
+const unfulfilledRestartHold = computed(() => Boolean(props.order?.status === 'FAILED'
+  && props.order?.subscription_restart_review && !props.order?.completed_at))
+
 const partialSubscription = computed(() => props.order?.order_type === 'subscription'
   && form.deduct_balance && form.amount > 0 && form.amount < props.order.amount)
 const invalidRefund = computed(() => !hasPaymentAmountPrecision(form.amount, 'USD') || form.amount <= 0 || form.amount > maxRefundable.value
@@ -263,7 +266,7 @@ watch(() => [props.show, props.order?.id] as const, ([show]) => {
       form.amount = maxRefundable.value
     }
     form.reason = props.order.refund_request_reason || ''
-    form.deduct_balance = true
+    form.deduct_balance = !unfulfilledRestartHold.value
     form.force = false
   }
 }, { immediate: true, flush: 'sync' })

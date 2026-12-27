@@ -21,7 +21,7 @@
         <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-white">{{ countdownDisplay }}</p>
         <p class="mt-2 text-sm text-gray-400 dark:text-gray-500">{{ t('payment.qr.waitingPayment') }}</p>
       </div>
-      <button v-if="payUrl && !qrUrl && !expired" type="button" @click="openCheckout"
+      <button v-if="payUrl && !qrUrl && !expired" type="button" :disabled="reopening || cancelling" @click="openCheckout"
         class="btn btn-primary w-full py-3">
         {{ t('payment.qr.openPayWindow') }}
       </button>
@@ -34,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { isValidGelvAlipayPayURL } from '@/components/payment/gelvAlipay'
+import { isValidGelvAlipayPayURL, openGelvAlipayCheckout } from '@/components/payment/gelvAlipay'
 import AppHeading from '@/components/common/AppHeading.vue'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -65,6 +65,7 @@ const orderId = ref(0)
 const remainingSeconds = ref(0)
 const expired = ref(false)
 const cancelling = ref(false)
+const reopening = ref(false)
 const paymentType = ref('')
 const checkoutHeld = ref(false)
 const miniProgramImage = computed(() => isMiniProgramImage(paymentType.value, qrUrl.value))
@@ -143,15 +144,16 @@ async function renderQR() {
   }
 }
 
-let pollInFlight = false
+let activeRead: symbol | null = null
 async function pollStatus() {
   if (!orderId.value) return
-  // 防重入：接口响应慢于 3 秒轮询间隔时避免并发重叠请求与重复跳转。
-  if (pollInFlight) return
-  pollInFlight = true
+  // 防重入：定时轮询共享在途守卫，用户主动点击打开支付时可重置 activeRead 抢占慢轮询。
+  if (activeRead) return
+  const read = Symbol()
+  activeRead = read
   try {
     const order = await paymentStore.pollOrderStatus(orderId.value)
-    if (!order || order.id !== orderId.value) return
+    if (activeRead !== read || !order || order.id !== orderId.value) return
     // 定时器已被 cleanup 清除时不再执行终态跳转（响应可能在 cleanup 后才回来）。
     if (!pollTimer || disposed || Number(route.query.order_id) !== orderId.value) return
     if (order.refund_reconciliation_pending === true) checkoutHeld.value = true
@@ -174,13 +176,29 @@ async function pollStatus() {
     payUrl.value = ''
     qrUrl.value = ''
   } finally {
-    pollInFlight = false
+    if (activeRead === read) activeRead = null
   }
 }
 
 async function openCheckout() {
-  const url = await pollStatus()
-  if (!url || !pollTimer || cancelling.value || disposed || expired.value) return
+  if (reopening.value || cancelling.value || disposed || expired.value || checkoutHeld.value) return
+  reopening.value = true
+  activeRead = null
+  let url: string | undefined
+  try {
+    url = await pollStatus()
+  } finally {
+    reopening.value = false
+  }
+  if (!pollTimer || cancelling.value || disposed || expired.value || checkoutHeld.value) return
+  if (!url) {
+    appStore.showError(t('payment.result.processingHint'))
+    return
+  }
+  if (paymentType.value === 'gelv_alipay' || isValidGelvAlipayPayURL(url)) {
+    openGelvAlipayCheckout(url)
+    return
+  }
   const link = document.createElement('a')
   link.href = url
   link.target = '_blank'

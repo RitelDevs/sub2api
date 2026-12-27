@@ -94,3 +94,89 @@ func TestLateFirstPurchaseAfterLongerSubscription(t *testing.T) {
 		})
 	}
 }
+
+func TestHeldRestartOrderAllowsZeroDeductionAdminRefund(t *testing.T) {
+	f := newRefundCycle(t, payment.TypeStripe, "CNY", 30, 210, 2, 28)
+	ctx := t.Context()
+	late := createCompletedRefundableOrderForTest(t, ctx, f.svc.entClient, "late-restart-refund")
+	late = late.Update().
+		SetUserID(f.order.UserID).
+		SetOrderType(payment.OrderTypeSubscription).
+		SetSubscriptionGroupID(*f.order.SubscriptionGroupID).
+		SetSubscriptionDays(7).
+		SetSubscriptionRenewalMode("restart").
+		SetPaymentType(payment.TypeStripe).
+		SetProviderKey(payment.TypeStripe).
+		SetProviderInstanceID(*f.order.ProviderInstanceID).
+		SetAmount(10).
+		SetPayAmount(70).
+		SetStatus(OrderStatusPending).
+		ClearPaidAt().
+		ClearCompletedAt().
+		SetProviderSnapshot(map[string]any{
+			"provider_key":         payment.TypeStripe,
+			"provider_instance_id": *f.order.ProviderInstanceID,
+			"currency":             "CNY",
+		}).SaveX(ctx)
+	// Active 30-day subscription started after the pending 7-day restart order was created.
+	f.svc.entClient.UserSubscription.UpdateOneID(f.subID).SetStartsAt(late.CreatedAt.Add(time.Minute)).ExecX(ctx)
+
+	require.NoError(t, f.svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{
+		OrderID: late.OutTradeNo, TradeNo: "pi_late_restart", Amount: 70, Status: payment.NotificationStatusSuccess,
+	}, payment.TypeStripe))
+
+	held := f.svc.entClient.PaymentOrder.GetX(ctx, late.ID)
+	require.Equal(t, OrderStatusFailed, held.Status)
+	require.True(t, IsRefundableRestartHold(held))
+	expiryBefore := f.row(t).ExpiresAt
+
+	// Even when deduct=true is passed by the caller, refunding an unfulfilled restart hold must not touch active days.
+	res, err := f.svc.ProcessAdminRefund(ctx, held.ID, 10, "duplicate late restart", false, true)
+	require.NoError(t, err)
+	require.True(t, res.Success)
+	require.Zero(t, res.SubDaysDeducted)
+	require.Len(t, f.provider.sent, 1)
+	require.Equal(t, "70.00", f.provider.sent[0].Amount)
+	require.Equal(t, OrderStatusRefunded, f.svc.entClient.PaymentOrder.GetX(ctx, held.ID).Status)
+	require.Equal(t, expiryBefore, f.row(t).ExpiresAt)
+	require.InDelta(t, 5.0, f.row(t).DailyUsageUsd, 1e-9)
+}
+
+func TestLateRestartAfterSubscriptionRedeemCodeIsHeld(t *testing.T) {
+	f := newRefundCycle(t, payment.TypeAlipay, "CNY", 30, 210, 5, 25)
+	ctx := t.Context()
+	late := createPaymentFulfillmentSubscriptionOrder(t, ctx, f.svc.entClient, OrderStatusPending, f.base)
+	late = late.Update().
+		SetUserID(f.order.UserID).
+		SetUserEmail(f.order.UserEmail).
+		SetSubscriptionGroupID(*f.order.SubscriptionGroupID).
+		SetSubscriptionDays(7).
+		SetSubscriptionRenewalMode("restart").
+		ClearPaidAt().
+		SaveX(ctx)
+	f.svc.entClient.UserSubscription.UpdateOneID(f.subID).SetStartsAt(late.CreatedAt.Add(-24 * time.Hour)).ExecX(ctx)
+	redeemTime := late.CreatedAt.Add(10 * time.Minute)
+
+	// User extends the same active subscription term via a redeem code after creating the pending restart order.
+	f.svc.entClient.RedeemCode.Create().
+		SetCode("SUB-EXT-30D").
+		SetType(RedeemTypeSubscription).
+		SetStatus(StatusUsed).
+		SetGroupID(*f.order.SubscriptionGroupID).
+		SetValidityDays(30).
+		SetUsedBy(f.order.UserID).
+		SetUsedAt(redeemTime).
+		SaveX(ctx)
+	extendedExpiry := f.row(t).ExpiresAt.AddDate(0, 0, 30)
+	f.svc.entClient.UserSubscription.UpdateOneID(f.subID).SetExpiresAt(extendedExpiry).ExecX(ctx)
+
+	require.NoError(t, f.svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{
+		OrderID: late.OutTradeNo, TradeNo: "ali_late_after_redeem", Amount: 80, Status: payment.NotificationStatusSuccess,
+	}, payment.TypeAlipay))
+
+	held := f.svc.entClient.PaymentOrder.GetX(ctx, late.ID)
+	require.Equal(t, OrderStatusFailed, held.Status)
+	require.True(t, PaymentRestartNeedsReview(held))
+	require.Equal(t, extendedExpiry, f.row(t).ExpiresAt)
+	require.InDelta(t, 5.0, f.row(t).DailyUsageUsd, 1e-9)
+}

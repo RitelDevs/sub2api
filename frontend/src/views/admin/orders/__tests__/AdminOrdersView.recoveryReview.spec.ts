@@ -67,4 +67,23 @@ describe('coupon recovery manual review', () => {
     expect(api.retryRecharge).toHaveBeenCalledWith(42, true)
     w.unmount()
   })
+
+  it('exposes refund without retry for a paid subscription restart hold', async () => {
+    api.getOrders.mockResolvedValue({ data: { items: [{
+      id: 77, status: 'FAILED', payment_type: 'stripe', paid_at: '2026-12-27T00:00:00Z',
+      payment_review_required: true, subscription_restart_review: true,
+    }], total: 1 } })
+    const w = mount(AdminOrdersView, { global: { stubs: {
+      AppLayout: { template: '<main><slot /></main>' },
+      OrderTable: { props: ['orders'], template: '<div><div v-for="row in orders" :key="row.id" :data-order="row.id"><slot name="actions" :row="row" /></div></div>' },
+      MoreActions: { template: '<div><slot /></div>' },
+      Select: true, Icon: true, Pagination: true, BaseDialog: true, AdminRefundDialog: true,
+    } } })
+    await flushPromises()
+    const row = w.get('[data-order="77"]')
+    expect(row.text()).toContain('payment.admin.restartReview')
+    expect(row.text()).not.toContain('payment.admin.retry')
+    expect(row.text()).toContain('payment.admin.refund')
+    w.unmount()
+  })
 })

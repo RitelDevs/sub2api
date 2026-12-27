@@ -49,7 +49,7 @@
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retry') }}
             </button>
-            <MoreActions v-if="row.payment_type !== 'squarespace' && ['REFUND_REQUESTED', 'REFUND_FAILED', 'REFUNDING', 'REFUND_PENDING', 'COMPLETED'].includes(row.status)">
+            <MoreActions v-if="row.payment_type !== 'squarespace' && (['REFUND_REQUESTED', 'REFUND_FAILED', 'REFUNDING', 'REFUND_PENDING', 'COMPLETED'].includes(row.status) || (row.status === 'FAILED' && !!row.paid_at && !!row.subscription_restart_review && row.payment_type !== 'balance'))">
             <template v-if="row.payment_type !== 'squarespace' && row.status === 'REFUND_REQUESTED'">
               <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ creditedAmountSymbol }}{{ formatDisplayAmount(row.refund_amount, 2) }}</span>
               <button @click="openRefundDialog(row)" class="theme-action-button inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium">
@@ -65,7 +65,7 @@
               <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
               {{ t(row.status === 'REFUNDING' ? 'payment.admin.resumeRefund' : 'payment.admin.queryRefundStatus') }}
             </button>
-            <button v-else-if="row.payment_type !== 'squarespace' && row.payment_type !== 'balance' && row.status === 'COMPLETED'" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
+            <button v-else-if="row.payment_type !== 'squarespace' && row.payment_type !== 'balance' && (row.status === 'COMPLETED' || (row.status === 'FAILED' && !!row.paid_at && !!row.subscription_restart_review))" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
               <Icon name="dollar" size="sm" />
               {{ t('payment.admin.refund') }}
             </button></MoreActions>
@@ -77,7 +77,7 @@
 
     <!-- Order Detail Dialog -->
     <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" width="wide" @close="showDetailDialog = false">
-      <p v-if="selectedOrder?.payment_review_required" class="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-700 dark:bg-dark-800 dark:text-amber-400">{{ t(selectedOrder.subscription_restart_review ? 'payment.admin.restartReviewDetail' : 'payment.admin.paymentReviewConfirm') }}</p>
+      <p v-if="selectedOrder?.payment_review_required || selectedOrder?.subscription_restart_review" class="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-700 dark:bg-dark-800 dark:text-amber-400">{{ t(selectedOrder.subscription_restart_review ? 'payment.admin.restartReviewDetail' : 'payment.admin.paymentReviewConfirm') }}</p>
       <div v-if="selectedOrder?.coupon" class="mb-4 rounded-lg bg-primary-50 p-3 text-sm dark:bg-dark-800">
         {{ selectedOrder.coupon.name }} · {{ t('coupon.discount') }} {{ selectedOrder.currency }} {{ selectedOrder.coupon.discount_amount }} · {{ t('coupon.couponBonus') }} USD {{ selectedOrder.coupon.bonus_amount }}
         <p v-if="selectedOrder.coupon.review_required" class="mt-2 text-amber-600">{{ t('coupon.honorConfirm') }}</p>

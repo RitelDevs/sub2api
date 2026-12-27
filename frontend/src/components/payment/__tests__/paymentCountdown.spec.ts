@@ -62,6 +62,26 @@ it('checks the owned order again before opening a QR page link', async () => {
   } finally { launch.mockRestore() }
 })
 
+it('supersedes an in-flight background poll when opening a QR page link', async () => {
+  const pending = { id: 42, status: 'PENDING', pay_url: 'https://pay.example.com/42', expires_at: '2099-01-01T00:00:00Z' }
+  let resolveSlowPoll: ((v: unknown) => void) | undefined
+  const slowPoll = new Promise(resolve => { resolveSlowPoll = resolve })
+  readOrder.mockReset()
+  readOrder.mockResolvedValueOnce(pending).mockReturnValueOnce(slowPoll).mockResolvedValueOnce(pending)
+  const launch = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    const page = await open('page')
+    await flushPromises()
+    // Trigger the 3s background poll so it is hanging in-flight when the user clicks.
+    await vi.advanceTimersByTimeAsync(3000)
+    await page.findAll('button').find(b => b.text() === 'payment.qr.openPayWindow')!.trigger('click')
+    await flushPromises()
+    expect(launch).toHaveBeenCalledTimes(1)
+    resolveSlowPoll?.(pending)
+    await flushPromises()
+  } finally { launch.mockRestore() }
+})
+
 it('reopens the status for a QR order closed mid-cancellation', async () => {
   const key = 'payment.recovery.current'
   window.localStorage.setItem(key, JSON.stringify({

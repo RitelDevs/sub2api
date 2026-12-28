@@ -3,10 +3,11 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SupportTicketsView from '../SupportTicketsView.vue'
 import SupportTicketDetailView from '../SupportTicketDetailView.vue'
+import CreateTicketDialog from '@/features/support-tickets/CreateTicketDialog.vue'
 import type { SupportTicket, SupportTicketDetail } from '@/api/supportTickets'
 
 const mocks = vi.hoisted(() => ({
-  upload: vi.fn(), removeAttachment: vi.fn(), restrictions: {} as Record<string, unknown>,
+  createTicket: vi.fn(), upload: vi.fn(), removeAttachment: vi.fn(), restrictions: {} as Record<string, unknown>,
   listMyTickets: vi.fn(), getMySummary: vi.fn(), getMyTicket: vi.fn(), replyMyTicket: vi.fn(), closeMyTicket: vi.fn(), reopenMyTicket: vi.fn(),
   push: vi.fn(), route: { params: { id: '7' }, query: {} as Record<string, string> }, success: vi.fn(), error: vi.fn(), setUserUnread: vi.fn(), refresh: vi.fn(),
 }))
@@ -25,7 +26,7 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.succes
 vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setUserUnread: mocks.setUserUnread, refresh: mocks.refresh, maxMessageChars: 120, ...mocks.restrictions }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
-  uploadTicketAttachment: mocks.upload, deleteTicketAttachment: mocks.removeAttachment,
+  createTicket: mocks.createTicket, uploadTicketAttachment: mocks.upload, deleteTicketAttachment: mocks.removeAttachment,
   listMyTickets: mocks.listMyTickets, getMySummary: mocks.getMySummary, getMyTicket: mocks.getMyTicket,
   replyMyTicket: mocks.replyMyTicket, closeMyTicket: mocks.closeMyTicket, reopenMyTicket: mocks.reopenMyTicket,
 }))
@@ -56,6 +57,8 @@ const detail = (extra: Partial<SupportTicket> = {}): SupportTicketDetail => ({
   ],
 })
 
+const inboxSummary = { unread_count: 2, open_count: 1, max_open: 5, categories: ['其他'], notice: '', banned: false, max_message_chars: 10000 }
+
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.clearAllMocks()
@@ -64,7 +67,7 @@ beforeEach(() => {
   mocks.removeAttachment.mockResolvedValue(undefined)
   mocks.route.params = reactive({ id: '7' })
   mocks.route.query = {}
-  mocks.getMySummary.mockResolvedValue({ unread_count: 2, open_count: 1, max_open: 5, categories: ['其他'], notice: '', banned: false, max_message_chars: 10000 })
+  mocks.getMySummary.mockResolvedValue(inboxSummary)
   mocks.listMyTickets.mockResolvedValue({ items: [ticket(3, { user_unread: true, status: 'replied' }), ticket(2)], total: 2, page: 1, page_size: 20, pages: 1 })
   mocks.getMyTicket.mockResolvedValue(detail())
 })
@@ -133,6 +136,58 @@ describe('my tickets', () => {
     expect(wrapper.find('[data-testid="create-dialog"]').exists()).toBe(true)
     wrapper.findComponent(stubs.CreateTicketDialog).vm.$emit('created', detail())
     expect(mocks.push).toHaveBeenCalledWith('/support-tickets/7')
+  })
+
+  it('reloads the empty inbox after the user verifies a lost receipt and discards the draft', async () => {
+    mocks.listMyTickets.mockResolvedValueOnce({ items: [], total: 0, pages: 0 })
+      .mockResolvedValue({ items: [ticket(7)], total: 1, pages: 1 })
+    mocks.getMySummary.mockResolvedValueOnce({ ...inboxSummary, open_count: 0, unread_count: 0, categories: [] })
+      .mockResolvedValueOnce({ ...inboxSummary, unread_count: 0 })
+    mocks.createTicket.mockRejectedValueOnce({ status: 0 })
+    const wrapper = mount(SupportTicketsView, { global: { stubs: {
+      ...stubs, CreateTicketDialog, BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+    } } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ticket-empty"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="ticket-new"]').trigger('click'); await flushPromises()
+    await wrapper.get('input[data-testid="ticket-title"]').setValue('ticket 7')
+    await wrapper.get('[data-testid="ticket-body"]').setValue('help')
+    await wrapper.get('[data-testid="ticket-create-form"]').trigger('submit'); await flushPromises()
+    await wrapper.get('[data-testid="ticket-delivery-check"]').trigger('click'); await flushPromises()
+    expect(mocks.getMyTicket).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="ticket-delivery-open"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-delivery-preview"]').text()).toContain('help')
+    await wrapper.get('[data-testid="ticket-delivery-discard"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-open-count"]').text()).toContain('"count":1')
+    expect(wrapper.get('[data-testid="ticket-row"]').attributes('href')).toBe('/support-tickets/7')
+    expect(mocks.listMyTickets).toHaveBeenLastCalledWith({ status: '', page: 1, page_size: 50 })
+    expect(mocks.getMyTicket).toHaveBeenCalledTimes(1)
+    expect(mocks.createTicket).toHaveBeenCalledTimes(1)
+    expect(mocks.push).not.toHaveBeenCalled()
+  })
+
+  it('retries the loaded filtered pages together and retains unread rows until they are ready', async () => {
+    const first = { items: [ticket(5, { user_unread: true })], pages: 2 }
+    const second = { items: [ticket(4)], pages: 2 }
+    const wrapper = mount(SupportTicketsView, { global: { stubs } })
+    await flushPromises()
+    mocks.listMyTickets.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    await wrapper.get('[data-testid="ticket-filter-open"]').trigger('click'); await flushPromises()
+    await wrapper.get('.infinite-list-action').trigger('click'); await flushPromises()
+    const updated = { ...first, items: [ticket(6)] }
+    mocks.listMyTickets.mockResolvedValueOnce(updated).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(updated).mockResolvedValueOnce(first)
+    await wrapper.get('[data-testid="ticket-new"]').trigger('click')
+    wrapper.findComponent(stubs.CreateTicketDialog).vm.$emit('close', 'uncertain')
+    await flushPromises()
+    const rows = () => wrapper.findAll('[data-testid="ticket-row"]').map(row => row.attributes('href'))
+    expect(rows()).toEqual(['/support-tickets/5', '/support-tickets/4'])
+    await wrapper.get('.infinite-list-action').trigger('click'); await flushPromises()
+    expect(mocks.listMyTickets.mock.calls.slice(-4)).toEqual([1, 2, 1, 2].map(page => [{ status: 'open', page, page_size: 50 }]))
+    expect(rows()).toEqual(['/support-tickets/5', '/support-tickets/6'])
+    expect(wrapper.findAll('[data-testid="ticket-unread"]')).toHaveLength(1)
+    expect(mocks.getMyTicket).not.toHaveBeenCalled()
   })
 
   it('surfaces older replies once, separately from unread progress and closed updates', async () => {

@@ -8,7 +8,7 @@
       @submit.prevent="submit" @dragover.prevent @drop.prevent="picker?.handleDrop($event)"
     >
       <TicketDeliveryReview v-if="uncertain" :key="uncertain" ref="review" :busy="submitting" :bound-ids="boundIds" @reconcile="reconcile"
-        :identity="JSON.stringify([title, category, body, attachmentIds, blocked, maxChars, canSubmit])" @discard="emit('close')" />
+        :identity="JSON.stringify([title, category, body, attachmentIds, blocked, maxChars, canSubmit])" @discard="emit('close', 'uncertain')" />
       <TicketRestrictionNotice :banned="banned" :until="tempBanUntil">
         <button type="button" class="btn btn-ghost btn-sm" :disabled="checking" data-testid="ticket-restriction-retry" @click="recheck">{{ t('supportTickets.checkAccess') }}</button>
       </TicketRestrictionNotice>
@@ -94,7 +94,7 @@ import { ticketDraftLength, useTicketComposer } from './useTicketComposer'
 import { useTicketPosting } from './useTicketPosting'
 
 const props = defineProps<{ show: boolean; summary: SupportTicketUserSummary | null; initialDraft?: Partial<CreateSupportTicketRequest> | null }>()
-const emit = defineEmits<{ close: []; created: [detail: SupportTicketDetail] }>()
+const emit = defineEmits<{ close: [reason?: 'uncertain']; created: [detail: SupportTicketDetail] }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const auth = useAuthStore()

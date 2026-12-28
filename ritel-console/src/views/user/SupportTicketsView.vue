@@ -148,9 +148,11 @@ const CreateTicketDialog = lazy(() => import('@/features/support-tickets/CreateT
 watch([draft, () => !!summary.value], () => {
   createOpen.value = !!draft.value && canCreate.value
 }, { immediate: true })
-function closeDraft() {
+function closeDraft(reason?: 'uncertain') {
   createOpen.value = false
-  void loadSummary()
+  // A lost receipt can leave a new ticket outside the cached list.
+  if (reason === 'uncertain') refresh()
+  else void loadSummary()
 }
 function onCreated(detail: SupportTicketDetail) {
   createOpen.value = false

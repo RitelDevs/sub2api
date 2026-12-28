@@ -3,6 +3,12 @@ import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Table from '../UserRechargeTable.vue'
 import { listUserRecharges, type UserRechargePage } from '@/api/admin/userRecharges'
+import accountOps from '@/i18n/locales/en/accountOps'
+import zhOps from '@/i18n/locales/zh/accountOps'
+import hkOps from '@/i18n/locales/zh-Hant-HK/accountOps'
+import fundsLedger from '@/i18n/locales/en/fundsLedger'
+import zhLedger from '@/i18n/locales/zh/fundsLedger'
+import hkLedger from '@/i18n/locales/zh-Hant-HK/fundsLedger'
 import hkCommon from '@/i18n/locales/zh-Hant-HK/common'
 import hkProfitOps from '@/i18n/locales/zh-Hant-HK/profitOps'
 import hkMessages from '@/i18n/locales/zh-Hant-HK/userRecharges'
@@ -35,19 +41,20 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function open(active = true, locale = 'en') {
   const i18n = createI18n({ legacy: false, locale, messages: {
-    en: { ...enCommon, profitOps, userRecharges: messages },
-    zh: { ...zhCommon, profitOps: zhProfitOps, userRecharges: zhMessages },
-    'zh-Hant-HK': { ...hkCommon, profitOps: hkProfitOps, userRecharges: hkMessages },
+    en: { ...enCommon, accountOps, fundsLedger, profitOps, userRecharges: messages },
+    zh: { ...zhCommon, accountOps: zhOps, fundsLedger: zhLedger, profitOps: zhProfitOps, userRecharges: zhMessages },
+    'zh-Hant-HK': { ...hkCommon, accountOps: hkOps, fundsLedger: hkLedger, profitOps: hkProfitOps, userRecharges: hkMessages },
   } })
   return mount(Table, { props: { active }, global: { plugins: [i18n] } })
 }
 it.each(['en', 'zh'])('displays CNY order and refund amounts in %s', async locale => {
   list.mockResolvedValue({ ...response, items: [{ ...response.items[0], status: 'PARTIALLY_REFUNDED', refund_amount: '6.00', refund_currency: 'CNY' }] })
   const w = open(true, locale); await flushPromises()
-  const cells = w.get('tbody tr').findAll('td')
-  expect(cells[2].text()).toContain('66.00')
-  expect(cells[3].text()).toBe(locale === 'zh' ? '人民币（CNY）' : 'Chinese yuan (CNY)')
-  expect(cells[6].text()).toContain(locale === 'zh' ? '已退款 6.00 人民币（CNY）' : 'Refunded 6.00 Chinese yuan (CNY)')
+  const row = w.get('tbody tr')
+  expect(row.get('[data-column-key=amount]').text()).toContain('66.00')
+  expect(row.get('[data-column-key=status]').text()).toContain(locale === 'zh' ? '已退款 6.00 CNY' : 'Refunded 6.00 CNY')
+  await row.get('[data-test=toggle-details]').trigger('click')
+  expect(w.get('[data-field=currency] dd').text()).toBe(locale === 'zh' ? '人民币（CNY）' : 'Chinese yuan (CNY)')
   expect(w.text()).not.toMatch(/USD|USDT|订单币种|order currency/)
   w.unmount()
 })
@@ -75,8 +82,10 @@ it('retains records on failed refresh and recovers on the next interval', async 
   list.mockRejectedValueOnce(new Error('offline'))
   await vi.advanceTimersByTimeAsync(5000); await flushPromises()
   expect(w.get('[role="alert"]').text()).toContain('last result is retained')
-  expect(w.text()).toContain('demo@example.invalid')
-  expect(w.text()).toContain('Chinese yuan (CNY)')
+  expect(w.html()).not.toContain('demo@example.invalid')
+  expect(w.text()).toContain('66.00')
+  expect(w.text()).toContain('CNY')
+  await w.get('[data-test=toggle-details]').trigger('click')
   expect(w.text()).toContain('Subscription purchase')
   await vi.advanceTimersByTimeAsync(5000); await flushPromises()
   expect(w.find('[role="alert"]').exists()).toBe(false)
@@ -137,6 +146,20 @@ it('keeps the amount, status and refund together on a narrow Traditional Chinese
   const card = w.get('.table-record')
   expect(card.get('[data-field="amount"]').text()).toContain('66.00')
   expect(card.get('[data-status="PARTIALLY_REFUNDED"]').text()).toBe(hkMessages.states.PARTIALLY_REFUNDED)
-  expect(card.get('[data-field="status"]').text()).toContain('已退款 6.00 人民幣（CNY）')
+  expect(card.get('[data-field="status"]').text()).toContain('已退款 6.00 CNY')
+  w.unmount()
+})
+
+it('distinguishes requested refunds from settled refunds and filters only this page', async () => {
+  const row = response.items[0]
+  list.mockResolvedValueOnce({ ...response, items: [row, { ...row, id: 'payment:2', status: 'REFUND_REQUESTED', refund_amount: '6', refund_currency: 'CNY' }] })
+  const w = open(); await flushPromises()
+  await w.get('[data-testid=scope-refunds]').trigger('click')
+  expect(w.findAll('tbody .table-row')).toHaveLength(1)
+  expect(w.text()).toContain('Refund amount 6.00 CNY')
+  expect(w.text()).not.toContain('Refunded 6.00')
+  await w.get('[data-testid=check-income]').trigger('click')
+  expect(w.emitted('inspect')?.[0]).toEqual([{ row: expect.objectContaining({ id: 'payment:2' }), ledger: false }])
+  expect(list).toHaveBeenCalledTimes(1)
   w.unmount()
 })

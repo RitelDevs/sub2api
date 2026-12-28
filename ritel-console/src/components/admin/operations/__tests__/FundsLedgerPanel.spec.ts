@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import Panel from '../FundsLedgerPanel.vue'
 import { readFundsLedger, type FundsLedgerSnapshot } from '@/api/admin/fundsLedger'
+import accountOps from '@/i18n/locales/en/accountOps'
 import common from '@/i18n/locales/en/common'
 import userRecharges from '@/i18n/locales/en/userRecharges'
 import fundsLedger from '@/i18n/locales/en/fundsLedger'
@@ -17,7 +18,7 @@ const base: FundsLedgerSnapshot = {
  summary: { income: '100.00000000', cost: '70.00000000', profit: '30.00000000', margin: '30.00000000', complete: true, unknown_income: 0, book_value_income: 1, refunded_orders: 0 },
  income: { items: [], total: 40, page: 1, page_size: 20 }, costs: { items: [], total: 50, page: 1, page_size: 20 }, unlinked_legacy_card_orders: 0,
 }
-const open = () => mount(Panel, { global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, userRecharges, fundsLedger, profitOps } } })] } })
+const open = () => mount(Panel, { global: { plugins: [createPinia(), createI18n({ legacy: false, locale: 'en', messages: { en: { ...common, accountOps, userRecharges, fundsLedger, profitOps } } })] } })
 beforeEach(() => {
  vi.resetAllMocks()
  read.mockImplementation(async query => ({ ...base, from: query.from, until: query.until, income: { ...base.income, page: query.income_page }, costs: { ...base.costs, page: query.cost_page } }))
@@ -33,6 +34,7 @@ it('uses CNY only and keeps whole-period totals when income and costs paginate i
  await w.get('[data-testid="funds-income"]').findAll('button').at(-1)!.trigger('click'); await flushPromises()
  expect(read).toHaveBeenLastCalledWith({ ...initial, income_page: 2 }, expect.anything())
  expect(w.get('[data-summary="profit"]').text()).toContain('30.00')
+ await w.get('[data-testid="ledger-side-costs"]').trigger('click')
  await w.get('[data-testid="funds-costs"]').findAll('button').at(-1)!.trigger('click'); await flushPromises()
  expect(read).toHaveBeenLastCalledWith({ ...initial, income_page: 2, cost_page: 2 }, expect.anything())
  w.unmount()
@@ -88,7 +90,7 @@ it('keeps unknown amounts distinct from zero and retries the failed query withou
   expect(w.get('[data-testid="funds-income"]').text()).toContain(fundsLedger.notCounted)
   expect(w.get('[data-testid="funds-costs"]').text()).toContain('¥ 9.100001')
   expect(w.text()).toContain(fundsLedger.knownOnly)
-  expect(w.text()).toContain(fundsLedger.refundNote.replace('{count}', '1'))
+  expect(w.text()).toContain(accountOps.desk.refundCount.replace('{count}', '1'))
   const period = w.get('[data-testid="funds-applied-range"]').text()
   read.mockRejectedValueOnce(new Error('offline'))
   await w.get('[data-testid="funds-yesterday"]').trigger('click')
@@ -114,5 +116,16 @@ it('discards delayed snapshots after leaving the ledger', async () => {
   resolve({ ...base, summary: { ...base.summary, profit: '999' } })
   await flushPromises()
   expect(w.get('[data-summary="profit"]').text()).toContain('30.00')
+  w.unmount()
+})
+
+it('includes a just-recorded cost when returning to a rolling range within the same second', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-10T13:59:04.121Z'))
+  const w = open(); await flushPromises()
+  await w.setProps({ active: false })
+  vi.setSystemTime(new Date('2026-12-10T14:00:01.406Z'))
+  await w.setProps({ active: true, revision: 1 }); await flushPromises()
+  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ until: '2026-12-10T14:00:01.406Z' }), expect.anything())
   w.unmount()
 })

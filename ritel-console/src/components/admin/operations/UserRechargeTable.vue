@@ -3,7 +3,7 @@
     <template #actions>
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
-          <AppHeading>{{ t('userRecharges.title') }}</AppHeading>
+          <AppHeading>{{ t('accountOps.desk.payments') }}</AppHeading>
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.userRechargeRecords" :user-id="auth.user?.id" />
         </div>
         <SwitchField v-model="automatic" :label="t('userRecharges.autoRefresh')" data-testid="user-recharge-auto" />
@@ -11,7 +11,7 @@
     </template>
     <template #filters>
       <FilterBar :active="[applied.source, applied.method, applied.days].filter(Boolean).length" :submittable="false" @submit="apply" @reset="reset">
-        <input v-model="draft.search" class="input filter-bar-search" :aria-label="t('userRecharges.account')" :placeholder="t('userRecharges.search')" maxlength="200" data-testid="user-recharge-search" />
+        <input v-model="draft.search" autocomplete="off" spellcheck="false" autocapitalize="none" class="input filter-bar-search" :aria-label="t('userRecharges.account')" :placeholder="t('userRecharges.search')" maxlength="200" data-testid="user-recharge-search" />
         <button type="submit" class="btn btn-tonal">{{ t('userRecharges.query') }}</button>
         <template #more>
           <label>{{ t('userRecharges.source') }}
@@ -46,18 +46,18 @@
           <span v-if="result.page > 1">{{ t('userRecharges.historyPage') }}</span>
         </div>
         <div v-if="failedPage" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-[var(--ritel-danger)]">
-          {{ t('userRecharges.failed') }}
+          {{ t(result ? 'userRecharges.failed' : 'accountOps.desk.loadFailed') }}
           <button type="button" class="btn btn-secondary" :disabled="loading" @click="load(failedPage)">{{ t('common.retry') }}</button>
         </div>
         <p v-if="result?.unlinked_legacy_card_orders" class="text-sm text-[var(--ritel-orange-deep)]">
           {{ t('userRecharges.legacyCards', { count: result.unlinked_legacy_card_orders }) }}
         </p>
-        <UserRechargeRecords v-if="result || loading" :rows="result?.items ?? []" :loading="loading" />
+        <UserRechargeRecords v-if="result || loading" @inspect="emit('inspect', $event)" :rows="result?.items ?? []" :loading="loading" />
       </div>
     </template>
     <template #pagination>
       <RechargePagination v-if="result" :data="result" label="userRecharges.pagination" :loading="loading" @page="load" />
-      <p class="mt-2 text-sm text-ink-muted">{{ t('userRecharges.description') }}</p>
+      <details class="mt-2 text-sm text-ink-muted"><summary>{{ t('profitOps.method') }}</summary>{{ t('userRecharges.description') }}</details>
     </template>
   </TablePageLayout>
 </template>
@@ -75,10 +75,12 @@ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
 import { browserTimezone, formatTimestamp } from '@/utils/consoleDisplay'
+import type { Entry } from './reconciliation'
 import RechargePagination from './RechargePagination.vue'
 import UserRechargeRecords from './UserRechargeRecords.vue'
 
-const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
+const emit = defineEmits<{ inspect: [entry: Entry] }>()
+const props = withDefaults(defineProps<{ active?: boolean; paused?: boolean }>(), { active: true })
 const { t } = useI18n()
 const auth = useAuthStore()
 const timezone = browserTimezone()
@@ -93,7 +95,7 @@ let windowRange: { from: string; until: string } | undefined
 let controller: AbortController | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 
-function visible() { return props.active && document.visibilityState === 'visible' }
+function visible() { return props.active && !props.paused && document.visibilityState === 'visible' }
 function livePage() { return automatic.value && (result.value?.page ?? 1) === 1 && (failedPage.value ?? 1) === 1 }
 function cancel() {
   controller?.abort()
@@ -136,18 +138,25 @@ async function load(page: number) {
   }
 }
 function apply() {
-  applied.value = { ...draft.value, search: draft.value.search.trim() }
+  const next = { ...draft.value, search: draft.value.search.trim() }
+  if (loading.value && next.search === applied.value.search && next.source === applied.value.source &&
+    next.method === applied.value.method && next.days === applied.value.days && !result.value) return
+  applied.value = next
   result.value = null
   failedPage.value = null
   void load(1)
 }
 function reset() { draft.value = defaults(); apply() }
-function refresh() { return load(result.value?.page ?? 1) }
+function refresh() { return load(failedPage.value ?? result.value?.page ?? 1) }
 function visibility() {
   if (!visible()) cancel()
   else if (!loading.value && (!result.value || livePage())) void refresh()
 }
 watch(() => props.active, active => { if (active) void refresh(); else cancel() })
+watch(() => props.paused, paused => {
+  if (paused) cancel()
+  else schedule()
+})
 watch(automatic, schedule)
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)

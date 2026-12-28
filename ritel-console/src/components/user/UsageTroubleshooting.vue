@@ -78,7 +78,7 @@ function invalidateDraft() {
   opening.value = false
   ticketSummary.value = null
 }
-watch(() => [props.detail.id, supportEnabled.value, authStore.user?.id], invalidateDraft, { flush: 'sync' })
+watch(() => [props.detail.id, supportEnabled.value, authStore.user?.id, authStore.sessionIdentity], invalidateDraft, { flush: 'sync' })
 onBeforeUnmount(() => { active.value = false; invalidateDraft() })
 onDeactivated(() => { active.value = false; invalidateDraft() })
 onActivated(() => { active.value = true })

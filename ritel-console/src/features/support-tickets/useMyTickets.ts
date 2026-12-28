@@ -45,11 +45,12 @@ export function useMyTickets() {
   const limitReached = computed(() => ticketLimitReached(summary.value))
   const canCreate = computed(() => !!summary.value && !checking.value && !summaryError.value && !blocked.value && !limitReached.value)
   watch(summary, value => { if (value) store.setUserUnread(value.unread_count) })
-  watch(() => auth.user?.id, () => {
+  const owner = computed(() => `${auth.sessionIdentity}:${auth.user?.id}`)
+  watch(owner, () => {
     status.value = ''
     void loadSummary(true)
   }, { immediate: true, flush: 'sync' })
-  watch([status, () => auth.user?.id], () => { void list.reset() }, { immediate: true })
+  watch([status, owner], () => { void list.reset() }, { immediate: true })
 
   const tickets = computed(() => [...list.items.value].sort((a, b) => priority(a) - priority(b)))
   const refreshing = computed(() => checking.value || list.loading.value || list.refreshing.value)
@@ -58,7 +59,7 @@ export function useMyTickets() {
     void list.refresh()
   }
   return {
-    list, status, tickets, refreshing, refresh,
+    list, status, tickets, refreshing, refresh, owner,
     summary, summaryError, loadSummary, blocked, tempBanUntil, limitReached, canCreate,
   }
 }

@@ -5,48 +5,54 @@
         <Icon name="arrowLeft" size="md" aria-hidden="true" />
       </router-link>
       <span v-if="ticketInfo" class="min-w-0 tabular-nums text-ink-muted [overflow-wrap:anywhere]">{{ ticketInfo }}</span>
-      <button v-if="detail && !closed && !blocked && (longSubject || detail.messages.length > 3)" type="button" class="btn btn-secondary btn-md" @click="focusReply">
+      <button v-if="detail && !closed && !blocked && !stale && (longSubject || detail.messages.length > 3)" type="button" class="btn btn-secondary btn-md" @click="focusReply">
         {{ t('supportTickets.detail.goToReply') }}<Icon name="arrowDown" size="sm" aria-hidden="true" />
       </button>
     </template>
 
     <div class="open-page max-w-5xl">
       <LoadingRegion v-if="loading && !detail"><div class="skeleton h-96 !rounded-[36px]"></div></LoadingRegion>
-      <div v-else-if="loadError" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
+      <div v-else-if="loadError && !detail" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
         {{ loadError }}<button type="button" class="btn btn-secondary btn-sm" @click="load()">{{ t('common.retry') }}</button>
       </div>
       <template v-else-if="detail">
         <details v-if="longSubject" class="group" data-testid="ticket-full-subject">
           <summary class="rounded-[22px] bg-surface-2 py-3 pl-5 font-semibold"><span class="line-clamp-2 group-open:line-clamp-none">{{ detail.ticket.title }}</span></summary>
         </details>
-        <TicketRestrictionNotice :banned="ticketStore.banned" :until="tempBanUntil" />
+        <TicketRestrictionNotice :banned="banned" :until="tempBanUntil">
+          <button type="button" class="btn btn-ghost btn-sm" :disabled="checking" data-testid="ticket-restriction-retry" @click="recheck">{{ t('supportTickets.checkAccess') }}</button>
+        </TicketRestrictionNotice>
         <MyTicketMessages :key="threadKey" :messages="detail.messages" />
+        <p v-if="loadError" role="alert" class="card-tone-orange rounded-[22px] px-5 py-3" data-testid="ticket-stale">
+          {{ loadError }} <button type="button" class="btn btn-ghost btn-sm" @click="load()">{{ t('common.retry') }}</button>
+        </p>
         <div v-if="closed" class="card flex flex-wrap items-center justify-between gap-3 py-3 pl-5 pr-3" data-testid="ticket-closed">
           <span class="flex items-center gap-2">
             <Icon name="checkCircle" size="md" aria-hidden="true" />
             {{ detail.ticket.closed_by_role === 'admin' ? t('supportTickets.detail.closedBySupport') : t('supportTickets.detail.closedByYou') }}
           </span>
-          <button type="button" class="btn btn-primary" :disabled="busy || blocked" data-testid="ticket-reopen" @click="reopen">
+          <button v-if="!blocked && ticketStore.limitStatus === 'unavailable'" type="button" class="btn btn-ghost btn-sm" @click="ticketStore.refresh(true)">{{ t('supportTickets.checkAccess') }}</button>
+          <button type="button" class="btn btn-primary" :disabled="busy || !canPost" data-testid="ticket-reopen" @click="reopen">
             {{ t('supportTickets.detail.reopen') }}
           </button>
         </div>
         <div v-else class="flex flex-wrap items-center justify-between gap-2 pl-2">
           <TicketStatusBadge user :blocked="blocked" :status="detail.ticket.status" />
-          <button type="button" class="btn btn-secondary btn-md" :disabled="busy" data-testid="ticket-close" @click="confirmClose = true">
+          <button type="button" class="btn btn-secondary btn-md" :disabled="busy || stale" data-testid="ticket-close" @click="confirmClose = true">
             <Icon name="check" size="sm" aria-hidden="true" />{{ t('supportTickets.detail.resolve') }}
           </button>
         </div>
-        <!-- A remote close can interrupt a draft. Keep its uploads only for this ticket. -->
-        <KeepAlive :key="threadKey">
-          <TicketReplyBox
-            v-if="!closed && !blocked" ref="composer" v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')"
-            :sending="busy" :max-chars="ticketStore.maxMessageChars"
-            :attachment-max-bytes="ticketStore.attachmentMaxBytes"
-            :attachment-max-per-message="ticketStore.attachmentMaxPerMessage"
-            @submit="send"
-          />
-        </KeepAlive>
       </template>
+      <!-- Losing access hides the draft. Changing the owner or ticket discards it. -->
+      <KeepAlive :key="threadKey">
+        <TicketReplyBox
+          v-if="detail && !closed && !blocked && !stale" ref="composer" v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')"
+          :sending="busy" :max-chars="refreshed?.max_message_chars ?? ticketStore.maxMessageChars"
+          :attachment-max-bytes="refreshed?.attachment_max_bytes ?? ticketStore.attachmentMaxBytes"
+          :attachment-max-per-message="refreshed?.attachment_max_per_message ?? ticketStore.attachmentMaxPerMessage"
+          @submit="send"
+        />
+      </KeepAlive>
     </div>
 
     <ConfirmDialog
@@ -70,10 +76,11 @@ import MyTicketMessages from '@/features/support-tickets/MyTicketMessages.vue'
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import TicketRestrictionNotice from '@/features/support-tickets/TicketRestrictionNotice.vue'
-import { useTicketRestriction } from '@/features/support-tickets/useTicketRestriction'
+import { useTicketPosting } from '@/features/support-tickets/useTicketPosting'
+import { extractApiErrorCode } from '@/utils/apiError'
 import { useTicketDetail } from '@/features/support-tickets/useTicketDetail'
 import { useAuthStore } from '@/stores/auth'
-import { closeMyTicket, getMyTicket, reopenMyTicket, replyMyTicket, supportTicketLength } from '@/api/supportTickets'
+import { closeMyTicket, getMyTicket, reopenMyTicket, replyMyTicket, supportTicketLength, type SupportTicketDetail } from '@/api/supportTickets'
 import { useSupportTicketStore } from '@/stores/supportTickets'
 
 const { t } = useI18n()
@@ -81,35 +88,78 @@ const route = useRoute()
 const auth = useAuthStore()
 const ticketStore = useSupportTicketStore()
 const ticketId = computed(() => Number(route.params.id))
-const threadKey = computed(() => `${auth.user?.id}:${ticketId.value}`)
-const { detail, closed, reply, loading, loadError, busy, load, update } = useTicketDetail(ticketId, getMyTicket, () => auth.user?.id)
-// Titles can be as long as a message. Keep a long subject readable without filling the page heading.
+const owner = computed(() => `${auth.sessionIdentity}:${auth.user?.id}`)
+const threadKey = computed(() => `${owner.value}:${ticketId.value}`)
+const { banned, blocked, tempBanUntil, checking, refreshed, reject, recheck, clear } = useTicketPosting(() => ({
+  banned: ticketStore.banned, temp_banned_until: ticketStore.tempBannedUntil,
+}))
+watch(threadKey, clear, { flush: 'sync' })
+// Resume following live limits once an ordinary refresh succeeds after recovery.
+watch(() => ticketStore.limitStatus, status => {
+  if (status === 'ready' && !blocked.value && !checking.value) clear()
+})
+const { detail, closed, reply, loading, loadError, busy, load, update } = useTicketDetail(
+  ticketId, id => checked(id, getMyTicket), () => owner.value, handleFailure,
+)
+const stale = computed(() => !!loadError.value || loading.value)
+const canPost = computed(() => !!detail.value && !stale.value && !blocked.value &&
+  ticketStore.limitStatus !== 'checking' && ticketStore.limitStatus !== 'unavailable')
 const longSubject = computed(() => supportTicketLength(detail.value?.ticket.title ?? '') > 60)
 const ticketInfo = computed(() => {
   const ticket = detail.value?.ticket
   if (!ticket) return ''
   return [!longSubject.value && `#${ticket.id}`, ticket.category].filter(Boolean).join(' · ')
 })
-const { blocked, tempBanUntil } = useTicketRestriction(() => ticketStore.banned, () => ticketStore.tempBannedUntil)
 const composer = ref<InstanceType<typeof TicketReplyBox>>()
 const confirmClose = ref(false)
 const closeAction = useConfirmedAction(() => ({ active: confirmClose.value, identity: threadKey.value }))
-watch([threadKey, closed], () => { confirmClose.value = false }, { flush: 'sync' })
+watch([threadKey, closed, stale], () => { confirmClose.value = false }, { flush: 'sync' })
+
+async function checked(id: number, request: (id: number) => Promise<SupportTicketDetail>) {
+  if (!auth.user?.id || auth.sessionIdentity === null || !Number.isSafeInteger(id) || id <= 0) throw { status: 403 }
+  const result = await request(id)
+  if (result.ticket.id !== id || result.ticket.user_id !== auth.user?.id) throw { status: 403 }
+  return result
+}
+
+function handleFailure(error: unknown, source: 'read' | 'write') {
+  if (source === 'write' && reject(error)) return true
+  const reason = extractApiErrorCode(error)
+  const status = (error as { status?: number })?.status
+  const missing = reason === 'SUPPORT_TICKET_NOT_FOUND' || (status === 404 && (!reason || reason === '404'))
+  if (missing || status === 403 || status === 401) {
+    detail.value = null
+    loadError.value = t(missing ? 'supportTickets.errors.SUPPORT_TICKET_NOT_FOUND' : 'supportTickets.accessDenied')
+    return true
+  }
+  if (source === 'read') {
+    loadError.value = t(detail.value ? 'supportTickets.stale' : 'supportTickets.loadFailed')
+    return true
+  }
+  if (reason === 'SUPPORT_TICKET_CLOSED') {
+    const key = threadKey.value
+    loadError.value = t('supportTickets.stale')
+    void nextTick(() => { if (key === threadKey.value && detail.value) void load() })
+    return true
+  }
+  return false
+}
 
 function focusReply() {
   composer.value?.focus()
 }
 
 function send(body: string, attachmentIds: number[]) {
-  if (blocked.value || closed.value) return
-  return update(id => replyMyTicket(id, body, attachmentIds), 'supportTickets.detail.sent', () => { reply.value = '' })
+  if (!canPost.value || closed.value) return
+  return update(id => checked(id, () => replyMyTicket(id, body, attachmentIds)), 'supportTickets.detail.sent', () => { reply.value = '' })
 }
 
 function close() {
-  return closeAction.run(isCurrent => update(closeMyTicket, 'supportTickets.detail.closed', undefined, isCurrent))
+  if (stale.value || closed.value) return
+  return closeAction.run(isCurrent => update(id => checked(id, closeMyTicket), 'supportTickets.detail.closed', undefined, isCurrent))
 }
 
 function reopen() {
-  if (!blocked.value && closed.value) return update(reopenMyTicket, 'supportTickets.detail.reopened', () => { void nextTick(focusReply) })
+  if (canPost.value && closed.value) return update(id => checked(id, reopenMyTicket), 'supportTickets.detail.reopened', () => { void nextTick(focusReply) })
 }
 </script>

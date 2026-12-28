@@ -9,7 +9,8 @@ import { supportTicketErrorMessage } from './supportTickets'
 /** A poll started before a write or route change must not replace its result. */
 export function useTicketDetail(
   ticketId: Ref<number>, fetchDetail: (id: number) => Promise<SupportTicketDetail>,
-  ownerId?: () => number | undefined,
+  ownerId?: () => number | string | undefined,
+  onFailure?: (error: unknown, source: 'read' | 'write') => boolean,
 ) {
   const { t } = useI18n()
   const appStore = useAppStore()
@@ -24,7 +25,7 @@ export function useTicketDetail(
   let timer: ReturnType<typeof setInterval> | undefined
 
   async function load(quiet = false) {
-    if (busy.value) return
+    if (busy.value || (quiet && loading.value)) return
     const current = ++generation
     if (!quiet) {
       loading.value = true
@@ -33,10 +34,12 @@ export function useTicketDetail(
     try {
       const response = await fetchDetail(ticketId.value)
       if (current !== generation) return
+      loadError.value = ''
       detail.value = response
       if (!quiet) void ticketStore.refresh(true)
     } catch (err) {
-      if (current === generation && !quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
+      if (current !== generation || onFailure?.(err, 'read')) return
+      if (!quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')
     } finally {
       if (current === generation) loading.value = false
     }
@@ -56,6 +59,7 @@ export function useTicketDetail(
       appStore.showSuccess(t(successKey))
     } catch (err) {
       if (current !== generation || !isCurrent()) return
+      if (onFailure?.(err, 'write')) return
       appStore.showError(supportTicketErrorMessage(err, t))
       // The desk may already be rechecking the limit for this rejection.
       if (extractApiErrorCode(err) === 'SUPPORT_TICKET_BODY_TOO_LONG' && ticketStore.limitStatus === 'ready') {

@@ -23,6 +23,9 @@
           <button type="button" class="btn btn-ghost btn-sm" :disabled="checking" data-testid="ticket-restriction-retry" @click="recheck">{{ t('supportTickets.checkAccess') }}</button>
         </TicketRestrictionNotice>
         <MyTicketMessages :key="threadKey" :messages="detail.messages" />
+        <TicketDeliveryReview v-if="uncertain" :key="uncertain" ref="review" :busy="busy" :reload="load" :thread="detail" :bound-ids="boundIds"
+          :identity="JSON.stringify([threadKey, reply, composer?.attachmentIds, detail.ticket.status, detail.ticket.message_count,
+            detail.messages[detail.messages.length - 1]?.id, canPost, ticketStore.maxMessageChars])" @discard="discardReply" />
         <p v-if="loadError" role="alert" class="card-tone-orange rounded-[22px] px-5 py-3" data-testid="ticket-stale">
           {{ loadError }} <button type="button" class="btn btn-ghost btn-sm" @click="load()">{{ t('common.retry') }}</button>
         </p>
@@ -44,10 +47,11 @@
         </div>
       </template>
       <!-- Losing access hides the draft. Changing the owner or ticket discards it. -->
-      <KeepAlive :key="threadKey">
+      <KeepAlive :key="`${threadKey}:${editorSession}`">
         <TicketReplyBox
           v-if="detail && !closed && !blocked && !stale" ref="composer" v-model="reply" :placeholder="t('supportTickets.detail.replyPlaceholder')"
-          :sending="busy" :max-chars="refreshed?.max_message_chars ?? ticketStore.maxMessageChars"
+          :sending="busy" :paused="!!uncertain && !review?.ready" :protected-ids="protectedIds"
+          :max-chars="refreshed?.max_message_chars ?? ticketStore.maxMessageChars"
           :attachment-max-bytes="refreshed?.attachment_max_bytes ?? ticketStore.attachmentMaxBytes"
           :attachment-max-per-message="refreshed?.attachment_max_per_message ?? ticketStore.attachmentMaxPerMessage"
           @submit="send"
@@ -73,6 +77,9 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useConfirmedAction } from '@/composables/useConfirmation'
 import MyTicketMessages from '@/features/support-tickets/MyTicketMessages.vue'
+import TicketDeliveryReview from '@/features/support-tickets/TicketDeliveryReview.vue'
+import { ticketDelivery, UnknownTicketDelivery, useTicketDelivery } from '@/features/support-tickets/ticketDelivery'
+import { useAppStore } from '@/stores/app'
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import TicketRestrictionNotice from '@/features/support-tickets/TicketRestrictionNotice.vue'
@@ -86,6 +93,10 @@ import { useSupportTicketStore } from '@/stores/supportTickets'
 const { t } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
+const app = useAppStore()
+const { uncertain, protectedIds, boundIds, protect, reconcile, resetDelivery } = useTicketDelivery()
+const editorSession = ref(0)
+const review = ref<InstanceType<typeof TicketDeliveryReview>>()
 const ticketStore = useSupportTicketStore()
 const ticketId = computed(() => Number(route.params.id))
 const owner = computed(() => `${auth.sessionIdentity}:${auth.user?.id}`)
@@ -93,7 +104,7 @@ const threadKey = computed(() => `${owner.value}:${ticketId.value}`)
 const { banned, blocked, tempBanUntil, checking, refreshed, reject, recheck, clear } = useTicketPosting(() => ({
   banned: ticketStore.banned, temp_banned_until: ticketStore.tempBannedUntil,
 }))
-watch(threadKey, clear, { flush: 'sync' })
+watch(threadKey, () => { clear(); resetDelivery() }, { flush: 'sync' })
 // Resume following live limits once an ordinary refresh succeeds after recovery.
 watch(() => ticketStore.limitStatus, status => {
   if (status === 'ready' && !blocked.value && !checking.value) clear()
@@ -111,6 +122,9 @@ const ticketInfo = computed(() => {
   return [!longSubject.value && `#${ticket.id}`, ticket.category].filter(Boolean).join(' · ')
 })
 const composer = ref<InstanceType<typeof TicketReplyBox>>()
+watch(detail, value => {
+  if (value && uncertain.value) reconcile(value.messages.flatMap(message => message.attachments?.map(file => file.id) ?? []), true)
+})
 const confirmClose = ref(false)
 const closeAction = useConfirmedAction(() => ({ active: confirmClose.value, identity: threadKey.value }))
 watch([threadKey, closed, stale], () => { confirmClose.value = false }, { flush: 'sync' })
@@ -123,8 +137,17 @@ async function checked(id: number, request: (id: number) => Promise<SupportTicke
 }
 
 function handleFailure(error: unknown, source: 'read' | 'write') {
+  if (error instanceof UnknownTicketDelivery) {
+    protect(composer.value?.attachmentIds ?? [])
+    return true
+  }
   if (source === 'write' && reject(error)) return true
   const reason = extractApiErrorCode(error)
+  if (uncertain.value && reason === 'SUPPORT_TICKET_ATTACHMENT_INVALID') {
+    protect(composer.value?.attachmentIds ?? [])
+    app.showError(t('supportTickets.delivery.checkImages'))
+    return true
+  }
   const status = (error as { status?: number })?.status
   const missing = reason === 'SUPPORT_TICKET_NOT_FOUND' || (status === 404 && (!reason || reason === '404'))
   if (missing || status === 403 || status === 401) {
@@ -149,9 +172,22 @@ function focusReply() {
   composer.value?.focus()
 }
 
-function send(body: string, attachmentIds: number[]) {
-  if (!canPost.value || closed.value) return
-  return update(id => checked(id, () => replyMyTicket(id, body, attachmentIds)), 'supportTickets.detail.sent', () => { reply.value = '' })
+function discardReply() {
+  reply.value = ''
+  resetDelivery()
+  editorSession.value++
+  void nextTick(focusReply)
+}
+
+async function send(body: string, attachmentIds: number[]) {
+  if (!canPost.value || closed.value || busy.value) return
+  const key = threadKey.value
+  const uploads = uncertain.value ? await review.value?.confirmRetry(attachmentIds) : attachmentIds
+  if (!uploads || key !== threadKey.value || !canPost.value || closed.value || !composer.value?.canSend) return
+  return update(id => ticketDelivery(replyMyTicket(id, body, uploads), auth.user?.id, id), 'supportTickets.detail.sent', () => {
+    reply.value = ''
+    resetDelivery()
+  })
 }
 
 function close() {

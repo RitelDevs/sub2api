@@ -6,7 +6,7 @@ import TicketReplyBox from '../TicketReplyBox.vue'
 import CreateTicketDialog from '../CreateTicketDialog.vue'
 import type { SupportTicketMessage, SupportTicketUserSummary } from '@/api/supportTickets'
 
-const mocks = vi.hoisted(() => ({ createTicket: vi.fn(), success: vi.fn(), error: vi.fn() }))
+const mocks = vi.hoisted(() => ({ createTicket: vi.fn(), list: vi.fn(), success: vi.fn(), error: vi.fn() }))
 vi.mock('vue-i18n', async () => ({
   ...(await vi.importActual<typeof import('vue-i18n')>('vue-i18n')),
   useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key) }),
@@ -17,6 +17,7 @@ vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.succes
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
   createTicket: mocks.createTicket,
+  listMyTickets: mocks.list,
 }))
 
 const DialogStub = { props: ['show', 'title'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }
@@ -103,7 +104,7 @@ describe('create ticket dialog', () => {
   })
 
   it('prefills editable references and sends only after explicit submission', async () => {
-    mocks.createTicket.mockResolvedValue({ ticket: { id: 9 }, messages: [] })
+    mocks.createTicket.mockResolvedValue({ ticket: { id: 9, user_id: 42 }, messages: [message(1, 'user')] })
     const wrapper = mount(CreateTicketDialog, { props: { show: true, summary: summary({ categories: [] }), initialDraft: { body: 'request_id: req_123\norder_id: 42\n\n' } }, global: { stubs } })
     expect((wrapper.get('[data-testid="ticket-body"]').element as HTMLTextAreaElement).value).toContain('request_id: req_123')
     expect(mocks.createTicket).not.toHaveBeenCalled()
@@ -169,7 +170,7 @@ describe('create ticket dialog', () => {
   })
 
   it('needs a category, title and body, then submits trimmed values', async () => {
-    const detail = { ticket: { id: 9 }, messages: [] }
+    const detail = { ticket: { id: 9, user_id: 42 }, messages: [message(1, 'user')] }
     mocks.createTicket.mockResolvedValue(detail)
     const wrapper = mount(CreateTicketDialog, { props: { show: false, summary: summary() }, global: { stubs } })
     await wrapper.setProps({ show: true })
@@ -188,7 +189,7 @@ describe('create ticket dialog', () => {
   })
 
   it('skips the category without categories and blocks at the open limit', async () => {
-    mocks.createTicket.mockResolvedValue({ ticket: { id: 1 }, messages: [] })
+    mocks.createTicket.mockResolvedValue({ ticket: { id: 1, user_id: 42 }, messages: [message(1, 'user')] })
     const wrapper = mount(CreateTicketDialog, { props: { show: true, summary: summary({ categories: [], notice: '' }) }, global: { stubs } })
     expect(wrapper.find('[data-testid="ticket-category"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ticket-notice"]').exists()).toBe(false)
@@ -201,6 +202,27 @@ describe('create ticket dialog', () => {
     expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
   })
 
+  it('requires a successful list check and explicit confirmation after a lost creation receipt', async () => {
+    mocks.createTicket.mockRejectedValueOnce({ status: 0, code: 'ERR_NETWORK' })
+    mocks.list.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [], total: 0 })
+    const wrapper = mount(CreateTicketDialog, {
+      props: { show: true, summary: summary({ categories: [] }), initialDraft: { title: 'help', body: 'my question' } },
+      global: { stubs: { ...stubs, ConfirmDialog: { props: ['show'], emits: ['confirm'], template: '<button v-if="show" id="agree" @click="$emit(\'confirm\')" />' } } },
+    })
+    const form = wrapper.get('form')
+    await form.trigger('submit'); await flushPromises()
+    const check = wrapper.get('[data-testid="ticket-delivery-check"]')
+    await check.trigger('click'); await flushPromises()
+    await form.trigger('submit')
+    expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
+    await check.trigger('click'); await flushPromises()
+    await form.trigger('submit'); await flushPromises()
+    expect(mocks.createTicket).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('textarea').element.value).toBe('my question')
+    await wrapper.get('#agree').trigger('click'); await flushPromises()
+    expect(mocks.createTicket).toHaveBeenCalledTimes(2)
+  })
+
   it('shows the server reason and keeps the question editable for retry', async () => {
     mocks.createTicket.mockRejectedValueOnce({ reason: 'SUPPORT_TICKET_TOO_FAST', metadata: { max: '5' }, message: 'fast' })
     const wrapper = mount(CreateTicketDialog, { props: { show: true, summary: summary({ categories: [] }) }, global: { stubs } })
@@ -211,7 +233,7 @@ describe('create ticket dialog', () => {
     expect(mocks.error).toHaveBeenCalledWith('supportTickets.errors.SUPPORT_TICKET_TOO_FAST:{"max":"5"}')
     expect(wrapper.emitted('created')).toBeUndefined()
     expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('b')
-    const created = { ticket: { id: 7 }, messages: [] }
+    const created = { ticket: { id: 7, user_id: 42 }, messages: [message(1, 'user')] }
     mocks.createTicket.mockResolvedValueOnce(created)
     await wrapper.get('textarea').setValue('updated')
     await wrapper.get('form').trigger('submit')

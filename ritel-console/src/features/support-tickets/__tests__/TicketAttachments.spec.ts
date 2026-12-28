@@ -104,6 +104,19 @@ describe('ticket attachment picker', () => {
     expect(wrapper.emitted('change')?.at(-1)).toEqual([{ ids: [], pending: false, failed: false }])
   })
 
+  it('skips protected IDs on removal and teardown but releases a new upload', async () => {
+    for (const id of [40, 41, 42]) mocks.upload.mockResolvedValueOnce(uploaded(id))
+    const wrapper = mount(TicketReplyBox, {
+      props: { admin: true, modelValue: 'draft', placeholder: 'p', maxChars: 100, protectedIds: [40, 41] },
+    })
+    await wrapper.trigger('drop', { dataTransfer: { files: [pngFile('a'), pngFile('b'), pngFile('c')] } })
+    await flushPromises()
+    await wrapper.get('[data-testid="ticket-attachment-remove"]').trigger('click')
+    wrapper.unmount()
+    expect(mocks.remove.mock.calls).toEqual([[42, true]])
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3)
+  })
+
   it('releases an image removed before its upload completes', async () => {
     let finish!: (result: SupportTicketAttachment) => void
     mocks.upload.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
@@ -119,7 +132,7 @@ describe('ticket attachment picker', () => {
 
   it('retries a failed paste, keeps the draft on a failed submit and discards it on close', async () => {
     mocks.upload.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(uploaded(11))
-    mocks.create.mockRejectedValueOnce(new Error('offline'))
+    mocks.create.mockRejectedValueOnce({ status: 400, reason: 'SUPPORT_TICKET_TOO_FAST' })
     const wrapper = mount(CreateTicketDialog, {
       props: {
         show: true, initialDraft: { title: 'help', body: 'see image' },

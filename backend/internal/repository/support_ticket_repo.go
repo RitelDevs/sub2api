@@ -60,7 +60,7 @@ func scanSupportTicket(row interface{ Scan(...any) error }, withUser bool) (*ser
 // Translate only an actual rejection by migration 268. A storage limit is not a
 // violation of the configured message policy, and a wider schema may accept it.
 func supportTicketMessageInsertError(err error, body string) error {
-	const maxChars = 5000
+	const maxChars = service.SupportTicketBodyStorageMaxChars
 	var pgErr *pq.Error
 	if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.Table == "support_ticket_messages" &&
 		pgErr.Constraint == "support_ticket_messages_body_check" && utf8.RuneCountInString(body) > maxChars {

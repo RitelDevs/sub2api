@@ -11,6 +11,7 @@ vi.mock('vue-i18n', async () => ({
   ...(await vi.importActual<typeof import('vue-i18n')>('vue-i18n')),
   useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key) }),
 }))
+vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ limitStatus: 'ready' }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
@@ -57,8 +58,23 @@ describe('ticket conversation', () => {
 })
 
 describe('ticket reply box', () => {
+  it('keeps a draft while waiting for the limit and rechecks shortcuts after it arrives', async () => {
+    const wrapper = mount(TicketReplyBox, { props: { modelValue: '  👩‍💻\t字  ', placeholder: 'p', maxChars: undefined } })
+    const field = wrapper.get('textarea')
+    const enter = (keys: Record<string, boolean>) => field.trigger('keydown', { key: 'Enter', ...keys })
+    await enter({ ctrlKey: true })
+    await wrapper.setProps({ maxChars: 4 })
+    await enter({ metaKey: true })
+    expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":5,"max":4')
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    await wrapper.setProps({ maxChars: 5 })
+    await enter({ ctrlKey: true, isComposing: true })
+    await enter({ metaKey: true })
+    expect(wrapper.emitted('submit')).toEqual([['👩‍💻\t字', []]])
+  })
+
   it('sends the trimmed draft and refuses empty or too long text', async () => {
-    const wrapper = mount(TicketReplyBox, { props: { modelValue: '', placeholder: 'p', 'onUpdate:modelValue': (value: string) => wrapper.setProps({ modelValue: value }) } })
+    const wrapper = mount(TicketReplyBox, { props: { modelValue: '', placeholder: 'p', maxChars: 10000, 'onUpdate:modelValue': (value: string) => wrapper.setProps({ modelValue: value }) } })
     const send = wrapper.get('[data-testid="ticket-reply-send"]')
     expect(send.attributes('disabled')).toBeDefined()
     await wrapper.get('textarea').setValue('  fixed?  ')
@@ -69,8 +85,8 @@ describe('ticket reply box', () => {
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
     expect(wrapper.emitted('submit')).toHaveLength(2)
 
-    await wrapper.get('textarea').setValue('字'.repeat(10001))
-    expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":10001')
+    await wrapper.get('textarea').setValue('字'.repeat(5001))
+    expect(wrapper.get('[data-testid="ticket-reply-counter"]').text()).toContain('"count":5001,"max":5000')
     expect(wrapper.get('[data-testid="ticket-reply-body"]').attributes('aria-invalid')).toBe('true')
     expect(send.attributes('disabled')).toBeDefined()
 
@@ -103,6 +119,25 @@ describe('create ticket dialog', () => {
     expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
     await wrapper.get('form').trigger('submit')
     expect(mocks.createTicket).not.toHaveBeenCalled()
+  })
+
+  it('checks each cleaned field against its own storage limit without rewriting the request', async () => {
+    const title = '😀'.repeat(98) + '  \t中'
+    const body = ' ' + '字'.repeat(4998) + '\r\n\u0000😀 '
+    const wrapper = mount(CreateTicketDialog, {
+      props: { show: true, summary: summary({ categories: [] }), initialDraft: { title: title + '!', body } },
+      global: { stubs },
+    })
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.createTicket).not.toHaveBeenCalled()
+    expect(wrapper.get('#ticket-title-error').text()).toContain('"max":100')
+    expect(wrapper.get('#ticket-body-counter').text()).toContain('"count":5000,"max":5000')
+    await wrapper.get('#support-ticket-title').setValue(title)
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.createTicket).toHaveBeenCalledWith({ category: '', title, body: body.trim(), attachment_ids: [] })
+    await wrapper.get('textarea').setValue(' \u0000\u0085 ')
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.createTicket).toHaveBeenCalledTimes(1)
   })
 
   it('applies the configured code point limit to prefilled titles and edited messages', async () => {

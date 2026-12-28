@@ -22,7 +22,7 @@ vi.mock('vue-router', async () => ({
 const auth = reactive({ user: { id: 42 } })
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
-vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setUserUnread: mocks.setUserUnread, refresh: mocks.refresh, ...mocks.restrictions }) }))
+vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setUserUnread: mocks.setUserUnread, refresh: mocks.refresh, maxMessageChars: 120, ...mocks.restrictions }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
   uploadTicketAttachment: mocks.upload, deleteTicketAttachment: mocks.removeAttachment,

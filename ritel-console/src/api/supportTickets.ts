@@ -13,10 +13,10 @@ export type SupportTicketRole = 'user' | 'admin'
 /** Statuses an admin can choose when replying. */
 export type SupportTicketReplyStatus = 'replied' | 'processing' | 'closed'
 
-/** Fallback per-message cap; the live value comes from the user summary. */
+/** Settings default. Forms also have independent storage limits (migration 268). */
 export const SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS = 10000
-export const SUPPORT_TICKET_TITLE_MAX = SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
-export const SUPPORT_TICKET_BODY_MAX = SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
+export const SUPPORT_TICKET_TITLE_MAX = 100
+export const SUPPORT_TICKET_BODY_MAX = 5000
 export const SUPPORT_TICKET_CATEGORY_MAX = 32
 export const SUPPORT_TICKET_MAX_CATEGORIES = 20
 export const SUPPORT_TICKET_NOTICE_MAX = 500
@@ -145,7 +145,7 @@ export interface SupportTicketUserSummary {
   banned: boolean
   /** Active stage-1 temporary ban expiry, when set. */
   temp_banned_until?: string
-  /** Configured per-message length cap (title and body). */
+  /** Form length cap. Older services return the configured limit before storage constraints. */
   max_message_chars: number
   attachment_max_bytes?: number
   attachment_max_per_message?: number

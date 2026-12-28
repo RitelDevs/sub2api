@@ -8,7 +8,6 @@ import { ref } from 'vue'
 import {
   SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES,
   SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE,
-  SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS,
   getAdminSummary,
   getMySummary,
 } from '@/api/supportTickets'
@@ -23,7 +22,10 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
   const adminPending = ref(0)
   const banned = ref(false)
   const tempBannedUntil = ref<string>()
-  const maxMessageChars = ref(SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS)
+  // Keep a confirmed limit stable during a refresh so an unchanged summary
+  // doesn't invalidate an open confirmation. Editors wait for the result.
+  const maxMessageChars = ref<number>()
+  const limitStatus = ref<'checking' | 'ready' | 'unavailable'>('checking')
   const attachmentMaxBytes = ref(SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES)
   const attachmentMaxPerMessage = ref(SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE)
   let lastFetch = 0
@@ -41,10 +43,12 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
     if (!force && lastFetch > 0 && now - lastFetch < THROTTLE_MS) return
     lastFetch = now
     const current = ++generation
+    limitStatus.value = 'checking'
     try {
       const summary = await (authStore.isAdmin ? getAdminSummary() : getMySummary())
       if (current !== generation) return
-      maxMessageChars.value = summary.max_message_chars || SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
+      maxMessageChars.value = summary.max_message_chars
+      limitStatus.value = maxMessageChars.value ? 'ready' : 'unavailable'
       attachmentMaxBytes.value = summary.attachment_max_bytes || SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES
       attachmentMaxPerMessage.value = summary.attachment_max_per_message || SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE
       if ('pending_count' in summary) {
@@ -56,7 +60,11 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
       }
     } catch {
       // Let the next navigation retry.
-      if (current === generation) lastFetch = 0
+      if (current === generation) {
+        maxMessageChars.value = undefined
+        limitStatus.value = 'unavailable'
+        lastFetch = 0
+      }
     }
   }
 
@@ -75,13 +83,14 @@ export const useSupportTicketStore = defineStore('supportTickets', () => {
     adminPending.value = 0
     banned.value = false
     tempBannedUntil.value = undefined
-    maxMessageChars.value = SUPPORT_TICKET_DEFAULT_MAX_MESSAGE_CHARS
+    maxMessageChars.value = undefined
+    limitStatus.value = 'checking'
     attachmentMaxBytes.value = SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_BYTES
     attachmentMaxPerMessage.value = SUPPORT_TICKET_ATTACHMENT_DEFAULT_MAX_PER_MESSAGE
   }
 
   return {
-    userUnread, adminPending, banned, tempBannedUntil, maxMessageChars,
+    userUnread, adminPending, banned, tempBannedUntil, maxMessageChars, limitStatus,
     attachmentMaxBytes, attachmentMaxPerMessage, refresh, setUserUnread, setAdminPending, reset,
   }
 })

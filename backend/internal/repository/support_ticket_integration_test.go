@@ -174,6 +174,16 @@ func TestSupportTicketRepositoryLifecycle(t *testing.T) {
 	ids, _ = list(service.SupportTicketListFilter{UserID: bob.ID, Category: "退款"})
 	require.Empty(t, ids)
 
+	// Urgency overrides pending-first, and even a zero score ranks ahead of unreviewed tickets.
+	_, err = integrationDB.ExecContext(ctx, `INSERT INTO support_ticket_ai_reviews (ticket_id, status, urgency_score)
+		VALUES ($1, 'success', 90), ($2, 'success', 0)`, third, first)
+	require.NoError(t, err)
+	ids, total = list(service.SupportTicketListFilter{
+		Status: service.SupportTicketStatusOpen, PendingFirst: true, SortByUrgency: true, Page: 1, PageSize: 3,
+	})
+	require.Equal(t, int64(4), total)
+	require.Equal(t, []int64{third, first, bobTicket}, ids)
+
 	// A full ticket stops the user but not the admin.
 	_, err = integrationDB.ExecContext(ctx, `UPDATE support_tickets SET message_count = $2 WHERE id = $1`, bobTicket, service.SupportTicketMaxUserMessages)
 	require.NoError(t, err)

@@ -18,6 +18,11 @@
           <RefreshButton :label="t('qualityOps.refresh')" :spinning="loading" :disabled="loading || thresholdLoading || mutating || globalSaving" @click="refresh" />
         </div>
       </div>
+      <div v-if="financeEnabled && (activeTab === 'settings' || activeTab === 'costs') && walletState !== 'ready' && (walletState === 'failed' || !thresholdReady)"
+        class="flex flex-wrap items-center gap-3 text-sm" role="status">
+        {{ t(walletState === 'failed' ? 'accountOps.desk.walletFailed' : 'accountOps.desk.walletLoading') }}
+        <button v-if="walletState === 'failed'" class="btn btn-secondary" data-testid="retry-wallets" type="button" @click="retryWallets">{{ t('common.retry') }}</button>
+      </div>
       <div v-if="panelError" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-[18px] bg-surface-2 p-4 text-sm text-[var(--ritel-danger)]">
         <span class="min-w-0 break-words">{{ panelError }}</span>
         <button type="button" class="btn btn-secondary" :disabled="loading" @click="refresh">{{ t('common.retry') }}</button>
@@ -107,7 +112,7 @@
                 class="btn btn-ghost btn-sm" data-testid="channel-recharge">{{ t('accountOps.desk.external') }}<Icon name="externalLink" size="sm" /></a>
               <button v-else type="button" class="btn btn-ghost btn-sm" :disabled="rechargeTargetsLoading"
                 data-testid="channel-recharge" @click="loadRechargeTargets(group.id)">{{ t('accountOps.desk.reloadLink') }}</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-testid="channel-recharge-record"
+              <button type="button" class="btn btn-ghost btn-sm" data-testid="channel-recharge-record" :disabled="!rechargeRecordLocked && walletState !== 'ready'"
                 @click="openRechargeRecord(group)">{{ t('accountOps.desk.register') }}</button>
               <button type="button" class="btn btn-ghost btn-sm" data-testid="wallet-costs" @click="showCosts(group.id)">{{ t('accountOps.desk.history') }}</button>
             </div>
@@ -159,17 +164,17 @@
       <template v-if="financeEnabled">
         <section v-if="visited.has('costs')" v-show="activeTab === 'costs'" id="ops-panel-costs" role="tabpanel" aria-labelledby="ops-tab-costs">
           <ChannelCostTable ref="channelCosts" :initial-channel="initialChannel" :active="activeTab === 'costs' && active"
-            :wallets="wallets" :receipt="receipt" :locked="rechargeRecordLocked" :conflict="conflict" :pending-channel="rechargeGroup?.id"
-            @inspect="inspect" @register="openRechargeRecord" @dismiss="receipt = null" @resolve="resolveConflict" />
+            :wallets="wallets" :wallet-state="walletState" :receipt="showReceipt ? receipt : null" :locked="rechargeRecordLocked" :conflict="conflict" :pending-channel="rechargeGroup?.id"
+            @inspect="inspect" @register="openRechargeRecord" @dismiss="showReceipt = false" @resolve="resolveConflict" />
         </section>
         <section v-if="visited.has('users')" v-show="activeTab === 'users'" id="ops-panel-users" role="tabpanel" aria-labelledby="ops-tab-users">
           <UserRechargeTable :active="activeTab === 'users' && active" :paused="!!selectedEntry" @inspect="inspect" />
         </section>
         <section v-if="visited.has('funds')" v-show="activeTab === 'funds'" id="ops-panel-funds" role="tabpanel" aria-labelledby="ops-tab-funds">
-          <FundsLedgerPanel :active="activeTab === 'funds' && active" :revision="ledgerRevision" @inspect="inspect" />
+          <FundsLedgerPanel :active="activeTab === 'funds' && active" :revision="ledgerRevision" :receipt="receipt" @inspect="inspect" />
         </section>
         <RecordCheckDialog v-if="selectedEntry" :key="`check-${identity}`" :entry="selectedEntry" @close="closeInspection" />
-        <ChannelRechargeDialog v-if="rechargeRecordOpen || rechargeRecordLocked" :key="identity" :show="rechargeRecordOpen && active" :channel="rechargeGroup" :wallets="wallets"
+        <ChannelRechargeDialog v-if="rechargeRecordOpen || rechargeRecordLocked" :key="identity" :show="rechargeRecordOpen && active" :channel="rechargeGroup" :wallets="wallets" :wallet-state="walletState" @retry-wallets="retryWallets"
           @close="closeRechargeRecord" @locked="rechargeRecordLocked = $event" @selected="rechargeGroup = $event" @saved="rechargeRecorded" @conflict="reviewConflict" />
         <DialogLoadError v-if="retry" @retry="retry" @close="selectedEntry ? closeInspection() : closeRechargeRecord()" />
       </template>
@@ -205,7 +210,7 @@ import UserRechargeTable from '@/components/admin/operations/UserRechargeTable.v
 import ChannelCostTable from '@/components/admin/operations/ChannelCostTable.vue'
 import DialogLoadError from '@/components/common/DialogLoadError.vue'
 import { useTaskDialogs } from '@/composables/useTaskDialogs'
-import type { Entry } from '@/components/admin/operations/reconciliation'
+import type { Entry, Wallet, WalletState } from '@/components/admin/operations/reconciliation'
 import { channelRuleGroups } from '@/components/admin/operations/channelRuleGroups'
 import { channelRechargeLink } from '@/components/admin/operations/channelRechargeLink'
 import { listChannelRechargeTargets, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
@@ -247,13 +252,14 @@ const accountGroups = ref<AccountOpsGroup[]>([]), showGroupDialog = ref(false)
 const channelCosts = ref<InstanceType<typeof ChannelCostTable> | null>(null)
 const initialChannel = ref('')
 const receipt = ref<ChannelCostRecord | null>(null)
+const showReceipt = ref(false)
 const ledgerRevision = ref(0)
 const conflict = ref(false)
 const selectedEntry = ref<Entry | null>(null)
 const { lazy, retry } = useTaskDialogs()
 const RecordCheckDialog = lazy(() => import('@/components/admin/operations/RecordCheckDialog.vue'))
 const ChannelRechargeDialog = lazy(() => import('@/components/admin/operations/ChannelRechargeDialog.vue'))
-const rechargeGroup = ref<Pick<AccountOpsGroup, 'id' | 'name'> | null>(null)
+const rechargeGroup = ref<Wallet | null>(null)
 const rechargeRecordOpen = ref(false)
 const rechargeRecordLocked = ref(false)
 const rechargeTargets = ref(new Map<string, string>())
@@ -292,12 +298,15 @@ function closeInspection() {
   selectedEntry.value = null
 }
 watch(() => props.active, active => { if (!active && selectedEntry.value) closeInspection() })
-function openRechargeRecord(group?: Pick<AccountOpsGroup, 'id' | 'name'>) {
+function openRechargeRecord(group?: Wallet) {
   if (!financeEnabled.value || !props.active || rechargeRecordOpen.value) return
   if (conflict.value && rechargeGroup.value) return void showCosts(rechargeGroup.value.id)
   if (rechargeRecordLocked.value) {
     if (group && rechargeGroup.value?.id !== group.id) app.showError(t('profitOps.costRecords.pendingOther'))
-  } else rechargeGroup.value = group ? { id: group.id, name: group.name } : null
+  } else {
+    if (walletState.value !== 'ready') return
+    rechargeGroup.value = group ? { id: group.id, name: group.name, provider_id: group.provider_id } : null
+  }
   rechargeRecordOpen.value = true
 }
 function closeRechargeRecord() {
@@ -332,6 +341,7 @@ function rechargeRecorded(record: ChannelCostRecord) {
   rechargeRecordLocked.value = false
   closeRechargeRecord()
   receipt.value = record
+  showReceipt.value = true
   ledgerRevision.value++
   if (activeTab.value === 'costs') void channelCosts.value?.refresh()
   else void showCosts(record.channel_id)
@@ -350,15 +360,27 @@ watch(thresholdAccounts, accounts => {
   batchAccounts.value = accounts.filter(account => selected.has(account.account_id))
 })
 const memberIds = ref<Set<number>>(new Set())
-let membershipVersion=0
-watch([() => props.channelId, thresholdAccounts], async () => {
- const sequence=++membershipVersion; memberIds.value=new Set()
- if(!props.channelId) return
- try {
- const ids=await readProfitChannelAccountIDs(props.channelId)
- if(sequence===membershipVersion)memberIds.value=new Set(ids)
- }catch(e){if(sequence===membershipVersion)app.showError(message(e))}
-}, {immediate:true})
+const membershipState = ref<WalletState>('ready')
+let membershipVersion = 0
+async function loadMembership() {
+  const sequence = ++membershipVersion
+  memberIds.value = new Set()
+  if (!props.channelId) { membershipState.value = 'ready'; return }
+  membershipState.value = 'loading'
+  try {
+    const ids = await readProfitChannelAccountIDs(props.channelId)
+    if (sequence === membershipVersion) {
+      memberIds.value = new Set(ids)
+      membershipState.value = 'ready'
+    }
+  } catch (e) {
+    if (sequence === membershipVersion) {
+      membershipState.value = 'failed'
+      app.showError(message(e))
+    }
+  }
+}
+watch([() => props.channelId, thresholdAccounts], loadMembership, { immediate: true })
 const routeAccountId = computed(() => {
   const raw = Number(Array.isArray(route.query.account_id) ? route.query.account_id[0] : route.query.account_id)
   return Number.isInteger(raw) && raw > 0 ? raw : undefined
@@ -366,7 +388,17 @@ const routeAccountId = computed(() => {
 const targetAccountId = computed(() => props.accountId ?? routeAccountId.value)
 const inScope=(id:number)=>targetAccountId.value ? id===targetAccountId.value : (!props.channelId||memberIds.value.has(id))
 const scopedAccounts=computed(()=>thresholdAccounts.value.filter(a=>inScope(a.account_id)))
-const wallets = computed(() => financeEnabled.value && remote.value && thresholdReady.value && !thresholdError.value
+const walletState = computed<WalletState>(() => {
+  if (thresholdLoading.value || membershipState.value === 'loading' || (loading.value && !remote.value)) return 'loading'
+  return thresholdReady.value && remote.value && !thresholdError.value && membershipState.value === 'ready' ? 'ready' : 'failed'
+})
+function retryWallets() {
+  if (!financeEnabled.value || !props.active || walletState.value !== 'failed') return
+  if (!remote.value) void load()
+  if (!thresholdReady.value || thresholdError.value) void loadAccounts()
+  else if (membershipState.value === 'failed') void loadMembership()
+}
+const wallets = computed(() => financeEnabled.value && remote.value && thresholdReady.value
   ? channelRuleGroups(accountGroups.value.filter(group => group.mode === 'manual'), scopedAccounts.value, 'wallets', !!props.channelId || !!targetAccountId.value)
   : [])
 const scopedThresholdAccounts = scopedAccounts
@@ -513,6 +545,7 @@ watch([identity, () => props.embedded], () => {
   rechargeTargets.value.clear()
   conflict.value = false
   receipt.value = null
+  showReceipt.value = false
   initialChannel.value = ''
   closeInspection()
   closeRechargeRecord()
@@ -538,7 +571,7 @@ onMounted(() => {
     if (activeTab.value === 'settings') void loadAccounts(true)
   }, 30000)
 })
-onBeforeUnmount(()=>{rechargeController?.abort();alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
+onBeforeUnmount(()=>{membershipVersion++;rechargeController?.abort();alive=false;version++;accountsVersion++;testSequence++;mutationSequence++;paginationSequence++;if(timer)clearInterval(timer)})
 defineExpose({ filteredEvents, scopedThresholdAccounts, listError, events, hasMore, loadingMore, load, more, acceptConfig, remote })
 </script>
 

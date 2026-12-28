@@ -1,8 +1,12 @@
+import type { AccountOpsGroup } from '@/api/admin/accountOps'
 import { listChannelCostRecords, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
 import { readFundsLedger, type FundsLedgerSnapshot } from '@/api/admin/fundsLedger'
 import { listUserRecharges, type UserRechargeRecord } from '@/api/admin/userRecharges'
 import type { BadgeTone } from '@/components/common/StatusBadge.vue'
 
+export type Wallet = Pick<AccountOpsGroup, 'id' | 'name' | 'provider_id'>
+export type WalletState = 'ready' | 'loading' | 'failed'
+export type RechargeScope = 'all' | 'refunds' | 'missing' | 'withAmount'
 export type Income = UserRechargeRecord & { included?: boolean }
 export type Entry = { row: Income | ChannelCostRecord; ledger: boolean }
 export const statusTones = new Map<string, BadgeTone>([

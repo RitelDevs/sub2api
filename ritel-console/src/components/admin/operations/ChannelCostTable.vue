@@ -8,7 +8,7 @@
           <span class="text-sm text-ink-muted">{{ timezone }}</span>
         </div>
         <button v-if="!conflict && (locked || wallets.length)" class="btn btn-primary" type="button" data-testid="add-cost"
-          :disabled="!locked && !!channelId && !wallet" @click="emit('register', locked ? undefined : wallet)">
+          :disabled="!locked && (walletState !== 'ready' || (!!channelId && !wallet))" @click="emit('register', locked ? undefined : wallet)">
           {{ t(locked ? 'accountOps.desk.resume' : 'accountOps.desk.register') }}
         </button>
       </header>
@@ -43,7 +43,7 @@
       </FilterBar>
     </template>
     <template #table>
-      <p v-if="channelId && !wallet && !locked" class="mb-3 text-sm text-ink-muted">{{ t('accountOps.desk.readOnly') }}</p>
+      <p v-if="channelId && !wallet && !locked && walletState === 'ready'" class="mb-3 text-sm text-ink-muted">{{ t('accountOps.desk.readOnly') }}</p>
       <div v-if="error" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-[var(--ritel-danger)]">
         {{ t('profitOps.costRecords.loadError') }}
         <button type="button" class="btn btn-secondary" @click="load(requestedPage)">{{ t('common.retry') }}</button>
@@ -60,7 +60,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CHANNEL_PAYMENT_METHODS, listChannelCostRecords, type ChannelPaymentMethod, type ChannelCostPage, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
-import type { Entry } from './reconciliation'
+import type { Entry, Wallet, WalletState } from './reconciliation'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import AppHeading from '@/components/common/AppHeading.vue'
 import FilterBar from '@/components/common/FilterBar.vue'
@@ -73,16 +73,16 @@ import { browserTimezone, formatTimestamp } from '@/utils/consoleDisplay'
 import ChannelCostRecords from './ChannelCostRecords.vue'
 import RechargePagination from './RechargePagination.vue'
 
-type Wallet = ChannelCostPage['channels'][number]
 const props = withDefaults(defineProps<{
   active?: boolean
   initialChannel?: string
   wallets?: Wallet[]
+  walletState?: WalletState
   locked?: boolean
   conflict?: boolean
   pendingChannel?: string
   receipt?: ChannelCostRecord | null
-}>(), { active: true, wallets: () => [] })
+}>(), { active: true, wallets: () => [], walletState: 'ready' })
 const emit = defineEmits<{ inspect: [entry: Entry]; register: [wallet?: Wallet]; resolve: []; dismiss: [] }>()
 const { t } = useI18n()
 const auth = useAuthStore()

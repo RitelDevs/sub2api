@@ -1,11 +1,15 @@
 <template>
   <div class="space-y-2">
-    <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('accountOps.desk.pageScope')">
+    <div v-if="ledger" class="flex flex-wrap justify-between gap-2 text-sm text-ink-muted">
+      <span aria-live="polite">{{ t('accountOps.desk.pageLabel', { page }) }}</span>
+      <span>{{ t('accountOps.desk.readOnly') }}</span>
+    </div>
+    <div ref="filterBar" class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('accountOps.desk.pageScope')">
       <button v-for="option in filters" :key="option.key" type="button" class="chip" :data-on="scope === option.key"
         :aria-pressed="scope === option.key" :data-testid="`scope-${option.key}`" @click="scope = option.key">
-        {{ t(`accountOps.desk.${option.key}`, { count: option.count }) }}
+        {{ t(`accountOps.desk.${option.label}`, { count: option.count }) }}
       </button>
-      <span class="ml-auto text-sm text-ink-muted">{{ t('accountOps.desk.readOnly') }}</span>
+      <span v-if="!ledger" class="ml-auto text-sm text-ink-muted">{{ t('accountOps.desk.readOnly') }}</span>
     </div>
     <DataTable :columns="columns" :data="shown" :loading="loading" :column-order-key="ledger ? 'funds-income' : 'user-recharges'">
       <template #cell-user_account="{ row }">
@@ -17,7 +21,7 @@
         <span class="cell-note">{{ t(`userRecharges.kinds.${row.kind}`) }}</span>
       </template>
       <template #cell-amount="{ row }">
-        <span class="font-medium tabular-nums">{{ row.included === false ? t('fundsLedger.notCounted') : row.amount == null ? t('userRecharges.unknown') : `¥ ${rechargeAmount(row.amount)}` }}</span>
+        <span class="font-medium tabular-nums">{{ row.included === false ? t(row.amount == null ? 'fundsLedger.notCounted' : 'accountOps.desk.notIncluded') : row.amount == null ? t('userRecharges.unknown') : `¥ ${rechargeAmount(row.amount)}` }}</span>
         <span v-if="row.amount != null" class="cell-note">{{ t(`userRecharges.bases.${row.amount_basis}`) }}</span>
       </template>
       <template #cell-currency="{ value }">{{ currency(value) }}</template>
@@ -49,18 +53,34 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import { rechargeAmount } from './rechargeDisplay'
-import { hasRefund, maskedAccount, maskedReference, refundLabel, statusTones, type Entry, type Income } from './reconciliation'
+import { hasRefund, maskedAccount, maskedReference, refundLabel, statusTones, type Entry, type Income, type RechargeScope } from './reconciliation'
 
-const props = defineProps<{ rows: Income[]; loading: boolean; ledger?: boolean }>()
+const props = defineProps<{ rows: Income[]; loading: boolean; ledger?: boolean; page?: number }>()
 const emit = defineEmits<{ inspect: [entry: Entry] }>()
 const { t } = useI18n()
-const scope = ref<'all' | 'refunds' | 'missing'>('all')
+const filterBar = ref<HTMLElement>()
 const groups = computed(() => ({
-  all: props.rows, refunds: props.rows.filter(hasRefund),
-  missing: props.rows.filter(row => row.included === false || row.amount == null),
+  all: props.rows,
+  refunds: props.rows.filter(hasRefund),
+  // The period counter includes positive refund amounts, not all refund statuses.
+  withAmount: props.rows.filter(row => row.refund_amount != null),
+  missing: props.rows.filter(row => props.ledger ? row.included === false : row.amount == null),
 }))
-const filters = computed(() => (['all', 'refunds', 'missing'] as const).map(key => ({ key, count: groups.value[key].length })))
+const scope = defineModel<RechargeScope>('scope', { default: 'all' })
+const filters = computed(() => {
+  const keys: RechargeScope[] = props.ledger ? ['all', 'missing', 'withAmount', 'refunds'] : ['all', 'refunds', 'missing']
+  return keys.map(key => ({
+    key, count: groups.value[key].length,
+    label: props.ledger && key === 'all' ? 'ledgerAll' : props.ledger && key === 'missing' ? 'ledgerMissing' : key,
+  }))
+})
 const shown = computed(() => groups.value[scope.value])
+function focusFilter() {
+  const selected = filterBar.value?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+  selected?.focus({ preventScroll: true })
+  selected?.scrollIntoView?.({ block: 'center' })
+}
+defineExpose({ focusFilter })
 const { width } = useWindowSize()
 const compact = computed(() => width.value >= 768 && width.value < 1200)
 const columns = computed(() => [

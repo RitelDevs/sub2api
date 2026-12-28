@@ -3,11 +3,12 @@
     <form id="channel-recharge-form" class="space-y-4" autocomplete="off" @submit.prevent="review">
       <p class="text-sm text-ink-muted">{{ t('accountOps.desk.manualOnly') }}</p>
       <label class="block text-sm">{{ t('profitOps.costRecords.channel') }}
-        <select v-if="!channel && !pending" v-model="walletId" class="input mt-1 w-full" required data-testid="choose-wallet">
+        <select v-if="!channel && !pending" :value="walletIssue === 'walletChanged' ? '' : chosenWallet?.id ?? ''"
+          class="input mt-1 w-full" required data-testid="choose-wallet" @change="chooseWallet">
           <option disabled value="">{{ t('accountOps.desk.choose') }}</option>
           <option v-for="item in wallets" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
-        <input v-else :value="pending?.channelName ?? channel?.name ?? ''" readonly class="input mt-1 w-full bg-surface-2" data-testid="recharge-channel-name" />
+        <input v-else :value="pending?.wallet.name ?? channel?.name ?? ''" readonly class="input mt-1 w-full bg-surface-2" data-testid="recharge-channel-name" />
       </label>
       <fieldset v-show="!pending" class="min-w-0 space-y-4" :disabled="saving || !!pending">
         <div class="grid gap-4 sm:grid-cols-2">
@@ -37,16 +38,20 @@
         <p class="text-sm text-ink-muted">{{ timezone }}</p>
         <p v-if="pending.draft.currency === 'USD'" class="text-sm">{{ t('accountOps.desk.noFx') }}</p>
       </div>
-      <p v-if="error" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
+      <div v-if="walletIssue" role="status" class="flex flex-wrap items-center gap-2 text-sm" data-testid="wallet-check">
+        {{ t(`accountOps.desk.${walletIssue}`) }}
+        <button v-if="walletIssue === 'walletFailed'" class="btn btn-secondary" data-testid="retry-draft-wallets" type="button" @click="emit('retryWallets')">{{ t('common.retry') }}</button>
+      </div>
+      <p v-if="error && (!walletIssue || attempted)" role="alert" class="text-sm text-[var(--ritel-danger)]">{{ error }}</p>
     </form>
     <template #footer>
       <button v-if="pending && !attempted" type="button" class="btn btn-secondary" data-testid="edit-cost" @click="edit">{{ t('common.edit') }}</button>
       <button v-else type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ t('profitOps.costRecords.close') }}</button>
       <button v-if="conflict" type="button" class="btn btn-primary" @click="close">{{ t('accountOps.desk.history') }}</button>
-      <button v-else-if="pending" type="button" data-testid="confirm-cost" class="btn btn-primary" :disabled="saving" @click="save">
+      <button v-else-if="pending" type="button" data-testid="confirm-cost" class="btn btn-primary" :disabled="saving || !!walletIssue" @click="save">
         {{ t(saving ? 'profitOps.costRecords.saving' : attempted ? 'profitOps.costRecords.retrySave' : 'accountOps.desk.confirm') }}
       </button>
-      <button v-else type="submit" form="channel-recharge-form" class="btn btn-primary" :disabled="!target">{{ t('accountOps.desk.review') }}</button>
+      <button v-else type="submit" form="channel-recharge-form" class="btn btn-primary" :disabled="!target || !!walletIssue || removed">{{ t('accountOps.desk.review') }}</button>
     </template>
   </BaseDialog>
 </template>
@@ -56,14 +61,20 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { useI18n } from 'vue-i18n'
 import { browserTimezone, formatTimestamp } from '@/utils/consoleDisplay'
 import { localRechargeTime } from './rechargeDisplay'
+import { extractApiErrorCode } from '@/utils/apiError'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { CHANNEL_PAYMENT_METHODS, createChannelCostRecord, type ChannelPaymentMethod, type ChannelCostDraft, type ChannelCostRecord } from '@/api/admin/channelCostRecords'
+import type { Wallet, WalletState } from './reconciliation'
 
-type Wallet = { id: string; name: string }
-const props = defineProps<{ show: boolean; channel: Wallet | null; wallets?: Wallet[] }>()
-const emit = defineEmits<{ close: []; saved: [record: ChannelCostRecord]; locked: [value: boolean]; selected: [wallet: Wallet]; conflict: [] }>()
-const walletId = ref('')
-const target = computed(() => props.channel ?? props.wallets?.find(wallet => wallet.id === walletId.value))
+const props = defineProps<{ show: boolean; channel: Wallet | null; wallets?: Wallet[]; walletState?: WalletState }>()
+const emit = defineEmits<{ close: []; saved: [record: ChannelCostRecord]; locked: [value: boolean]; selected: [wallet: Wallet]; conflict: []; retryWallets: [] }>()
+const chosenWallet = shallowRef<Wallet>()
+function chooseWallet(event: Event) {
+  const id = (event.target as HTMLSelectElement).value
+  const wallet = props.wallets?.find(item => item.id === id)
+  chosenWallet.value = wallet && { id, name: wallet.name, provider_id: wallet.provider_id }
+}
+const target = computed(() => props.channel ?? chosenWallet.value)
 const attempted = ref(false)
 const conflict = ref(false)
 const summary = ref<HTMLElement>()
@@ -73,7 +84,18 @@ onBeforeUnmount(() => { disposed = true })
 const { t } = useI18n()
 const amount = ref(''), currency = ref<'CNY' | 'USD'>('CNY'), method = ref<ChannelPaymentMethod>('wechat')
 const rechargedAt = ref(''), error = ref(''), saving = ref(false)
-const pending = shallowRef<{ channelId: string; channelName: string; draft: ChannelCostDraft } | null>(null)
+const pending = shallowRef<{ wallet: Wallet; draft: ChannelCostDraft } | null>(null)
+const removed = ref(false)
+const walletIssue = computed(() => {
+  // Keep an uncertain write pinned, but revalidate the wallet before any retry.
+  if (removed.value) return null
+  if (props.walletState === 'loading') return 'walletLoading'
+  if (props.walletState === 'failed') return 'walletFailed'
+  const fixed = pending.value?.wallet ?? target.value
+  if (fixed && props.wallets && !props.wallets.some(item =>
+    item.id === fixed.id && item.name === fixed.name && item.provider_id === fixed.provider_id)) return 'walletChanged'
+  return null
+})
 const timezone = browserTimezone()
 watch([() => props.show, () => props.channel?.id], ([show]) => {
   if (!show || pending.value) return
@@ -86,11 +108,12 @@ function close() {
   else emit('close')
 }
 function edit() {
+  if (walletIssue.value === 'walletChanged' && !props.channel) chosenWallet.value = undefined
   pending.value = null
   void nextTick(() => amountInput.value?.focus())
 }
 async function review() {
-  if (pending.value || !props.show || !target.value) return
+  if (pending.value || !props.show || !target.value || walletIssue.value || removed.value) return
   error.value = ''
   const at = new Date(rechargedAt.value)
   if (!/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$/.test(amount.value) || !/[1-9]/.test(amount.value) ||
@@ -98,8 +121,7 @@ async function review() {
     error.value = t('profitOps.costRecords.invalid'); return
   }
   pending.value = {
-    channelId: target.value.id,
-    channelName: target.value.name,
+    wallet: { id: target.value.id, name: target.value.name, provider_id: target.value.provider_id },
     draft: {
       request_id: crypto.randomUUID(),
       amount: amount.value,
@@ -113,14 +135,12 @@ async function review() {
 }
 async function save() {
   if (saving.value || conflict.value || !props.show || !pending.value) return
-  const { channelId, channelName, draft } = pending.value
-  if (!attempted.value && props.wallets && !props.wallets.some(wallet => wallet.id === channelId && wallet.name === channelName)) {
-    error.value = t('profitOps.costRecords.channelMissing')
-    return
-  }
+  if (walletIssue.value) return
+  const { wallet, draft } = pending.value
+  const channelId = wallet.id
   error.value = ''
   attempted.value = true
-  emit('selected', { id: channelId, name: channelName })
+  emit('selected', wallet)
   saving.value = true; emit('locked', true)
   try {
     const record = await createChannelCostRecord(channelId, draft)
@@ -131,10 +151,12 @@ async function save() {
     if (disposed) return
     const e = cause as { status?: number; response?: { status?: number } }
     const status = e.response?.status ?? e.status
-    if (status === 400 || status === 404) {
+    const notFound = status === 404 && extractApiErrorCode(cause) === 'UPSTREAM_CHANNEL_NOT_FOUND'
+    if (status === 400 || notFound) {
+      removed.value = notFound
       attempted.value = false
       pending.value = null; emit('locked', false)
-      error.value = t(status === 404 ? 'profitOps.costRecords.channelMissing' : 'profitOps.costRecords.invalid')
+      error.value = t(notFound ? 'accountOps.desk.walletUnavailable' : 'profitOps.costRecords.invalid')
     } else if (status === 409) {
       // This ID belongs to an already saved, different payload. A fresh attempt
       // requires reviewing the ledger first, rather than silently generating an ID.

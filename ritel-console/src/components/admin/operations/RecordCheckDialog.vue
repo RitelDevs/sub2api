@@ -85,7 +85,7 @@ const sides = computed(() => [
   { id: 'book-value', selected: props.entry.ledger, label: t('accountOps.desk.book'), row: props.entry.ledger ? props.entry.row : match.value },
 ])
 function amount(row: Entry['row']) {
-  if ('included' in row && row.included === false) return t('fundsLedger.notCounted')
+  if ('included' in row && row.included === false) return t(row.amount == null ? 'fundsLedger.notCounted' : 'accountOps.desk.notIncluded')
   return row.amount == null ? t('userRecharges.unknown') : `${rechargeAmount(row.amount)} ${row.currency ?? ''}`
 }
 async function load() {

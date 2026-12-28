@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, KeepAlive, reactive, ref } from 'vue'
 import UsageTroubleshooting from '../UsageTroubleshooting.vue'
 import { usageSupportSummary, usageErrorGuidance } from '@/utils/usageTroubleshooting'
+import type { SupportTicketUserSummary } from '@/api/supportTickets'
 import type { UserErrorRequestDetail } from '@/types'
 
 const mocks = vi.hoisted(() => ({ copy: vi.fn(), summary: vi.fn(), create: vi.fn(), error: vi.fn() }))
@@ -23,7 +24,16 @@ const detail: UserErrorRequestDetail = {
 }
 const dialog = { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }
 function render(value = detail) { return mount(UsageTroubleshooting, { props: { detail: value }, global: { stubs: { BaseDialog: dialog, Select: true } } }) }
-beforeEach(() => { vi.clearAllMocks(); auth.user = { id: 41 }; settings.support_ticket_enabled = true; mocks.summary.mockResolvedValue({ banned: false, max_message_chars: 5000, open_count: 0, max_open: 5, categories: [], notice: '' }); mocks.create.mockResolvedValue({ ticket: { id: 1, user_id: 41 }, messages: [{ id: 1, author_role: 'user' }] }) })
+const ticketSummary: SupportTicketUserSummary = {
+  banned: false, max_message_chars: 5000, unread_count: 0, open_count: 0, max_open: 5, categories: [], notice: '',
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  auth.user = { id: 41 }
+  settings.support_ticket_enabled = true
+  mocks.summary.mockResolvedValue(ticketSummary)
+  mocks.create.mockResolvedValue({ ticket: { id: 1, user_id: 41 }, messages: [{ id: 1, author_role: 'user' }] })
+})
 
 describe('usage troubleshooting', () => {
   it('copies the complete request ID and an explicit summary allowlist', async () => {
@@ -55,6 +65,7 @@ describe('usage troubleshooting', () => {
     expect(mocks.create).not.toHaveBeenCalled()
     expect((wrapper.get('[data-testid="ticket-body"]').element as HTMLTextAreaElement).value).toBe(usageSupportSummary(detail))
     await wrapper.get('[data-testid="ticket-create-form"]').trigger('submit'); await flushPromises()
+    expect(mocks.create).toHaveBeenCalledTimes(1)
     expect(mocks.create).toHaveBeenCalledWith({ category: '', title: 'usage.troubleshooting.ticketTitle', body: usageSupportSummary(detail), attachment_ids: [] })
   })
   it('keeps the support feature switch and ticket limit enforced', async () => {
@@ -63,9 +74,40 @@ describe('usage troubleshooting', () => {
     expect(wrapper.find('[data-testid="error-create-ticket"]').exists()).toBe(false)
     expect(mocks.summary).not.toHaveBeenCalled()
     settings.support_ticket_enabled = true; await flushPromises()
-    mocks.summary.mockResolvedValueOnce({ open_count: 5, max_open: 5, categories: [], notice: '' })
+    mocks.summary.mockResolvedValueOnce({ ...ticketSummary, open_count: ticketSummary.max_open })
     await wrapper.get('[data-testid="error-create-ticket"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-open-limit"]').text()).toBe('supportTickets.form.openLimitReached')
+    expect(wrapper.find('[data-testid="ticket-limit-retry"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="ticket-create-form"]').trigger('submit')
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+  it('requires a known message limit even with room to create a ticket', async () => {
+    mocks.summary.mockResolvedValueOnce({ ...ticketSummary, max_message_chars: undefined })
+    const wrapper = render()
+    await wrapper.get('[data-testid="error-create-ticket"]').trigger('click'); await flushPromises()
+    expect(wrapper.find('[data-testid="ticket-open-limit"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="ticket-create-form"]').trigger('submit')
+    await wrapper.get('[data-testid="ticket-limit-retry"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeUndefined()
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+  it('fetches a fresh summary on reopen and never falls back to the last quota on failure', async () => {
+    const wrapper = render()
+    const open = wrapper.get('[data-testid="error-create-ticket"]')
+    await open.trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeUndefined()
+    wrapper.getComponent(dialog).vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
+    mocks.summary.mockRejectedValueOnce(new Error('offline'))
+    await open.trigger('click'); await flushPromises()
+    expect(wrapper.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
+    expect(mocks.error).toHaveBeenCalledTimes(1)
+    await open.trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-submit"]').attributes('disabled')).toBeUndefined()
+    expect(mocks.create).not.toHaveBeenCalled()
   })
   it('does not open a stale draft when the selected error changes', async () => {
     let resolve!: (value: unknown) => void
@@ -73,7 +115,7 @@ describe('usage troubleshooting', () => {
     const wrapper = render()
     await wrapper.get('[data-testid="error-create-ticket"]').trigger('click')
     await wrapper.setProps({ detail: { ...detail, id: 43, request_id: 'new-request' } })
-    resolve({ open_count: 0, max_open: 5, categories: [], notice: '' }); await flushPromises()
+    resolve(ticketSummary); await flushPromises()
     expect(wrapper.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
   })
   it('ignores late errors after unmount without showing a toast', async () => {
@@ -91,7 +133,7 @@ describe('usage troubleshooting', () => {
     const wrapper = render()
     await wrapper.get('[data-testid="error-create-ticket"]').trigger('click')
     auth.user = { id: 99 }; await flushPromises()
-    resolve({ open_count: 0, max_open: 5, categories: [], notice: '' }); await flushPromises()
+    resolve(ticketSummary); await flushPromises()
     expect(wrapper.find('[data-testid="usage-troubleshooting"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
     expect(mocks.create).not.toHaveBeenCalled()
@@ -106,7 +148,7 @@ describe('usage troubleshooting', () => {
     })
     await host.get('[data-testid="error-create-ticket"]').trigger('click')
     visible.value = false; await flushPromises()
-    resolve({ open_count: 0, max_open: 5, categories: [], notice: '' }); await flushPromises()
+    resolve(ticketSummary); await flushPromises()
     visible.value = true; await flushPromises()
     expect(host.find('[data-testid="ticket-create-form"]').exists()).toBe(false)
     expect(host.get('[data-testid="error-create-ticket"]').attributes('disabled')).toBeUndefined()

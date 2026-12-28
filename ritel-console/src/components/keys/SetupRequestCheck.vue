@@ -1,5 +1,5 @@
 <template>
-  <div class="request-check" :aria-busy="loading">
+  <div ref="check" class="request-check" :aria-busy="loading">
     <Icon v-if="!data?.latest" name="monitorPulse" class="shrink-0" aria-hidden="true" />
     <div class="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]" aria-live="polite">
       <p v-if="error" role="alert" class="input-error-text">{{ kc.requestError }}</p>
@@ -22,7 +22,7 @@
         {{ data.latest ? kc.requestDetails : kc.requests }}
       </RouterLink>
       <RouterLink v-if="data?.latest?.more" :to="records()" class="btn btn-ghost btn-sm" data-testid="setup-all-records">{{ kc.allRequests }}</RouterLink>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" data-testid="setup-check-request" @click="load(true)">
+      <button type="button" class="btn btn-secondary btn-sm" :aria-disabled="loading" data-testid="setup-check-request" @click="!loading && load(true)">
         {{ error ? kc.modelsRetry : kc.checkRequest }}
       </button>
     </div>
@@ -30,7 +30,7 @@
 </template>
 
 <script setup lang="ts">
-import { watch } from 'vue'
+import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { usageAPI } from '@/api/usage'
@@ -65,6 +65,15 @@ const { data, loading, error, load, reset } = useDashboardRequest(async signal =
     groupId: row.group_id, group: group || (row.group_id ? `#${row.group_id}` : ''),
   } }
 })
+const check = ref<HTMLElement>()
+// A new result expands below the button's old position. Keep focus on the user's control.
+watch(data, result => {
+  const box = check.value
+  if (!result?.latest || !box) return
+  const body = box.closest('.modal-body')
+  const height = Math.min(body?.clientHeight ?? window.innerHeight, window.visualViewport?.height ?? window.innerHeight)
+  box.scrollIntoView?.({ block: box.offsetHeight + 24 > height ? 'start' : 'nearest' })
+}, { flush: 'post' })
 watch(() => props.keyId, reset)
 function records(id?: number) {
   return { path: '/usage', query: { view: 'records', api_key_id: props.keyId, usage_id: id } }
@@ -72,6 +81,10 @@ function records(id?: number) {
 </script>
 
 <style scoped>
-.request-check { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px 16px; border-radius: var(--ritel-radius-menu); background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); }
+.request-check { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px 16px; border-radius: var(--ritel-radius-menu); background: var(--ritel-blue-container); color: var(--ritel-on-blue-container); scroll-margin-block: 12px; }
 .request-check .btn { min-height: 44px; }
+.request-check :deep(.usage-reference button) { align-self: flex-start; position: sticky; top: 8px; }
+@media (max-width: 960px) {
+  .connect-setup .request-check { scroll-margin-bottom: calc(104px + env(safe-area-inset-bottom)); }
+}
 </style>

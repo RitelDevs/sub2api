@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import { createPinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import type { ApiKey, Group } from '@/types'
 import ConnectHubView from '../ConnectHubView.vue'
 import UseKeyModal from '@/components/keys/UseKeyModal.vue'
@@ -37,11 +37,11 @@ function subscriptionKey(id: number, primary: number, additional: number[] = [])
   return record
 }
 const result = (items: ApiKey[], total = items.length) => ({ items, total })
-async function render(url = '/connect', { pinia = createPinia(), realSetup = false } = {}) {
+async function render(url = '/connect', { pinia = createPinia(), realSetup = false, routed = false } = {}) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/connect', component: ConnectHubView }, { path: '/keys', component: { template: '<div />' } }, { path: '/usage', component: { template: '<div />' } }] })
   await router.push(url)
   await router.isReady()
-  const wrapper = mount(ConnectHubView, { global: { plugins: [pinia, router], stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' }, UseKeyModal: !realSetup, teleport: true } } })
+  const wrapper = mount(routed ? RouterView : ConnectHubView, { global: { plugins: [pinia, router], stubs: { AppLayout: { template: '<main><slot name="actions" /><slot /></main>' }, UseKeyModal: !realSetup, teleport: true } } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -138,7 +138,7 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     expect(wrapper.get('#connect-key option[value="99"]').text()).toContain('Local plan')
     expect(wrapper.get('#connect-key option[value="1"]').text()).toContain('Group 2')
     mocks.auth.user = { id: 42 }
-    mocks.list.mockResolvedValue(result([groupedKey(2, 3)]))
+    mocks.list.mockResolvedValue(result([{ ...groupedKey(2, 3), user_id: 42 }]))
     availableGroups.mockResolvedValue([])
     await flushPromises()
     expect(wrapper.get('#connect-key option[value="2"]').text()).toContain('Group 3')
@@ -350,7 +350,7 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     let resolveOld!: (value: unknown) => void
     mocks.list.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
     const { wrapper } = await render()
-    mocks.list.mockResolvedValueOnce(result([key(20)]))
+    mocks.list.mockResolvedValueOnce(result([key(20, 'anthropic', { user_id: 42 }), key(21)]))
     mocks.auth.user = { id: 42 }
     await flushPromises()
     resolveOld(result([key(1)]))
@@ -358,6 +358,7 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     await pickClient(wrapper, 'claude')
     expect(wrapper.text()).toContain('Fictional Key 20')
     expect(wrapper.text()).not.toContain('Fictional Key 1')
+    expect(wrapper.text()).not.toContain('Fictional Key 21')
     mocks.auth.user = null
     await flushPromises()
     expect(wrapper.text()).not.toContain('Fictional Key 20')
@@ -646,12 +647,95 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
     expect(wrapper.find('[data-testid=setup-latest-request]').exists()).toBe(false)
     await check()
+    expect(wrapper.get('[data-testid=setup-check-request]').attributes('aria-disabled')).toBe('true')
+    await check()
+    expect(usage).toHaveBeenCalledTimes(2)
     await wrapper.get('[data-testid=setup-mode-magpie]').trigger('click')
     expect(usage.mock.lastCall?.[1].signal.aborted).toBe(true)
     finish({ items: [row], total: 1 })
     await flushPromises()
     expect(wrapper.find('[data-testid=setup-records]').exists()).toBe(false)
     expect(usage).toHaveBeenCalledTimes(2)
+  })
+  async function visitRecords(linked: boolean) {
+    const first = groupedKey(801, 7), chosen = groupedKey(802, 7)
+    mocks.list.mockResolvedValue(result([first, chosen]))
+    mocks.getById.mockImplementation(async id => id === 802 ? chosen : first)
+    discover.mockResolvedValue(catalog('gpt-6-astra', 'gpt-6-luna'))
+    usage.mockReset().mockResolvedValue({ items: [{ id: 9203, request_id: 'local-7002', api_key_id: 802,
+      model: 'gpt-6-luna', created_at: new Date().toISOString() }], total: 2 })
+    const start = linked ? '/connect?client=codex&tool=magpie&group_id=7&key=801' : '/connect'
+    const { wrapper, router } = await render(start, { realSetup: true, routed: true })
+    const entry = { ...router.options.history.state }
+    if (!linked) await pickClient(wrapper, 'codex')
+    await wrapper.get('#connect-key').setValue('802')
+    await wrapper.get('[data-testid=connect-manual]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    await wrapper.get('[data-testid=application-model-picker] input[value="gpt-6-luna"]').setValue()
+    await wrapper.get('[data-testid=setup-check-request]').trigger('click')
+    await flushPromises()
+    await wrapper.get(linked ? '[data-testid=setup-records]' : '[data-testid=setup-all-records]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/usage?view=records&api_key_id=802' + (linked ? '&usage_id=9203' : ''))
+    return { wrapper, router, start, first, chosen, entry }
+  }
+  it.each([true, false])('resumes a checked setup after visiting records (back: %s)', async back => {
+    const { wrapper, router, start, first, entry } = await visitRecords(back)
+    mocks.list.mockResolvedValue(result([first])) // The selected key is now off page one.
+    if (back) router.back()
+    else await router.push('/connect')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe(start)
+    expect(router.options.history.state).toEqual(back ? entry : {})
+    expect(mocks.getById.mock.lastCall?.[0]).toBe(802)
+    expect(mocks.list.mock.lastCall?.[2].group_id).toBe(back ? 7 : undefined)
+    expect(wrapper.get<HTMLSelectElement>('#connect-key').element.value).toBe('802')
+    expect(wrapper.findComponent(UseKeyModal).exists()).toBe(false)
+    expect(discover).toHaveBeenCalledOnce()
+    expect(usage).toHaveBeenCalledOnce()
+    await wrapper.get('[data-testid=connect-manual]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent(UseKeyModal).props()).toMatchObject({ initialClient: 'codex', initialMode: 'manual', initialModel: 'gpt-6-luna' })
+    expect(wrapper.find('[data-testid=setup-latest-request]').exists()).toBe(false)
+    await wrapper.get('[data-testid=setup-check-request]').trigger('click')
+    await flushPromises()
+    expect(usage.mock.calls.map(([q]) => q.api_key_id)).toEqual([802, 802])
+  })
+  it.each(['session', 'owner', 'foreign', 'binding', 'expired', 'denied'])('requires a new key after a change in records (%s)', async change => {
+    const { wrapper, router, chosen } = await visitRecords(true)
+    if (change === 'session') mocks.auth.sessionIdentity++
+    if (change === 'owner') {
+      mocks.auth.user = { id: 42 }
+      mocks.list.mockResolvedValue(result([{ ...chosen, user_id: 42 }]))
+    }
+    if (change === 'foreign') mocks.getById.mockResolvedValue({ ...chosen, user_id: 42 })
+    if (change === 'binding') mocks.getById.mockResolvedValue(groupedKey(802, 8, [7]))
+    if (change === 'expired') mocks.getById.mockResolvedValue({ ...chosen, expires_at: '2020-01-01T00:00:00Z' })
+    if (change === 'denied') mocks.getById.mockRejectedValue({ status: 403 })
+    router.back()
+    await flushPromises()
+    expect(wrapper.get<HTMLSelectElement>('#connect-key').element.selectedIndex).toBe(0)
+    expect(wrapper.find('[data-testid=connect-manual]').exists()).toBe(false)
+    expect(mocks.getById.mock.calls.map(([id]) => id)).toEqual(['session', 'owner'].includes(change) ? [801] : [801, 802])
+    expect(usage).toHaveBeenCalledOnce()
+    expect(discover).toHaveBeenCalledOnce()
+  })
+  it('keeps a replaced session unselected through a second trip back via records', async () => {
+    const { wrapper, router } = await visitRecords(true)
+    mocks.auth.sessionIdentity++
+    await router.push('/connect')
+    await flushPromises()
+    await pickClient(wrapper, 'codex')
+    expect(wrapper.get<HTMLSelectElement>('#connect-key').element.selectedIndex).toBe(0)
+    router.back()
+    await flushPromises()
+    router.back()
+    await flushPromises()
+    expect(wrapper.get<HTMLSelectElement>('#connect-key').element.selectedIndex).toBe(0)
+    expect(mocks.getById).toHaveBeenCalledOnce()
+    expect(usage).toHaveBeenCalledOnce()
   })
   it('starts a replacement with the method and model the user chose inside the guide', async () => {
     discover.mockResolvedValueOnce(catalog('gpt-6-astra', 'gpt-6-luna'))

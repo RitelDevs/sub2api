@@ -57,6 +57,7 @@ const title = computed(() => props.templateOnly ? t('teams.keys.configTemplate')
 const body = ref<HTMLElement>()
 const Panel = shallowRef<typeof import('./KeyConnectionPanel.vue').default>()
 const connectionPanel = shallowRef<InstanceType<NonNullable<typeof Panel.value>>>()
+defineExpose({ setupSelection: computed(() => connectionPanel.value?.setupSelection) })
 const failed = ref(false)
 const attempt = ref(0)
 

@@ -105,7 +105,7 @@
         <ConnectInstall v-if="hasAvailable" :key="client" :client="client" />
       </section>
     </div>
-    <UseKeyModal v-if="guideOpen && selectedKey && settings" :checking-access="refreshing" show
+    <UseKeyModal ref="guide" v-if="guideOpen && selectedKey && settings" :checking-access="refreshing" show
       :api-key="selectedKey.key" :key-record="selectedKey" :public-settings="settings" :base-url="settings.api_base_url || origin" :site-name="settings.site_name"
       :platform="selectedKey.group?.platform || null" :allow-messages-dispatch="selectedKey.group?.allow_messages_dispatch"
       :initial-client="initialClient" :initial-model="modelHint" :initial-mode="initialMode" @close="closeGuide" />
@@ -146,12 +146,15 @@ const kc = useKeyConnectionCopy()
 const auth = useAuthStore()
 const origin = window.location.origin
 const onPhone = needsDesktopLink()
+const guide = ref<InstanceType<typeof UseKeyModal>>()
 const {
   client, showSwitch, linkedMode, groupHint, modelHint, chooseClient: selectClient, createLinkFor,
   loading, refreshing, loadError, retry, settings, search, searched, submitSearch, page, pageSize, total, loadKeys,
   keyOptions, groupName, hasAvailable, selectedKey, selectedKeyId, missingReturnKey, isAvailable,
   guideOpen, openGuide, closeGuide,
-} = useSetupKeys()
+} = useSetupKeys(() => guide.value?.setupSelection ?? {
+  client: initialClient.value, tool: initialMode.value, model: quickModel.value ?? modelHint.value,
+})
 const initialMode = computed(() => client.value && isSetupTool(client.value) ? client.value : linkedMode.value)
 const chooser = ref<HTMLElement>()
 const more = ref<HTMLDetailsElement>()

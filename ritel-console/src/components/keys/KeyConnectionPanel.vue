@@ -523,7 +523,7 @@ const editedSelection = computed(() => {
   if (!changedModel && !chosenMode.value && next.client === props.initialClient) return
   return { ...next, model: changedModel || requestedModel.value ? next.model : undefined }
 })
-defineExpose({ quickConfigSelection, editedSelection })
+defineExpose({ quickConfigSelection, editedSelection, setupSelection })
 
 const onPhone = needsDesktopLink()
 const desktopLink = computed(() => {

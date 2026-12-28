@@ -3,8 +3,9 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useConsoleResume } from '@/composables/useConsoleResume'
-import { firstManualClient, isConnectKeyUsable, offersCcSwitch, readSetupId, suggestedKey, supportsConnectClient, type ConnectClient } from '@/data/connectHub'
+import { firstManualClient, isConnectKeyUsable, offersCcSwitch, readModelHint, readSetupId, suggestedKey, supportsConnectClient, type ConnectClient } from '@/data/connectHub'
 import { hasAvailablePrimaryGroup, redactManagedKey } from './keyAccess'
+import { useSetupReturn } from './useSetupReturn'
 import { createKeyLocation, readSetupSelection, type SetupSelection } from './setupNavigation'
 import { keysAPI } from '@/api/keys'
 import { userGroupsAPI } from '@/api/groups'
@@ -13,12 +14,12 @@ import { useDashboardRequest } from '@/composables/useDashboardRequest'
 import type { ApiKey, PublicSettings } from '@/types'
 
 /** Owns account-scoped lookup, eligibility and the user's explicit setup choices. */
-export function useSetupKeys() {
+export function useSetupKeys(currentChoice: () => SetupSelection | undefined) {
   const { t } = useI18n()
   const auth = useAuthStore()
   const authorized = computed(() => !auth.isSessionPending && auth.isAuthenticated && !!auth.user?.id)
   const route = useRoute()
-  const selection = computed(() => readSetupSelection(route.query))
+  const selection = shallowRef<SetupSelection>({})
   const groupHint = computed(() => selection.value.groupId)
   const guideChoice = shallowRef<SetupSelection>()
   const modelHint = computed(() => guideChoice.value ? guideChoice.value.model : selection.value.model)
@@ -40,6 +41,7 @@ export function useSetupKeys() {
   const requireReturnKey = ref(false)
   const mustChoose = ref(false)
   let lastOwner: number | undefined
+  let lastSession: string | null = null
   const checkingKeys = ref(false)
   const refreshing = ref(false)
   const keyError = ref(false)
@@ -48,10 +50,10 @@ export function useSetupKeys() {
   const loading = computed(() => checkingKeys.value || (availableGroups.loading.value && !availableGroups.data.value))
 
   // The list API also matches secondary groups. Setup always uses the primary group.
-  const matchesGroup = (key: ApiKey) => !groupHint.value ||
-    (key.group_id === groupHint.value && key.group?.id === groupHint.value)
+  const matchesScope = (key: ApiKey) => key.user_id === auth.user?.id && (!groupHint.value ||
+    (key.group_id === groupHint.value && key.group?.id === groupHint.value))
   function isAvailable(key: ApiKey) {
-    if (!client.value || key.id === unavailableId.value || !matchesGroup(key) || !isConnectKeyUsable(key)) return false
+    if (!client.value || key.id === unavailableId.value || !matchesScope(key) || !isConnectKeyUsable(key)) return false
     if (!hasAvailablePrimaryGroup(key, availableGroups.data.value)) return false
     return supportsConnectClient(key, client.value, linkedMode.value, settings.value)
   }
@@ -82,6 +84,18 @@ export function useSetupKeys() {
   const total = ref(0)
   let controller: AbortController | undefined
   let preferredKeyId: number | undefined
+  let preferredGroup: number | undefined
+
+  const readReturn = useSetupReturn(() => {
+    const key = selectedKey.value
+    const session = auth.sessionIdentity
+    const choice = currentChoice()
+    if (!key?.group_id || !session || key.user_id !== auth.user?.id || !choice?.client) return
+    return {
+      owner: key.user_id, session, keyId: key.id, primary: key.group_id,
+      choice: { client: choice.client, tool: choice.tool, model: readModelHint(choice.model, key.key), groupId: groupHint.value },
+    }
+  })
 
   function submitSearch() {
     searched.value = search.value.trim()
@@ -93,7 +107,7 @@ export function useSetupKeys() {
       if (cause?.status === 403 || cause?.status === 404) return null
       throw cause
     })
-    return key && key.id === id && matchesGroup(key) ? redactManagedKey(key) : null
+    return key && key.id === id && matchesScope(key) ? redactManagedKey(key) : null
   }
   async function loadKeys(missingId?: number): Promise<void> {
     if (!authorized.value || route.path !== '/connect') return
@@ -118,13 +132,15 @@ export function useSetupKeys() {
       const publicSettings = await configuration
       if (signal.aborted) return
       if (!publicSettings) throw new Error('Missing connection settings')
-      const rows = result.items.filter(matchesGroup).map(redactManagedKey)
+      const rows = result.items.filter(matchesScope).map(redactManagedKey)
       preferredKeyId = undefined
       if (returnId || missingId) unavailableId.value = preferred ? undefined : returnId ?? missingId
       keys.value = preferred ? [preferred, ...rows.filter(row => row.id !== preferred.id)] : rows
       total.value = result.total
       if (!returnId && (requireReturnKey.value || pinnedId.value)) mustChoose.value = true
-      pinnedId.value = preferred?.id ?? null
+      const changedGroup = preferredGroup != null && preferred?.group_id !== preferredGroup
+      preferredGroup = undefined
+      pinnedId.value = changedGroup ? null : preferred?.id ?? null
       requireReturnKey.value = !!returnId || !!missingId
       settings.value = publicSettings
       if (client.value === 'ccswitch' && !showSwitch.value) client.value = undefined
@@ -144,8 +160,8 @@ export function useSetupKeys() {
   }
 
   watch([client, selectedKeyId], () => { guideOpen.value = false })
-  watch([authorized, () => auth.user?.id, () => auth.sessionIdentity, () => route.query.key, selection],
-    ([ready, owner, , rawId, requested], previous) => {
+  watch([authorized, () => auth.user?.id, () => auth.sessionIdentity, () => route.query],
+    ([ready, owner, session, query], previous) => {
       controller?.abort()
       availableGroups.reset()
       keys.value = []
@@ -162,14 +178,22 @@ export function useSetupKeys() {
       keyError.value = false
       total.value = 0
       guideChoice.value = undefined
-      client.value = requested.client
-      const id = readSetupId(rawId)
+      const arrival = readReturn()
+      const saved = arrival?.checked
+      const replaced = lastOwner != null && (owner !== lastOwner || session !== lastSession)
+      const stale = arrival && (!saved || saved.owner !== owner || saved.session !== session)
+      const requested = readSetupSelection(query)
+      selection.value = stale ? { client: requested.client } : saved?.choice ?? requested
+      client.value = selection.value.client
       if (!ready) return
-      // An intervening logout clears the store's user. Keep only the last owner ID to detect the switch.
-      if (lastOwner != null && owner !== lastOwner) mustChoose.value = true
-      else if (requested.pickKey || rawId !== previous?.[3] || previous?.[4]?.pickKey) mustChoose.value = !!requested.pickKey
+      if (replaced || stale) mustChoose.value = true
+      else if (saved || requested.pickKey || query.key !== previous?.[3]?.key || previous?.[3]?.pick === '1') {
+        mustChoose.value = !saved && !!requested.pickKey
+      }
       lastOwner = owner
-      preferredKeyId = mustChoose.value ? undefined : id
+      lastSession = session
+      preferredKeyId = mustChoose.value ? undefined : saved?.keyId ?? readSetupId(query.key)
+      preferredGroup = mustChoose.value ? undefined : saved?.primary
       void loadKeys()
     }, { immediate: true })
   useConsoleResume(async () => {
@@ -197,6 +221,7 @@ export function useSetupKeys() {
     } catch {
       if (signal.aborted || pinnedId.value !== previous.id) return
       preferredKeyId = previous.id
+      preferredGroup = previous.group_id ?? undefined
       keyError.value = true
     } finally {
       if (!signal.aborted) refreshing.value = false

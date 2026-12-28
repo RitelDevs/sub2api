@@ -104,6 +104,8 @@ export default {
       next: 'Handle #{id}',
       pending: 'Pending',
       follow: 'In progress',
+      checkingClosed: 'Ticket closed. Checking the latest status…',
+      retryClosed: 'Ticket closed. Refresh failed. Your draft is still here.',
       stale: 'Cannot refresh this ticket. Actions are paused. Your draft is here.',
       missing: 'Ticket not found. Return to the queue.',
       cannotReply: 'The user can read your message but cannot reply.',

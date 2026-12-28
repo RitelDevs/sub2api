@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   listTickets: vi.fn(), getAdminSummary: vi.fn(), getTicket: vi.fn(), replyTicket: vi.fn(), setTicketStatus: vi.fn(), deleteTicket: vi.fn(),
   reReviewTicket: vi.fn(), upload: vi.fn(), fetchBlob: vi.fn(), removeAttachment: vi.fn(),
   setUserTicketBan: vi.fn(), getUserTicketBan: vi.fn(), clearUserTempBan: vi.fn(),
+  auth: { isAdmin: true, user: { id: 1 } },
   push: vi.fn(), route: { params: { id: '7' } }, success: vi.fn(), error: vi.fn(), setAdminPending: vi.fn(), refresh: vi.fn(),
 }))
 vi.mock('vue-i18n', async () => ({
@@ -22,7 +23,7 @@ vi.mock('vue-router', async () => ({
   useRoute: () => mocks.route,
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setAdminPending: mocks.setAdminPending, refresh: mocks.refresh, maxMessageChars: 120 }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
@@ -78,6 +79,7 @@ const review = (status: SupportTicketAIReview['status'], extra: Partial<SupportT
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.auth = reactive({ isAdmin: true, user: { id: 1 } })
   mocks.route = reactive({ params: { id: '7' } })
   mocks.removeAttachment.mockResolvedValue(undefined)
   mocks.listTickets.mockReset()
@@ -143,6 +145,31 @@ describe('admin ticket list', () => {
     wrapper.unmount()
   })
 
+  it('keeps the queue usable when categories fail and hides loaded pages if a later page is forbidden', async () => {
+    mocks.getAdminSummary.mockRejectedValueOnce({ status: 500 })
+    mocks.listTickets.mockResolvedValueOnce({ items: [ticket(1)], total: 3 }).mockRejectedValueOnce({ status: 403 })
+    const wrapper = mount(SupportTicketsView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('supportTickets.desk.categoryError')
+    expect(wrapper.get('[data-testid="row"]').text()).toContain('ticket 1')
+    wrapper.getComponent(InfiniteListSentinel).vm.$emit('load-more')
+    await flushPromises()
+    expect(wrapper.text()).toContain('supportTickets.desk.denied')
+    expect(wrapper.find('[data-testid="row"]').exists()).toBe(false)
+  })
+
+  it('drops a pending keyword and earlier results when the administrator changes', async () => {
+    vi.useFakeTimers()
+    const wrapper = mount(SupportTicketsView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('[data-testid="ticket-keyword"]').setValue('private search')
+    mocks.auth.user.id = 9
+    await vi.advanceTimersByTimeAsync(350)
+    expect(mocks.listTickets).toHaveBeenCalledTimes(2)
+    expect(mocks.listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'open', keyword: undefined }))
+    expect((wrapper.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
+  })
+
   it('starts with unclosed tickets and filters by status, category and keyword', async () => {
     vi.useFakeTimers()
     const wrapper = mount(SupportTicketsView, { global: { stubs } })
@@ -174,6 +201,71 @@ describe('admin ticket list', () => {
 })
 
 describe('admin ticket detail', () => {
+  it('preserves the draft and chosen outcome after a failed reply, and a read never retries the write', async () => {
+    mocks.replyTicket.mockRejectedValueOnce({ status: 403 })
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('textarea').setValue('check delivery')
+    await wrapper.get('[data-testid="ticket-reply-status"]').setValue('processing')
+    await wrapper.get('[data-testid="ticket-reply"]').trigger('submit')
+    await flushPromises()
+    const warning = wrapper.get('[data-testid="ticket-send-failed"]')
+    expect(warning.text()).toContain('supportTickets.desk.replyDenied')
+    await warning.get('button').trigger('click')
+    await flushPromises()
+    expect(mocks.getTicket).toHaveBeenCalledTimes(2)
+    expect(mocks.replyTicket).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('textarea').element.value).toBe('check delivery')
+    expect((wrapper.get('[data-testid="ticket-reply-status"]').element as HTMLSelectElement).value).toBe('processing')
+  })
+
+  it('invalidates a pending send-and-close when the acting admin changes, even on the same ticket', async () => {
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('textarea').setValue('private reply')
+    await wrapper.get('[data-testid="ticket-reply-status"]').setValue('closed')
+    await wrapper.get('[data-testid="ticket-reply"]').trigger('submit')
+    const confirm = wrapper.get('[data-testid="confirm-yes"]')
+    expect(wrapper.get('[data-testid="confirm"]').text()).toContain('supportTickets.desk.confirmReply')
+    mocks.auth.user.id = 5
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(mocks.replyTicket).not.toHaveBeenCalled()
+    expect(wrapper.get('textarea').element.value).toBe('')
+    expect(wrapper.find('[data-testid="confirm"]').exists()).toBe(false)
+  })
+
+  it('refuses a detail response for another ticket and never opens the wrong author history', async () => {
+    mocks.getTicket.mockResolvedValueOnce(detail({ id: 42 }))
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="ticket-load-error"]').exists()).toBe(true)
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(mocks.getUserTicketBan).not.toHaveBeenCalled()
+  })
+
+  it('holds the same draft over a remote close, then clears it on loss of the admin role', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('textarea').setValue('unsent')
+    mocks.getTicket.mockResolvedValueOnce(detail({ status: 'closed', closed_by_role: 'user' }))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    mocks.setTicketStatus.mockResolvedValueOnce(detail())
+    await wrapper.get('[data-testid="ticket-reopen"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('unsent')
+    mocks.auth.isAdmin = false
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(mocks.getTicket).toHaveBeenCalledTimes(2)
+    mocks.auth.isAdmin = true
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('')
+  })
+
   it('queues a pre-review and receives its result on the next visible poll', async () => {
     vi.useFakeTimers()
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
@@ -228,6 +320,8 @@ describe('admin ticket detail', () => {
     expect(events).toContain('supportTickets.admin.penaltyEventKinds.stage1_temp_ban')
     expect(events).toContain('supportTickets.admin.penaltyReasons.too_many_pending')
     await wrapper.get('[data-testid="ticket-temp-ban-clear"]').trigger('click')
+    expect(mocks.clearUserTempBan).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click')
     await flushPromises()
     expect(mocks.clearUserTempBan).toHaveBeenCalledWith(42)
     expect(mocks.setUserTicketBan).not.toHaveBeenCalled()
@@ -278,6 +372,9 @@ describe('admin ticket detail', () => {
     } else {
       await wrapper.get('[data-testid="ticket-close"]').trigger('click')
     }
+    expect(mocks.setTicketStatus).not.toHaveBeenCalled()
+    expect(mocks.replyTicket).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="ticket-closed"]').exists()).toBe(true)
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:closing')
@@ -336,6 +433,7 @@ describe('admin ticket detail', () => {
     await flushPromises()
     expect(mocks.setTicketStatus).toHaveBeenLastCalledWith(7, 'processing')
     await wrapper.get('[data-testid="ticket-close"]').trigger('click')
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click')
     await flushPromises()
     expect(mocks.setTicketStatus).toHaveBeenLastCalledWith(7, 'closed')
     expect(wrapper.find('[data-testid="ticket-reply"]').exists()).toBe(false)

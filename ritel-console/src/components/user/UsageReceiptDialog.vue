@@ -6,6 +6,7 @@ import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import UsageRequestHeader from '@/features/user-usage/UsageRequestHeader.vue'
 import UsageRequestId from '@/features/user-usage/UsageRequestId.vue'
+import { publicRequestId } from '@/features/user-usage/usageLabels'
 import { consoleUiMessages } from '@/i18n/consoleCopy'
 import { useConsoleDestination } from '@/navigation/consoleContext'
 import { useAppStore } from '@/stores/app'
@@ -103,6 +104,7 @@ const receipt = computed(() => {
           <Icon name="calculator" size="sm" aria-hidden="true" />{{ copy.requestDetails.currentPrices }}
         </RouterLink>
       </UsageRequestHeader>
+      <UsageRequestId :request-id="publicRequestId(record)" :record-id="record.id" class="receipt-reference" />
       <footer class="card-tone-primary">
         <div>{{ copy.dashboard.actual }}<strong class="ritel-number-display">{{ receipt.total }}</strong></div>
         <span><Icon name="clock" size="sm" aria-hidden="true" /><span class="sr-only">{{ copy.requestStatus.duration }}</span>{{ overviewDuration(record.duration_ms) }}</span>
@@ -143,7 +145,6 @@ const receipt = computed(() => {
           </dd>
         </div>
       </dl>
-      <UsageRequestId :request-id="record.request_id" :record-id="record.id" class="receipt-reference" />
     </article>
     <template v-if="hasRecords" #footer>
       <RouterLink v-if="record" class="btn btn-primary" :to="detailsLink(record)" @click="record = undefined">
@@ -187,7 +188,7 @@ const receipt = computed(() => {
 [data-part='image_output_cost'] { background: var(--ritel-blue); }
 .receipt-items dt { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 6px; width: 58%; }
 .token-count { margin-left: auto; max-width: 100%; color: var(--ritel-fg); font-weight: 600; }
-.receipt-reference { margin: 6px 0 0 12px; }
+.receipt-reference { margin: 0 0 8px; min-width: 0; }
 @media (max-width: 360px) {
   .receipt { font-size: .875rem; }
   .receipt footer, .receipt section, .receipt-pricing, .receipt-fields { padding: 10px 12px; }

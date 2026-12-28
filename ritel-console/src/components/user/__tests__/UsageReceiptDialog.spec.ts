@@ -75,6 +75,14 @@ describe('request receipt', () => {
     expect(free.get('.receipt-pricing dd').text()).toBe('$0.00')
   })
 
+  it('falls back to the labeled usage number for a request ID containing a key', async () => {
+    const wrapper = await open({ request_id: 'prefix-private-91678', api_key: { key: 'private-91678' } as UsageLog['api_key'] })
+    expect(wrapper.get('.receipt-reference').text()).toContain('Usage record')
+    expect(wrapper.get('.receipt-reference').text()).toContain('#18')
+    expect(wrapper.html()).not.toContain('private-91678')
+    expect(wrapper.find('[data-testid="copy-usage-request-id"]').exists()).toBe(false)
+  })
+
   it('counts image tokens only once and copies only the usage request ID', async () => {
     const wrapper = await open()
     expect(wrapper.get('.receipt-labels').text()).toContain('130')

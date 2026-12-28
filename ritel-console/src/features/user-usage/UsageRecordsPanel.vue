@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { routeLocationKey } from 'vue-router'
+import { useEventListener } from '@vueuse/core'
+import { RouterLink, routeLocationKey } from 'vue-router'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 import InfiniteListSentinel from '@/components/common/InfiniteListSentinel.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
@@ -12,6 +13,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import type { UsageLog, UserErrorRequest } from '@/types'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
+import { requestTails } from './usageLabels'
 import type { RecordSort, UsageQuery } from './usageQuery'
 import type { UsageColumns } from './useUsageColumns'
 import type { useUsageRecords } from './useUsageRecords'
@@ -29,6 +31,7 @@ const emit = defineEmits<{
   sort: [key: string, order: RecordSort['sort_order']]
   related: [row: UsageLog | UserErrorRequest]
   inspect: [id?: number]
+  reviewed: [row: UsageLog]
 }>()
 const { t, locale } = useI18n()
 const appStore = useAppStore()
@@ -41,14 +44,41 @@ const compact = computed(() => {
   const main = columns.filter(column => column.primary)
   return main.length === defaultFields.length && main.every((column, i) => column.key === defaultFields[i])
 })
+const tails = computed(() => requestTails(props.logs.items))
 const receipt = ref<InstanceType<typeof UsageReceiptDialog>>()
+function openReceipt(row: UsageLog) {
+  if (!receipt.value) return
+  receipt.value.show(row)
+  emit('reviewed', row)
+}
+
+function reveal(button: HTMLElement) {
+  const detail = button.closest('.usage-row-details')
+  const target = detail?.querySelector<HTMLElement>('[data-field="request_id"]') ?? button
+  const dock = document.querySelector('.dock')?.getBoundingClientRect()
+  const bottom = dock?.height ? dock.top : window.innerHeight
+  const rect = target.getBoundingClientRect()
+  if (rect.top < 0 || rect.bottom > bottom - 8) target.scrollIntoView?.({ block: 'center' })
+}
 const ledger = ref<HTMLElement>()
 watch(() => [props.logs.selectedId, props.logs.loading] as const, ([id, loading]) => {
   if (!id || loading) return
   const row = ledger.value?.querySelector<HTMLButtonElement>(`[data-usage-receipt="${id}"]`)
-  if (row && row.getBoundingClientRect().bottom > window.innerHeight) row.scrollIntoView?.({ block: 'center' })
+  if (row) requestAnimationFrame(() => { if (row.isConnected) reveal(row) })
 }, { flush: 'post' })
-const receiptLabel = computed(() => consoleUiMessages(locale?.value ?? 'en').requestDetails.receipt)
+// Manual expansion stays local to the table. Reveal the number without selecting a receipt.
+useEventListener(ledger, 'click', event => {
+  if (!(event.target instanceof Element) || props.query.task !== 'usage') return
+  const toggle = event.target.closest('.table-details-toggle') ??
+    event.target.closest('.table-card, tr.table-row')?.querySelector('.table-details-toggle')
+  const id = toggle?.getAttribute('aria-controls')
+  if (!id || toggle?.getAttribute('aria-expanded') !== 'false') return
+  requestAnimationFrame(() => {
+    const button = document.getElementById(id)?.querySelector<HTMLElement>('[data-usage-receipt]')
+    if (button && ledger.value?.contains(button)) reveal(button)
+  })
+}, { capture: true })
+const copy = computed(() => consoleUiMessages(locale?.value ?? 'en'))
 const receiptDetails = (row: UsageLog) => ({
   path: '/usage',
   query: { ...route?.query, view: 'records', usage_id: row.id },
@@ -67,17 +97,25 @@ function ipGeoFailed() { appStore.showError(t('usage.ipGeo.batchFailed')) }
       </div>
       <UsageTable
         :toolbar-target="toolbarTarget" flat :data="logs.items" :expand-row-key="logs.selectedId"
-        :support-enabled="supportEnabled" :loading="logs.loading" :error="logs.error" :columns="columns.columns"
+        :loading="logs.loading" :error="logs.error" :columns="columns.columns"
         server-side-sort :show-account-billing="false" :show-upstream-endpoint="false" cache-rate-audience="user"
         :default-sort-key="query.sort.sort_by" :default-sort-order="query.sort.sort_order"
         @column-reorder="columns.setColumnOrder" @sort="sort" @ipGeoBatchFailed="ipGeoFailed"
       >
+        <template #time-note="{ row }">
+          <span v-if="row.request_id" class="cell-note request-tail">
+            {{ t('usage.troubleshooting.requestId') }} <code dir="ltr">{{ tails.get(row.request_id) }}</code>
+          </span>
+        </template>
         <template #detail-actions="{ row }">
           <button class="btn btn-sm btn-tonal" type="button" aria-haspopup="dialog" :data-usage-receipt="row.id"
-            :aria-label="`${receiptLabel} · ${row.model} · #${row.id}`" @click.stop="receipt?.show(row)">
-            {{ receiptLabel }}
+            :aria-label="`${copy.requestDetails.receipt} · ${row.model} · ${row.request_id || `${t('usage.personal.recordId')} #${row.id}`}`" @click.stop="openReceipt(row)">
+            {{ copy.requestDetails.receipt }}
           </button>
           <button v-if="allowErrors" class="btn btn-sm btn-ghost" type="button" @click.stop="emit('related', row)">{{ t('usage.personal.dayFailures') }}</button>
+          <RouterLink v-if="supportEnabled && row.request_id" to="/support-tickets" class="btn btn-sm btn-secondary">
+            {{ copy.support }}
+          </RouterLink>
         </template>
         <template #billed-amount="{ row }">{{ usageCharge(row.actual_cost) }}</template>
       </UsageTable>
@@ -97,6 +135,11 @@ function ipGeoFailed() { appStore.showError(t('usage.ipGeo.batchFailed')) }
 </template>
 
 <style scoped>
+.request-tail { display: block; white-space: normal; overflow-wrap: anywhere; }
+.request-tail code { color: var(--ritel-fg); font-variant-numeric: tabular-nums; }
+.usage-ledger :deep(.usage-row-details dl > [data-field='request_id']) { order: -1; grid-column: 1 / -1; }
+.usage-ledger :deep(.usage-row-details [data-field='request_id'] dd > div) { max-width: none; }
+.usage-ledger :deep(.usage-row-details [data-field='request_id'] .truncate) { white-space: normal; overflow-wrap: anywhere; user-select: all; }
 .usage-ledger :deep(.usage-row-details .usage-row-actions) { order: -1; }
 .usage-ledger :deep(.usage-row-details .usage-reading) { justify-items: start; text-align: left; }
 @media (max-width: 767px) {

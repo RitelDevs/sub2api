@@ -18,6 +18,7 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import ExportProgressDialog from '@/components/common/ExportProgressDialog.vue'
+import { requestTails } from '@/features/user-usage/usageLabels'
 import { presetRange } from '@/features/user-usage/usageQuery'
 import { EXPORT_PAGE_SIZE } from '@/utils/pagedExport'
 
@@ -274,7 +275,7 @@ describe('user UsageView', () => {
   beforeEach(() => {
     localStorage.clear()
     getById.mockReset()
-    getById.mockResolvedValue({...usageLog,id:42})
+    getById.mockResolvedValue({ ...usageLog, id: 42, user_id: 41, api_key_id: 1 })
     appStoreState.isAdmin = false
     appStoreState.isSimpleMode = false
     appStoreState.cachedPublicSettings = { allow_user_view_error_requests: true }
@@ -664,7 +665,7 @@ describe('user UsageView', () => {
       await flushPromises()
       for (const read of [getById, query, getKey, getAvailable]) expect(read).not.toHaveBeenCalled()
       expect(wrapper.findComponent(InfiniteListSentinel).exists()).toBe(false)
-      getById.mockResolvedValueOnce({ ...usageLog, id: 43 })
+      getById.mockResolvedValueOnce({ ...usageLog, id: 43, user_id: 41, api_key_id: 2 })
       session.pending = false
       await flushPromises()
       for (const read of [getById, query, getKey, getAvailable]) expect(read).toHaveBeenCalledOnce()
@@ -1716,8 +1717,104 @@ describe('user UsageView', () => {
     wrapper.unmount()
   })
 
+  it('keeps real request suffixes distinct even when only the prefix differs', () => {
+    const ids = ['req_1a12345678', 'req_2b12345678', 'req_abcdefgh', 'a-123456789abc', 'b-123456789abc']
+    const tails = requestTails(ids.map(request_id => ({ request_id })))
+    expect([...tails.values()]).toEqual(['…q_1a12345678', '…q_2b12345678', '…abcdefgh', ids[3], ids[4]])
+  })
+
+  it('revisits the last checked receipt only for the same history entry, key and session', async () => {
+    const saved = window.history.state
+    const path = '/usage?view=records&api_key_id=2&usage_id=42'
+    const router = await usageRouter(path)
+    const row = { ...usageLog, id: 43, user_id: 41, api_key_id: 2, created_at: new Date(Date.now() - 1000).toISOString() }
+    appStoreState.session = { pending: false, identity: 'session-a' }
+    window.history.replaceState({ current: path, position: 7, other: 'keep' }, '')
+    getById.mockImplementation(async id => ({ ...row, id }))
+    query.mockResolvedValue({ items: [row], total: 1, pages: 1 })
+    let wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      wrapper.getComponent(UsageRecordsPanel).vm.$emit('reviewed', row)
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe(path)
+      expect(window.history.state).toMatchObject({ current: path, position: 7, other: 'keep' })
+      expect(JSON.stringify(window.history.state)).not.toMatch(/session-a|req-user-export|demo-key/)
+      wrapper.unmount()
+      await router.push(path)
+      wrapper = mountUsageView(router)
+      await flushPromises()
+      expect(wrapper.getComponent(UsageTable).props('expandRowKey')).toBe(43)
+      expect(query.mock.lastCall![0].api_key_id).toBe(2)
+      wrapper.unmount()
+      appStoreState.session = { pending: false, identity: 'session-b' }
+      await router.push(path)
+      wrapper = mountUsageView(router)
+      await flushPromises()
+      expect(wrapper.getComponent(UsageTable).props('expandRowKey')).toBe(42)
+    } finally {
+      wrapper.unmount()
+      appStoreState.session = undefined
+      window.history.replaceState(saved, '')
+    }
+  })
+
+  it.each([{ api_key_id: 1 }, { user_id: 77 }, { api_key_id: undefined }, { user_id: undefined }])(
+    'rejects a mismatched receipt on return and retries only that record (%o)', async mismatch => {
+      const saved = window.history.state
+      const path = '/usage?view=records&api_key_id=2&usage_id=42'
+      const router = await usageRouter(path)
+      const row = { ...usageLog, id: 43, user_id: 41, api_key_id: 2, created_at: new Date(Date.now() - 1000).toISOString() }
+      appStoreState.session = { pending: false, identity: 'same-session' }
+      window.history.replaceState({ current: path }, '')
+      query.mockResolvedValueOnce({ items: [row], total: 1, pages: 1 })
+      getById.mockResolvedValueOnce({ ...row, id: 42 }).mockResolvedValueOnce({ ...row, ...mismatch }).mockResolvedValueOnce(row)
+      let wrapper = mountUsageView(router)
+      try {
+        await flushPromises()
+        wrapper.getComponent(UsageRecordsPanel).vm.$emit('reviewed', row)
+        wrapper.unmount()
+        await router.push(path)
+        wrapper = mountUsageView(router)
+        await flushPromises()
+        const table = wrapper.getComponent(UsageTable)
+        expect(table.props('data')).toEqual([usageLog])
+        expect(table.props('expandRowKey')).toBeUndefined()
+        await wrapper.get('[data-testid="retry-request"]').trigger('click')
+        await flushPromises()
+        expect(getById).toHaveBeenLastCalledWith(43, signalConfig)
+        expect(table.props('expandRowKey')).toBe(43)
+        expect(query).toHaveBeenCalledTimes(2)
+        expect(router.currentRoute.value.fullPath).toBe(path)
+      } finally {
+        wrapper.unmount()
+        appStoreState.session = undefined
+        window.history.replaceState(saved, '')
+      }
+    },
+  )
+
+  it('retires the previous key lookup even when the linked usage number stays the same', async () => {
+    const path = '/usage?view=records&usage_id=42&api_key_id='
+    const router = await usageRouter(path + '1')
+    const stale = pendingPage<unknown>()
+    const row = { ...usageLog, id: 42, user_id: 41, api_key_id: 2 }
+    getById.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(row)
+    const wrapper = mountUsageView(router)
+    try {
+      await flushPromises()
+      await router.push(path + '2')
+      await flushPromises()
+      stale.resolve({ ...row, api_key_id: 1 })
+      await flushPromises()
+      expect(getById.mock.calls[0][1].signal.aborted).toBe(true)
+      expect(wrapper.getComponent(UsageTable).props('data')[0]).toMatchObject({ id: 42, api_key_id: 2 })
+    } finally { wrapper.unmount() }
+  })
+
   it('keeps the loaded list through receipt history and reloads when the key changes', async () => {
     const router = await usageRouter('/usage?api_key_id=1')
+    query.mockResolvedValueOnce({ items: [{ ...usageLog, user_id: 41, api_key_id: 1 }], total: 1, pages: 1 })
     const wrapper = mountUsageView(router)
     try {
       await flushPromises()

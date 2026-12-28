@@ -16,6 +16,7 @@ import {
 import { useUsageAnalysis } from './useUsageAnalysis'
 import { useUsageExport } from './useUsageExport'
 import { useUsageOptions } from './useUsageOptions'
+import { rememberReceipt, revisitedReceipt } from './receiptLocation'
 import { useUsageRecords } from './useUsageRecords'
 import { useUsageRefresh, type RefreshMode } from './useUsageRefresh'
 
@@ -26,6 +27,15 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
   const session = computed(() => JSON.stringify([auth.user?.id, auth.sessionIdentity]))
   const allowErrors = computed(() => app.cachedPublicSettings?.allow_user_view_error_requests ?? false)
   const query = shallowRef(readUsageQuery(route?.query, allowErrors.value))
+  // Only remounts from another page use the checked receipt. Within the page,
+  // explicit detail links and their Back/Forward sequence retain precedence.
+  const reviewed = (row: UsageLog) => {
+    if (!pending.value && auth.sessionIdentity && row.user_id === auth.user?.id) {
+      rememberReceipt(row, query.value, session.value, route?.fullPath)
+    }
+  }
+  const resume = !pending.value && auth.sessionIdentity ? revisitedReceipt(query.value, session.value, route?.fullPath) : undefined
+  if (resume) query.value = { ...query.value, usageId: resume.id }
   const options = useUsageOptions(query, pending, session)
   const analysis = useUsageAnalysis(query, options.rememberModels)
   const records = useUsageRecords(query)
@@ -97,7 +107,8 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
       const trendOnly = source !== 'session' && !changedTask && next.task === 'analysis' && analysisScope(previous) === analysisScope(next)
       read('reset', false, trendOnly)
     }
-    if (next.task === 'usage' && (source === 'session' || previous.usageId !== next.usageId)) {
+    const keyChanged = previous.filters.api_key_id !== next.filters.api_key_id
+    if (next.task === 'usage' && (source === 'session' || previous.usageId !== next.usageId || keyChanged)) {
       void records.showDetail(next.usageId)
     }
   }
@@ -221,13 +232,13 @@ export function useUserUsage(route?: RouteLocationNormalizedLoaded, router?: Rou
   })
   if (!pending.value) {
     read('reset')
-    if (query.value.usageId) void records.showDetail(query.value.usageId)
+    if (query.value.usageId) void records.showDetail(query.value.usageId, resume?.key)
   }
 
   return {
     query, allowErrors, busy, options: options.fields, analysis: analysis.panel, csv,
     logs: records.logs, errors: records.errors, total: records.total,
-    changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, setPeriod, setMetric, setBreakdown, setGranularity,
+    reviewed, changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, setPeriod, setMetric, setBreakdown, setGranularity,
     refresh: calendar.refresh,
   }
 }

@@ -177,8 +177,9 @@
           >{{ formatDuration(row.content_timing?.[field], '—') }}</span>
         </template>
 
-        <template #cell-created_at="{ value }">
+        <template #cell-created_at="{ row, value }">
           <span class="usage-muted usage-line">{{ formatDateTime(value) }}</span>
+          <slot name="time-note" :row="row" />
         </template>
 
         <template v-for="{ field, copiedMessage } in requestIdColumns" :key="field" #[`cell-${field}`]="{ row }">

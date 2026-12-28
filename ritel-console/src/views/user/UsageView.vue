@@ -30,7 +30,7 @@ const { t, locale } = useI18n()
 const words = computed(() => usageWords(locale?.value ?? 'en'))
 const {
   query, allowErrors, busy, options, analysis, logs, errors, total, csv,
-  changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, refresh, setPeriod, setMetric, setBreakdown, setGranularity,
+  reviewed, changeTab, openRecords, openRelated, inspectError, sort, setFilter, reset, refresh, setPeriod, setMetric, setBreakdown, setGranularity,
 } = useUserUsage(route, router)
 const columns = useUsageColumns(query)
 const analyzing = computed(() => query.value.task === 'analysis')
@@ -91,7 +91,7 @@ watch(guide, open => {
           @granularity="setGranularity" @records="openRecords" @retry="analysis.retry" />
         <UsageApiGuide v-else-if="guide" />
         <UsageRecordsPanel v-else :key="auth.sessionIdentity ?? undefined" :query="query" :logs="logs" :errors="errors" :columns="columns"
-          :allow-errors="allowErrors" :toolbar-target="toolbarTarget" @sort="sort" @related="openRelated" @inspect="inspectError" />
+          :allow-errors="allowErrors" :toolbar-target="toolbarTarget" @sort="sort" @related="openRelated" @inspect="inspectError" @reviewed="reviewed" />
       </template>
     </TablePageLayout>
     <ExportProgressDialog v-bind="csv.progress" estimated-time="" @cancel="csv.cancel" />

@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { usageAPI } from '@/api'
 import { useInfiniteList } from '@/composables/useInfiniteList'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import type { UsageLog, UserErrorRequest } from '@/types'
 import { publicUsage, publicFailure } from './usageLabels'
 import { errorParams, recordPageSize, recordParams, type UsageQuery } from './usageQuery'
@@ -15,11 +16,23 @@ function tableState<T>(list: ReturnType<typeof useInfiniteList<T>>) {
 
 export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
   const app = useAppStore()
+  const auth = useAuthStore()
   const { t } = useI18n()
+  let detailKey: number | undefined
+  function matchesOwner(row: UsageLog, key?: number) {
+    return row.user_id != null && row.user_id === auth.user?.id && (key == null || row.api_key_id === key)
+  }
   const logs = useInfiniteList<UsageLog>({
     pageSize: recordPageSize, keyOf: row => row.id,
     async fetchPage(page, signal) {
       const result = await usageAPI.query(recordParams(query.value, page, recordPageSize), { signal })
+      // Never mix another owner or key into the table. Legacy name-only rows have no IDs.
+      const key = query.value.filters.api_key_id
+      for (const row of result.items) {
+        const expected = row.id === query.value.usageId ? detailKey ?? key : key
+        if (row.user_id == null && row.api_key_id == null && row.id !== query.value.usageId) continue
+        if (!matchesOwner(row, expected)) throw new Error('Usage scope changed')
+      }
       return { ...result, items: result.items.map(publicUsage) }
     },
   })
@@ -45,6 +58,7 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
   function clearDetail() {
     detailRequest?.abort()
     detailRequest = undefined
+    detailKey = undefined
     selected.value = undefined
     detailFailed.value = false
   }
@@ -52,10 +66,12 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
 
   // The requested ID lives in the query even before a row has arrived. History
   // changes that only open or close a receipt never invalidate loaded pages.
-  async function showDetail(id?: number) {
+  async function showDetail(id?: number, key = query.value.filters.api_key_id) {
     clearDetail()
     if (!id) return
-    const loaded = logs.items.value.find(row => row.id === id)
+    // An unfiltered visit still belongs to the key of the checked receipt, including on retry.
+    detailKey = key
+    const loaded = logs.items.value.find(row => row.id === id && matchesOwner(row, key))
     if (loaded) {
       selected.value = loaded
       return
@@ -65,7 +81,7 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
     try {
       const result = await usageAPI.getById(id, { signal: controller.signal })
       if (controller.signal.aborted) return
-      if (result?.id === id) selected.value = publicUsage(result)
+      if (result?.id === id && matchesOwner(result, key)) selected.value = publicUsage(result)
       else detailFailed.value = true
     } catch {
       if (!controller.signal.aborted) detailFailed.value = true
@@ -83,7 +99,7 @@ export function useUsageRecords(query: Readonly<Ref<UsageQuery>>) {
   return {
     logs: reactive({
       ...tableState(logs), items: rows, selectedId: computed(() => selected.value?.id),
-      detailFailed, retryDetail: () => showDetail(query.value.usageId),
+      detailFailed, retryDetail: () => showDetail(query.value.usageId, detailKey),
     }),
     errors: reactive(tableState(errors)),
     total: computed(() => current.value.total.value),

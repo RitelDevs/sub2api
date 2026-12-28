@@ -63,6 +63,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
 import Icon from '@/components/icons/Icon.vue'
 import {
   SUPPORT_TICKET_ATTACHMENT_ACCEPT,
@@ -98,6 +99,9 @@ const props = withDefaults(defineProps<{
 }>(), { admin: false, disabled: false })
 const emit = defineEmits<{ change: [state: TicketAttachmentPickerState] }>()
 const { t } = useI18n()
+const auth = useAuthStore()
+const owner = auth.user?.id
+const session = auth.sessionIdentity
 const fileInput = ref<HTMLInputElement | null>(null)
 const items = ref<PickerItem[]>([])
 const validationError = ref('')
@@ -147,6 +151,8 @@ function addFiles(files: Iterable<File>) {
 
 // Unbound uploads may already be gone. Never let cleanup block the next draft.
 function release(id: number, admin: boolean) {
+  // A late upload or teardown must not delete through a different account.
+  if (owner !== auth.user?.id || session !== auth.sessionIdentity) return
   return deleteTicketAttachment(id, admin).catch(() => {})
 }
 

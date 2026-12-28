@@ -62,6 +62,7 @@ beforeEach(() => {
   auth.user.id = 42
   mocks.restrictions = {}
   mocks.removeAttachment.mockResolvedValue(undefined)
+  mocks.route.params = reactive({ id: '7' })
   mocks.route.query = {}
   mocks.getMySummary.mockResolvedValue({ unread_count: 2, open_count: 1, max_open: 5, categories: ['其他'], notice: '', banned: false, max_message_chars: 10000 })
   mocks.listMyTickets.mockResolvedValue({ items: [ticket(3, { user_unread: true, status: 'replied' }), ticket(2)], total: 2, page: 1, page_size: 20, pages: 1 })
@@ -295,14 +296,57 @@ describe('my ticket', () => {
     expect(wrapper.find('[data-testid="ticket-reply"]').exists()).toBe(true)
   })
 
-  it('keeps the draft when sending fails', async () => {
-    mocks.replyMyTicket.mockRejectedValue({ reason: 'SUPPORT_TICKET_CLOSED', message: 'closed' })
+  it('blocks repeated replies after a ban even if the summary fails, then restores only this draft', async () => {
+    mocks.replyMyTicket.mockRejectedValueOnce({ status: 403, reason: 'SUPPORT_TICKET_BANNED' })
+    mocks.getMySummary.mockRejectedValueOnce(new Error('offline'))
+    mocks.getMyTicket.mockResolvedValueOnce(detail({ status: 'replied' }))
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    const field = wrapper.get('textarea')
+    await field.setValue('private reply')
+    await field.trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await flushPromises()
+    await field.trigger('keydown', { key: 'Enter', metaKey: true })
+    expect(mocks.replyMyTicket).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="ticket-status"]').text()).toContain('supportTickets.status.replied')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ticket-close"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="ticket-restriction-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('private reply')
+  })
+
+  it('ignores a late ban check after changing tickets, and rejects mismatched owners', async () => {
+    let finish!: (result: unknown) => void
+    mocks.getMySummary.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    mocks.replyMyTicket.mockRejectedValueOnce({ status: 403, reason: 'SUPPORT_TICKET_BANNED' })
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('textarea').setValue('only #7')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    mocks.getMyTicket.mockResolvedValueOnce(detail({ id: 8, title: 'foreign', user_id: 123 }))
+    mocks.route.params.id = '8'
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('foreign')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    mocks.getMyTicket.mockResolvedValueOnce(detail({ id: 8, title: 'new ticket' }))
+    await wrapper.get('[data-testid="ticket-load-error"] button').trigger('click')
+    await flushPromises()
+    finish({ banned: true })
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('')
+    expect(wrapper.text()).toContain('new ticket')
+  })
+
+  it('rechecks a stale reply after the service reports the ticket closed', async () => {
+    mocks.replyMyTicket.mockRejectedValueOnce({ reason: 'SUPPORT_TICKET_CLOSED', status: 409 })
     const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
     await flushPromises()
     await wrapper.get('[data-testid="ticket-reply-body"]').setValue('more')
     await wrapper.get('[data-testid="ticket-reply"]').trigger('submit')
     await flushPromises()
-    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('supportTickets.errors.SUPPORT_TICKET_CLOSED'))
+    expect(mocks.getMyTicket).toHaveBeenCalledTimes(2)
     expect((wrapper.get('[data-testid="ticket-reply-body"]').element as HTMLTextAreaElement).value).toBe('more')
   })
 
@@ -340,6 +384,7 @@ describe('my ticket', () => {
     expect(wrapper.find('[data-testid="ticket-reply"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('private thread')
     expect(mocks.success).not.toHaveBeenCalled()
+    mocks.getMyTicket.mockResolvedValueOnce(detail({ user_id: 45 }))
     await wrapper.get('[data-testid="ticket-load-error"] button').trigger('click')
     await flushPromises()
     expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('')

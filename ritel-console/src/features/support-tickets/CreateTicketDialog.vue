@@ -7,7 +7,9 @@
       id="support-ticket-create-form" class="grid grid-cols-1 gap-4" data-testid="ticket-create-form"
       @submit.prevent="submit" @dragover.prevent @drop.prevent="picker?.handleDrop($event)"
     >
-      <TicketRestrictionNotice :banned="summary?.banned" :until="tempBanUntil" />
+      <TicketRestrictionNotice :banned="banned" :until="tempBanUntil">
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="checking" data-testid="ticket-restriction-retry" @click="recheck">{{ t('supportTickets.checkAccess') }}</button>
+      </TicketRestrictionNotice>
       <p v-if="!blocked && limitReached" role="alert" class="card-tone-orange rounded-[22px] px-5 py-3" data-testid="ticket-open-limit">
         {{ t('supportTickets.form.openLimitReached', { max: summary?.max_open }) }}
       </p>
@@ -40,7 +42,7 @@
         <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
           <label class="input-label mb-0" for="support-ticket-body">{{ t('supportTickets.form.body') }}</label>
           <TicketLengthCounter id="ticket-body-counter" data-testid="ticket-body-counter"
-            :count="length" :max="maxChars" @retry="refreshLimit()" />
+            :count="length" :max="maxChars" @retry="recheck" />
         </div>
         <textarea
           id="support-ticket-body" v-model="body" rows="5" class="input block resize-y" :disabled="submitting" required
@@ -69,11 +71,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { useDashboardRequest } from '@/composables/useDashboardRequest'
 import { extractApiErrorCode } from '@/utils/apiError'
 import {
   createTicket,
-  getMySummary,
   type SupportTicketDetail,
   type CreateSupportTicketRequest,
   type SupportTicketUserSummary,
@@ -86,7 +86,7 @@ import { supportTicketErrorMessage } from './supportTickets'
 import TicketAttachmentPicker from './TicketAttachmentPicker.vue'
 import TicketLengthCounter from './TicketLengthCounter.vue'
 import { ticketDraftLength, useTicketComposer } from './useTicketComposer'
-import { useTicketRestriction } from './useTicketRestriction'
+import { useTicketPosting } from './useTicketPosting'
 
 const props = defineProps<{ show: boolean; summary: SupportTicketUserSummary | null; initialDraft?: Partial<CreateSupportTicketRequest> | null }>()
 const emit = defineEmits<{ close: []; created: [detail: SupportTicketDetail] }>()
@@ -99,13 +99,13 @@ const submitting = ref(false)
 let session = 0
 
 // A retry belongs to this draft only. A newer parent summary takes precedence.
-const { data: refreshed, loading: checking, error: failed, load: refreshLimit, reset } = useDashboardRequest(getMySummary)
-watch([() => props.show, () => props.summary], reset, { flush: 'sync' })
+const { banned, tempBanUntil, blocked, refreshed, checking, failed, reject, recheck, clear } = useTicketPosting(() => props.summary)
+watch(() => props.show, clear, { flush: 'sync' })
+watch(() => props.summary, () => { if (!blocked.value) clear() }, { flush: 'sync' })
 const summary = computed(() => refreshed.value ?? props.summary)
-const { blocked, tempBanUntil } = useTicketRestriction(() => summary.value?.banned, () => summary.value?.temp_banned_until)
 const { picker, titleMax, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () => {
-  if (!summary.value || checking.value) return undefined
-  return failed.value ? null : summary.value.max_message_chars ?? null
+  if (!summary.value || (checking.value && !blocked.value)) return undefined
+  return failed.value && !blocked.value ? null : summary.value.max_message_chars ?? null
 })
 const categories = computed(() => summary.value?.categories ?? [])
 const limitReached = computed(() => ticketLimitReached(summary.value))
@@ -148,9 +148,10 @@ async function submit() {
     emit('created', detail)
   } catch (err) {
     if (current !== session) return
+    if (reject(err)) return
     appStore.showError(supportTicketErrorMessage(err, t))
     const reason = extractApiErrorCode(err)
-    if (reason === 'SUPPORT_TICKET_TITLE_TOO_LONG' || reason === 'SUPPORT_TICKET_BODY_TOO_LONG') void refreshLimit()
+    if (reason === 'SUPPORT_TICKET_TITLE_TOO_LONG' || reason === 'SUPPORT_TICKET_BODY_TOO_LONG') recheck()
   } finally {
     if (current === session) submitting.value = false
   }

@@ -1,6 +1,9 @@
 // The error details dialog can open a ticket without leaving the usage page.
 export default {
   title: 'Support Tickets',
+  checkAccess: 'Check access again',
+  accessDenied: 'You cannot view this ticket right now.',
+  stale: 'The conversation may be out of date. Refresh before continuing.',
   bannedNotice: 'You can still read tickets, but posting is disabled. Contact us through another channel for help.',
   tempBannedNotice: 'Posting is paused until {time} due to repeated violations. You can still read tickets.',
   form: {

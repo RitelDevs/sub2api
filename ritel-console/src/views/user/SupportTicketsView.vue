@@ -83,7 +83,7 @@
     </TablePageLayout>
 
     <DialogLoadError v-if="createOpen && retryDialog" @retry="retryDialog" @close="createOpen = false" />
-    <CreateTicketDialog v-if="createOpen" :key="draft?.body" :show="createOpen" :summary="summary" :initial-draft="draft" @close="createOpen = false" @created="onCreated" />
+    <CreateTicketDialog v-if="createOpen" :key="draft?.body" :show="createOpen" :summary="summary" :initial-draft="draft" @close="closeDraft" @created="onCreated" />
   </AppLayout>
 </template>
 
@@ -117,7 +117,7 @@ const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const {
-  list, status, tickets, refreshing, refresh,
+  list, status, tickets, refreshing, refresh, owner,
   summary, summaryError, loadSummary, blocked, tempBanUntil, limitReached, canCreate,
 } = useMyTickets()
 const { width } = useWindowSize()
@@ -138,14 +138,20 @@ const emptyTitle = computed(() => status.value === 'replied' ? t('supportTickets
 const rowAttrs = (row: SupportTicket) => ({ 'data-awaiting': (row.status === 'replied' && !blocked.value) || undefined })
 const openTicket = (ticket: SupportTicket) => router.push(`/support-tickets/${ticket.id}`)
 
-const draft = computed(() => supportTicketDraft(route.query || {}))
+const draftOwner = ref(owner.value)
+watch(() => route.query, () => { draftOwner.value = owner.value })
+const draft = computed(() => draftOwner.value === owner.value ? supportTicketDraft(route.query || {}) : null)
 const createOpen = ref(false)
+watch(owner, () => { createOpen.value = false }, { flush: 'sync' })
 const { lazy, retry: retryDialog } = useTaskDialogs()
 const CreateTicketDialog = lazy(() => import('@/features/support-tickets/CreateTicketDialog.vue'))
 watch([draft, () => !!summary.value], () => {
   createOpen.value = !!draft.value && canCreate.value
 }, { immediate: true })
-watch(blocked, value => { if (value) createOpen.value = false })
+function closeDraft() {
+  createOpen.value = false
+  void loadSummary()
+}
 function onCreated(detail: SupportTicketDetail) {
   createOpen.value = false
   void openTicket(detail.ticket)

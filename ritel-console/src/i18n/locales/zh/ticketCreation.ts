@@ -1,6 +1,9 @@
 // The error details dialog can open a ticket without leaving the usage page.
 export default {
   title: '网站工单',
+  checkAccess: '重新核对权限',
+  accessDenied: '暂时无法查看这张工单',
+  stale: '未能更新工单，请刷新后再操作。',
   bannedNotice: '你无法提问或回复，仍可查看工单。如需帮助，请通过其他渠道联系。',
   tempBannedNotice: '因多次违规，提问和回复将在 {time} 恢复。你仍可查看工单。',
   form: {

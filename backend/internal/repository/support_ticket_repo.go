@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
@@ -54,6 +55,18 @@ func scanSupportTicket(row interface{ Scan(...any) error }, withUser bool) (*ser
 		ticket.User = &user
 	}
 	return &ticket, nil
+}
+
+// Translate only an actual rejection by migration 268. A storage limit is not a
+// violation of the configured message policy, and a wider schema may accept it.
+func supportTicketMessageInsertError(err error, body string) error {
+	const maxChars = 5000
+	var pgErr *pq.Error
+	if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.Table == "support_ticket_messages" &&
+		pgErr.Constraint == "support_ticket_messages_body_check" && utf8.RuneCountInString(body) > maxChars {
+		return service.SupportTicketBodyTooLongError(maxChars)
+	}
+	return err
 }
 
 func (r *supportTicketRepository) CreateTicket(ctx context.Context, in service.SupportTicketCreateInput) (int64, error) {
@@ -108,7 +121,7 @@ func (r *supportTicketRepository) CreateTicket(ctx context.Context, in service.S
 	var messageID int64
 	if err := tx.QueryRowContext(ctx, `INSERT INTO support_ticket_messages (ticket_id, author_role, author_user_id, body)
 		VALUES ($1, 'user', $2, $3) RETURNING id`, id, in.UserID, in.Body).Scan(&messageID); err != nil {
-		return 0, err
+		return 0, supportTicketMessageInsertError(err, in.Body)
 	}
 	if err := bindSupportTicketAttachments(ctx, tx, id, messageID, in.UserID, in.AttachmentIDs); err != nil {
 		return 0, err
@@ -317,7 +330,7 @@ func (r *supportTicketRepository) AddMessage(ctx context.Context, in service.Sup
 	var messageID int64
 	if err := tx.QueryRowContext(ctx, `INSERT INTO support_ticket_messages (ticket_id, author_role, author_user_id, body)
 		VALUES ($1, $2, $3, $4) RETURNING id`, in.TicketID, in.AuthorRole, authorID, in.Body).Scan(&messageID); err != nil {
-		return err
+		return supportTicketMessageInsertError(err, in.Body)
 	}
 	if err := bindSupportTicketAttachments(ctx, tx, in.TicketID, messageID, in.AuthorUserID, in.AttachmentIDs); err != nil {
 		return err

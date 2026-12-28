@@ -5,9 +5,11 @@ package repository
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -288,4 +290,34 @@ func TestSupportTicketRepositoryAttachments(t *testing.T) {
 	require.True(t, deletedTicket)
 	_, err = repo.GetAttachment(ctx, attID)
 	require.ErrorIs(t, err, service.ErrSupportTicketAttachmentNotFound)
+}
+
+func TestSupportTicketRepositoryBodyLimit(t *testing.T) {
+	ctx := context.Background()
+	repo := NewSupportTicketRepository(integrationDB)
+	user := mustCreateUser(t, testEntClient(t), &service.User{Email: uuid.NewString() + "@example.invalid"})
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, user.ID)
+		require.NoError(t, err)
+	})
+
+	body := strings.Repeat("😀", 5000)
+	in := service.SupportTicketCreateInput{UserID: user.ID, Title: "test", Body: body + "字"}
+	_, err := repo.CreateTicket(ctx, in)
+	require.ErrorIs(t, err, service.ErrSupportTicketBodyTooLong)
+	require.Equal(t, "5000", infraerrors.FromError(err).Metadata["max"])
+
+	in.Body = body
+	id, err := repo.CreateTicket(ctx, in)
+	require.NoError(t, err)
+	err = repo.AddMessage(ctx, service.SupportTicketMessageInput{
+		TicketID: id, OwnerID: user.ID, AuthorUserID: user.ID, AuthorRole: service.SupportTicketRoleUser,
+		Body: body + "字", NextStatus: service.SupportTicketStatusPending,
+	})
+	require.ErrorIs(t, err, service.ErrSupportTicketBodyTooLong)
+	ticket, messages, err := repo.GetTicket(ctx, id, user.ID, false)
+	require.NoError(t, err)
+	require.Equal(t, 1, ticket.MessageCount)
+	require.Len(t, messages, 1)
+	require.Equal(t, body, messages[0].Body)
 }

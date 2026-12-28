@@ -940,13 +940,18 @@ func normalizeSupportTicketTitle(raw string, maxRunes int) (string, error) {
 	return title, nil
 }
 
+// SupportTicketBodyTooLongError reports the limit that rejected this message.
+func SupportTicketBodyTooLongError(maxRunes int) error {
+	return supportTicketTooLongError(ErrSupportTicketBodyTooLong, maxRunes)
+}
+
 func normalizeSupportTicketBody(raw string, maxRunes int) (string, error) {
 	body := cleanSupportTicketText(raw)
 	if body == "" {
 		return "", ErrSupportTicketBodyRequired
 	}
 	if utf8.RuneCountInString(body) > maxRunes {
-		return "", supportTicketTooLongError(ErrSupportTicketBodyTooLong, maxRunes)
+		return "", SupportTicketBodyTooLongError(maxRunes)
 	}
 	return body, nil
 }

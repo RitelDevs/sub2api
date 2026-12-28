@@ -111,6 +111,10 @@ func (r *supportTicketRepository) CreateTicket(ctx context.Context, in service.S
 	if err := checkSupportTicketMessageRate(ctx, tx, in.UserID, in.Limits); err != nil {
 		return 0, err
 	}
+	// Keep storage-only rejections out of the service's violation counter.
+	if utf8.RuneCountInString(in.Title) > service.SupportTicketTitleStorageMaxChars {
+		return 0, service.SupportTicketTitleTooLongError(service.SupportTicketTitleStorageMaxChars)
+	}
 	var id int64
 	if err := tx.QueryRowContext(ctx, `INSERT INTO support_tickets
 		(user_id, category, title, status, message_count, last_message_at, last_message_role, user_unread, admin_unread)

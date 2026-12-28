@@ -147,7 +147,7 @@ const views = computed<{ value: SupportTicketStatusFilter; label: string }[]>(()
   { value: 'open', label: t('supportTickets.filters.open') },
   { value: 'pending', label: t('supportTickets.desk.pending') },
   { value: 'processing', label: t('supportTickets.desk.follow') },
-  { value: 'replied', label: t('supportTickets.desk.wait') },
+  { value: 'replied', label: t('supportTickets.status.replied') },
   { value: 'closed', label: t('supportTickets.status.closed') },
   { value: '', label: t('supportTickets.filters.all') },
 ])

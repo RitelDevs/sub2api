@@ -8,60 +8,72 @@
 
     <div class="open-page">
       <LoadingRegion v-if="loading && !detail"><div class="skeleton h-96"></div></LoadingRegion>
-      <div v-else-if="loadError || denied" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
-        {{ denied ? t('supportTickets.desk.denied') : loadError }}
-        <button v-if="owner && validId" type="button" class="btn btn-secondary" :disabled="loading || busy" @click="load()">{{ t('common.retry') }}</button>
+      <div v-else-if="(loadError && !detail) || hidden" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
+        {{ hidden ? t(`supportTickets.desk.${problem}`) : loadError }}
+        <button v-if="owner && validId" type="button" class="btn btn-secondary" :disabled="loading || writing" @click="load()">{{ t('common.retry') }}</button>
       </div>
-      <div v-if="detail && !denied" :key="threadKey" class="open-main-aside">
-        <section class="card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-6 [overflow-wrap:anywhere]">
-          <details v-if="longSubject" class="group">
-            <summary class="rounded-[22px] bg-surface-2 py-3 pl-5 font-semibold"><span class="line-clamp-2 group-open:line-clamp-none">{{ detail.ticket.title }}</span></summary>
-          </details>
-          <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <TicketStatusBadge :status="detail.ticket.status" />
-            <span v-if="!longSubject" class="tabular-nums text-ink-muted">#{{ detail.ticket.id }}</span>
-            <span class="text-ink-muted">{{ detail.ticket.category || t('supportTickets.noCategory') }}</span>
-            <span class="min-w-0 font-semibold">{{ detail.ticket.user?.username || `#${detail.ticket.user_id}` }}</span>
-            <button v-if="!closed" type="button" class="btn btn-tonal btn-md ml-auto" :disabled="busy" data-testid="ticket-jump" @click="focusReply">
-              <Icon name="chat" size="sm" aria-hidden="true" />{{ t('supportTickets.detail.goToReply') }}
-            </button>
-          </div>
-          <TicketThread :messages="detail.messages" />
-          <div v-if="closed" class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-surface-2 py-3 pl-5 pr-3" data-testid="ticket-closed">
-            <span>{{ detail.ticket.closed_by_role === 'user' ? t('supportTickets.admin.closedByUser') : t('supportTickets.admin.closedByAdmin') }}</span>
-            <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-reopen" @click="setStatus('pending')">{{ t('supportTickets.admin.reopen') }}</button>
-          </div>
-          <div v-if="answered && !reply" class="flex flex-wrap items-center justify-between gap-2 rounded-[22px] bg-surface-2 py-2 pl-4 pr-2" role="status">
-            <span>{{ t('supportTickets.detail.sent') }}</span>
-            <router-link to="/admin/support-tickets" class="btn btn-tonal btn-md" data-testid="ticket-finish">{{ t('supportTickets.desk.back') }}</router-link>
-          </div>
-          <div v-if="sendFailed && !closed" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-[22px] bg-surface-2 px-4 py-2" data-testid="ticket-send-failed">
-            <span class="min-w-0 flex-1 basis-52">{{ t(sendFailed) }}</span>
-            <button type="button" class="btn btn-secondary btn-md" :disabled="busy" @click="load()">{{ t('supportTickets.desk.check') }}</button>
-          </div>
-          <!-- Remote closure suspends this draft. A confirmed local close discards it. -->
-          <KeepAlive :key="composerSession">
-            <TicketReplyBox v-if="!closed" ref="composer" v-model="reply" admin class="desk-composer" @focusin="revealComposer" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')"
-              :sending="sending" :inert="busy && !sending" :max-chars="ticketStore.maxMessageChars" :attachment-max-bytes="ticketStore.attachmentMaxBytes"
-              :attachment-max-per-message="ticketStore.attachmentMaxPerMessage" @submit="send">
-              <template #extra>
-                <label class="flex min-w-0 flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)]">
-                  <span class="text-ink-muted">{{ t('supportTickets.admin.replyStatus') }}</span>
-                  <select v-model="replyStatus" class="input min-w-0 sm:w-52" :disabled="busy" data-testid="ticket-reply-status">
-                    <option v-for="status in replyStatuses" :key="status" :value="status">{{ t(`supportTickets.desk.outcomes.${status}`) }}</option>
-                  </select>
-                </label>
-              </template>
-            </TicketReplyBox>
-          </KeepAlive>
-          <div class="flex flex-wrap items-center gap-2">
+      <div v-if="detail" :key="threadKey" class="open-main-aside">
+        <section v-show="!hidden" class="card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-6 [overflow-wrap:anywhere]">
+          <template v-if="!hidden">
+            <details v-if="longSubject" class="group">
+              <summary class="rounded-[22px] bg-surface-2 py-3 pl-5 font-semibold"><span class="line-clamp-2 group-open:line-clamp-none">{{ detail.ticket.title }}</span></summary>
+            </details>
+            <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+              <TicketStatusBadge :status="detail.ticket.status" />
+              <span v-if="!longSubject" class="tabular-nums text-ink-muted">#{{ detail.ticket.id }}</span>
+              <span class="text-ink-muted">{{ detail.ticket.category || t('supportTickets.noCategory') }}</span>
+              <span class="min-w-0 font-semibold">{{ detail.ticket.user?.username || `#${detail.ticket.user_id}` }}</span>
+              <button v-if="!closed" type="button" class="btn btn-tonal btn-md ml-auto" :disabled="busy" data-testid="ticket-jump" @click="focusReply">
+                <Icon name="chat" size="sm" aria-hidden="true" />{{ t('supportTickets.detail.goToReply') }}
+              </button>
+            </div>
+            <TicketThread :messages="detail.messages" />
+            <div v-if="problem === 'stale'" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-4 py-2" data-testid="ticket-load-error">
+              <span class="min-w-0 flex-1 basis-52">{{ t('supportTickets.desk.stale') }}</span>
+              <button type="button" class="btn btn-secondary btn-md" :disabled="loading || writing" @click="load()">{{ t('common.retry') }}</button>
+            </div>
+            <div v-if="closed" class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-surface-2 py-3 pl-5 pr-3" data-testid="ticket-closed">
+              <span>{{ detail.ticket.closed_by_role === 'user' ? t('supportTickets.admin.closedByUser') : t('supportTickets.admin.closedByAdmin') }}</span>
+              <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-reopen" @click="setStatus('pending')">{{ t('supportTickets.admin.reopen') }}</button>
+            </div>
+            <div v-if="answered && !reply" class="flex flex-wrap items-center justify-between gap-2 rounded-[22px] bg-surface-2 py-2 pl-4 pr-2" role="status">
+              <span>{{ t('supportTickets.detail.sent') }}</span>
+              <router-link to="/admin/support-tickets" class="btn btn-tonal btn-md" data-testid="ticket-finish">{{ t('supportTickets.desk.back') }}</router-link>
+            </div>
+            <div v-if="sendFailed && !closed && !problem" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-[22px] bg-surface-2 px-4 py-2" data-testid="ticket-send-failed">
+              <span class="min-w-0 flex-1 basis-52">{{ t(sendFailed, { max: rejectedLimit }) }}</span>
+              <button v-if="!rejectedLimit" type="button" class="btn btn-secondary btn-md" :disabled="writing || loading" @click="load()">{{ t('supportTickets.desk.check') }}</button>
+            </div>
+            <div v-if="restriction && !closed" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-4 py-2" role="status" data-testid="ticket-restriction">
+              <span class="min-w-0 flex-1 basis-48">{{ restriction }}</span>
+              <button v-if="replyStatus === 'replied'" type="button" class="btn btn-secondary btn-md" :disabled="busy" data-testid="ticket-choose-follow" @click="replyStatus = 'processing'">{{ t('supportTickets.desk.chooseFollow') }}</button>
+            </div>
+          </template>
+          <!-- Detach the editor on lost read access. Only this admin and ticket may restore it. -->
+          <fieldset :disabled="!!problem || recheck" class="min-w-0">
+            <KeepAlive :key="composerSession">
+              <TicketReplyBox v-if="!closed && !hidden" ref="composer" v-model="reply" admin class="desk-composer" @focusin="revealComposer" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')"
+                :sending="sending" :inert="busy && !sending" :max-chars="ticketStore.maxMessageChars" :attachment-max-bytes="ticketStore.attachmentMaxBytes"
+                :attachment-max-per-message="ticketStore.attachmentMaxPerMessage" @submit="send">
+                <template #extra>
+                  <label class="flex min-w-0 flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)]">
+                    <span class="text-ink-muted">{{ t('supportTickets.admin.replyStatus') }}</span>
+                    <select v-model="replyStatus" class="input min-w-0 sm:w-52" :disabled="busy" data-testid="ticket-reply-status">
+                      <option v-for="status in replyStatuses" :key="status" :value="status">{{ restriction && status === 'replied' ? t('supportTickets.status.replied') : t(`supportTickets.desk.outcomes.${status}`) }}</option>
+                    </select>
+                  </label>
+                </template>
+              </TicketReplyBox>
+            </KeepAlive>
+          </fieldset>
+          <div v-if="!hidden" class="flex flex-wrap items-center gap-2">
             <button v-if="!closed && detail.ticket.status !== 'processing'" type="button" class="btn btn-secondary btn-md" :disabled="busy" data-testid="ticket-mark-processing" @click="setStatus('processing')">{{ t('supportTickets.admin.markProcessing') }}</button>
             <button v-if="!closed" type="button" class="btn btn-ghost btn-md" :disabled="busy" data-testid="ticket-close" @click="askClose()">{{ t('supportTickets.desk.closeOnly') }}</button>
             <button type="button" class="btn btn-danger btn-md ml-auto" :disabled="busy" data-testid="ticket-delete" @click="askDelete">{{ t('supportTickets.admin.deleteTitle') }}</button>
           </div>
         </section>
-        <aside class="grid grid-cols-1 gap-4">
-          <TicketCustomer :ticket="detail.ticket" :busy="busy" :run="run" />
+        <aside v-if="!hidden" class="grid grid-cols-1 gap-4">
+          <TicketCustomer ref="customer" :key="accessKey" :ticket="detail.ticket" :busy="busy" :run="run" />
           <TicketAIReviewCard :review="detail.ticket.ai_review" :busy="busy" @re-review="reReview" />
         </aside>
       </div>
@@ -93,6 +105,8 @@ import TicketAIReviewCard from '@/features/support-tickets/TicketAIReviewCard.vu
 import TicketReplyBox from '@/features/support-tickets/TicketReplyBox.vue'
 import TicketStatusBadge from '@/features/support-tickets/TicketStatusBadge.vue'
 import { useTicketDetail } from '@/features/support-tickets/useTicketDetail'
+import { extractApiErrorCode, extractApiErrorMetadata } from '@/utils/apiError'
+import { formatTimestamp } from '@/utils/consoleDisplay'
 import { useSupportTicketStore } from '@/stores/supportTickets'
 
 const { t } = useI18n()
@@ -103,48 +117,109 @@ const { owner } = useDeskReturn()
 const ticketId = computed(() => route.name && route.name !== 'AdminSupportTicketDetail' ? 0 : Number(route.params.id))
 const validId = computed(() => Number.isSafeInteger(ticketId.value) && ticketId.value > 0)
 const threadKey = computed(() => `${owner.value}:${ticketId.value}`)
-const denied = ref(false)
+const problem = ref<'' | 'stale' | 'missing' | 'denied'>('')
+const hidden = computed(() => problem.value === 'denied' || problem.value === 'missing')
+const recheck = ref(false)
 let revision = 0
-const { detail, closed, reply, loading, loadError, busy: writing, load, run, update } = useTicketDetail(ticketId, read, () => owner.value)
-const busy = computed(() => writing.value || loading.value)
+const { detail, closed, reply, loading, loadError, busy: writing, load, run: perform, update } = useTicketDetail(ticketId, read, () => owner.value)
+const busy = computed(() => writing.value || loading.value || !!problem.value || recheck.value)
+const customer = ref<InstanceType<typeof TicketCustomer>>()
+const accessKey = computed(() => {
+  const user = detail.value?.ticket.user
+  return JSON.stringify([user?.id, user?.deleted, user?.support_ticket_banned, user?.temp_banned_until])
+})
+const restriction = computed(() => {
+  if (detail.value?.ticket.user?.deleted) return t('supportTickets.admin.deletedUser')
+  if (customer.value?.banned) return t('supportTickets.desk.cannotReply')
+  const until = customer.value?.tempBanUntil
+  return until ? t('supportTickets.desk.cannotReplyUntil', { time: formatTimestamp(until) }) : ''
+})
 const longSubject = computed(() => supportTicketLength(detail.value?.ticket.title ?? '') > 48)
-const title = computed(() => detail.value && !denied.value && !longSubject.value ? detail.value.ticket.title
+const title = computed(() => detail.value && !hidden.value && !longSubject.value ? detail.value.ticket.title
   : validId.value ? t('supportTickets.detail.number', { id: ticketId.value }) : t('supportTickets.title'))
-const confirmation = useConfirmation(() => ({
-  active: !!detail.value && !denied.value,
-  identity: [threadKey.value, detail.value?.ticket.status, detail.value?.ticket.message_count],
-}))
+// A poll replaces the DTO even when nothing changed. Only material fields invalidate consent.
+const target = computed(() => {
+  const ticket = detail.value?.ticket
+  if (!ticket || problem.value || recheck.value || !owner.value) return ''
+  return JSON.stringify([threadKey.value, ticket.user_id, ticket.title, ticket.status, ticket.message_count,
+    detail.value?.messages[detail.value.messages.length - 1]?.id, accessKey.value, customer.value?.banned,
+    customer.value?.tempBanUntil, ticketStore.maxMessageChars])
+})
+const confirmation = useConfirmation(() => ({ active: !!target.value, identity: target.value }))
 const composer = ref<InstanceType<typeof TicketReplyBox>>()
 const composerSession = ref(0)
 const replyStatuses: SupportTicketReplyStatus[] = ['replied', 'processing', 'closed']
 const replyStatus = ref<SupportTicketReplyStatus>('replied')
 const sendFailed = ref('')
+const rejectedLimit = ref<number>()
+watch(reply, () => {
+  if (rejectedLimit.value) {
+    rejectedLimit.value = undefined
+    sendFailed.value = ''
+  }
+})
 const sending = ref(false)
 const answered = ref(false)
 watch(() => detail.value?.ticket.message_count, () => { answered.value = false }, { flush: 'sync' })
 
 function checked(id: number, result: SupportTicketDetail) {
   const { ticket } = result
-  if (ticket.id !== id || (ticket.user && ticket.user.id !== ticket.user_id)) throw new Error(t('supportTickets.loadFailed'))
+  if (ticket.id !== id || (ticket.user && ticket.user.id !== ticket.user_id) ||
+    (detail.value && detail.value.ticket.user_id !== ticket.user_id)) {
+    throw Object.assign(new Error(t('supportTickets.loadFailed')), { status: 403 })
+  }
   return result
+}
+function failure(error: unknown, source: 'read' | 'write' = 'write') {
+  const { status, reason } = (error ?? {}) as { status?: number; reason?: string }
+  if (status === 401 || status === 403) return 'denied'
+  if (reason === 'SUPPORT_TICKET_NOT_FOUND' || (status === 404 && (source === 'read' || !reason))) return 'missing'
+  return 'stale'
 }
 async function read(id: number) {
   const current = ++revision
   if (!owner.value || !validId.value) throw new Error(t(owner.value ? 'supportTickets.loadFailed' : 'supportTickets.desk.denied'))
+  // A hidden thread must be explicitly reopened or retried, not revived by a timer.
+  if (hidden.value && !loading.value) throw new Error(t('supportTickets.loadFailed'))
   try {
     const result = checked(id, await getTicket(id))
-    if (current === revision) denied.value = false
+    if (current === revision) {
+      problem.value = ''
+      loadError.value = ''
+      if (recheck.value) sendFailed.value = ''
+      recheck.value = false
+    }
     return result
   } catch (error) {
-    if (current === revision && (error as { status?: number })?.status === 403) denied.value = true
+    if (current === revision) {
+      const kind = failure(error, 'read')
+      // A failed retry must never make previously hidden customer data visible again.
+      if (kind !== 'stale' || !hidden.value) problem.value = kind
+    }
     throw error
   }
+}
+async function ticketWrite<T>(request: () => Promise<T>) {
+  const current = revision
+  try {
+    return await request()
+  } catch (error) {
+    const kind = failure(error)
+    if (current === revision && kind !== 'stale') problem.value = kind
+    throw error
+  }
+}
+const run: typeof perform = async (request, key, apply, isCurrent) => {
+  if (busy.value || !owner.value) return
+  return perform(request, key, apply, isCurrent)
 }
 watch(writing, active => { if (active) revision++ }, { flush: 'sync' })
 onBeforeUnmount(() => { revision++ })
 watch(threadKey, () => {
   composerSession.value++
-  denied.value = false
+  problem.value = ''
+  rejectedLimit.value = undefined
+  recheck.value = false
   sending.value = answered.value = false
   sendFailed.value = ''
   replyStatus.value = 'replied'
@@ -182,19 +257,33 @@ function clearDraft() {
 }
 function send(body: string, attachmentIds: number[]) {
   const status = replyStatus.value
-  if (busy.value || closed.value || denied.value || !owner.value || !detail.value) return
+  if (busy.value || closed.value || !owner.value || !detail.value) return
   const deliver = async () => {
     let current: number | undefined
     await update(async id => {
       current = revision
       sending.value = true
       answered.value = false
+      rejectedLimit.value = undefined
       sendFailed.value = ''
       try {
         return checked(id, await replyTicket(id, body, status, attachmentIds))
       } catch (error) {
-        if (revision === current) sendFailed.value = (error as { status?: number })?.status === 403
-          ? 'supportTickets.desk.replyDenied' : 'supportTickets.desk.sendFailed'
+        if (revision === current) {
+          const kind = failure(error)
+          if (kind === 'missing') problem.value = 'missing'
+          recheck.value = kind === 'denied'
+          sendFailed.value = recheck.value ? 'supportTickets.desk.replyDenied' : 'supportTickets.desk.sendFailed'
+          if (extractApiErrorCode(error) === 'SUPPORT_TICKET_BODY_TOO_LONG') {
+            // The receipt explains this rejection. Only a summary changes validation.
+            const limit = Number(extractApiErrorMetadata(error)?.max)
+            if (Number.isSafeInteger(limit) && limit > 0) {
+              rejectedLimit.value = limit
+              sendFailed.value = 'supportTickets.errors.SUPPORT_TICKET_BODY_TOO_LONG'
+            }
+            void ticketStore.refresh(true)
+          }
+        }
         throw error
       }
     }, 'supportTickets.detail.sent', () => {
@@ -209,7 +298,8 @@ function send(body: string, attachmentIds: number[]) {
   return deliver()
 }
 function setStatus(status: 'processing' | 'closed' | 'pending') {
-  return update(async id => checked(id, await setTicketStatus(id, status)), 'supportTickets.admin.statusUpdated', status === 'closed' ? clearDraft : undefined)
+  if (busy.value || !owner.value) return
+  return update(id => ticketWrite(async () => checked(id, await setTicketStatus(id, status))), 'supportTickets.admin.statusUpdated', status === 'closed' ? clearDraft : undefined)
 }
 function askClose(deliver?: () => Promise<void>) {
   const label = t(deliver ? 'supportTickets.desk.sendClose' : 'supportTickets.desk.closeOnly')
@@ -223,14 +313,14 @@ function askDelete() {
   void confirmation.run({
     title: t('supportTickets.admin.deleteTitle'), danger: true, confirmText: t('supportTickets.admin.delete'),
     message: t('supportTickets.admin.deleteConfirm', { id: ticket.id, title: ticket.title }),
-  }, isCurrent => run(deleteTicket, 'supportTickets.admin.deleted', () => {
+  }, isCurrent => run(id => ticketWrite(() => deleteTicket(id)), 'supportTickets.admin.deleted', () => {
     void ticketStore.refresh(true)
     void router.push('/admin/support-tickets')
   }, isCurrent))
 }
 function reReview() {
   if (detail.value?.ticket.ai_review?.status === 'pending') return
-  return run(reReviewTicket, 'supportTickets.aiReview.queued', review => {
+  return run(id => ticketWrite(() => reReviewTicket(id)), 'supportTickets.aiReview.queued', review => {
     if (detail.value && review.ticket_id === ticketId.value) detail.value.ticket.ai_review = review
   })
 }

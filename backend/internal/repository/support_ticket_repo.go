@@ -148,11 +148,12 @@ func (r *supportTicketRepository) ListTickets(ctx context.Context, filter servic
 		}
 		where = append(where, "("+strings.Join(conditions, " OR ")+")")
 	}
-	from := ` FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id WHERE ` + strings.Join(where, " AND ")
+	from := ` FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id`
 	if filter.SortByUrgency {
 		// The join is only for ordering; review fields are attached separately.
 		from += ` LEFT JOIN support_ticket_ai_reviews ar ON ar.ticket_id = t.id`
 	}
+	from += ` WHERE ` + strings.Join(where, " AND ")
 
 	var total int64
 	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from, args...).Scan(&total); err != nil {

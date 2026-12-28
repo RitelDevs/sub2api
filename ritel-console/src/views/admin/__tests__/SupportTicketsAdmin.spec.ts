@@ -378,6 +378,46 @@ describe('admin ticket detail', () => {
     expect(mocks.success).not.toHaveBeenCalled()
   })
 
+  it('keeps a restricted conversation with staff unless this reply has an explicit outcome', async () => {
+    const blocked = detail({ user: { ...ticket(7).user!, support_ticket_banned: true } })
+    mocks.getTicket.mockResolvedValue(blocked)
+    mocks.getUserTicketBan.mockResolvedValue({ user_id: 42, support_ticket_banned: true, penalty_stage: 0 })
+    mocks.replyTicket.mockResolvedValue(blocked)
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    const outcome = wrapper.get<HTMLSelectElement>('[data-testid="ticket-reply-status"]')
+    const body = wrapper.get('textarea')
+    await body.setValue('following up')
+    await body.trigger('keydown.enter', { ctrlKey: true })
+    await flushPromises()
+    expect(mocks.replyTicket).toHaveBeenLastCalledWith(7, 'following up', 'processing', [])
+    await outcome.setValue('replied')
+    await body.setValue('answered')
+    await body.trigger('keydown.enter', { metaKey: true })
+    await flushPromises()
+    expect(mocks.replyTicket).toHaveBeenLastCalledWith(7, 'answered', 'replied', [])
+    expect(outcome.element.value).toBe('processing')
+  })
+
+  it('follows a temporary restriction until it expires without replacing an explicit selection', async () => {
+    vi.useFakeTimers()
+    const expiry = new Date(Date.now() + 2_000).toISOString()
+    mocks.getUserTicketBan.mockResolvedValue({ user_id: 42, support_ticket_banned: false, temp_banned_until: expiry })
+    const automatic = mount(SupportTicketDetailView, { global: { stubs } })
+    const manual = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    const selector = '[data-testid="ticket-reply-status"]'
+    const auto = automatic.get<HTMLSelectElement>(selector)
+    const chosen = manual.get<HTMLSelectElement>(selector)
+    expect(auto.element.value).toBe('processing')
+    await chosen.setValue('replied')
+    await chosen.setValue('processing')
+    await vi.advanceTimersByTimeAsync(2_010)
+    expect(auto.element.value).toBe('replied')
+    expect(chosen.element.value).toBe('processing')
+    expect(mocks.replyTicket).not.toHaveBeenCalled()
+  })
+
   it('shows the penalty history and clears only the temporary restriction', async () => {
     const expiry = new Date(Date.now() + 60_000).toISOString()
     mocks.getUserTicketBan.mockResolvedValueOnce({

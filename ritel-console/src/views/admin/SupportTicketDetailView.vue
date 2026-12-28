@@ -149,7 +149,12 @@ const confirmation = useConfirmation(() => ({ active: !!target.value, identity: 
 const composer = ref<InstanceType<typeof TicketReplyBox>>()
 const composerSession = ref(0)
 const replyStatuses: SupportTicketReplyStatus[] = ['replied', 'processing', 'closed']
-const replyStatus = ref<SupportTicketReplyStatus>('replied')
+// Only an untouched outcome follows changes to the user's ability to reply.
+const chosenStatus = ref<SupportTicketReplyStatus>()
+const replyStatus = computed<SupportTicketReplyStatus>({
+  get: () => chosenStatus.value ?? (customer.value?.banned || customer.value?.tempBanUntil ? 'processing' : 'replied'),
+  set: status => { chosenStatus.value = status },
+})
 const sendFailed = ref('')
 const rejectedLimit = ref<number>()
 watch(reply, () => {
@@ -222,7 +227,7 @@ watch(threadKey, () => {
   recheck.value = false
   sending.value = answered.value = false
   sendFailed.value = ''
-  replyStatus.value = 'replied'
+  chosenStatus.value = undefined
 }, { flush: 'sync' })
 function focusReply() { composer.value?.focus() }
 
@@ -251,7 +256,7 @@ useEventListener(window, 'resize', revealComposer)
 onBeforeUnmount(() => cancelAnimationFrame(frame))
 function clearDraft() {
   reply.value = ''
-  replyStatus.value = 'replied'
+  chosenStatus.value = undefined
   sendFailed.value = ''
   if (closed.value) composerSession.value++
 }

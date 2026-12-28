@@ -149,7 +149,7 @@ export default {
       closedByUser: 'The user closed this ticket.',
       closedByAdmin: 'An admin closed this ticket.',
       lastFromUser: 'User wrote last',
-      lastFromAdmin: 'Answered',
+      lastFromAdmin: 'Support wrote last',
       userId: 'User ID',
       balance: 'Balance',
       accountStatus: 'Account status',

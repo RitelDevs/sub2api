@@ -149,7 +149,7 @@ export default {
       closedByUser: '用户已关闭这张工单。',
       closedByAdmin: '管理员已关闭这张工单。',
       lastFromUser: '用户最后回复',
-      lastFromAdmin: '已回复',
+      lastFromAdmin: '客服最后回复',
       userId: '用户 ID',
       balance: '余额',
       accountStatus: '账号状态',

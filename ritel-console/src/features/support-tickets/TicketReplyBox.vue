@@ -11,9 +11,9 @@
       :disabled="sending"
       :aria-label="placeholder"
       :aria-invalid="tooLong || undefined"
+      :aria-describedby="showCounter ? 'ticket-reply-counter' : undefined"
       data-testid="ticket-reply-body"
-      @keydown.enter.ctrl.prevent="submit"
-      @keydown.enter.meta.prevent="submit"
+      @keydown.enter="onEnter"
       @paste="picker?.handlePaste($event)"
     ></textarea>
     <TicketAttachmentPicker
@@ -25,9 +25,8 @@
       :binding="submitted && sending"
     />
     <div class="flex flex-wrap items-center justify-end gap-3" :class="{ 'col-span-full': !admin && showCounter }">
-      <span v-if="showCounter" class="mr-auto text-sm tabular-nums" :class="tooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-reply-counter">
-        {{ t('supportTickets.form.counter', { count: length, max: maxChars }) }}
-      </span>
+      <TicketLengthCounter v-if="showCounter" id="ticket-reply-counter" class="mr-auto" data-testid="ticket-reply-counter"
+        :count="length" :max="maxChars" @retry="ticketStore.refresh(true)" />
       <slot name="extra" />
       <button type="submit" class="btn btn-primary" :class="{ 'max-sm:flex-1': admin }" :disabled="sending || !canSend" data-testid="ticket-reply-send">
         {{ sending ? t('supportTickets.detail.sending') : t('supportTickets.detail.send') }}
@@ -39,7 +38,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useSupportTicketStore } from '@/stores/supportTickets'
 import TicketAttachmentPicker from './TicketAttachmentPicker.vue'
+import TicketLengthCounter from './TicketLengthCounter.vue'
 import { useTicketComposer } from './useTicketComposer'
 
 const props = defineProps<{
@@ -55,9 +56,18 @@ const body = defineModel<string>({ required: true })
 const { t } = useI18n()
 const input = ref<HTMLTextAreaElement>()
 defineExpose({ focus: () => input.value?.focus() })
-const { picker, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () => props.maxChars)
+const ticketStore = useSupportTicketStore()
+const { picker, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () =>
+  ticketStore.limitStatus === 'checking' ? undefined : props.maxChars ?? null
+)
 
-const showCounter = computed(() => length.value > maxChars.value * .8)
+const showCounter = computed(() => maxChars.value == null || length.value > maxChars.value * .8)
+
+function onEnter(event: KeyboardEvent) {
+  if (event.isComposing || !(event.ctrlKey || event.metaKey)) return
+  event.preventDefault()
+  submit()
+}
 
 // The detail view can also be busy closing or moderating the ticket. Only a
 // message submission can bind uploads, including a reply that closes the ticket.

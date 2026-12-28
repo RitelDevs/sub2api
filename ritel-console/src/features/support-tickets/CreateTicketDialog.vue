@@ -14,15 +14,18 @@
 
       <div class="grid grid-cols-1 gap-4" :class="{ 'sm:grid-cols-[minmax(0,1fr)_12rem]': categories.length }">
         <div>
-          <label class="input-label" for="support-ticket-title">{{ t('supportTickets.form.subject') }}</label>
+          <div class="mb-2 flex items-baseline justify-between gap-3">
+            <label class="input-label mb-0" for="support-ticket-title">{{ t('supportTickets.form.subject') }}</label>
+            <TicketLengthCounter v-if="titleMax" id="ticket-title-counter" :count="titleLength" :max="titleMax" />
+          </div>
           <input
             id="support-ticket-title" v-model="title" class="input" :disabled="submitting" required
             :autofocus="!title && !blocked && !limitReached" :aria-invalid="titleTooLong || undefined"
-            :aria-describedby="titleTooLong ? 'ticket-title-error' : undefined"
+            :aria-describedby="titleTooLong ? 'ticket-title-error' : titleMax ? 'ticket-title-counter' : undefined"
             :placeholder="t('supportTickets.form.subjectPlaceholder')" data-testid="ticket-title"
           />
           <p v-if="titleTooLong" id="ticket-title-error" class="input-error-text" role="alert">
-            {{ t('supportTickets.errors.SUPPORT_TICKET_TITLE_TOO_LONG', { max: maxChars }) }}
+            {{ t('supportTickets.errors.SUPPORT_TICKET_TITLE_TOO_LONG', { max: titleMax }) }}
           </p>
         </div>
         <div v-if="categories.length" class="min-w-0">
@@ -36,9 +39,8 @@
       <div>
         <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
           <label class="input-label mb-0" for="support-ticket-body">{{ t('supportTickets.form.body') }}</label>
-          <span id="ticket-body-counter" class="text-sm tabular-nums" :class="tooLong ? 'font-semibold text-[var(--ritel-danger)]' : 'text-ink-muted'" data-testid="ticket-body-counter">
-            {{ t('supportTickets.form.counter', { count: length, max: maxChars }) }}
-          </span>
+          <TicketLengthCounter id="ticket-body-counter" data-testid="ticket-body-counter"
+            :count="length" :max="maxChars" @retry="refreshLimit()" />
         </div>
         <textarea
           id="support-ticket-body" v-model="body" rows="5" class="input block resize-y" :disabled="submitting" required
@@ -67,9 +69,11 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import { useDashboardRequest } from '@/composables/useDashboardRequest'
+import { extractApiErrorCode } from '@/utils/apiError'
 import {
   createTicket,
-  supportTicketLength,
+  getMySummary,
   type SupportTicketDetail,
   type CreateSupportTicketRequest,
   type SupportTicketUserSummary,
@@ -80,7 +84,8 @@ import TicketRestrictionNotice from './TicketRestrictionNotice.vue'
 import { ticketLimitReached } from './ticketDraft'
 import { supportTicketErrorMessage } from './supportTickets'
 import TicketAttachmentPicker from './TicketAttachmentPicker.vue'
-import { useTicketComposer } from './useTicketComposer'
+import TicketLengthCounter from './TicketLengthCounter.vue'
+import { ticketDraftLength, useTicketComposer } from './useTicketComposer'
 import { useTicketRestriction } from './useTicketRestriction'
 
 const props = defineProps<{ show: boolean; summary: SupportTicketUserSummary | null; initialDraft?: Partial<CreateSupportTicketRequest> | null }>()
@@ -93,16 +98,23 @@ const body = ref('')
 const submitting = ref(false)
 let session = 0
 
-const { blocked, tempBanUntil } = useTicketRestriction(() => props.summary?.banned, () => props.summary?.temp_banned_until)
-const { picker, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () => props.summary?.max_message_chars)
-const categories = computed(() => props.summary?.categories ?? [])
-const limitReached = computed(() => ticketLimitReached(props.summary))
-// HTML maxlength counts UTF-16 units. The API counts Unicode code points, including in prefilled titles.
-const titleTooLong = computed(() => supportTicketLength(title.value) > maxChars.value)
+// A retry belongs to this draft only. A newer parent summary takes precedence.
+const { data: refreshed, loading: checking, error: failed, load: refreshLimit, reset } = useDashboardRequest(getMySummary)
+watch([() => props.show, () => props.summary], reset, { flush: 'sync' })
+const summary = computed(() => refreshed.value ?? props.summary)
+const { blocked, tempBanUntil } = useTicketRestriction(() => summary.value?.banned, () => summary.value?.temp_banned_until)
+const { picker, titleMax, maxChars, length, tooLong, canSend, attachmentIds } = useTicketComposer(body, () => {
+  if (!summary.value || checking.value) return undefined
+  return failed.value ? null : summary.value.max_message_chars ?? null
+})
+const categories = computed(() => summary.value?.categories ?? [])
+const limitReached = computed(() => ticketLimitReached(summary.value))
+const titleLength = computed(() => ticketDraftLength(title.value, 'title'))
+const titleTooLong = computed(() => titleMax.value != null && titleLength.value > titleMax.value)
 const canSubmit = computed(() =>
-  props.show && !submitting.value && !!props.summary && !blocked.value && !limitReached.value &&
+  props.show && !submitting.value && !!summary.value && !blocked.value && !limitReached.value &&
   (!categories.value.length || categories.value.includes(category.value)) &&
-  !!title.value.trim() && !titleTooLong.value && canSend.value
+  titleLength.value > 0 && !titleTooLong.value && canSend.value
 )
 
 watch(() => props.show, open => {
@@ -135,7 +147,10 @@ async function submit() {
     appStore.showSuccess(t('supportTickets.form.created'))
     emit('created', detail)
   } catch (err) {
-    if (current === session) appStore.showError(supportTicketErrorMessage(err, t))
+    if (current !== session) return
+    appStore.showError(supportTicketErrorMessage(err, t))
+    const reason = extractApiErrorCode(err)
+    if (reason === 'SUPPORT_TICKET_TITLE_TOO_LONG' || reason === 'SUPPORT_TICKET_BODY_TOO_LONG') void refreshLimit()
   } finally {
     if (current === session) submitting.value = false
   }

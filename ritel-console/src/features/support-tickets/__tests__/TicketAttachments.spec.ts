@@ -18,6 +18,7 @@ vi.mock('vue-i18n', async () => ({
   ...(await vi.importActual<typeof import('vue-i18n')>('vue-i18n')),
   useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key) }),
 }))
+vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ limitStatus: 'ready' }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
@@ -146,7 +147,7 @@ describe('ticket attachment picker', () => {
 
   it('keeps uploads while editing and ignores new drops and removal while sending', async () => {
     mocks.upload.mockResolvedValueOnce(uploaded(13))
-    const wrapper = mount(TicketReplyBox, { props: { modelValue: 'draft', placeholder: 'p' } })
+    const wrapper = mount(TicketReplyBox, { props: { modelValue: 'draft', placeholder: 'p', maxChars: 120 } })
     await wrapper.trigger('drop', { dataTransfer: { files: [pngFile()] } })
     await flushPromises()
     await wrapper.setProps({ modelValue: '' })
@@ -163,7 +164,7 @@ describe('ticket attachment picker', () => {
     let resolveUpload: (value: SupportTicketAttachment) => void = () => {}
     mocks.upload.mockImplementation(() => new Promise<SupportTicketAttachment>((resolve) => { resolveUpload = resolve }))
     const wrapper = mount(TicketReplyBox, {
-      props: { modelValue: 'hello', placeholder: 'p', 'onUpdate:modelValue': () => {} },
+      props: { modelValue: 'hello', placeholder: 'p', maxChars: 120, 'onUpdate:modelValue': () => {} },
     })
     const picker = wrapper.findComponent(TicketAttachmentPicker)
     await (picker.vm as unknown as { addFiles: (files: File[]) => void }).addFiles([pngFile()])

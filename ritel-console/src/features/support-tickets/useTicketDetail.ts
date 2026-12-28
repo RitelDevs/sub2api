@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import type { SupportTicketDetail } from '@/api/supportTickets'
 import { useAppStore } from '@/stores/app'
 import { useSupportTicketStore } from '@/stores/supportTickets'
+import { extractApiErrorCode } from '@/utils/apiError'
 import { supportTicketErrorMessage } from './supportTickets'
 
 /** A poll started before a write or route change must not replace its result. */
@@ -54,7 +55,12 @@ export function useTicketDetail(
       apply(response)
       appStore.showSuccess(t(successKey))
     } catch (err) {
-      if (current === generation && isCurrent()) appStore.showError(supportTicketErrorMessage(err, t))
+      if (current !== generation || !isCurrent()) return
+      appStore.showError(supportTicketErrorMessage(err, t))
+      // The desk may already be rechecking the limit for this rejection.
+      if (extractApiErrorCode(err) === 'SUPPORT_TICKET_BODY_TOO_LONG' && ticketStore.limitStatus === 'ready') {
+        void ticketStore.refresh(true)
+      }
     } finally {
       if (current === generation) busy.value = false
     }

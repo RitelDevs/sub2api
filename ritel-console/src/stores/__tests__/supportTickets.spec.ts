@@ -49,6 +49,20 @@ describe('support ticket badge store', () => {
     expect(mocks.getAdminSummary).not.toHaveBeenCalled()
   })
 
+  it('distinguishes a pending, failed or missing limit from a confirmed legacy 10000', async () => {
+    const store = useSupportTicketStore()
+    mocks.getMySummary.mockRejectedValueOnce(new Error('offline'))
+    const first = store.refresh()
+    expect(store).toMatchObject({ limitStatus: 'checking', maxMessageChars: undefined })
+    await first
+    expect(store).toMatchObject({ limitStatus: 'unavailable', maxMessageChars: undefined })
+    mocks.getMySummary.mockResolvedValueOnce({ unread_count: 0 })
+    await store.refresh(true)
+    expect(store).toMatchObject({ limitStatus: 'unavailable', maxMessageChars: undefined })
+    await store.refresh(true)
+    expect(store).toMatchObject({ limitStatus: 'ready', maxMessageChars: 10000 })
+  })
+
   it('reads the admin queue for admins', async () => {
     mocks.auth.isAdmin = true
     const store = useSupportTicketStore()
@@ -66,7 +80,7 @@ describe('support ticket badge store', () => {
     await store.refresh()
     expect(store).toMatchObject({ banned: true, maxMessageChars: 120, attachmentMaxBytes: 100, attachmentMaxPerMessage: 1 })
     store.reset()
-    expect(store).toMatchObject({ banned: false, maxMessageChars: 10000, attachmentMaxBytes: 5 * 1024 * 1024, attachmentMaxPerMessage: 4 })
+    expect(store).toMatchObject({ banned: false, maxMessageChars: undefined, attachmentMaxBytes: 5 * 1024 * 1024, attachmentMaxPerMessage: 4 })
     expect(store.tempBannedUntil).toBeUndefined()
     mocks.auth.isAdmin = true
     mocks.getAdminSummary.mockResolvedValueOnce({ pending_count: 4, max_message_chars: 240, attachment_max_bytes: 512, attachment_max_per_message: 2 })

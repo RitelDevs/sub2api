@@ -92,7 +92,8 @@
           <HarnessSetup v-if="activeClientTab === 'dsh' && modelSetupReady" :endpoint="dshConnectionUrl" :protocol="dshProtocol" @copy-key="clipboardCopy(apiKey)" />
         </div>
 
-        <SetupRequestCheck v-if="keyRecord?.id && modelSetupReady" :key-id="keyRecord.id" />
+        <SetupRequestCheck v-if="keyRecord?.id && modelSetupReady" :key="requestCheckKey"
+          :key-id="keyRecord.id" :model="setupSelection?.model" :primary-group="keyRecord.group_id" />
         <details v-if="modelSetupReady" class="connection-disclosure" :key="`options-${activeApplication}-${mode}`" data-testid="advanced-configuration">
           <summary tabindex="0">{{ kc.advanced }}<span v-if="!nativeClaude && mode !== 'magpie'" class="ml-auto min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]">{{ selectedModel }}</span></summary>
           <div class="connection-disclosure-body" data-testid="application-model-selection">
@@ -536,6 +537,13 @@ const desktopLink = computed(() => {
 })
 
 const { attempt, launch } = useToolImport([codexManifestContext, codexModelManifestState, activeApplication, mode, selectedModel, requestedEffort])
+
+// Reset only the readout and any pending lookup when the setup changes.
+const requestCheckKey = computed(() => JSON.stringify([
+  props.keyRecord?.group_id, activeApplication.value, mode.value, setupSelection.value?.model,
+  requestedEffort.value, attempt.value?.time,
+  mode.value === 'manual' && [activeTab.value, codexAuthMode.value, codexWebSocket.value, codexModelCatalogMode.value],
+]))
 
 const magpieAction = computed(() => attempt.value?.tool === 'magpie' ? kc.value.retryImport : kc.value.magpieImport)
 

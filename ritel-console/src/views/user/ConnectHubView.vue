@@ -98,7 +98,8 @@
             <p v-if="attempt" :role="attempt.failed ? 'alert' : 'status'" :class="{ 'input-error-text': attempt.failed }" data-testid="connect-import-help">
               {{ attempt.failed ? t('keys.ccSwitchNotInstalled') : kc.ccsFollowUp }}
             </p>
-            <SetupRequestCheck v-if="attempt && !attempt.failed && !guideOpen" :key-id="selectedKey.id" />
+            <SetupRequestCheck v-if="attempt && !attempt.failed && !guideOpen" :key="attempt.time"
+              :key-id="selectedKey.id" :model="quickModel" :primary-group="selectedKey.group_id" />
           </template>
         </template>
         <ConnectInstall v-if="hasAvailable" :key="client" :client="client" />
@@ -198,6 +199,10 @@ const quickProfile = computed(() => {
   const app = initialClient.value === 'grok' ? 'grokbuild' : initialClient.value
   return getCcSwitchApplicationProfiles(platform, settings.value?.ccs_import_config, quickContext.value)
     .find(profile => profile.app === app)
+})
+const quickModel = computed(() => {
+  const model = quickProfile.value?.parameters.model
+  return typeof model === 'string' ? model : undefined
 })
 const checking = computed(() => state.value === 'idle' || state.value === 'loading')
 const quickStatus = computed(() => {

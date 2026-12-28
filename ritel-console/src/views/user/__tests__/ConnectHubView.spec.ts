@@ -627,6 +627,32 @@ describe('Connection hub (upstream SEC-3/5/11 scenarios adapted to native Key AP
     expect(Object.fromEntries(url.searchParams)).toEqual({ view: 'records', api_key_id: '2', usage_id: '67' })
     expect(url.href).not.toContain('fixture-only')
   })
+  it('distinguishes the latest request from its record link and discards late results after a setup change', async () => {
+    const { wrapper } = await render('/connect?client=codex&model=gpt-6-luna', { realSetup: true })
+    await wrapper.get('[data-testid=connect-manual]').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const row = { api_key_id: 2, id: 67, request_id: 'local-abc', model: 'gpt-6-astra', created_at: new Date().toISOString(),
+      group_id: 8, group: { id: 8, name: 'Other group' } }
+    let finish!: (value: unknown) => void
+    usage.mockReset().mockResolvedValueOnce({ items: [row], total: 2 }).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const check = () => wrapper.get('[data-testid=setup-check-request]').trigger('click')
+    await check()
+    await flushPromises()
+    expect(wrapper.get('[data-testid=usage-request-id]').text()).toBe('local-abc')
+    expect(wrapper.get('[data-testid=setup-latest-request]').text()).toContain('Other group')
+    expect(wrapper.get('[data-testid=setup-records]').attributes('href')).toBe('/usage?view=records&api_key_id=2&usage_id=67')
+    expect(wrapper.get('[data-testid=setup-all-records]').attributes('href')).toBe('/usage?view=records&api_key_id=2')
+    await wrapper.get('[data-testid=setup-mode-manual]').trigger('click')
+    expect(wrapper.find('[data-testid=setup-latest-request]').exists()).toBe(false)
+    await check()
+    await wrapper.get('[data-testid=setup-mode-magpie]').trigger('click')
+    expect(usage.mock.lastCall?.[1].signal.aborted).toBe(true)
+    finish({ items: [row], total: 1 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid=setup-records]').exists()).toBe(false)
+    expect(usage).toHaveBeenCalledTimes(2)
+  })
   it('starts a replacement with the method and model the user chose inside the guide', async () => {
     discover.mockResolvedValueOnce(catalog('gpt-6-astra', 'gpt-6-luna'))
     const { wrapper } = await render('/connect?client=codex', { realSetup: true })

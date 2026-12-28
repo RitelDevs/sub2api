@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   listTickets: vi.fn(), getAdminSummary: vi.fn(), getTicket: vi.fn(), replyTicket: vi.fn(), setTicketStatus: vi.fn(), deleteTicket: vi.fn(),
   reReviewTicket: vi.fn(), upload: vi.fn(), fetchBlob: vi.fn(), removeAttachment: vi.fn(),
   setUserTicketBan: vi.fn(), getUserTicketBan: vi.fn(), clearUserTempBan: vi.fn(),
+  limits: { maxMessageChars: 120 },
   auth: { isAdmin: true, user: { id: 1 } },
   push: vi.fn(), route: { params: { id: '7' } }, success: vi.fn(), error: vi.fn(), setAdminPending: vi.fn(), refresh: vi.fn(),
 }))
@@ -24,7 +25,7 @@ vi.mock('vue-router', async () => ({
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.success, showError: mocks.error }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
-vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setAdminPending: mocks.setAdminPending, refresh: mocks.refresh, maxMessageChars: 120 }) }))
+vi.mock('@/stores/supportTickets', () => ({ useSupportTicketStore: () => ({ setAdminPending: mocks.setAdminPending, refresh: mocks.refresh, get maxMessageChars() { return mocks.limits.maxMessageChars } }) }))
 vi.mock('@/api/supportTickets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/supportTickets')>()),
   listTickets: mocks.listTickets, getAdminSummary: mocks.getAdminSummary, getTicket: mocks.getTicket,
@@ -79,6 +80,7 @@ const review = (status: SupportTicketAIReview['status'], extra: Partial<SupportT
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.limits = reactive({ maxMessageChars: 120 })
   mocks.auth = reactive({ isAdmin: true, user: { id: 1 } })
   mocks.route = reactive({ params: { id: '7' } })
   mocks.removeAttachment.mockResolvedValue(undefined)
@@ -201,6 +203,75 @@ describe('admin ticket list', () => {
 })
 
 describe('admin ticket detail', () => {
+  it('retains confirmation across an identical poll and withdraws it when new content arrives', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('[data-testid="ticket-delete"]').trigger('click')
+    mocks.getTicket.mockResolvedValueOnce(detail())
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wrapper.find('[data-testid="confirm"]').exists()).toBe(true)
+    mocks.getTicket.mockResolvedValueOnce(detail({ message_count: 3 }))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wrapper.find('[data-testid="confirm"]').exists()).toBe(false)
+    expect(mocks.deleteTicket).not.toHaveBeenCalled()
+  })
+
+  it('hides an unavailable thread and keeps only its own draft until a verified read', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('textarea').setValue('keep private')
+    mocks.getTicket.mockRejectedValueOnce({ status: 404, reason: 'NOT_FOUND' })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wrapper.get('[data-testid="ticket-load-error"]').text()).toContain('supportTickets.desk.missing')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('alice@example.com')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mocks.getTicket).toHaveBeenCalledTimes(2)
+    mocks.getTicket.mockResolvedValueOnce(detail({ user_id: 43, user: undefined }))
+    await wrapper.get('[data-testid="ticket-load-error"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="ticket-load-error"]').text()).toContain('supportTickets.desk.denied')
+    await wrapper.get('[data-testid="ticket-load-error"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('keep private')
+    expect(mocks.replyTicket).not.toHaveBeenCalled()
+  })
+
+  it('invalidates a queued send-and-close when a lower summary limit arrives', async () => {
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('textarea').setValue('日'.repeat(11))
+    await wrapper.get('[data-testid="ticket-reply-status"]').setValue('closed')
+    await wrapper.get('form').trigger('submit')
+    const pending = wrapper.get('[data-testid="confirm-yes"]')
+    mocks.limits.maxMessageChars = 10
+    await pending.trigger('click')
+    await flushPromises()
+    expect(mocks.replyTicket).not.toHaveBeenCalled()
+    expect(wrapper.get('textarea').element.value).toBe('日'.repeat(11))
+    expect(wrapper.get('[data-testid="ticket-reply-send"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows a structured length rejection next to the draft and re-reads the authoritative summary', async () => {
+    mocks.replyTicket.mockRejectedValueOnce({ status: 400, reason: 'SUPPORT_TICKET_BODY_TOO_LONG', metadata: { max: '11' } })
+    const wrapper = mount(SupportTicketDetailView, { global: { stubs } })
+    await flushPromises()
+    const draft = ' 😀'.repeat(9)
+    await wrapper.get('textarea').setValue(draft)
+    const reads = mocks.refresh.mock.calls.length
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="ticket-send-failed"]').text()).toContain('SUPPORT_TICKET_BODY_TOO_LONG:{"max":11}')
+    expect(wrapper.get('textarea').element.value).toBe(draft)
+    expect(mocks.refresh).toHaveBeenCalledTimes(reads + 1)
+    expect(mocks.replyTicket).toHaveBeenCalledTimes(1)
+  })
+
   it('preserves the draft and chosen outcome after a failed reply, and a read never retries the write', async () => {
     mocks.replyTicket.mockRejectedValueOnce({ status: 403 })
     const wrapper = mount(SupportTicketDetailView, { global: { stubs } })

@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SupportTicket } from '@/api/supportTickets'
 import { markFor } from '@/brand/shapes'
@@ -99,6 +99,8 @@ const user = computed(() => props.ticket.user)
 const {
   banned, stage, tempBanUntil, events, historyFailed, loadHistory, confirmBan, banBusy, toggleBan, clearTempBan,
 } = useTicketModeration(user, props.run)
+defineExpose({ banned, tempBanUntil })
+watch(() => props.busy, locked => { if (locked && !banBusy.value) confirmBan.value = false }, { flush: 'sync' })
 const banLabel = computed(() => banned.value ? t('supportTickets.admin.unbanUser') : t('supportTickets.admin.banUser'))
 const accountStatus = computed(() => {
   const status = user.value?.status
@@ -114,10 +116,9 @@ const facts = computed(() => [
   { label: t('supportTickets.admin.registeredAt'), value: formatTimestamp(user.value?.created_at) || '—' },
   { label: t('supportTickets.admin.penaltyStage'), value: stage.value > 0 ? t('supportTickets.admin.penaltyStageValue', { stage: stage.value }) : t('supportTickets.admin.penaltyNone') },
 ])
-const clear = useConfirmation(() => ({
-  active: !!tempBanUntil.value && !user.value?.deleted,
-  identity: [props.ticket.id, user.value?.id, tempBanUntil.value],
-}))
+const clearTarget = computed(() => !props.busy && tempBanUntil.value && !user.value?.deleted
+  ? JSON.stringify([props.ticket.id, user.value?.id, tempBanUntil.value]) : '')
+const clear = useConfirmation(() => ({ active: !!clearTarget.value, identity: clearTarget.value }))
 function askClear() {
   const label = t('supportTickets.admin.clearTempBan')
   void clear.run({ title: label, confirmText: label, message: t('supportTickets.desk.clearConfirm', { id: props.ticket.user_id }) }, clearTempBan)

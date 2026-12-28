@@ -104,6 +104,8 @@ export default {
       next: '处理 #{id}',
       pending: '待处理',
       follow: '跟进中',
+      checkingClosed: '工单已关闭，正在核对最新状态。',
+      retryClosed: '工单已关闭，暂时无法刷新。草稿已保留。',
       stale: '暂时无法核对工单，操作已暂停。草稿仍在。',
       missing: '工单不存在或已删除，请返回队列。',
       cannotReply: '用户已被禁提，可以阅读但不能回复。',

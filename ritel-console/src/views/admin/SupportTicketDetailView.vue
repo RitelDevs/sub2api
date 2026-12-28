@@ -19,7 +19,7 @@
               <summary class="rounded-[22px] bg-surface-2 py-3 pl-5 font-semibold"><span class="line-clamp-2 group-open:line-clamp-none">{{ detail.ticket.title }}</span></summary>
             </details>
             <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-              <TicketStatusBadge :status="detail.ticket.status" />
+              <TicketStatusBadge :status="problem === 'closed' ? 'closed' : detail.ticket.status" />
               <span v-if="!longSubject" class="tabular-nums text-ink-muted">#{{ detail.ticket.id }}</span>
               <span class="text-ink-muted">{{ detail.ticket.category || t('supportTickets.noCategory') }}</span>
               <span class="min-w-0 font-semibold">{{ detail.ticket.user?.username || `#${detail.ticket.user_id}` }}</span>
@@ -28,11 +28,11 @@
               </button>
             </div>
             <TicketThread :messages="detail.messages" />
-            <div v-if="problem === 'stale'" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-4 py-2" data-testid="ticket-load-error">
-              <span class="min-w-0 flex-1 basis-52">{{ t('supportTickets.desk.stale') }}</span>
+            <div v-if="problem === 'stale' || problem === 'closed'" ref="readAlert" tabindex="-1" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-4 py-2" data-testid="ticket-load-error">
+              <span class="min-w-0 flex-1 basis-52">{{ problem === 'closed' ? t(loading ? 'supportTickets.desk.checkingClosed' : 'supportTickets.desk.retryClosed') : t('supportTickets.desk.stale') }}</span>
               <button type="button" class="btn btn-secondary btn-md" :disabled="loading || writing" @click="checkLatest">{{ t('common.retry') }}</button>
             </div>
-            <div v-if="closed" class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-surface-2 py-3 pl-5 pr-3" data-testid="ticket-closed">
+            <div v-if="closed" ref="closedNotice" tabindex="-1" role="status" class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-surface-2 py-3 pl-5 pr-3" data-testid="ticket-closed">
               <span>{{ detail.ticket.closed_by_role === 'user' ? t('supportTickets.admin.closedByUser') : t('supportTickets.admin.closedByAdmin') }}</span>
               <button type="button" class="btn btn-secondary" :disabled="busy" data-testid="ticket-reopen" @click="setStatus('pending')">{{ t('supportTickets.admin.reopen') }}</button>
             </div>
@@ -59,7 +59,7 @@
           <fieldset :disabled="!!problem || recheck || needsRead" class="min-w-0">
             <KeepAlive :key="composerSession">
               <TicketReplyBox v-if="!closed && !hidden" ref="composer" v-model="reply" admin class="desk-composer" @focusin="revealComposer" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')"
-                :sending="sending" :inert="busy && !sending" :max-chars="ticketStore.maxMessageChars" :attachment-max-bytes="ticketStore.attachmentMaxBytes"
+                :protected-ids="protectedIds" :sending="sending" :inert="busy && !sending" :max-chars="ticketStore.maxMessageChars" :attachment-max-bytes="ticketStore.attachmentMaxBytes"
                 :attachment-max-per-message="ticketStore.attachmentMaxPerMessage" @submit="send">
                 <template #extra>
                   <label class="flex min-w-0 flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)]">
@@ -91,7 +91,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -123,7 +123,7 @@ const { owner } = useDeskReturn()
 const ticketId = computed(() => route.name && route.name !== 'AdminSupportTicketDetail' ? 0 : Number(route.params.id))
 const validId = computed(() => Number.isSafeInteger(ticketId.value) && ticketId.value > 0)
 const threadKey = computed(() => `${owner.value}:${ticketId.value}`)
-const problem = ref<'' | 'stale' | 'missing' | 'denied'>('')
+const problem = ref<'' | 'stale' | 'missing' | 'denied' | 'closed'>('')
 const hidden = computed(() => problem.value === 'denied' || problem.value === 'missing')
 const recheck = ref(false)
 const receipt = ref<'uncertain' | 'reviewed'>()
@@ -132,6 +132,14 @@ const checkButton = ref<HTMLButtonElement>()
 let revision = 0
 const { detail, closed, reply, loading, loadError, busy: writing, load, run: perform, update } = useTicketDetail(ticketId, read, () => owner.value)
 const busy = computed(() => writing.value || loading.value || !!problem.value || recheck.value || needsRead.value)
+const readAlert = ref<HTMLElement>()
+const closedNotice = ref<HTMLElement>()
+// Removing a tall editor can leave the closed ticket above the mobile viewport.
+watch([readAlert, closedNotice], ([alert, notice]) => {
+  const target = problem.value === 'closed' ? alert : reply.value ? notice : undefined
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView?.({ block: 'center', behavior: 'instant' })
+}, { flush: 'post' })
 const customer = ref<InstanceType<typeof TicketCustomer>>()
 const accessKey = computed(() => {
   const user = detail.value?.ticket.user
@@ -157,6 +165,18 @@ const target = computed(() => {
 })
 const composer = ref<InstanceType<typeof TicketReplyBox>>()
 const composerSession = ref(0)
+// Keep a stable list for a cached editor, even when a read closes the ticket.
+// A replacement editor must never change what the old one can release.
+const protectedIds = shallowRef<number[]>([])
+watch(composerSession, () => { protectedIds.value = [] }, { flush: 'sync' })
+function boundUploads(thread: SupportTicketDetail) {
+  return thread.messages.flatMap(message => message.attachments?.map(file => file.id) ?? [])
+}
+watch(detail, thread => {
+  if (!thread || !receipt.value) return
+  const ids = protectedIds.value
+  ids.splice(0, ids.length, ...boundUploads(thread))
+}, { flush: 'sync' })
 const replyStatuses: SupportTicketReplyStatus[] = ['replied', 'processing', 'closed']
 // Only an untouched outcome follows changes to the user's ability to reply.
 const chosenStatus = ref<SupportTicketReplyStatus>()
@@ -187,6 +207,7 @@ function checked(id: number, result: SupportTicketDetail) {
 }
 function failure(error: unknown, source: 'read' | 'write' = 'write') {
   const { status, reason } = (error ?? {}) as { status?: number; reason?: string }
+  if (source === 'write' && status === 409 && reason === 'SUPPORT_TICKET_CLOSED') return 'closed'
   if (status === 401 || status === 403) return 'denied'
   if (reason === 'SUPPORT_TICKET_NOT_FOUND' || (status === 404 && (source === 'read' || !reason))) return 'missing'
   return 'stale'
@@ -210,7 +231,7 @@ async function read(id: number) {
       if (receipt.value) receipt.value = 'uncertain'
       const kind = failure(error, 'read')
       // A failed retry must never make previously hidden customer data visible again.
-      if (kind !== 'stale' || !hidden.value) problem.value = kind
+      if (kind !== 'stale' || (!hidden.value && problem.value !== 'closed')) problem.value = kind
     }
     throw error
   }
@@ -242,7 +263,17 @@ const run: typeof perform = async (request, key, apply, isCurrent) => {
   if (busy.value || !owner.value) return
   return perform(request, key, apply, isCurrent)
 }
-watch(writing, active => { if (active) revision++ }, { flush: 'sync' })
+watch(writing, active => {
+  if (active) revision++
+  // load() ignores reads while a write is active. A closed-ticket rejection
+  // precedes attachment binding, so keep the same composer for a later reopen.
+  else if (problem.value === 'closed' && detail.value) {
+    sending.value = false
+    sendFailed.value = ''
+    if (receipt.value) receipt.value = 'uncertain'
+    void load()
+  }
+}, { flush: 'sync' })
 onBeforeUnmount(() => { revision++ })
 watch(threadKey, () => {
   composerSession.value++
@@ -302,8 +333,7 @@ function send(body: string, attachmentIds: number[]) {
   const status = replyStatus.value
   if (busy.value || closed.value || !owner.value || !detail.value) return
   // Uploaded IDs already present in this thread cannot be bound a second time.
-  const bound = new Set(receipt.value && attachmentIds.length
-    ? detail.value.messages.flatMap(message => message.attachments?.map(file => file.id) ?? []) : [])
+  const bound = new Set(receipt.value && attachmentIds.length ? boundUploads(detail.value) : [])
   const uploads = attachmentIds.filter(id => !bound.has(id))
   const deliver = async () => {
     let current: number | undefined
@@ -321,11 +351,13 @@ function send(body: string, attachmentIds: number[]) {
       } catch (error) {
         if (revision === current) {
           const kind = failure(error)
-          if (kind === 'missing') problem.value = 'missing'
+          if (kind === 'missing' || kind === 'closed') problem.value = kind
           recheck.value = kind === 'denied'
           const http = (error as { status?: number } | null)?.status
           const rejected = !received && typeof http === 'number' && http >= 400 && http < 500 && http !== 408
           if (!rejected) {
+            // The server may already have bound these uploads. Reconcile on read.
+            protectedIds.value.push(...uploads)
             receipt.value = 'uncertain'
             throw new Error(t('supportTickets.desk.noReceipt'))
           }

@@ -74,3 +74,32 @@ it('retries a failed comparison without replacing the original and cancels on cl
   w.unmount()
   expect(calls[1][1]?.aborted).toBe(true)
 })
+
+it('keeps the selected amount but never pairs or reveals a rounded ID in either direction', async () => {
+  const unsafe = Number.MAX_SAFE_INTEGER + 1
+  for (const ledger of [true, false]) {
+    for (const row of [{ ...cost, id: unsafe }, { ...income, user_id: unsafe }]) {
+      const w = open({ row, ledger })
+      await flushPromises()
+      expect(w.text()).toContain(accountOps.desk.impreciseId)
+      expect(w.text()).not.toContain(accountOps.desk.sameId)
+      expect(w.find('[data-testid=reveal-entry]').exists()).toBe(false)
+      expect(w.get(`[data-testid=${ledger ? 'original' : 'book'}-value]`).text()).toBe('—')
+      expect(w.get(`[data-testid=${ledger ? 'book' : 'original'}-value]`).text()).toContain('56.00')
+      w.unmount()
+    }
+  }
+  for (const read of [readFundsLedger, listUserRecharges, listChannelCostRecords]) expect(read).not.toHaveBeenCalled()
+})
+
+it('keeps exact string references and safe integers at the boundary', async () => {
+  const exact = { ...income, id: 'payment:9007199254740993', user_id: Number.MAX_SAFE_INTEGER }
+  vi.mocked(listUserRecharges).mockResolvedValue({ ...pagination, queried_at: at, unlinked_legacy_card_orders: 0,
+    items: [{ ...exact, id: 'payment:9007199254740992', amount: '99' }, exact] })
+  const w = open({ row: exact, ledger: true })
+  await flushPromises()
+  expect(w.text()).toContain(accountOps.desk.sameId)
+  expect(w.get('[data-testid=original-value]').text()).toBe('56.00 CNY')
+  expect(w.html()).not.toContain(exact.id)
+  w.unmount()
+})

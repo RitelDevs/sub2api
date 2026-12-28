@@ -20,11 +20,12 @@
           </div>
         </dl>
         <div class="mt-4 flex flex-wrap items-center gap-2" aria-live="polite">
-          <template v-if="loading"><LoadingSpinner size="sm" />{{ t('common.loading') }}</template>
+          <span v-if="!exact" role="status">{{ t('accountOps.desk.impreciseId') }}</span>
+          <template v-else-if="loading"><LoadingSpinner size="sm" />{{ t('common.loading') }}</template>
           <span v-else-if="failed" role="alert" class="text-[var(--ritel-danger)]">{{ t('accountOps.desk.lookupFailed') }}</span>
           <StatusBadge v-else-if="match" status="matched" tone="info" :label="t('accountOps.desk.sameId')" />
           <span v-else>{{ t(entry.ledger && cost ? 'accountOps.desk.recentMiss' : 'accountOps.desk.windowMiss') }}</span>
-          <button v-if="!loading" class="btn btn-ghost btn-sm min-h-11" type="button" @click="load">{{ t(failed ? 'common.retry' : 'accountOps.desk.recheck') }}</button>
+          <button v-if="exact && !loading" class="btn btn-ghost btn-sm min-h-11" type="button" @click="load">{{ t(failed ? 'common.retry' : 'accountOps.desk.recheck') }}</button>
         </div>
       </div>
       <dl class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-2">
@@ -44,7 +45,7 @@
       <p v-if="!income || hasRefund(income) || (match && 'source' in match && hasRefund(match))" class="text-ink-muted">
         {{ t(income ? 'accountOps.desk.gross' : 'accountOps.desk.noFx') }}
       </p>
-      <div>
+      <div v-if="exact">
         <button class="btn btn-secondary" type="button" data-testid="reveal-entry" :aria-expanded="revealed" @click="revealed = !revealed">
           {{ t(revealed ? 'accountOps.desk.hide' : income ? 'accountOps.desk.reveal' : 'accountOps.desk.revealId') }}
         </button>
@@ -66,13 +67,14 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { browserTimezone, formatTimestamp } from '@/utils/consoleDisplay'
 import { rechargeAmount } from './rechargeDisplay'
-import { counterpart, hasRefund, maskedAccount, maskedReference, refundLabel, statusTones, type Entry } from './reconciliation'
+import { counterpart, hasExactIdentity, hasRefund, maskedAccount, maskedReference, refundLabel, statusTones, type Entry } from './reconciliation'
 
 const props = defineProps<{ entry: Entry }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const timezone = browserTimezone()
 // The selected row is a snapshot. A polling response cannot change the comparison target.
+const exact = hasExactIdentity(props.entry.row)
 const income = 'source' in props.entry.row ? props.entry.row : null
 const cost = 'channel_id' in props.entry.row ? props.entry.row : null
 const revealed = ref(false)
@@ -89,7 +91,7 @@ function amount(row: Entry['row']) {
   return row.amount == null ? t('userRecharges.unknown') : `${rechargeAmount(row.amount)} ${row.currency ?? ''}`
 }
 async function load() {
-  if (loading.value) return
+  if (!exact || loading.value) return
   loading.value = true
   failed.value = false
   match.value = undefined

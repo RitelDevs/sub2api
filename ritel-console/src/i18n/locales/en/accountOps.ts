@@ -32,6 +32,7 @@ export default {
     "check": "Check",
     "checkIncome": "Check recharge",
     "checkCost": "Check cost",
+    "impreciseId": "The ID is incomplete or imprecise. A match cannot be confirmed.",
     "sameId": "Same record ID",
     "recentMiss": "No match in the latest 20 costs for this wallet and method. Original currency unverified.",
     "windowMiss": "No matching ID in the first page for this instant.",

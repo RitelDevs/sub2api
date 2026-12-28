@@ -11,7 +11,7 @@
       </button>
       <span v-if="!ledger" class="ml-auto text-sm text-ink-muted">{{ t('accountOps.desk.readOnly') }}</span>
     </div>
-    <DataTable :columns="columns" :data="shown" :loading="loading" :column-order-key="ledger ? 'funds-income' : 'user-recharges'">
+    <DataTable :row-key="rowKey" :columns="columns" :data="shown" :loading="loading" :column-order-key="ledger ? 'funds-income' : 'user-recharges'">
       <template #cell-user_account="{ row }">
         <span class="font-medium">{{ row.user_account || row.user_name ? maskedAccount(row) : t('accountOps.desk.missingUser') }}</span>
         <span class="cell-note">{{ t('accountOps.desk.ref', { id: maskedReference(row.id) }) }}</span>
@@ -35,7 +35,7 @@
         <span v-if="row.refund_amount != null" class="cell-note">{{ t(refundLabel(row.status), { amount: rechargeAmount(row.refund_amount), currency: row.refund_currency || t('userRecharges.unknown') }) }}</span>
       </template>
       <template #cell-actions="{ row }">
-        <button type="button" class="btn btn-ghost btn-sm min-h-11" data-testid="check-income" @click="emit('inspect', { row, ledger: !!ledger })">
+        <button type="button" class="btn btn-ghost btn-sm min-h-11" data-testid="check-income" :disabled="loading" @click="emit('inspect', { row, ledger: !!ledger })">
           {{ t('accountOps.desk.check') }}<span class="sr-only">{{ maskedReference(row.id) }} {{ formatTimestamp(row.recharged_at) }}</span>
         </button>
       </template>
@@ -53,11 +53,12 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { formatTimestamp } from '@/utils/consoleDisplay'
 import { rechargeAmount } from './rechargeDisplay'
-import { hasRefund, maskedAccount, maskedReference, refundLabel, statusTones, type Entry, type Income, type RechargeScope } from './reconciliation'
+import { hasRefund, maskedAccount, maskedReference, refundLabel, statusTones, useRecordKey, type Entry, type Income, type RechargeScope } from './reconciliation'
 
 const props = defineProps<{ rows: Income[]; loading: boolean; ledger?: boolean; page?: number }>()
 const emit = defineEmits<{ inspect: [entry: Entry] }>()
 const { t } = useI18n()
+const rowKey = useRecordKey(() => props.rows)
 const filterBar = ref<HTMLElement>()
 const groups = computed(() => ({
   all: props.rows,

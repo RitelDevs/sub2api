@@ -32,6 +32,7 @@ export default {
     "check": "核对",
     "checkIncome": "核对充值与流水",
     "checkCost": "核对成本与流水",
+    "impreciseId": "编号不完整或精度不足，无法确认同一笔。",
     "sameId": "同一记录编号",
     "recentMiss": "该渠道同方式最近 20 笔中未匹配，原币待核对。",
     "windowMiss": "该时刻返回的首批记录中未匹配。",

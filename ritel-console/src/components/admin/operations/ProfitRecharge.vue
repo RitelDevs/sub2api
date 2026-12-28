@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { readRechargeSummary, type RechargeQuery, type RechargeSummary } from '@/api/admin/profitOperations'
 import AppHeading from '@/components/common/AppHeading.vue'
 import DataTable from '@/components/common/DataTable.vue'
+import DialogLoadError from '@/components/common/DialogLoadError.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FilterBar from '@/components/common/FilterBar.vue'
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import { useTaskDialogs } from '@/composables/useTaskDialogs'
 import { useAuthStore } from '@/stores/auth'
 import { browserTimezone, formatMoney, formatTimestamp } from '@/utils/consoleDisplay'
 import ChannelCostRecords from './ChannelCostRecords.vue'
 import UserRechargeRecords from './UserRechargeRecords.vue'
 import RechargePagination from './RechargePagination.vue'
 import TimePresetFilter from './TimePresetFilter.vue'
+import type { Entry } from './reconciliation'
 import { localRechargeTime } from './rechargeDisplay'
 import { timeRange, type TimePreset } from './timeRange'
 
@@ -42,6 +45,28 @@ type Request = { query: RechargeQuery; channel: string | null }
 const failed = shallowRef<Request>()
 let controller: AbortController | undefined
 let trigger: HTMLElement | null = null
+
+const { lazy, retry } = useTaskDialogs()
+const RecordCheckDialog = lazy(() => import('./RecordCheckDialog.vue'))
+const inspection = shallowRef<Entry>()
+function inspect(entry: Entry) {
+  if (auth.isAdmin && props.active && !loading.value && !inspection.value) inspection.value = entry
+}
+function closeInspection() {
+  inspection.value = undefined
+  retry.value = undefined
+}
+// The cash tab stays mounted, but the dialog is teleported outside the tab.
+watch(() => props.active, closeInspection)
+watch(() => auth.isAdmin, allowed => {
+  closeInspection()
+  controller?.abort()
+  loading.value = false
+  report.value = undefined
+  failed.value = undefined
+  selected.value = null
+  if (allowed) preset('today')
+})
 
 function money(value: string | null) {
   return value && Number.isFinite(Number(value)) ? formatMoney(Number(value), 'CNY') : '—'
@@ -75,11 +100,14 @@ function drill(channel: string | null, number = 1, event?: Event) {
   } })
 }
 function closeDetails() {
+  closeInspection()
   selected.value = null
   failed.value = undefined
   trigger?.focus()
 }
 async function load(request: Request) {
+  if (!auth.isAdmin) return
+  closeInspection()
   controller?.abort()
   controller = new AbortController()
   const { signal } = controller
@@ -100,12 +128,12 @@ async function load(request: Request) {
     if (!signal.aborted) loading.value = false
   }
 }
-onMounted(() => preset('today'))
+onMounted(() => { if (auth.isAdmin) preset('today') })
 onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
-  <TablePageLayout data-testid="profit-cash">
+  <TablePageLayout v-if="auth.isAdmin" data-testid="profit-cash">
     <template #filters>
       <div class="space-y-3">
         <TimePresetFilter :active="activePreset" :loading="loading" :label="t('userRecharges.period')"
@@ -169,8 +197,8 @@ onBeforeUnmount(() => controller?.abort())
               <AppHeading class="[overflow-wrap:anywhere]">{{ t(selected ? 'fundsLedger.costDetails' : 'fundsLedger.incomeDetails') }} · {{ selectedName }}</AppHeading>
               <button class="btn btn-secondary" :disabled="loading" @click="closeDetails">{{ t('common.close') }}</button>
             </header>
-            <ChannelCostRecords v-if="selected" ledger :rows="report.costs.items" :loading="loading" />
-            <UserRechargeRecords v-else ledger :rows="report.income.items" :loading="loading" />
+            <ChannelCostRecords v-if="selected" ledger :rows="report.costs.items" :loading="loading" @inspect="inspect" />
+            <UserRechargeRecords v-else ledger :page="report.income.page" :rows="report.income.items" :loading="loading" @inspect="inspect" />
             <RechargePagination :data="page" label="fundsLedger.page" :loading="loading" @page="drill(selected, $event)" />
           </section>
           <details class="card p-6">
@@ -185,4 +213,8 @@ onBeforeUnmount(() => controller?.abort())
       </div>
     </template>
   </TablePageLayout>
+  <template v-if="inspection && active && auth.isAdmin">
+    <RecordCheckDialog :entry="inspection" @close="closeInspection" />
+    <DialogLoadError v-if="retry" @retry="retry" @close="closeInspection" />
+  </template>
 </template>

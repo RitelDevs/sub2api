@@ -23,7 +23,7 @@ const detail: UserErrorRequestDetail = {
 }
 const dialog = { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }
 function render(value = detail) { return mount(UsageTroubleshooting, { props: { detail: value }, global: { stubs: { BaseDialog: dialog, Select: true } } }) }
-beforeEach(() => { vi.clearAllMocks(); auth.user = { id: 41 }; settings.support_ticket_enabled = true; mocks.summary.mockResolvedValue({ banned: false, max_message_chars: 5000, open_count: 0, max_open: 5, categories: [], notice: '' }); mocks.create.mockResolvedValue({ ticket: { id: 1 }, messages: [] }) })
+beforeEach(() => { vi.clearAllMocks(); auth.user = { id: 41 }; settings.support_ticket_enabled = true; mocks.summary.mockResolvedValue({ banned: false, max_message_chars: 5000, open_count: 0, max_open: 5, categories: [], notice: '' }); mocks.create.mockResolvedValue({ ticket: { id: 1, user_id: 41 }, messages: [{ id: 1, author_role: 'user' }] }) })
 
 describe('usage troubleshooting', () => {
   it('copies the complete request ID and an explicit summary allowlist', async () => {

@@ -1,12 +1,14 @@
 <template>
   <BaseDialog
     :show="show" :title="t('supportTickets.form.title')" width="normal" content-class="sm:!max-w-2xl"
-    :close-on-escape="!submitting" :show-close-button="!submitting" @close="emit('close')"
+    :close-on-escape="!submitting" :show-close-button="!submitting" @close="cancel"
   >
     <form
       id="support-ticket-create-form" class="grid grid-cols-1 gap-4" data-testid="ticket-create-form"
       @submit.prevent="submit" @dragover.prevent @drop.prevent="picker?.handleDrop($event)"
     >
+      <TicketDeliveryReview v-if="uncertain" :key="uncertain" ref="review" :busy="submitting" :bound-ids="boundIds" @reconcile="reconcile"
+        :identity="JSON.stringify([title, category, body, attachmentIds, blocked, maxChars, canSubmit])" @discard="emit('close')" />
       <TicketRestrictionNotice :banned="banned" :until="tempBanUntil">
         <button type="button" class="btn btn-ghost btn-sm" :disabled="checking" data-testid="ticket-restriction-retry" @click="recheck">{{ t('supportTickets.checkAccess') }}</button>
       </TicketRestrictionNotice>
@@ -52,14 +54,14 @@
       </div>
       <TicketAttachmentPicker
         ref="picker" :max-bytes="summary?.attachment_max_bytes" :max-per-message="summary?.attachment_max_per_message"
-        :binding="submitting" :disabled="!summary || submitting || blocked || limitReached"
+        :binding="submitting" :protected-ids="protectedIds" :disabled="!summary || submitting || blocked || limitReached"
       />
       <p v-if="summary?.notice" class="flex items-start gap-2 whitespace-pre-wrap text-sm text-ink-muted [overflow-wrap:anywhere]" data-testid="ticket-notice">
         <Icon name="infoCircle" size="sm" class="mt-0.5 shrink-0" aria-hidden="true" />{{ summary.notice }}
       </p>
     </form>
     <template #footer>
-      <button type="button" class="btn btn-secondary" :disabled="submitting" @click="emit('close')">{{ t('common.cancel') }}</button>
+      <button type="button" class="btn btn-secondary" :disabled="submitting" @click="cancel">{{ t('common.cancel') }}</button>
       <button type="submit" form="support-ticket-create-form" class="btn btn-primary" :disabled="!canSubmit" data-testid="ticket-submit">
         {{ submitting ? t('supportTickets.form.submitting') : t('supportTickets.form.submit') }}
       </button>
@@ -78,6 +80,9 @@ import {
   type CreateSupportTicketRequest,
   type SupportTicketUserSummary,
 } from '@/api/supportTickets'
+import { useAuthStore } from '@/stores/auth'
+import TicketDeliveryReview from './TicketDeliveryReview.vue'
+import { ticketDelivery, UnknownTicketDelivery, useTicketDelivery } from './ticketDelivery'
 import { useAppStore } from '@/stores/app'
 import Icon from '@/components/icons/Icon.vue'
 import TicketRestrictionNotice from './TicketRestrictionNotice.vue'
@@ -92,6 +97,9 @@ const props = defineProps<{ show: boolean; summary: SupportTicketUserSummary | n
 const emit = defineEmits<{ close: []; created: [detail: SupportTicketDetail] }>()
 const { t } = useI18n()
 const appStore = useAppStore()
+const auth = useAuthStore()
+const { uncertain, protectedIds, boundIds, protect, reconcile, resetDelivery } = useTicketDelivery()
+const review = ref<InstanceType<typeof TicketDeliveryReview>>()
 const category = ref('')
 const title = ref('')
 const body = ref('')
@@ -112,13 +120,14 @@ const limitReached = computed(() => ticketLimitReached(summary.value))
 const titleLength = computed(() => ticketDraftLength(title.value, 'title'))
 const titleTooLong = computed(() => titleMax.value != null && titleLength.value > titleMax.value)
 const canSubmit = computed(() =>
-  props.show && !submitting.value && !!summary.value && !blocked.value && !limitReached.value &&
+  props.show && !submitting.value && (!uncertain.value || review.value?.ready) && !!summary.value && !blocked.value && !limitReached.value &&
   (!categories.value.length || categories.value.includes(category.value)) &&
   titleLength.value > 0 && !titleTooLong.value && canSend.value
 )
 
 watch(() => props.show, open => {
   session++
+  resetDelivery()
   if (open) {
     const draft = props.initialDraft
     category.value = draft?.category && categories.value.includes(draft.category) ? draft.category : ''
@@ -131,24 +140,42 @@ watch(() => props.show, open => {
 }, { immediate: true })
 onBeforeUnmount(() => { session++ })
 
+function cancel() {
+  if (submitting.value) return
+  if (uncertain.value) review.value?.discard()
+  else emit('close')
+}
+
 async function submit() {
   if (!canSubmit.value) return
   const current = session
+  const uploads = uncertain.value ? await review.value?.confirmRetry(attachmentIds.value) : attachmentIds.value
+  if (!uploads || current !== session || !canSubmit.value) return
   submitting.value = true
   try {
-    const detail = await createTicket({
+    const detail = await ticketDelivery(createTicket({
       category: categories.value.length ? category.value : '',
       title: title.value.trim(),
       body: body.value.trim(),
-      attachment_ids: attachmentIds.value,
-    })
+      attachment_ids: uploads,
+    }), auth.user?.id)
     if (current !== session) return
+    resetDelivery()
     picker.value?.clear()
     appStore.showSuccess(t('supportTickets.form.created'))
     emit('created', detail)
   } catch (err) {
     if (current !== session) return
+    if (err instanceof UnknownTicketDelivery) {
+      protect(uploads)
+      return
+    }
     if (reject(err)) return
+    if (uncertain.value && extractApiErrorCode(err) === 'SUPPORT_TICKET_ATTACHMENT_INVALID') {
+      protect(uploads)
+      appStore.showError(t('supportTickets.delivery.checkImages'))
+      return
+    }
     appStore.showError(supportTicketErrorMessage(err, t))
     const reason = extractApiErrorCode(err)
     if (reason === 'SUPPORT_TICKET_TITLE_TOO_LONG' || reason === 'SUPPORT_TICKET_BODY_TOO_LONG') recheck()

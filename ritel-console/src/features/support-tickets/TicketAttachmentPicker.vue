@@ -96,6 +96,8 @@ const props = withDefaults(defineProps<{
   maxPerMessage?: number
   disabled?: boolean
   binding?: boolean
+  /** Already bound, or potentially bound by a write whose result is unknown. */
+  protectedIds?: readonly number[]
 }>(), { admin: false, disabled: false })
 const emit = defineEmits<{ change: [state: TicketAttachmentPickerState] }>()
 const { t } = useI18n()
@@ -151,6 +153,7 @@ function addFiles(files: Iterable<File>) {
 
 // Unbound uploads may already be gone. Never let cleanup block the next draft.
 function release(id: number, admin: boolean) {
+  if (props.protectedIds?.includes(id)) return
   // A late upload or teardown must not delete through a different account.
   if (owner !== auth.user?.id || session !== auth.sessionIdentity) return
   return deleteTicketAttachment(id, admin).catch(() => {})

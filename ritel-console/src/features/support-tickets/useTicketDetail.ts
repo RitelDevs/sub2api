@@ -37,6 +37,7 @@ export function useTicketDetail(
       loadError.value = ''
       detail.value = response
       if (!quiet) void ticketStore.refresh(true)
+      return response
     } catch (err) {
       if (current !== generation || onFailure?.(err, 'read')) return
       if (!quiet) loadError.value = supportTicketErrorMessage(err, t, 'supportTickets.loadFailed')

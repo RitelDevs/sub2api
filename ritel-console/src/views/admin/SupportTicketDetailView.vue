@@ -10,7 +10,7 @@
       <LoadingRegion v-if="loading && !detail"><div class="skeleton h-96"></div></LoadingRegion>
       <div v-else-if="(loadError && !detail) || hidden" class="card card-body flex flex-wrap items-center justify-between gap-3" role="alert" data-testid="ticket-load-error">
         {{ hidden ? t(`supportTickets.desk.${problem}`) : loadError }}
-        <button v-if="owner && validId" type="button" class="btn btn-secondary" :disabled="loading || writing" @click="load()">{{ t('common.retry') }}</button>
+        <button v-if="owner && validId" type="button" class="btn btn-secondary" :disabled="loading || writing" @click="checkLatest">{{ t('common.retry') }}</button>
       </div>
       <div v-if="detail" :key="threadKey" class="open-main-aside">
         <section v-show="!hidden" class="card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-6 [overflow-wrap:anywhere]">
@@ -30,7 +30,7 @@
             <TicketThread :messages="detail.messages" />
             <div v-if="problem === 'stale'" role="alert" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-4 py-2" data-testid="ticket-load-error">
               <span class="min-w-0 flex-1 basis-52">{{ t('supportTickets.desk.stale') }}</span>
-              <button type="button" class="btn btn-secondary btn-md" :disabled="loading || writing" @click="load()">{{ t('common.retry') }}</button>
+              <button type="button" class="btn btn-secondary btn-md" :disabled="loading || writing" @click="checkLatest">{{ t('common.retry') }}</button>
             </div>
             <div v-if="closed" class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-surface-2 py-3 pl-5 pr-3" data-testid="ticket-closed">
               <span>{{ detail.ticket.closed_by_role === 'user' ? t('supportTickets.admin.closedByUser') : t('supportTickets.admin.closedByAdmin') }}</span>
@@ -40,9 +40,15 @@
               <span>{{ t('supportTickets.detail.sent') }}</span>
               <router-link to="/admin/support-tickets" class="btn btn-tonal btn-md" data-testid="ticket-finish">{{ t('supportTickets.desk.back') }}</router-link>
             </div>
-            <div v-if="sendFailed && !closed && !problem" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-[22px] bg-surface-2 px-4 py-2" data-testid="ticket-send-failed">
-              <span class="min-w-0 flex-1 basis-52">{{ t(sendFailed, { max: rejectedLimit }) }}</span>
-              <button v-if="!rejectedLimit" type="button" class="btn btn-secondary btn-md" :disabled="writing || loading" @click="load()">{{ t('supportTickets.desk.check') }}</button>
+            <div v-if="(receipt || sendFailed) && !problem" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-4 py-3"
+              :class="receipt ? 'card-tone-orange' : 'bg-surface-2'" data-testid="ticket-send-failed">
+              <div class="min-w-0 flex-1 basis-52">
+                <p v-if="sendFailed">{{ t(sendFailed, { max: rejectedLimit }) }}</p>
+                <p v-if="receipt">{{ t(`supportTickets.desk.${receipt}`, { id: ticketId }) }}</p>
+              </div>
+              <button v-if="receipt || !rejectedLimit" ref="checkButton" type="button" class="btn btn-secondary btn-md max-md:scroll-mb-48" :disabled="writing || loading"
+                data-testid="ticket-receipt-check" @keydown.enter.ctrl.prevent @keydown.enter.meta.prevent @click="checkLatest">{{ t('supportTickets.desk.check') }}</button>
+              <button v-if="receipt === 'reviewed'" type="button" class="btn btn-ghost btn-md" :disabled="busy" data-testid="ticket-receipt-clear" @click="askDiscard">{{ t('supportTickets.desk.discard') }}</button>
             </div>
             <div v-if="restriction && !closed" class="card-tone-orange flex flex-wrap items-center justify-between gap-2 rounded-[22px] px-4 py-2" role="status" data-testid="ticket-restriction">
               <span class="min-w-0 flex-1 basis-48">{{ restriction }}</span>
@@ -50,7 +56,7 @@
             </div>
           </template>
           <!-- Detach the editor on lost read access. Only this admin and ticket may restore it. -->
-          <fieldset :disabled="!!problem || recheck" class="min-w-0">
+          <fieldset :disabled="!!problem || recheck || needsRead" class="min-w-0">
             <KeepAlive :key="composerSession">
               <TicketReplyBox v-if="!closed && !hidden" ref="composer" v-model="reply" admin class="desk-composer" @focusin="revealComposer" :placeholder="t('supportTickets.detail.adminReplyPlaceholder')"
                 :sending="sending" :inert="busy && !sending" :max-chars="ticketStore.maxMessageChars" :attachment-max-bytes="ticketStore.attachmentMaxBytes"
@@ -120,9 +126,12 @@ const threadKey = computed(() => `${owner.value}:${ticketId.value}`)
 const problem = ref<'' | 'stale' | 'missing' | 'denied'>('')
 const hidden = computed(() => problem.value === 'denied' || problem.value === 'missing')
 const recheck = ref(false)
+const receipt = ref<'uncertain' | 'reviewed'>()
+const needsRead = computed(() => receipt.value === 'uncertain')
+const checkButton = ref<HTMLButtonElement>()
 let revision = 0
 const { detail, closed, reply, loading, loadError, busy: writing, load, run: perform, update } = useTicketDetail(ticketId, read, () => owner.value)
-const busy = computed(() => writing.value || loading.value || !!problem.value || recheck.value)
+const busy = computed(() => writing.value || loading.value || !!problem.value || recheck.value || needsRead.value)
 const customer = ref<InstanceType<typeof TicketCustomer>>()
 const accessKey = computed(() => {
   const user = detail.value?.ticket.user
@@ -143,9 +152,9 @@ const target = computed(() => {
   if (!ticket || problem.value || recheck.value || !owner.value) return ''
   return JSON.stringify([threadKey.value, ticket.user_id, ticket.title, ticket.status, ticket.message_count,
     detail.value?.messages[detail.value.messages.length - 1]?.id, accessKey.value, customer.value?.banned,
-    customer.value?.tempBanUntil, ticketStore.maxMessageChars])
+    customer.value?.tempBanUntil, ticketStore.maxMessageChars,
+    receipt.value && [receipt.value, reply.value, replyStatus.value]])
 })
-const confirmation = useConfirmation(() => ({ active: !!target.value, identity: target.value }))
 const composer = ref<InstanceType<typeof TicketReplyBox>>()
 const composerSession = ref(0)
 const replyStatuses: SupportTicketReplyStatus[] = ['replied', 'processing', 'closed']
@@ -155,6 +164,7 @@ const replyStatus = computed<SupportTicketReplyStatus>({
   get: () => chosenStatus.value ?? (customer.value?.banned || customer.value?.tempBanUntil ? 'processing' : 'replied'),
   set: status => { chosenStatus.value = status },
 })
+const confirmation = useConfirmation(() => ({ active: !!target.value, identity: target.value }))
 const sendFailed = ref('')
 const rejectedLimit = ref<number>()
 watch(reply, () => {
@@ -169,7 +179,7 @@ watch(() => detail.value?.ticket.message_count, () => { answered.value = false }
 
 function checked(id: number, result: SupportTicketDetail) {
   const { ticket } = result
-  if (ticket.id !== id || (ticket.user && ticket.user.id !== ticket.user_id) ||
+  if (!Array.isArray(result.messages) || ticket.id !== id || (ticket.user && ticket.user.id !== ticket.user_id) ||
     (detail.value && detail.value.ticket.user_id !== ticket.user_id)) {
     throw Object.assign(new Error(t('supportTickets.loadFailed')), { status: 403 })
   }
@@ -197,12 +207,26 @@ async function read(id: number) {
     return result
   } catch (error) {
     if (current === revision) {
+      if (receipt.value) receipt.value = 'uncertain'
       const kind = failure(error, 'read')
       // A failed retry must never make previously hidden customer data visible again.
       if (kind !== 'stale' || !hidden.value) problem.value = kind
     }
     throw error
   }
+}
+function focusCheck() {
+  checkButton.value?.focus({ preventScroll: true })
+  checkButton.value?.scrollIntoView?.({ block: 'center', behavior: 'instant' })
+}
+async function checkLatest() {
+  if (loading.value || writing.value) return
+  const request = revision + 1
+  await load()
+  // A silent poll, a failed read or a different thread cannot approve this draft.
+  if (request !== revision || !receipt.value || !detail.value || problem.value || loadError.value) return
+  receipt.value = 'reviewed'
+  await nextTick(focusCheck)
 }
 async function ticketWrite<T>(request: () => Promise<T>) {
   const current = revision
@@ -222,6 +246,7 @@ watch(writing, active => { if (active) revision++ }, { flush: 'sync' })
 onBeforeUnmount(() => { revision++ })
 watch(threadKey, () => {
   composerSession.value++
+  receipt.value = undefined
   problem.value = ''
   rejectedLimit.value = undefined
   recheck.value = false
@@ -255,14 +280,31 @@ useEventListener(window.visualViewport, 'resize', revealComposer)
 useEventListener(window, 'resize', revealComposer)
 onBeforeUnmount(() => cancelAnimationFrame(frame))
 function clearDraft() {
+  receipt.value = undefined
   reply.value = ''
   chosenStatus.value = undefined
   sendFailed.value = ''
   if (closed.value) composerSession.value++
 }
+function askDiscard() {
+  if (busy.value || receipt.value !== 'reviewed') return
+  const label = t('supportTickets.desk.discard')
+  void confirmation.run({
+    title: label, confirmText: label, danger: true,
+    message: t('supportTickets.desk.confirmDiscard', { id: ticketId.value }),
+  }, () => {
+    clearDraft()
+    if (!closed.value) composerSession.value++
+    void nextTick(focusReply)
+  })
+}
 function send(body: string, attachmentIds: number[]) {
   const status = replyStatus.value
   if (busy.value || closed.value || !owner.value || !detail.value) return
+  // Uploaded IDs already present in this thread cannot be bound a second time.
+  const bound = new Set(receipt.value && attachmentIds.length
+    ? detail.value.messages.flatMap(message => message.attachments?.map(file => file.id) ?? []) : [])
+  const uploads = attachmentIds.filter(id => !bound.has(id))
   const deliver = async () => {
     let current: number | undefined
     await update(async id => {
@@ -271,13 +313,22 @@ function send(body: string, attachmentIds: number[]) {
       answered.value = false
       rejectedLimit.value = undefined
       sendFailed.value = ''
+      let received = false
       try {
-        return checked(id, await replyTicket(id, body, status, attachmentIds))
+        const response = await replyTicket(id, body, status, uploads)
+        received = true
+        return checked(id, response)
       } catch (error) {
         if (revision === current) {
           const kind = failure(error)
           if (kind === 'missing') problem.value = 'missing'
           recheck.value = kind === 'denied'
+          const http = (error as { status?: number } | null)?.status
+          const rejected = !received && typeof http === 'number' && http >= 400 && http < 500 && http !== 408
+          if (!rejected) {
+            receipt.value = 'uncertain'
+            throw new Error(t('supportTickets.desk.noReceipt'))
+          }
           sendFailed.value = recheck.value ? 'supportTickets.desk.replyDenied' : 'supportTickets.desk.sendFailed'
           if (extractApiErrorCode(error) === 'SUPPORT_TICKET_BODY_TOO_LONG') {
             // The receipt explains this rejection. Only a summary changes validation.
@@ -297,7 +348,17 @@ function send(body: string, attachmentIds: number[]) {
     })
     if (current !== revision) return
     sending.value = false
-    if (!closed.value) await nextTick(focusReply)
+    if (needsRead.value || recheck.value) await nextTick(focusCheck)
+    else if (!closed.value) await nextTick(focusReply)
+  }
+  if (receipt.value) {
+    const label = t(status === 'closed' ? 'supportTickets.desk.resendClose' : 'supportTickets.desk.resend')
+    const warning = t('supportTickets.desk.confirmResend', { id: ticketId.value })
+    const skipped = attachmentIds.length - uploads.length
+    return confirmation.run({
+      title: label, confirmText: label, danger: true,
+      message: skipped ? `${warning} ${t('supportTickets.desk.attached', { count: skipped })}` : warning,
+    }, deliver)
   }
   if (status === 'closed') return askClose(deliver)
   return deliver()

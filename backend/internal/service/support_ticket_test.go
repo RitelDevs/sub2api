@@ -350,6 +350,20 @@ func TestSupportTicketCreateValidatesAndCleans(t *testing.T) {
 	require.Empty(t, repo.created[len(repo.created)-1].Category, "without configured categories the field is ignored")
 }
 
+func TestSupportTicketTitlePolicyReportsUsableLimit(t *testing.T) {
+	for policy, want := range map[int]string{40: "40", 120: "100"} {
+		repo := supportTicketFixture()
+		s := newSupportTicketTestService(repo)
+		s.settings = supportTicketSettingsFake{runtime: SupportTicketRuntime{
+			Enabled: true, Config: SupportTicketConfig{MaxMessageChars: policy, ViolationLimit: 3},
+		}}
+		_, err := s.Create(context.Background(), 42, SupportTicketCreateRequest{Title: strings.Repeat("字", policy+1), Body: "ok"})
+		require.ErrorIs(t, err, ErrSupportTicketTitleTooLong)
+		require.Equal(t, want, infraerrors.FromError(err).Metadata["max"])
+		require.Equal(t, 1, repo.violationCounts[42])
+	}
+}
+
 func TestSupportTicketLimitErrorsCarryTheLimit(t *testing.T) {
 	ctx := context.Background()
 	for err, max := range map[*infraerrors.ApplicationError]string{

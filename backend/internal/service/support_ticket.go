@@ -26,6 +26,9 @@ const (
 	// SupportTicketMaxUserMessages caps what a user can add to one ticket.
 	SupportTicketMaxUserMessages = 200
 
+	// SupportTicketTitleStorageMaxChars matches support_tickets.title in migration 268.
+	SupportTicketTitleStorageMaxChars = 100
+
 	// SupportTicketBodyStorageMaxChars is the body CHECK in migration 268.
 	// Use it for form hints and rejected inserts, never for violation counting.
 	SupportTicketBodyStorageMaxChars = 5000
@@ -937,13 +940,19 @@ func supportTicketTooLongError(sentinel *infraerrors.ApplicationError, maxRunes 
 		WithMetadata(map[string]string{"max": strconv.Itoa(maxRunes)})
 }
 
+// SupportTicketTitleTooLongError reports the usable limit. Only exceeding the
+// configured policy counts as a violation, even when the column is narrower.
+func SupportTicketTitleTooLongError(maxRunes int) error {
+	return supportTicketTooLongError(ErrSupportTicketTitleTooLong, min(maxRunes, SupportTicketTitleStorageMaxChars))
+}
+
 func normalizeSupportTicketTitle(raw string, maxRunes int) (string, error) {
 	title := cleanSupportTicketLine(raw)
 	if title == "" {
 		return "", ErrSupportTicketTitleRequired
 	}
 	if utf8.RuneCountInString(title) > maxRunes {
-		return "", supportTicketTooLongError(ErrSupportTicketTitleTooLong, maxRunes)
+		return "", SupportTicketTitleTooLongError(maxRunes)
 	}
 	return title, nil
 }

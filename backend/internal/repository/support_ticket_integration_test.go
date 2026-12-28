@@ -33,6 +33,10 @@ func TestSupportTicketRepositoryLifecycle(t *testing.T) {
 		return repo.CreateTicket(ctx, service.SupportTicketCreateInput{UserID: userID, Category: "其他", Title: title, Body: "hello", Limits: limits})
 	}
 
+	_, err := create(alice.ID, strings.Repeat("😀", 101), limits)
+	require.ErrorIs(t, err, service.ErrSupportTicketTitleTooLong)
+	require.Equal(t, "100", infraerrors.FromError(err).Metadata["max"])
+
 	first, err := create(alice.ID, "first", limits)
 	require.NoError(t, err)
 	second, err := create(alice.ID, "second", limits)

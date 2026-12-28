@@ -502,7 +502,7 @@ func TestSupportTicketSummaries(t *testing.T) {
 
 	summary, err := s.UserSummary(ctx, 42)
 	require.NoError(t, err)
-	require.Equal(t, &SupportTicketUserSummary{UnreadCount: 2, OpenCount: 3, MaxOpen: 3, Categories: []string{"API 使用问题", "其他"}, Notice: "9–21 点回复", MaxMessageChars: SupportTicketDefaultMaxMessageChars}, summary)
+	require.Equal(t, &SupportTicketUserSummary{UnreadCount: 2, OpenCount: 3, MaxOpen: 3, Categories: []string{"API 使用问题", "其他"}, Notice: "9–21 点回复", MaxMessageChars: 5000}, summary)
 	admin, err := s.AdminSummary(ctx)
 	require.NoError(t, err)
 	require.Equal(t, summary.MaxMessageChars, admin.MaxMessageChars)
@@ -512,6 +512,9 @@ func TestSupportTicketSummaries(t *testing.T) {
 	s.settings = supportTicketSettingsFake{runtime: SupportTicketRuntime{
 		Enabled: true, Config: SupportTicketConfig{MaxMessageChars: 120},
 	}}
+	summary, err = s.UserSummary(ctx, 42)
+	require.NoError(t, err)
+	require.Equal(t, 120, summary.MaxMessageChars)
 	admin, err = s.AdminSummary(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 120, admin.MaxMessageChars)

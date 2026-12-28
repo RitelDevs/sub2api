@@ -26,6 +26,10 @@ const (
 	// SupportTicketMaxUserMessages caps what a user can add to one ticket.
 	SupportTicketMaxUserMessages = 200
 
+	// SupportTicketBodyStorageMaxChars is the body CHECK in migration 268.
+	// Use it for form hints and rejected inserts, never for violation counting.
+	SupportTicketBodyStorageMaxChars = 5000
+
 	// Flood limits for users; admins are not limited.
 	SupportTicketMessagesPerMinute = 5
 	SupportTicketTicketsPerDay     = 10
@@ -202,7 +206,7 @@ type SupportTicketUserSummary struct {
 	Banned bool `json:"banned"`
 	// TempBannedUntil is set while a stage-1 temporary ban is active.
 	TempBannedUntil *time.Time `json:"temp_banned_until,omitempty"`
-	// MaxMessageChars is the configured per-message length cap for the form.
+	// MaxMessageChars is the effective body limit shown to the sender.
 	MaxMessageChars int `json:"max_message_chars"`
 	// Attachment limits so the form can pre-validate before uploading.
 	AttachmentMaxBytes      int64 `json:"attachment_max_bytes"`
@@ -391,13 +395,17 @@ func supportTicketUserLimits(cfg SupportTicketConfig) SupportTicketLimits {
 	}
 }
 
-// supportTicketMaxMessageChars resolves the effective per-message cap; a
+// supportTicketMaxMessageChars resolves the configured per-message cap; a
 // config built without normalization (tests, zero value) takes the default.
 func supportTicketMaxMessageChars(cfg SupportTicketConfig) int {
 	if cfg.MaxMessageChars > 0 {
 		return cfg.MaxMessageChars
 	}
 	return SupportTicketDefaultMaxMessageChars
+}
+
+func supportTicketFormMaxChars(cfg SupportTicketConfig) int {
+	return min(supportTicketMaxMessageChars(cfg), SupportTicketBodyStorageMaxChars)
 }
 
 func supportTicketTempBannedError(until time.Time) error {
@@ -501,7 +509,7 @@ func (s *SupportTicketService) UserSummary(ctx context.Context, userID int64) (*
 	summary := &SupportTicketUserSummary{
 		UnreadCount: unread, OpenCount: open, MaxOpen: cfg.MaxOpenPerUser,
 		Categories: cfg.Categories, Notice: cfg.Notice, Banned: state.Banned,
-		MaxMessageChars:         supportTicketMaxMessageChars(cfg),
+		MaxMessageChars:         supportTicketFormMaxChars(cfg),
 		AttachmentMaxBytes:      maxBytes,
 		AttachmentMaxPerMessage: maxPerMessage,
 	}
@@ -645,7 +653,7 @@ func (s *SupportTicketService) AdminSummary(ctx context.Context) (*SupportTicket
 	maxBytes, maxPerMessage := supportTicketAttachmentLimits(cfg)
 	return &SupportTicketAdminSummary{
 		PendingCount: pending, Categories: cfg.Categories,
-		MaxMessageChars:    supportTicketMaxMessageChars(cfg),
+		MaxMessageChars:    supportTicketFormMaxChars(cfg),
 		AttachmentMaxBytes: maxBytes, AttachmentMaxPerMessage: maxPerMessage,
 	}, nil
 }

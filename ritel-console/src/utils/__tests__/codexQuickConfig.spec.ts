@@ -51,6 +51,11 @@ function unixRunner(options: { os?: string; dialogExit?: number; codeHome?: stri
   mkdirSync(bin)
   writeFileSync(join(bin, 'uname'), `#!/bin/bash\nprintf '%s\\n' '${options.os || 'Linux'}'\n`, { mode: 0o755 })
   writeFileSync(join(bin, 'osascript'), `#!/bin/bash\nprintf '%s\\n' "$@" > "$HOME/dialog.log"\n/bin/cat > "$HOME/dialog.applescript"\nexit ${options.dialogExit || 0}\n`, { mode: 0o755 })
+  // The generated script appends /bin. Intercept launchctl in the same private PATH as osascript.
+  writeFileSync(join(bin, 'launchctl'), `#!/bin/sh
+[ "$#" -eq 3 ] && [ "$1" = setenv ] && [ "$2" = RITEL_API_KEY ] || exit 75
+printf 'setenv' > "$HOME/launchctl.called"
+`, { mode: 0o755 })
   const env = { ...process.env, HOME: dir, CODEX_HOME: options.codeHome || '', PATH: `${bin}:/usr/bin:/bin` }
   return {
     dir,
@@ -402,6 +407,7 @@ goals = false
     const result = runner.run(buildMacLinuxCodexQuickConfigScript(input))
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('Codex 配置成功。')
+    expect(readFileSync(join(runner.dir, 'launchctl.called'), 'utf8')).toBe('setenv')
     expect(readFileSync(join(runner.dir, 'dialog.log'), 'utf8')).toContain('\nsuccess\n')
     expect(readFileSync(join(runner.dir, 'dialog.applescript'), 'utf8')).toContain('with icon note')
   })

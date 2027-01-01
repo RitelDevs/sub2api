@@ -180,6 +180,7 @@ func RegisterUserRoutes(
 			usage.GET("/:id/timing", h.Usage.ObserverTiming)
 			usage.GET("/filter-options", h.Usage.ObserverFilterOptions)
 			usage.GET("/stats", h.Usage.Stats)
+			usage.GET("/wrapped", h.Usage.Wrapped)
 			// User dashboard endpoints
 			usage.GET("/dashboard/stats", h.Usage.DashboardStats)
 			usage.GET("/dashboard/trend", h.Usage.DashboardTrend)

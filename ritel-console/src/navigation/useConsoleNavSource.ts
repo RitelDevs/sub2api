@@ -153,6 +153,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/model-plaza?embedded=1', label: navText.value.models, icon: GalleryIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
       { path: '/usage?view=analysis', label: navText.value.analysis, icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
       { ...usageRecords.value, icon: OrderListIcon, hideInSimpleMode: !authStore.isObserver },
+      { path: '/usage/wrapped', label: t('usageWrapped.nav'), icon: ChartIcon, hideInSimpleMode: !authStore.isObserver, featureFlag: () => hasRoute('/usage/wrapped') },
       ...channelNavItems(),
       { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: GalleryIcon, featureFlag: flagPelicanShowcase },
       { path: '/catfk', label: navText.value.catfk, icon: TicketIcon, featureFlag: () => appStore.cachedPublicSettings?.catfk_enabled === true },

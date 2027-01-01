@@ -413,6 +413,72 @@ export async function getMyErrorDetail(id: number, config: { signal?: AbortSigna
   return data
 }
 
+
+export interface UserAnnualWrappedSummary {
+  total_tokens: number
+  input_tokens: number
+  cache_read_tokens: number
+  cache_creation_tokens: number
+  output_tokens: number
+  cache_hit_rate: number
+  requests: number
+  active_days: number
+  longest_streak: number
+  total_cost: number
+  actual_cost: number
+  image_count: number
+  video_count: number
+  first_request_at: string | null
+  peak_day: string | null
+  peak_day_tokens: number
+  peak_month: number
+}
+
+export interface UserAnnualWrappedMonth {
+  month: number
+  tokens: number
+  requests: number
+  total_cost: number
+  actual_cost: number
+  top_model: string
+}
+
+export interface UserAnnualWrappedModel {
+  model: string
+  tokens: number
+  share: number
+  requests: number
+  total_cost: number
+  actual_cost: number
+}
+
+export interface UserAnnualWrapped {
+  scope: 'site_only'
+  year: number
+  timezone: string
+  generated_at: string
+  summary: UserAnnualWrappedSummary
+  monthly: UserAnnualWrappedMonth[]
+  top_models: UserAnnualWrappedModel[]
+}
+
+export interface UserAnnualWrappedParams {
+  year?: number
+  timezone?: string
+  nocache?: number
+}
+
+export async function getUserAnnualWrapped(
+  params: UserAnnualWrappedParams = {},
+  config: { signal?: AbortSignal } = {}
+): Promise<UserAnnualWrapped> {
+  const { data } = await apiClient.get<UserAnnualWrapped>('/usage/wrapped', {
+    ...config,
+    params
+  })
+  return data
+}
+
 export const usageAPI = {
   list,
   query,
@@ -430,7 +496,8 @@ export const usageAPI = {
   getDashboardApiKeysUsage,
   // Error requests
   listMyErrorRequests,
-  getMyErrorDetail
+  getMyErrorDetail,
+  getUserAnnualWrapped
 }
 
 export default usageAPI

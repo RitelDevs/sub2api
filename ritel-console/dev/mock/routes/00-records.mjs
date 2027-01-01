@@ -72,6 +72,44 @@ export default ({ path, method, query, body, response }) => {
     const range = span(query), none = empty(query)
     return { generated_at: ago(0), start_date: range.start, end_date: range.end, granularity: query.get('granularity') ?? 'day', ...(query.get('include_trend') === 'false' ? {} : { trend: none ? [] : query.get('granularity') === 'hour' ? hourly(range) : trend(range.days).map(exact) }), ...(query.get('include_group_stats') === 'true' ? { groups: none ? [] : groupStats() } : {}) }
   }
+  if (path === '/usage/wrapped') {
+    const year = Number(query.get('year')) || 2026
+    const tz = query.get('timezone') || query.get('tz') || 'Asia/Shanghai'
+    if (year <= 2024) {
+      return {
+        scope: 'site_only', year, timezone: tz, generated_at: ago(0),
+        summary: { total_tokens: 0, input_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 0, cache_hit_rate: 0, requests: 0, active_days: 0, longest_streak: 0, total_cost: 0, actual_cost: 0, image_count: 0, video_count: 0, first_request_at: null, peak_day: null, peak_day_tokens: 0, peak_month: 0 },
+        monthly: Array.from({ length: 12 }, (_, idx) => ({ month: idx + 1, tokens: 0, requests: 0, total_cost: 0, actual_cost: 0, top_model: '' })),
+        top_models: [],
+      }
+    }
+    const monthly = [
+      { month: 1, tokens: 142000000, requests: 980, total_cost: 112.4, actual_cost: 44.96, top_model: 'claude-opus-4.5' },
+      { month: 2, tokens: 318000000, requests: 2120, total_cost: 268.2, actual_cost: 107.28, top_model: 'claude-opus-4.6' },
+      { month: 3, tokens: 640000000, requests: 4180, total_cost: 512.8, actual_cost: 205.12, top_model: 'claude-opus-4.6' },
+      { month: 4, tokens: 520000000, requests: 3610, total_cost: 398.5, actual_cost: 159.4, top_model: 'gpt-5.4' },
+      { month: 5, tokens: 410000000, requests: 2890, total_cost: 302.1, actual_cost: 120.84, top_model: 'gpt-5.5' },
+      { month: 6, tokens: 790000000, requests: 5120, total_cost: 564.0, actual_cost: 225.6, top_model: 'gpt-5.5' },
+      { month: 7, tokens: 980000000, requests: 6420, total_cost: 712.3, actual_cost: 284.92, top_model: 'gpt-5.6-sol' },
+      { month: 8, tokens: 1960000000, requests: 12140, total_cost: 1388.4, actual_cost: 555.36, top_model: 'gpt-5.6-sol' },
+      { month: 9, tokens: 2420000000, requests: 14820, total_cost: 1692.15, actual_cost: 676.86, top_model: 'gpt-5.6-sol' },
+      { month: 10, tokens: 3890000000, requests: 22910, total_cost: 2485.0, actual_cost: 894.6, top_model: 'gpt-6.1-sol' },
+      { month: 11, tokens: 4780000000, requests: 28120, total_cost: 3192.6, actual_cost: 1149.34, top_model: 'gpt-6.2-astra' },
+      { month: 12, tokens: 7235000000, requests: 39550, total_cost: 4792.4, actual_cost: 1488.12, top_model: 'gpt-6.3-astra' },
+    ]
+    return {
+      scope: 'site_only', year, timezone: tz, generated_at: ago(0),
+      summary: { total_tokens: 24085000000, input_tokens: 1412000000, cache_read_tokens: 22190000000, cache_creation_tokens: 345000000, output_tokens: 138000000, cache_hit_rate: 92.7, requests: 142860, active_days: 218, longest_streak: 64, total_cost: 16420.85, actual_cost: 5912.4, image_count: 184, video_count: 0, first_request_at: `${year}-01-12T04:22:10Z`, peak_day: `${year}-12-23`, peak_day_tokens: 1185000000, peak_month: 12 },
+      monthly,
+      top_models: [
+        { model: 'gpt-6.3-astra', tokens: 7820000000, share: 32.5, requests: 41820, total_cost: 5420.1, actual_cost: 1680.4 },
+        { model: 'gpt-6.1-sol', tokens: 5940000000, share: 24.7, requests: 36110, total_cost: 2680.4, actual_cost: 1024.15 },
+        { model: 'gpt-5.6-sol', tokens: 4680000000, share: 19.4, requests: 29450, total_cost: 3240.9, actual_cost: 1296.36 },
+        { model: 'gpt-6.2-astra', tokens: 2810000000, share: 11.7, requests: 15820, total_cost: 2490.2, actual_cost: 896.47 },
+        { model: 'claude-opus-4.6', tokens: 1320000000, share: 5.5, requests: 8410, total_cost: 1512.0, actual_cost: 604.8 },
+      ],
+    }
+  }
   if (path === '/usage/dashboard/models' && empty(query)) return { models: [] }
   if (path === '/usage/stats' && empty(query)) return { total_requests: 0, total_input_tokens: 0, total_output_tokens: 0, total_cache_tokens: 0, total_cache_creation_tokens: 0, total_cache_read_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0 }
   if (path === '/admin/usage/stats') {

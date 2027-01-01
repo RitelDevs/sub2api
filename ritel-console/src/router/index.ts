@@ -293,6 +293,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/usage/wrapped',
+    name: 'UsageWrapped',
+    component: () => import('@/views/user/UsageWrappedView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Annual Site Summary',
+      titleKey: 'usageWrapped.title',
+      descriptionKey: 'usageWrapped.description'
+    }
+  },
+  {
     path: '/billing',
     name: 'Billing',
     component: () => import('@/views/user/BillingView.vue'),

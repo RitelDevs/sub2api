@@ -201,7 +201,7 @@ function confirmRefund() {
 }
 
 function canRequestRefund(order: PaymentOrder): boolean {
-  if (order.payment_type === 'squarespace' || order.order_type === 'subscription') return false
+  if (order.payment_type === 'dfy_checkout' || order.payment_type === 'squarespace' || order.order_type === 'subscription') return false
   if (order.status !== 'COMPLETED') return false
   if (!order.provider_instance_id) return false
   return refundEligibleProviders.value.has(order.provider_instance_id)

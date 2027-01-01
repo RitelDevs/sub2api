@@ -8,7 +8,12 @@
             <span
               data-testid="payment-method-label"
               class="block break-words font-semibold leading-tight"
-            >{{ methodLabel(method) }}</span>
+            >
+              <template v-if="method.type === 'dfy_checkout'">
+                {{ dfyLabel[0] }}<span class="block text-[13px] font-medium leading-snug">{{ dfyLabel[1] }}</span>
+              </template>
+              <template v-else>{{ methodLabel(method) }}</template>
+            </span>
             <small v-if="method.type !== 'gelv_alipay' && (method.fee_rate_max ?? method.fee_rate) > 0">{{ t('payment.fee') }} {{ methodFeeLabel(method) }}%</small>
           </span>
           <input
@@ -65,6 +70,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+// Keep the device note together without changing the full label in order history.
+const dfyLabel = computed(() => t('payment.methods.dfy_checkout').split(/(?=[（(])/))
 const helpMethod = ref<'binance_pay' | 'okx_pay' | null>(null)
 
 function isUidMethod(type: string): type is 'binance_pay' | 'okx_pay' {
@@ -94,7 +101,7 @@ const sortedMethods = computed(() => {
 
 function methodIcon(type: string): string {
   if (type === 'gelv_alipay') return METHOD_ICONS.alipay
-  if (type === 'gelv') return METHOD_ICONS.wxpay
+  if (type === 'dfy_checkout' || type === 'gelv') return METHOD_ICONS.wxpay
   if (type === 'binance_pay' || type === 'okx_pay' || type.startsWith('usdt.')) return usdtIcon
   if (isBuiltInAlipayMethod(type)) return METHOD_ICONS.alipay
   if (isBuiltInWxpayMethod(type)) return METHOD_ICONS.wxpay
@@ -104,6 +111,7 @@ function methodIcon(type: string): string {
 
 function methodLabel(method: PaymentMethodOption): string {
   if (method.type === 'gelv_alipay') return t('gelv.alipayName')
+  if (method.type === 'dfy_checkout') return t('payment.methods.dfy_checkout')
   if (method.type === 'gelv') return t('gelv.name')
   return method.display_name || t(`payment.methods.${method.type}`, method.type)
 }

@@ -18,7 +18,7 @@ export function planAvailable(plan: SubscriptionPlan) {
 
 export function defaultChoice({ methods }: CheckoutInfoResponse): PaymentChoice {
   const names = Object.keys(methods)
-  const ordered = [...METHOD_ORDER.filter(type => methods[type]), ...names]
+  const ordered = [...METHOD_ORDER.filter(type => methods[type]), ...names].filter(type => type !== 'dfy_checkout')
   return {
     method: ordered.find(type => methods[type].available !== false) ?? ordered[0] ?? '',
     subtype: Object.keys(methods.stripe?.sub_methods ?? {})[0] ?? '',
@@ -79,7 +79,7 @@ export function methodOptions(
   baseFor: (currency: string) => number,
 ): PaymentMethodOption[] {
   return Object.entries(checkout.methods)
-    .filter(([type]) => purpose !== 'subscription' || !['squarespace', 'gelv', 'gelv_alipay'].includes(type))
+    .filter(([type]) => purpose !== 'subscription' || !['dfy_checkout', 'squarespace', 'gelv', 'gelv_alipay'].includes(type))
     .map(([type, limit]) => {
       const retail = purpose === 'retail'
       const rates = retail ? { min: 0, max: 0 } : ratesFor(checkout, { ...choice, method: type })
@@ -113,6 +113,7 @@ export function gatewayQuote(checkout: CheckoutInfoResponse, choice: PaymentChoi
     canPay: !!limit && limit.available !== false && subtypeReady && fits(base, totals, limit),
     belowMinimum: limit?.single_min > 0 && totals.max.total < limit.single_min,
     aboveMaximum: limit?.single_max > 0 && totals.min.total > limit.single_max,
+    minimumTotal: totals.min.total, maximumTotal: totals.max.total,
     hasFee: rates.max > 0, varies,
     rate: varies ? `${rates.min}–${rates.max}` : String(rates.min),
     fee: label('fee'), total: label('total'),

@@ -116,7 +116,7 @@ const userKeysModal = async () => {
 }
 
 const keyNotices = [N.apiKeyModelPolicy, N.apiKeyLongContext, N.apiKeyContextTokenLimit, N.apiKeyAccountAllowlist]
-const providerExclusive: string[] = [N.binanceUIDPayment, N.binanceUIDPaymentProxy, N.okxUIDPayment, N.bepusdtPayment]
+const providerExclusive: string[] = [N.binanceUIDPayment, N.binanceUIDPaymentProxy, N.okxUIDPayment, N.bepusdtPayment, N.dfyCheckout]
 
 type Surface = [
   name: string,
@@ -171,6 +171,19 @@ describe('new-feature dot', () => {
       await reused.setProps(props)
       expect(reused.find(badge).exists()).toBe(visible)
     }
+  })
+
+  it('shares the hosted checkout notice across the card and editor without reviving older notices', async () => {
+    useNewFeatureNoticeStore().dismiss(admin.id, N.paymentProviderFees)
+    const instance = card('dfy_checkout')(admin.id)
+    const editor = await providerDialog('dfy_checkout')(admin.id)
+    expect(shownIds(instance)).toEqual([N.dfyCheckout])
+    expect(shownIds(editor)).toEqual([N.dfyCheckout])
+    await editor.get(badge).trigger('click')
+    expect(shownIds(instance)).toEqual([])
+    pinia = createPinia()
+    expect(shownIds(card('dfy_checkout')(admin.id))).toEqual([])
+    expect(shownIds(card('binance_pay')(admin.id))).toEqual([N.binanceUIDPayment])
   })
 
   it.each(surfaces)('on the %s shows and dismisses its notices for the viewer only', async (_name, notices, open, hiddenFor) => {

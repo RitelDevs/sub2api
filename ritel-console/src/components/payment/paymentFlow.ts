@@ -1,3 +1,4 @@
+import { isDfyDestination } from './dfyCheckout'
 import { cancellationOutcome } from './orderPaymentState'
 import { isValidGelvAlipayPayURL } from './gelvAlipay'
 import { isGelvAlipayQuote, isRetailQuote } from './retailQuote'
@@ -23,11 +24,12 @@ const VISIBLE_METHOD_ALIASES = {
   stripe: 'stripe',
   airwallex: 'airwallex',
   squarespace: 'squarespace',
+  dfy_checkout: 'dfy_checkout',
   gelv: 'gelv',
   gelv_alipay: 'gelv_alipay',
 } as const
 
-export type VisiblePaymentMethod = 'alipay' | 'wxpay' | 'stripe' | 'airwallex' | 'squarespace' | 'gelv' | 'gelv_alipay'
+export type VisiblePaymentMethod = typeof VISIBLE_METHOD_ALIASES[keyof typeof VISIBLE_METHOD_ALIASES]
 export type StripeVisibleMethod = 'alipay' | 'wechat_pay'
 export type PaymentLaunchKind =
   | 'order_result'
@@ -125,7 +127,7 @@ export function getVisibleMethods(methods: Record<string, MethodLimit> | null | 
 
   Object.entries(methods).forEach(([type, limit]) => {
     const normalized = normalizeVisibleMethod(type) || type.trim()
-    if (!normalized) return
+    if (!normalized || (normalized === 'dfy_checkout' && type !== normalized)) return
 
     const isCanonical = type === normalized
     const existing = visible[normalized]
@@ -139,6 +141,7 @@ export function getVisibleMethods(methods: Record<string, MethodLimit> | null | 
 
 export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): CreateOrderRequest {
   const visibleMethod = normalizeVisibleMethod(input.paymentType) || input.paymentType.trim()
+  if (visibleMethod === 'dfy_checkout') throw new Error('Dedicated checkout required')
   if (visibleMethod === 'gelv_alipay' && input.orderType !== 'balance') throw new Error('Alipay hosted checkout requires balance top-up')
   const normalizedOrigin = (input.origin || '').trim().replace(/\/+$/, '')
   // When forceQRCode is enabled for alipay, always tell the backend this is not a mobile
@@ -179,6 +182,9 @@ export function decidePaymentLaunch(
   context: PaymentLaunchContext,
 ): PaymentLaunchDecision {
   const visibleMethod = normalizeVisibleMethod(context.visibleMethod) || context.visibleMethod
+  if (visibleMethod === 'dfy_checkout' || result.payment_type === 'dfy_checkout' || isDfyDestination(result.pay_url)) {
+    throw new Error('Dedicated checkout required')
+  }
   const baseState = createPaymentRecoverySnapshot({
     orderId: result.order_id,
     amount: result.amount,
@@ -318,6 +324,7 @@ export function writePaymentRecoverySnapshot(
   snapshot: PaymentRecoverySnapshot,
   key = PAYMENT_RECOVERY_STORAGE_KEY,
 ): void {
+  if (snapshot.paymentType === 'dfy_checkout' || isDfyDestination(snapshot.payUrl)) return
   // Once the customer has asked for reconciliation, the stored copy is a lookup only.
   const value = snapshot.confirmation
     ? { ...snapshot, payUrl: '', qrCode: '', intentId: '', clientSecret: '' }
@@ -410,7 +417,8 @@ export function readPaymentRecoverySnapshot(
   try {
     const parsed = JSON.parse(raw) as Partial<PaymentRecoverySnapshot>
     if (
-      typeof parsed.orderId !== 'number'
+      parsed.paymentType === 'dfy_checkout' || isDfyDestination(parsed.payUrl)
+      || typeof parsed.orderId !== 'number'
       || typeof parsed.amount !== 'number'
       || typeof parsed.qrCode !== 'string'
       || typeof parsed.expiresAt !== 'string'

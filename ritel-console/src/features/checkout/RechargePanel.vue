@@ -1,7 +1,7 @@
 <template>
-  <EmptyState v-if="!methods.length" class="card" :title="t('payment.notAvailable')" />
+  <EmptyState v-if="!visibleMethods.length" class="card" :title="t('payment.notAvailable')" />
   <CheckoutReview
-    v-else v-model:choice="choice" recharge :methods="methods" :sub-methods="checkout.methods.stripe?.sub_methods"
+    v-else v-model:choice="choice" recharge :methods="visibleMethods" :sub-methods="checkout.methods.stripe?.sub_methods"
     :has-amount="amount > 0" :error="orderError" :fees="fees" :ready="ready" :busy="busy" :label="label" @confirm="confirm"
   >
     <section class="card card-body pay-step">
@@ -21,11 +21,11 @@
     <template #methodHint>
       <p v-if="choice.method === 'binance_pay'" class="text-ink-muted">{{ t('payment.binancePay.quoteNotice') }}</p>
       <p v-else-if="choice.method === 'okx_pay'" class="text-ink-muted">{{ t('payment.okxPay.quoteNotice') }}</p>
-      <p v-if="retail" data-test="admin-payment-hint" class="text-ink-muted">
+      <p v-if="retail && !dfy" data-test="admin-payment-hint" class="text-ink-muted">
         {{ t('paymentRetail.adminPaymentHint') }}<span v-if="app.contactInfo" class="ml-1 break-words">{{ app.contactInfo }}</span>
       </p>
       <RechargeCouponPicker
-        v-else-if="!['binance_pay', 'okx_pay'].includes(choice.method)"
+        v-else-if="!dfy && !['binance_pay', 'okx_pay'].includes(choice.method)"
         :amount="amount" :method="choice.method" :currency="inputOptions.currency"
         :disabled="busy" :initial-id="couponId" @change="selectCoupon"
       />
@@ -38,7 +38,7 @@
           <p v-if="expired" class="font-semibold">{{ t('paymentRetail.expired') }}</p>
           <template v-else>
             <p class="text-sm">{{ t('paymentRetail.expires', { time: formatTimestamp(quote.expires_at) }) }}</p>
-            <label class="flex min-h-11 cursor-pointer items-start gap-3 py-2">
+            <label v-if="!dfy" class="flex min-h-11 cursor-pointer items-start gap-3 py-2">
               <input v-model="confirmed" data-test="confirm-retail-quote" type="checkbox" class="mt-1 flex-none" :disabled="busy" />
               <span>{{ t('paymentRetail.confirm') }}</span>
             </label>
@@ -51,7 +51,7 @@
       </template>
       <template v-else>
         <p data-testid="recharge-credited-row" class="flex flex-wrap items-baseline justify-between gap-2 font-semibold">
-          {{ t('paymentRetail.siteCredit') }}
+          {{ t(dfy ? 'payment.dfy.estimate' : 'paymentRetail.siteCredit') }}
           <strong class="text-xl tabular-nums">{{ couponReady ? '$' + formatAmount(credited, 2) : '—' }}</strong>
         </p>
         <dl v-if="couponReady && (discount > 0 || showBonus)" class="pay-rows">
@@ -109,6 +109,9 @@ const {
   changeCoupon, coupon, couponReady, bonus, credited, discount, money, fees,
 } = useRechargeQuote(props.checkout, input, choice)
 const { quote, loading, expired, confirmed, failed, refresh } = server
+const dfy = computed(() => choice.value.method === 'dfy_checkout')
+const visibleMethods = computed(() => couponId.value || coupon.value
+  ? methods.value.filter(option => option.type !== 'dfy_checkout') : methods.value)
 const waiver = computed(() => rechargeWaiver(props.checkout, choice.value.method, amount.value))
 const amountLabel = computed(() => {
   if (!retail.value) return 'payment.amountLabel'

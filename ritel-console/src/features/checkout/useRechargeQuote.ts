@@ -41,7 +41,7 @@ export function useRechargeQuote(checkout: CheckoutInfoResponse, input: Ref<numb
   const methods = computed(() => methodOptions(checkout, choice.value, retail.value ? 'retail' : 'recharge', code => bonusFor(code).payBase))
   watch(methods, options => {
     if (retail.value || amount.value <= 0 || options.some(m => m.type === method.value && m.available)) return
-    const next = options.find(m => m.available)
+    const next = options.find(m => m.available && m.type !== 'dfy_checkout')
     if (next) choice.value = { ...choice.value, method: next.type }
   }, { immediate: true })
 
@@ -93,11 +93,13 @@ export function useRechargeQuote(checkout: CheckoutInfoResponse, input: Ref<numb
 
   const ready = computed(() => {
     if (!(amount.value > 0) || !limit.value || limit.value.available === false) return false
-    if (retail.value) return !!request.value && !!server.quote.value && server.confirmed.value
+    if (retail.value) return !!request.value && !!server.quote.value
+      && (method.value === 'dfy_checkout' || server.confirmed.value)
       && !server.expired.value && !server.loading.value && !error.value
     return couponReady.value && hasPaymentAmountPrecision(amount.value, currency.value) && gateway.value.canPay
   })
   const label = computed(() => {
+    if (method.value === 'dfy_checkout') return t('payment.dfy.action')
     if (!retail.value) return t('payment.createOrder') + (amount.value > 0 && couponReady.value ? ` ${gateway.value.total}` : '')
     const quote = server.quote.value
     const total = quote && !server.expired.value ? ` ${formatPaymentAmount(quote.pay_amount, quote.currency)} ${quote.currency}` : ''
@@ -106,7 +108,11 @@ export function useRechargeQuote(checkout: CheckoutInfoResponse, input: Ref<numb
   function prepare(): OrderIntent | undefined {
     if (!ready.value) return
     const base = { amount: amount.value, paymentType: method.value, paymentSubtype: choice.value.subtype }
-    if (!retail.value) return { ...base, orderType: 'balance', couponId: coupon.value?.id }
+    if (!retail.value) {
+      if (method.value !== 'dfy_checkout') return { ...base, orderType: 'balance', couponId: coupon.value?.id }
+      const { minimumTotal, maximumTotal } = gateway.value
+      return { ...base, orderType: 'balance', minimumTotal, maximumTotal }
+    }
     if (!server.current() || !server.response.value) {
       void server.refresh()
       return

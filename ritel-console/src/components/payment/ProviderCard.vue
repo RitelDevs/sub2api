@@ -17,7 +17,7 @@
         <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.paymentProviderFees" :user-id="userId" />
       </template>
     </div>
-    <div v-if="enabled && availableTypes.length" class="flex flex-wrap gap-2">
+    <div v-if="enabled && availableTypes.length && provider.provider_key !== 'dfy_checkout'" class="flex flex-wrap gap-2">
       <button
         v-for="method in availableTypes" :key="method.value" type="button" class="chip min-w-0 whitespace-normal"
         :aria-pressed="isSelected(method.value)" @click="emit('toggleType', method.value)"

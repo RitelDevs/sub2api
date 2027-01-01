@@ -17,8 +17,9 @@
           <template #actions="{ row }">
             <div class="flex flex-wrap items-center justify-end gap-1">
               <button v-if="canCancelOrder(row)" type="button" class="btn btn-ghost btn-sm" :disabled="cancelling.has(row.id)" @click="handleCancelOrder(row)">{{ t('payment.orders.cancel') }}</button>
-              <StatusBadge v-if="row.subscription_restart_review" status="subscription_restart_review" tone="warning" :label="t('payment.admin.restartReview')" />
-              <button v-else-if="row.status === 'FAILED' || (row.paid_at && row.coupon?.review_required && ['CANCELLED', 'EXPIRED'].includes(row.status))" type="button" class="btn btn-tonal btn-sm" @click="handleRetryOrder(row)">{{ t('payment.admin.retry') }}</button>
+              <StatusBadge v-if="row.payment_type === 'dfy_checkout' && row.refund_reconciliation_pending" status="review" tone="warning" :label="t('payment.admin.detail.events.channelReview')" />
+              <StatusBadge v-else-if="row.subscription_restart_review" status="subscription_restart_review" tone="warning" :label="t('payment.admin.restartReview')" />
+              <button v-else-if="row.payment_type !== 'dfy_checkout' && (row.status === 'FAILED' || (row.paid_at && row.coupon?.review_required && ['CANCELLED', 'EXPIRED'].includes(row.status)))" type="button" class="btn btn-tonal btn-sm" @click="handleRetryOrder(row)">{{ t('payment.admin.retry') }}</button>
               <template v-if="canApproveRefund(row)">
                 <template v-if="row.status === 'REFUND_REQUESTED'">
                   <strong v-if="row.refund_amount">{{ creditedAmountSymbol }}{{ formatDisplayAmount(row.refund_amount, 2) }}</strong>
@@ -27,7 +28,7 @@
                 <button v-else-if="row.status === 'REFUND_FAILED'" type="button" class="btn btn-tonal btn-sm" @click="openRefundDialog(row)">{{ t('payment.admin.retryRefund') }}</button>
                 <button v-else type="button" class="btn btn-ghost btn-sm" @click="openRefundDialog(row)">{{ t('payment.admin.refund') }}</button>
               </template>
-              <button v-else-if="row.payment_type !== 'squarespace' && (row.status === 'REFUNDING' || row.status === 'REFUND_PENDING')" type="button" class="btn btn-tonal btn-sm" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)">{{ t(row.status === 'REFUNDING' ? 'payment.admin.resumeRefund' : 'payment.admin.queryRefundStatus') }}</button>
+              <button v-else-if="row.payment_type !== 'dfy_checkout' && row.payment_type !== 'squarespace' && (row.status === 'REFUNDING' || row.status === 'REFUND_PENDING')" type="button" class="btn btn-tonal btn-sm" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)">{{ t(row.status === 'REFUNDING' ? 'payment.admin.resumeRefund' : 'payment.admin.queryRefundStatus') }}</button>
               <button type="button" class="btn btn-ghost btn-sm" @click="showOrderDetail(row)">{{ t('common.view') }}</button>
             </div>
           </template>
@@ -110,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { isPaymentTypeVisible } from '@/utils/dfyPreview'
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import '@/components/admin/user/peopleList.css'
 import AppHeading from '@/components/common/AppHeading.vue'
@@ -226,10 +228,11 @@ const paymentTypeFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allPaymentTypes') },
   { value: 'alipay', label: t('payment.methods.alipay') },
   { value: 'wxpay', label: t('payment.methods.wxpay') },
+  { value: 'dfy_checkout', label: t('payment.dfy.provider') },
   { value: 'stripe', label: t('payment.methods.stripe') },
   { value: 'airwallex', label: t('payment.methods.airwallex') },
   { value: 'squarespace', label: t('squarespaceProvider.name') },
-])
+].filter(({ value }) => isPaymentTypeVisible(value)))
 
 const orderTypeFilterOptions = computed(() => [
   { value: '', label: t('payment.admin.allOrderTypes') },

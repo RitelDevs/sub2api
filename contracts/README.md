@@ -1,6 +1,16 @@
 # Ritel.SI 控制台接口契约
 
-[console.openapi.json](console.openapi.json) 使用 OpenAPI 3.1。`1.2.0` 共登记 28 个操作，仅约束本项目使用的字段。路径含 `/api/v1`，调用 `apiClient` 时省略前缀。有 `code` 的成功响应由客户端解包，供应商接口直接返回 JSON 或空响应。
+[console.openapi.json](console.openapi.json) 使用 OpenAPI 3.1。`1.3.0` 共登记 32 个操作，仅约束本项目使用的字段。路径含 `/api/v1`，调用 `apiClient` 时省略前缀。有 `code` 的成功响应由客户端解包，供应商接口直接返回 JSON 或空响应。
+
+## 大肥鱼托管收银
+
+默认构建不显示托管渠道或管理入口，不声明托管能力。仅用 `vite build --mode dfy-preview` 构建本地联调版，配合模拟 API 与模拟收银页验证。本契约不提供收款授权，主线后端尚未实现该渠道。
+
+联调版在 `GET /payment/checkout-info` 和该方式的报价、建单请求中使用单值查询参数 `dfy_checkout=v1`。旧端不声明时，后端必须隐藏该方式并拒绝它的报价与建单。其他付款方式的请求不加该参数。此标记仅做版本协商，不能代替授权。
+
+`GET /payment/checkout-info` 按登录人和设备裁剪。桌面浏览器仅在支付开启、余额可用且 `methods.dfy_checkout.payment_type` 同名、币种 CNY、`available` 省略或为 true 时提供手选项。后台仍须独立验证本人资格。服务商类型及唯一支持方式均为 `dfy_checkout`。实例初始关闭，使用独立站间密钥，编辑留空保留原值。官方微信和格律的配置独立。
+
+仅为无券余额充值提交一次 `POST /payment/orders`，零售定价先按同一方式报价并交回已确认的 `quote_token`。本站金额沿用原接口的十进制单位，实付人民币精确到分。首张有效待付回执可在独立窗口打开收银台，片段须为 42 位 base64url 字符加短横线，仅在首次导航时追加 `!pay`，接收页立即移除片段。响应禁止缓存，历史、查询、日志及分享不得包含票据。异常只按本站订单 ID 查本人原单，无法确定 ID 则查看订单列表。以 `COMPLETED` 为到账依据。停新后保留核单，迟到或退款异常需人工核实。
 
 ## v2.32.6 增量
 

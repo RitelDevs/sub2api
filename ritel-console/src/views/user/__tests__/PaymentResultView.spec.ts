@@ -124,6 +124,19 @@ afterEach(() => {
 })
 
 describe('PaymentResultView', () => {
+  it('DFY checkout only reads the owned order, including a held payment after credit', async () => {
+    routeState.query = { order_id: '42' }
+    const dfy = { ...orderFactory('COMPLETED'), payment_type: 'dfy_checkout', refund_reconciliation_pending: true }
+    pollOrderStatus.mockResolvedValueOnce(dfy)
+    const wrapper = await mountResult()
+    expect(pollOrderStatus).toHaveBeenCalledWith(42)
+    expect(wrapper.get('h1').text()).toBe('review')
+    expect(wrapper.find('[data-test=continue-payment]').exists()).toBe(false)
+    expect(verifyOrder).not.toHaveBeenCalled()
+    expect(verifyOrderPublic).not.toHaveBeenCalled()
+  })
+
+
   it('offers support for a charged failure without prompting payment or claiming credit', async () => {
     routeState.query = { order_id: '42' }
     pollOrderStatus.mockResolvedValueOnce({ ...orderFactory('FAILED'), paid_at: '2026-04-20T12:01:00Z', pay_url: 'https://pay.example.com/42' })

@@ -3,6 +3,7 @@
  * Handles payment operations for regular users
  */
 
+import { isDfyPreview } from '@/utils/dfyPreview'
 import type { CancellationResult } from './admin/console.generated'
 import { apiClient } from './client'
 import type { BalanceSubscriptionRequest, BalanceSubscriptionResult } from '@/types/payment'
@@ -50,6 +51,9 @@ export interface CryptoCheckout {
   transaction_hash?: string
 }
 
+// Version negotiation only. The backend still checks the user, device and enabled instance.
+const dfyCapability = { dfy_checkout: 'v1' } as const
+
 export const paymentAPI = {
   claimBinanceOrder(id: number, binanceOrderId: string) {
     return apiClient.post<PaymentOrder>(`/payment/orders/${id}/binance-claim`, { binance_order_id: binanceOrderId })
@@ -73,7 +77,8 @@ export const paymentAPI = {
 
   /** Get all checkout page data in a single call */
   getCheckoutInfo() {
-    return apiClient.get<CheckoutInfoResponse>('/payment/checkout-info')
+    if (!isDfyPreview()) return apiClient.get<CheckoutInfoResponse>('/payment/checkout-info')
+    return apiClient.get<CheckoutInfoResponse>('/payment/checkout-info', { params: dfyCapability })
   },
 
   /** Get payment method limits and fee rates */
@@ -83,11 +88,20 @@ export const paymentAPI = {
 
   /** Obtain a server-priced balance quote before confirming checkout. */
   quote(data: PaymentQuoteRequest) {
+    if (data.payment_type === 'dfy_checkout') {
+      if (!isDfyPreview()) return Promise.reject(new Error('Hosted checkout disabled'))
+      return apiClient.post<PaymentQuoteResponse>('/payment/quote', data, { params: dfyCapability })
+    }
     return apiClient.post<PaymentQuoteResponse>('/payment/quote', data)
   },
 
   /** Create a new payment order */
   createOrder(data: CreateOrderRequest) {
+    if (data.payment_type === 'dfy_checkout') {
+      if (!isDfyPreview()) return Promise.reject(new Error('Hosted checkout disabled'))
+      const options = { params: dfyCapability, skipAuthReplay: true, headers: { 'Cache-Control': 'no-store' } }
+      return apiClient.post<CreateOrderResult>('/payment/orders', data, options)
+    }
     return apiClient.post<CreateOrderResult>('/payment/orders', data)
   },
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Ritel.SI 控制台接口",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "覆盖支付、实时指标及 v2.32.6 可选注册、调度、服务商和供应商字段。既有操作只列相关字段，其他字段继续遵循业务接口。"
   },
   "paths": {
@@ -528,6 +528,73 @@
         }
       }
     },
+    "/api/v1/payment/checkout-info": {
+      "get": {
+        "operationId": "getCheckoutInfo",
+        "parameters": [{"$ref": "#/components/parameters/DfyCheckoutCapability"}],
+        "responses": {
+          "200": {
+            "description": "只为获准用户提供独立托管方式。控制台还须核实设备和订单用途。",
+            "content": {"application/json": {"schema": {
+              "type": "object", "properties": {"data": {"type": "object", "properties": {
+                "payment_enabled": {"type": "boolean"}, "balance_disabled": {"type": "boolean"},
+                "methods": {"type": "object", "properties": {"dfy_checkout": {"type": "object", "required": ["payment_type", "currency"],
+                  "properties": {"payment_type": {"type": "string", "enum": ["dfy_checkout"]}, "available": {"type": "boolean"}, "currency": {"type": "string", "enum": ["CNY"]}}
+                }}}
+              }}}
+            }}}
+          }
+        }
+      }
+    },
+    "/api/v1/payment/quote": {
+      "post": {
+        "operationId": "quotePayment",
+        "parameters": [{"$ref": "#/components/parameters/DfyCheckoutCapability"}],
+        "responses": {"200": {"description": "本人余额充值报价。托管方式需要声明临时票据处理能力，报价不含付款地址。"}}
+      }
+    },
+    "/api/v1/payment/orders": {
+      "post": {
+        "operationId": "createPaymentOrder",
+        "parameters": [{"$ref": "#/components/parameters/DfyCheckoutCapability"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["payment_type"],
+          "if": {"properties": {"payment_type": {"const": "dfy_checkout"}}},
+          "then": {"$ref": "#/components/schemas/DfyCheckoutRequest"}
+        }}}},
+        "responses": {
+          "200": {
+            "description": "仅首次建单可携带临时收银地址。缺失、响应不明或状态变化时只核对原订单。",
+            "content": {"application/json": {"schema": {
+              "type": "object", "properties": {"data": {
+                "type": "object",
+                "if": {"required": ["payment_type", "pay_url"], "properties": {"payment_type": {"const": "dfy_checkout"}}},
+                "then": {"$ref": "#/components/schemas/DfyCheckoutLaunch"}
+              }}
+            }}}
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payment/providers": {
+      "post": {
+        "operationId": "createPaymentProvider",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["provider_key"],
+          "if": {"properties": {"provider_key": {"const": "dfy_checkout"}}},
+          "then": {
+            "required": ["supported_types", "payment_mode", "config"],
+            "properties": {
+              "supported_types": {"const": ["dfy_checkout"]}, "payment_mode": {"const": "redirect"},
+              "refund_enabled": {"const": false}, "allow_user_refund": {"const": false},
+              "config": {"$ref": "#/components/schemas/DfyProviderConfig", "required": ["partnerSecret"]}
+            }
+          }
+        }}}},
+        "responses": {"200": {"description": "返回已脱敏的服务商实例。独立站间密钥只写，编辑时省略表示保留。"}}
+      }
+    },
     "/api/v1/payment/orders/{id}/cancel": {
       "parameters": [{ "$ref": "#/components/parameters/OrderID" }],
       "post": {
@@ -671,9 +738,48 @@
   },
   "components": {
     "parameters": {
+      "DfyCheckoutCapability": {
+        "in": "query", "name": "dfy_checkout", "required": false,
+        "description": "托管方式专用。仅新版控制台声明一次 v1。缺少、重复或值不匹配时隐藏该方式并拒绝托管报价和建单。不能替代身份或设备校验。",
+        "schema": {"type": "string", "enum": ["v1"]}
+      },
       "OrderID": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
     },
     "schemas": {
+      "DfyCheckoutRequest": {
+        "type": "object", "additionalProperties": false,
+        "required": ["payment_type", "amount", "order_type", "is_mobile", "payment_source"],
+        "properties": {
+          "payment_type": {"type": "string", "enum": ["dfy_checkout"]},
+          "amount": {"type": "number", "exclusiveMinimum": 0},
+          "order_type": {"type": "string", "enum": ["balance"]},
+          "is_mobile": {"type": "boolean", "enum": [false]},
+          "payment_source": {"type": "string", "enum": ["hosted_redirect"]},
+          "quote_token": {"type": "string", "minLength": 1}
+        }
+      },
+      "DfyCheckoutLaunch": {
+        "type": "object", "required": ["order_id", "payment_type", "status", "payment_mode", "currency", "pay_amount", "expires_at", "out_trade_no", "pay_url"],
+        "properties": {
+          "order_id": {"type": "integer", "minimum": 1},
+          "payment_type": {"type": "string", "enum": ["dfy_checkout"]},
+          "status": {"type": "string", "enum": ["PENDING"]},
+          "payment_mode": {"type": "string", "enum": ["redirect"]},
+          "currency": {"type": "string", "enum": ["CNY"]},
+          "pay_amount": {"type": "number", "multipleOf": 0.01, "exclusiveMinimum": 0},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "out_trade_no": {"type": "string", "pattern": "^sub2_([0-9]{8}[A-Za-z0-9]{8}|[0-9a-f]{32})$"},
+          "pay_url": {"type": "string", "pattern": "^https://dafeiyuchat\\.cn/partner-pay/#[A-Za-z0-9_-]{42}-$"}
+        }
+      },
+      "DfyProviderConfig": {
+        "type": "object", "additionalProperties": false, "required": ["currency"],
+        "properties": {
+          "currency": {"type": "string", "enum": ["CNY"]},
+          "partnerSecret": {"type": "string", "writeOnly": true, "description": "独立随机站间密钥，32 至 512 字节，不含空白。"},
+          "paymentMode": {"type": "string", "enum": ["redirect"]}
+        }
+      },
       "RequestFailoverPatch": {
         "type": "object",
         "properties": {

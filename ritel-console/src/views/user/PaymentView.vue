@@ -16,8 +16,12 @@
       />
       <template v-else>
         <p v-if="checkout.merchant_test_access" data-test="merchant-test-access" class="pay-note">{{ t('paymentRetail.merchantTest') }}</p>
+        <section v-if="lookupOnly" class="card card-body space-y-4">
+          <p role="alert">{{ t('payment.dfy.unknown') }}</p>
+          <RouterLink class="btn btn-primary" :to="lookupOnly">{{ t('payment.dfy.lookup') }}</RouterLink>
+        </section>
         <PaymentStatusPanel
-          v-if="order" :key="order.orderId" :order-id="order.orderId" :order-type="order.orderType"
+          v-else-if="order" :key="order.orderId" :order-id="order.orderId" :order-type="order.orderType"
           :confirmation="order.confirmation" :restored="restored" @view-order="gateway.showResult(order, $event)"
           :amount="order.amount" :pay-amount="order.payAmount" :currency="order.currency || currency"
           :qr-code="order.qrCode" :expires-at="order.expiresAt" :payment-type="order.paymentType"
@@ -88,7 +92,7 @@ const {
   selection, browse, choice, amount, couponId, returnPlan, selectPlan, cancelPlan, resumePlan, topUp,
   busy, notice, buyWithBalance, pending, submit, gateway, currency, done,
 } = useCheckoutFeature(route, useRouter())
-const { order, restored, error } = gateway
+const { order, restored, error, lookupOnly } = gateway
 const page = ref<HTMLElement>()
 // A plan can be selected several screens down. Start the review at its terms, even on phones.
 watch([() => selection.value.step, loadState], ([step], [previousStep, previousState]) => {

@@ -75,7 +75,7 @@ function setFeeRate(type: string, input: string) {
       <AppHeading as="h3" variant="minor">{{ t('admin.settings.payment.providerFeeTitle') }}</AppHeading>
       <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.paymentProviderFees" :user-id="userId" />
     </div>
-    <p class="input-hint">{{ t('admin.settings.payment.providerFeeHint') }}</p>
+    <p class="input-hint">{{ t(feeTypes[0]?.value === 'dfy_checkout' ? 'payment.dfy.fees' : 'admin.settings.payment.providerFeeHint') }}</p>
     <div v-for="row in feeRows" :key="row.modeId" class="grid items-center gap-2 sm:grid-cols-3">
       <label :for="`${scope}-${row.modeId}`" class="input-label mb-0">{{ row.label }}</label>
       <select

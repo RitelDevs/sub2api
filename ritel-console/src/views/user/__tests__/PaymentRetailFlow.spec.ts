@@ -8,16 +8,16 @@ import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import RechargeCouponPicker from '@/components/payment/RechargeCouponPicker.vue'
 import type { PaymentQuoteResponse, RetailQuote } from '@/types/payment'
 
-const api = vi.hoisted(() => ({ quote: vi.fn(), checkout: vi.fn(), createOrder: vi.fn(), showError: vi.fn(), showWarning: vi.fn() }))
+const api = vi.hoisted(() => ({ replace: vi.fn(), mobile: true, quote: vi.fn(), checkout: vi.fn(), createOrder: vi.fn(), showError: vi.fn(), showWarning: vi.fn() }))
 vi.mock('vue-i18n', async () => ({ ...(await vi.importActual<typeof import('vue-i18n')>('vue-i18n')), useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }))
 const routeState = vi.hoisted(() => ({ path: '/purchase', query: {} as Record<string, string> }))
-vi.mock('vue-router', () => ({ useRoute: () => routeState, useRouter: () => ({ resolve: () => ({ href: '/payment/result' }), replace: vi.fn(), push: vi.fn() }) }))
-vi.mock('@/api/payment', () => ({ paymentAPI: { quote: api.quote, getCheckoutInfo: api.checkout } }))
+vi.mock('vue-router', () => ({ useRoute: () => routeState, useRouter: () => ({ resolve: () => ({ href: '/payment/result' }), replace: api.replace, push: vi.fn() }) }))
+vi.mock('@/api/payment', () => ({ paymentAPI: { createOrder: async (params: unknown) => ({ data: await api.createOrder(params) }), quote: api.quote, getCheckoutInfo: api.checkout } }))
 vi.mock('@/stores/payment', () => ({ usePaymentStore: () => ({ createOrder: api.createOrder }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 7, username: 'tester', balance: 0 }, refreshUser: vi.fn() }) }))
 vi.mock('@/stores/subscriptions', () => ({ useSubscriptionStore: () => ({ activeSubscriptions: [], clear: vi.fn(), fetchActiveSubscriptionsIfCurrent: vi.fn().mockResolvedValue(undefined), fetchActiveSubscriptions: vi.fn().mockResolvedValue(undefined) }) }))
 vi.mock('@/stores', () => ({ useAppStore: () => ({ cachedPublicSettings: { subscription_enabled: false }, showError: api.showError, showWarning: api.showWarning, showInfo: vi.fn() }) }))
-vi.mock('@/utils/device', () => ({ isMobileDevice: () => true }))
+vi.mock('@/utils/device', () => ({ isMobileDevice: () => api.mobile }))
 
 function quote(amount = 10, currency = 'GBP', ttl = 60000): RetailQuote {
   return { pricing_basis_currency: 'CNY', base_amount_cny: amount, credited_amount_usd: amount, base_amount_gbp: 1.09, included_cost_gbp: 0.31, total_amount_gbp: 1.40,
@@ -106,6 +106,173 @@ describe('server-priced retail checkout', () => {
     expect(window.open).not.toHaveBeenCalled()
     expect(wrapper.findComponent(PaymentStatusPanel).props('retailQuote')).toEqual(expect.objectContaining({ credited_amount_usd: 10, pay_amount: 1.40, currency: 'GBP', checkout_reference: 'RYNEX-topup-test' }))
     wrapper.unmount()
+  })
+
+  describe('DFY checkout', () => {
+    const type = 'dfy_checkout'
+    // Real MethodLimits JSON tags. The API lists an eligible method without an available flag.
+    const limit = { payment_type: type, display_name: '微信扫码（需另一台设备）', currency: 'CNY',
+      fee_rate: 0, daily_limit: 0, single_min: 0, single_max: 0, fee_rate_min: 0, fee_rate_max: 0 }
+    const ordinary = { payment_enabled: true, methods: { [type]: limit }, balance_retail_pricing_enabled: false, balance_disabled: false }
+    const button = '[data-test="create-recharge-order"]'
+    const radio = 'input[value="dfy_checkout"]'
+    const receipt = {
+      order_id: 42, payment_type: type, payment_mode: 'redirect', currency: 'CNY', status: 'PENDING',
+      expires_at: '2099-01-01T00:00:00Z', amount: 10, pay_amount: 10, out_trade_no: 'sub2_20270101abcd1234',
+    }
+    const prefix = 'https://dafeiyuchat.cn/partner-pay/#'
+    const fragment = 'x'.repeat(42) + '-'
+    function blankTab() {
+      const sent = vi.fn()
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        sent(this.href === prefix + fragment + '!pay' && !this.isConnected && this.referrerPolicy === 'no-referrer')
+      })
+      const tab = { sent, document: document.implementation.createHTMLDocument(), closed: false, opener: window as Window | null,
+        location: { href: 'about:blank' }, close: vi.fn() }
+      vi.mocked(window.open).mockReturnValue(tab as unknown as Window)
+      return tab
+    }
+    beforeEach(() => {
+      vi.stubEnv('MODE', 'dfy-preview')
+      api.mobile = false
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130' })
+      api.replace.mockReset()
+      api.checkout.mockResolvedValue({ data: ordinary })
+      window.sessionStorage.clear()
+    })
+    afterEach(() => { api.mobile = true; vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+
+    it('hides unsolicited hosted methods in a normal production build', async () => {
+      vi.stubEnv('MODE', 'production')
+      const wrapper = await mountPage()
+      expect(wrapper.find(radio).exists()).toBe(false)
+      expect(api.createOrder).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('requires explicit choice even as only method, sends once, redirects only the isolated tab and tracks only the local id', async () => {
+      const tab = blankTab()
+      api.createOrder.mockResolvedValue({ ...receipt, pay_url: prefix + fragment })
+      const wrapper = await mountPage()
+      await setAmount(wrapper, 10)
+      const option = wrapper.get<HTMLInputElement>(radio)
+      expect(option.element.checked).toBe(false)
+      expect(wrapper.get(button).attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain('payment.methods.dfy_checkout')
+      await option.setValue()
+      expect(wrapper.text()).not.toContain('payment.dfy.hint')
+      expect(wrapper.findComponent(RechargeCouponPicker).exists()).toBe(false)
+      const pay = wrapper.get(button)
+      expect(pay.text()).toBe('payment.dfy.action')
+      expect(api.createOrder).not.toHaveBeenCalled()
+      await Promise.all([pay.trigger('click'), pay.trigger('click')])
+      await flushPromises()
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+      expect(api.createOrder).toHaveBeenCalledWith({ payment_type: type, amount: 10, order_type: 'balance', is_mobile: false, payment_source: 'hosted_redirect' })
+      expect(tab.opener === null).toBe(true)
+      expect(tab.sent.mock.calls).toEqual([[true]])
+      expect(api.replace).toHaveBeenCalledWith({ path: '/payment/result', query: { order_id: '42' } })
+      expect([JSON.stringify(localStorage), JSON.stringify(sessionStorage), wrapper.html(), JSON.stringify(history.state),
+        JSON.stringify(api.replace.mock.calls), JSON.stringify(vi.mocked(window.open).mock.calls)].some(value => value?.includes(fragment) || value?.includes('!pay'))).toBe(false)
+      expect(wrapper.findComponent(PaymentStatusPanel).exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('never auto-selects as fallback or offers DFY on coupon checkout', async () => {
+      api.checkout.mockResolvedValue({ data: { ...ordinary, methods: { ...ordinary.methods, wxpay: { ...limit, single_min: 40 } } } })
+      const wrapper = await mountPage()
+      await setAmount(wrapper, 10)
+      expect(wrapper.get<HTMLInputElement>(radio).element.checked).toBe(false)
+      wrapper.getComponent(RechargeCouponPicker).vm.$emit('change', 8, null, true)
+      await flushPromises()
+      expect(wrapper.find(radio).exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it.each(['mobile', 'wechat', 'off', 'unavailable', 'null', 'currency', 'missing', 'mismatch'])('hides on %s', async reason => {
+      if (reason === 'mobile') api.mobile = true
+      if (reason === 'wechat') vi.stubGlobal('navigator', { userAgent: 'Windows NT 10.0 MicroMessenger/8' })
+      const method = { ...limit, available: reason === 'null' ? null : reason !== 'unavailable',
+        payment_type: reason === 'mismatch' ? 'wxpay' : type, currency: reason === 'currency' ? 'USD' : 'CNY' }
+      api.checkout.mockResolvedValue({ data: { ...ordinary, payment_enabled: reason !== 'off',
+        methods: { wxpay: limit, ...(reason === 'missing' ? {} : { [type]: method }) } } })
+      const wrapper = await mountPage()
+      expect(wrapper.find(radio).exists()).toBe(false)
+      expect(wrapper.find('input[value="wxpay"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('submits the displayed retail CNY quote on the single payment click', async () => {
+      const tab = blankTab()
+      api.checkout.mockResolvedValue({ data: { ...ordinary, balance_retail_pricing_enabled: true } })
+      const value = quote(10, 'CNY')
+      api.quote.mockResolvedValue(response(value))
+      api.createOrder.mockResolvedValue({ ...order(value), ...receipt, out_trade_no: 'sub2_' + 'b'.repeat(32), pay_amount: value.pay_amount, pay_url: prefix + fragment })
+      const wrapper = await mountPage()
+      await wrapper.get(radio).setValue()
+      await setAmount(wrapper, 10)
+      expect(wrapper.find('[data-test="confirm-retail-quote"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('¥12.88 CNY')
+      expect(wrapper.get(button).text()).toBe('payment.dfy.action')
+      expect(wrapper.get(button).attributes('disabled')).toBeUndefined()
+      expect(api.createOrder).not.toHaveBeenCalled()
+      await wrapper.get(button).trigger('click')
+      await flushPromises()
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+      expect(api.createOrder).toHaveBeenCalledWith(expect.objectContaining({ payment_type: type, quote_token: 'quote-1' }))
+      expect(tab.sent.mock.calls).toEqual([[true]])
+      wrapper.unmount()
+    })
+
+    it('does not submit a displayed retail quote after it expires between clock updates', async () => {
+      api.checkout.mockResolvedValue({ data: { ...ordinary, balance_retail_pricing_enabled: true } })
+      api.quote.mockResolvedValueOnce(response(quote(10, 'CNY', 500)))
+      const wrapper = await mountPage()
+      await wrapper.get(radio).setValue()
+      await setAmount(wrapper, 10)
+      expect(wrapper.get(button).attributes('disabled')).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(201)
+      api.quote.mockResolvedValueOnce(response(quote(10, 'CNY'), 'fresh-quote'))
+      await wrapper.get(button).trigger('click')
+      await flushPromises()
+      expect(api.createOrder).not.toHaveBeenCalled()
+      expect(window.open).not.toHaveBeenCalled()
+      expect(api.quote).toHaveBeenCalledTimes(2)
+      wrapper.unmount()
+    })
+
+    it.each(['wrong-path', 'wallet-ticket', 'marked-receipt', 'wrong-method', 'wrong-cash', 'unknown', 'expired'])('closes the empty tab and blocks another submission for %s', async reason => {
+      const tab = blankTab()
+      if (reason === 'unknown') api.createOrder.mockRejectedValue({ message: prefix + fragment })
+      else api.createOrder.mockResolvedValue({ ...receipt,
+        payment_type: reason === 'wrong-method' ? 'wxpay' : type, pay_amount: reason === 'wrong-cash' ? 12 : 10,
+        status: reason === 'expired' ? 'EXPIRED' : 'PENDING',
+        pay_url: reason === 'wallet-ticket' ? prefix + 'y'.repeat(43)
+          : (reason === 'wrong-path' ? prefix.replace('partner-pay/', 'other/') : prefix) + fragment + (reason === 'marked-receipt' ? '!pay' : '') })
+      const wrapper = await mountPage()
+      await wrapper.get(radio).setValue()
+      await setAmount(wrapper, 10)
+      await wrapper.get(button).trigger('click')
+      await flushPromises()
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+      expect(tab.sent).not.toHaveBeenCalled()
+      expect(tab.close).toHaveBeenCalledTimes(1)
+      expect(wrapper.find(button).exists()).toBe(false)
+      expect(wrapper.text()).toContain('payment.dfy.unknown')
+      expect(JSON.stringify([wrapper.html(), localStorage, sessionStorage, api.showError.mock.calls]).includes(fragment)).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('does not submit when the isolated tab is blocked', async () => {
+      const wrapper = await mountPage()
+      await wrapper.get(radio).setValue()
+      await setAmount(wrapper, 10)
+      await wrapper.get(button).trigger('click')
+      await flushPromises()
+      expect(api.createOrder).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('payment.dfy.popup')
+      wrapper.unmount()
+    })
   })
 
   it('keeps promotional fields out of frozen retail quotes and credit promises', async () => {

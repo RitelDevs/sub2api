@@ -12,7 +12,7 @@ export type OrderIntent = {
   openid?: string
   wechatResumeToken?: string
 } & (
-  | { orderType: 'balance'; couponId?: number; retail?: PaymentQuoteResponse }
+  | { orderType: 'balance'; minimumTotal?: number; maximumTotal?: number; couponId?: number; retail?: PaymentQuoteResponse }
   | { orderType: 'subscription'; planId?: number; renewalMode: SubscriptionRenewalMode }
 )
 

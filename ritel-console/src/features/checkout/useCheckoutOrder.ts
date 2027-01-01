@@ -1,3 +1,4 @@
+import { handoffDfy } from './dfyHandoff'
 import { ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Router } from 'vue-router'
@@ -47,12 +48,14 @@ export function useCheckoutOrder(router: Router) {
   const payments = usePaymentStore()
   const subscriptions = useSubscriptionStore()
   const order = shallowRef<PaymentRecoverySnapshot | null>(null)
+  const lookupOnly = shallowRef<ReturnType<typeof paymentResultRoute> | '/orders'>()
   const restored = ref(false)
   const creating = ref(false)
   const error = ref('')
 
   function reset() {
     order.value = null
+    lookupOnly.value = undefined
     restored.value = false
     error.value = ''
     creating.value = false
@@ -191,7 +194,7 @@ export function useCheckoutOrder(router: Router) {
   }
 
   async function submit(intent: OrderIntent, checkout: CheckoutInfoResponse, signal: AbortSignal, refreshQuote?: () => Promise<void>) {
-    if (creating.value || order.value || signal.aborted) return
+    if (creating.value || order.value || lookupOnly.value || signal.aborted) return
     creating.value = true
     error.value = ''
     // A new click can replace the previous slot. A WeChat continuation cannot
@@ -201,6 +204,17 @@ export function useCheckoutOrder(router: Router) {
       previousOrderId: intent.wechatResumeToken || intent.openid ? undefined : readStoredPayment()?.orderId,
     }
     try {
+      if (intent.paymentType === 'dfy_checkout') {
+        const result = await handoffDfy(intent, checkout, signal)
+        if (!result || signal.aborted) return
+        if (result.blocked) {
+          error.value = t('payment.dfy.popup')
+          return
+        }
+        lookupOnly.value = result.orderId ? paymentResultRoute(result.orderId) : '/orders'
+        if (result.opened) await router.replace(lookupOnly.value)
+        return
+      }
       const payload = orderPayload(intent, context)
       let result: CreateOrderResult
       try {
@@ -225,5 +239,5 @@ export function useCheckoutOrder(router: Router) {
     }
   }
 
-  return { order, restored, creating, error, restore, reset, submit, updateHosted, settled, finish, showResult }
+  return { order, lookupOnly, restored, creating, error, restore, reset, submit, updateHosted, settled, finish, showResult }
 }

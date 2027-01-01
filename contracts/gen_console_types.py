@@ -47,7 +47,8 @@ def render(document):
     ]
     for name in (retail, 'RealtimeAvailability', response_data(realtime['get']), cancel,
                  'OrderReviewFlags', schema_name(refund['requestBody']), response_data(refund),
-                 'PriorityScopeFields', 'ProviderMember', 'ProviderAccountResult', 'SupplierInvite', 'SupplierImportResult'):
+                 'PriorityScopeFields', 'ProviderMember', 'ProviderAccountResult', 'SupplierInvite', 'SupplierImportResult',
+                 'DfyCheckoutRequest', 'DfyCheckoutLaunch', 'DfyProviderConfig'):
         schema = schemas[name]
         fields = schema['properties']
         required = set(schema.get('required', []))

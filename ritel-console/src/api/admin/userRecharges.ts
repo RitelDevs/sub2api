@@ -1,6 +1,8 @@
+import { isPaymentTypeVisible } from '@/utils/dfyPreview'
 import { apiClient } from '../client'
 
-export const USER_RECHARGE_METHODS = ['binance_pay', 'okx_pay', 'bepusdt', 'easypay', 'alipay', 'wxpay', 'stripe', 'airwallex', 'unknown'] as const
+const rechargeMethods = ['binance_pay', 'okx_pay', 'bepusdt', 'easypay', 'alipay', 'wxpay', 'stripe', 'airwallex', 'dfy_checkout', 'unknown'] as const
+export const USER_RECHARGE_METHODS = rechargeMethods.filter(isPaymentTypeVisible)
 export const USER_RECHARGE_SOURCES = ['payment', 'card_auto', 'redeem', 'admin'] as const
 export interface UserRechargeRecord {
   id: string

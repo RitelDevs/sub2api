@@ -26,7 +26,7 @@ export type BEpusdtPaymentType =
   | `usdc.${'trc20' | 'erc20' | 'bep20' | 'polygon' | 'aptos' | 'solana' | 'xlayer' | 'arbitrum' | 'base'}`
   | 'tron.trx' | 'ethereum.eth' | 'bsc.bnb' | 'ton.gram'
 
-export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'squarespace' | 'gelv' | 'gelv_alipay' | 'bepusdt' | 'binance_pay' | 'okx_pay' | BEpusdtPaymentType
+export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'squarespace' | 'gelv' | 'gelv_alipay' | 'dfy_checkout' | 'bepusdt' | 'binance_pay' | 'okx_pay' | BEpusdtPaymentType
 
 export type OrderType = 'balance' | 'subscription'
 export type SubscriptionRenewalMode = 'restart' | 'extend'
@@ -94,6 +94,7 @@ export interface TopupOption {
 }
 
 export interface MethodLimit extends MethodFeeRates {
+  payment_type?: string
   /** Input amount contract; Alipay accepts CNY cash, not net site credits. */
   amount_currency?: string
   amount_step?: number
@@ -102,12 +103,12 @@ export interface MethodLimit extends MethodFeeRates {
   currency?: string
   display_name?: string
   daily_limit: number
-  daily_used: number
-  daily_remaining: number
+  daily_used?: number
+  daily_remaining?: number
   single_min: number
   single_max: number
   fee_rate: number
-  available: boolean
+  available?: boolean
   sub_methods?: Record<string, MethodFeeRates>
 }
 

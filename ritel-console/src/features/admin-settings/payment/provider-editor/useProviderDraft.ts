@@ -1,3 +1,4 @@
+import type { DfyProviderConfig } from '@/api/admin/console.generated'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isValidAlipayFeeRateBps } from '@/components/payment/gelvAlipay'
@@ -41,7 +42,7 @@ function applyDefaults(key: string, config: Record<string, string>) {
 function createDraft(source: string | ProviderInstance) {
   const provider = typeof source === 'string' ? undefined : source
   const key = typeof source === 'string' ? source : source.provider_key
-  const config = { ...provider?.config }
+  const config: Record<string, string> = key === 'dfy_checkout' ? {} : { ...provider?.config }
   const credentials: ProviderCredentials = {
     config,
     cleared: {},
@@ -66,10 +67,10 @@ function createDraft(source: string | ProviderInstance) {
   const options = modes[key] ?? []
   const refund = providerSupportsRefunds(key) && !!provider?.refund_enabled
   return {
-    key, name: provider?.name ?? '', enabled: provider?.enabled ?? true,
+    key, name: provider?.name ?? '', enabled: provider?.enabled ?? (key !== 'dfy_checkout'),
     refund, userRefund: refund && !!provider?.allow_user_refund,
-    paymentMode: options.find(option => option.value === provider?.payment_mode)?.value ?? options[0]?.value ?? '',
-    selected: provider ? (Array.isArray(provider.supported_types) ? [...provider.supported_types] : []) : getDefaultSupportedTypes(key),
+    paymentMode: key === 'dfy_checkout' ? PAYMENT_MODE_REDIRECT : options.find(option => option.value === provider?.payment_mode)?.value ?? options[0]?.value ?? '',
+    selected: provider && key !== 'dfy_checkout' ? (Array.isArray(provider.supported_types) ? [...provider.supported_types] : []) : getDefaultSupportedTypes(key),
     credentials,
     customMethods, savedCustomTypes: customMethods.map(method => method.type),
     terms: createTerms(provider),
@@ -94,7 +95,7 @@ function methodError(methods: EasyPayCustomMethod[]) {
     if (!type || !upstreamType) return 'admin.settings.payment.validationEasyPayCustomMethodRequired'
     if (!/^[a-z0-9_-]+$/.test(type)) return 'admin.settings.payment.validationEasyPayCustomMethodTypeInvalid'
     if (!/^[a-z0-9_.-]+$/.test(upstreamType)) return 'admin.settings.payment.validationEasyPayCustomMethodUpstreamTypeInvalid'
-    if (PROVIDER_SUPPORTED_TYPES.easypay.includes(type)) return 'admin.settings.payment.validationEasyPayCustomMethodReserved'
+    if (type === 'dfy_checkout' || PROVIDER_SUPPORTED_TYPES.easypay.includes(type)) return 'admin.settings.payment.validationEasyPayCustomMethodReserved'
     if (/^(alipay|wxpay)/.test(type)) return 'admin.settings.payment.validationEasyPayCustomMethodPrefixReserved'
     if (seen.has(type)) return 'admin.settings.payment.validationEasyPayCustomMethodDuplicate'
     seen.add(type)
@@ -115,6 +116,12 @@ function squarespaceError(config: Record<string, string>) {
 
 function serializeConfig(draft: Draft, fields: ProviderField[], methods: EasyPayCustomMethod[], origin: string) {
   const { config, cleared, callbacks } = draft.credentials
+  if (draft.key === 'dfy_checkout') {
+    // A blank edit keeps the existing secret. Never round-trip returned credentials or callback URLs.
+    const fixed: DfyProviderConfig = { currency: 'CNY' }
+    if (config.partnerSecret) fixed.partnerSecret = config.partnerSecret
+    return { ...fixed }
+  }
   const result: Record<string, string> = {}
   // Keep legacy settings such as WeChat mpAppId. Squarespace accepts only public form fields.
   if (draft.key !== 'squarespace') {
@@ -211,7 +218,7 @@ export function useProviderDraft(props: EditorOptions) {
     const { name, enabled, refund, userRefund } = draft.value
     open(key)
     draft.value.name = name
-    draft.value.enabled = enabled
+    if (key !== 'dfy_checkout') draft.value.enabled = enabled
     if (canRefund.value) setRefund(refund, userRefund)
   }
 
@@ -231,6 +238,12 @@ export function useProviderDraft(props: EditorOptions) {
     if (!form.name.trim()) return t('admin.settings.payment.validationNameRequired')
     const invalidMethod = methodError(custom.value)
     if (invalidMethod) return t(invalidMethod)
+    if (key === 'dfy_checkout' && config.partnerSecret) {
+      const bytes = new TextEncoder().encode(config.partnerSecret).length
+      if (bytes < 32 || bytes > 512 || /\s/.test(config.partnerSecret) || config.partnerSecret.includes('\0')) {
+        return t('payment.dfy.invalidSecret')
+      }
+    }
     if (key === 'gelv' && config.alipayFeeRateBps && !isValidAlipayFeeRateBps(config.alipayFeeRateBps)) {
       return t('gelv.alipayFeeRateInvalid')
     }

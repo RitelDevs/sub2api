@@ -62,6 +62,6 @@ function refund(row: UserRechargeRecord) {
   return t('userRecharges.refund', { amount: row.refund_amount, currency: currency(row.refund_currency) })
 }
 function methodDetail(value: string) {
-  return ['alipay', 'wxpay'].includes(value) ? t(`userRecharges.methods.${value}`) : value
+  return ['alipay', 'wxpay', 'dfy_checkout'].includes(value) ? t(`userRecharges.methods.${value}`) : value
 }
 </script>

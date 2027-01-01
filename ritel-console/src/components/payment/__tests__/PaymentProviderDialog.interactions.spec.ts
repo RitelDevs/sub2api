@@ -18,6 +18,34 @@ const easyPay = providerFactory({
 })
 
 describe('PaymentProviderDialog lifecycle', () => {
+  it('DFY checkout is disabled by default, fixes CNY redirect and omits an unchanged secret', async () => {
+    const type = 'dfy_checkout'
+    const { wrapper, loadProvider } = mountDialog()
+    await nextTick()
+    await wrapper.get('select[name="provider_key"]').setValue(type)
+    await wrapper.get('input[name="name"]').setValue('Test')
+    const field = '[data-config-field="partnerSecret"] input'
+    expect(wrapper.get(field).attributes('type')).toBe('password')
+    expect(wrapper.get('[aria-label="common.enabled"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.find('[aria-label="admin.settings.payment.refundEnabled"]').exists()).toBe(false)
+    await wrapper.get(field).setValue('short')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.emitted('save')).toBeUndefined()
+    const key = 'synthetic'.repeat(6)
+    await wrapper.get(field).setValue(key)
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('save')?.[0][0]).toMatchObject({
+      provider_key: type, enabled: false, supported_types: [type], payment_mode: 'redirect',
+      allow_user_refund: false, refund_enabled: false, config: { partnerSecret: key, currency: 'CNY' },
+    })
+    loadProvider(providerFactory({ provider_key: type, config: { partnerSecret: 'masked', currency: 'USD', apiBase: 'invalid' } }))
+    await nextTick()
+    expect(wrapper.get<HTMLInputElement>(field).element.value).toBe('')
+    await wrapper.get('form').trigger('submit')
+    expect((wrapper.emitted('save')?.[1][0] as ProviderInstance).config).toEqual({ currency: 'CNY' })
+  })
+
   it('keeps name and enabled state on key changes but resets credentials, refunds, limits and fees', async () => {
     const { wrapper } = mountDialog()
     await nextTick()

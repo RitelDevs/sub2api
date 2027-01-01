@@ -1,3 +1,4 @@
+import { isDfyDestination } from '@/components/payment/dfyCheckout'
 import type { RouteLocationRaw } from 'vue-router'
 import { decidePaymentLaunch, readStoredPayment } from '@/components/payment/paymentFlow'
 import { BEPUSDT_TRADE_TYPES, isValidSquarespacePayLink } from '@/components/payment/providerConfig'
@@ -15,6 +16,7 @@ type Destination =
 // Reopen only an existing transaction. The purchase page restores its own QR
 // state. Never put gateway URLs, QR data or secrets in route queries.
 export function paymentDestination(order: PaymentOrder): Destination | null {
+  if (order.payment_type === 'dfy_checkout' || isDfyDestination(order.pay_url)) return null
   if (!canCancelOrder(order) || !(Date.parse(order.expires_at) > Date.now())) return null
   const saved = readStoredPayment()
   if (saved?.orderId === order.id && saved.confirmation) return null

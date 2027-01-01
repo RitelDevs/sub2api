@@ -93,6 +93,33 @@ export interface SupplierImportResult {
   schedulable: boolean
 }
 
+export interface DfyCheckoutRequest {
+  payment_type: "dfy_checkout"
+  amount: number
+  order_type: "balance"
+  is_mobile: false
+  payment_source: "hosted_redirect"
+  quote_token?: string
+}
+
+export interface DfyCheckoutLaunch {
+  order_id: number
+  payment_type: "dfy_checkout"
+  status: "PENDING"
+  payment_mode: "redirect"
+  currency: "CNY"
+  pay_amount: number
+  expires_at: string
+  out_trade_no: string
+  pay_url: string
+}
+
+export interface DfyProviderConfig {
+  currency: "CNY"
+  partnerSecret?: string
+  paymentMode?: "redirect"
+}
+
 export interface RequestFailoverSettings {
   enabled: boolean
   first_output_seconds: number

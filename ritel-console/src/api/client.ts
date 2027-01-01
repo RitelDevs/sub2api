@@ -52,6 +52,7 @@ interface ConsoleRequest extends InternalAxiosRequestConfig {
   _centralVersion?: number
   _nativeUserID?: number | null
   _retry?: boolean
+  skipAuthReplay?: boolean
 }
 
 function sessionChanged() {
@@ -226,6 +227,7 @@ apiClient.interceptors.response.use(
           return Promise.reject({ status, code: apiData.code, message: apiData.message || 'Account session check required', metadata: apiData.metadata })
         }
 
+        if (originalRequest.skipAuthReplay) return Promise.reject({ status, code: apiData.code })
         const accessToken = localStorage.getItem('auth_token')
         const refreshToken = localStorage.getItem('refresh_token')
         const userID = getStoredUserID()

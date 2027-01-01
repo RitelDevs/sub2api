@@ -13,7 +13,7 @@ import { getRealtimeMetrics, readRealtimeMetric } from '../dashboard'
 
 vi.mock('@/i18n', () => ({ getLocale: () => 'en' }))
 const originalAdapter = apiClient.defaults.adapter
-afterEach(() => { apiClient.defaults.adapter = originalAdapter })
+afterEach(() => { apiClient.defaults.adapter = originalAdapter; vi.unstubAllEnvs() })
 
 // Keep the real base URL, JSON serialization and response interceptor.
 function reply(operation: string, data: unknown, expectedBody?: unknown, rawStatus?: number) {
@@ -21,6 +21,10 @@ function reply(operation: string, data: unknown, expectedBody?: unknown, rawStat
     const url = new URL(apiClient.getUri(config), location.origin)
     const path = url.pathname.replace('/orders/42', '/orders/{id}').replace('/providers/42', '/providers/{id}').replace('/accounts/73', '/accounts/{account_id}')
     expect(contract.paths).toHaveProperty([path, config.method!, 'operationId'], operation)
+    if (['getCheckoutInfo', 'createPaymentOrder', 'quotePayment'].includes(operation)) {
+      const dfy = operation === 'getCheckoutInfo' || JSON.parse(config.data).payment_type === 'dfy_checkout'
+      expect(url.searchParams.getAll('dfy_checkout')).toEqual(dfy ? ['v1'] : [])
+    }
     if (operation === 'getProviderUsage') expect(url.searchParams.get('ids')).toBe('42,43')
     if (operation === 'addProviderAccounts') expect(config.headers.get('Idempotency-Key')).toBeTruthy()
     if (rawStatus) expect(contract.paths).toHaveProperty([path, config.method!, 'responses', String(rawStatus)])
@@ -47,6 +51,44 @@ it('treats an omitted switch as unknown even when the sample contains a reading'
   const sample = await getRealtimeMetrics()
   expect(sample).not.toHaveProperty('enabled')
   expect(readRealtimeMetric(sample, 'active_requests')).toEqual({ status: 'unavailable', value: null })
+})
+
+it('does not advertise or submit hosted checkout outside the preview build', async () => {
+  const adapter = vi.fn(async (config: import('axios').InternalAxiosRequestConfig) => {
+    expect(apiClient.getUri(config)).not.toContain('dfy_checkout')
+    return { config, status: 200, statusText: 'OK', headers: {}, data: { code: 0, data: {} } }
+  })
+  apiClient.defaults.adapter = adapter
+  await paymentAPI.getCheckoutInfo()
+  const request = { payment_type: 'dfy_checkout', amount: 10, order_type: 'balance' as const }
+  await expect(paymentAPI.quote(request)).rejects.toThrow('Hosted checkout disabled')
+  await expect(paymentAPI.createOrder(request)).rejects.toThrow('Hosted checkout disabled')
+  expect(adapter).toHaveBeenCalledTimes(1)
+})
+
+it('DFY checkout keeps the hosted method separate on reads, order creation and provider writes', async () => {
+  vi.stubEnv('MODE', 'dfy-preview')
+  const type = 'dfy_checkout'
+  const methods = { wxpay: { available: true, currency: 'CNY' }, [type]: { payment_type: type, currency: 'CNY' } }
+  reply('getCheckoutInfo', { methods, balance_disabled: false, payment_enabled: true })
+  expect((await paymentAPI.getCheckoutInfo()).data.methods).toEqual(methods)
+  const request = { order_type: 'balance', payment_type: type, is_mobile: false, amount: 10, payment_source: 'hosted_redirect' }
+  reply('createPaymentOrder', { order_id: 42, payment_type: type }, request)
+  expect((await paymentAPI.createOrder(request)).data.payment_type).toBe(type)
+  for (const method of [type, 'wxpay', 'gelv']) {
+    const quote = { payment_type: method, order_type: 'balance' as const, amount: 10 }
+    reply('quotePayment', {}, quote)
+    await paymentAPI.quote(quote)
+    if (method === type) continue
+    reply('createPaymentOrder', {}, quote)
+    await paymentAPI.createOrder(quote)
+  }
+  const provider = {
+    provider_key: type, enabled: false, name: 'Offline', supported_types: [type], payment_mode: 'redirect',
+    config: { currency: 'CNY', partnerSecret: 'synthetic'.repeat(6) }, refund_enabled: false, allow_user_refund: false,
+  }
+  reply('createPaymentProvider', { ...provider, id: 42, config: { currency: 'CNY' } }, provider)
+  expect((await adminPaymentAPI.createProvider(provider)).data.config).toEqual({ currency: 'CNY' })
 })
 
 it('distinguishes a receipt from cancellation on both order APIs', async () => {

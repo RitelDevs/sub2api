@@ -19,6 +19,7 @@ export const NEW_FEATURE_NOTICES = {
   nativeIpv6: 'native-ipv6-egress-v1',
   sidebarVisibility: 'sidebar-menu-visibility-initial-announcement',
   affiliateRefundReversal: 'affiliate-refund-reversal-v1',
+  dfyCheckout: 'dfy-checkout-v1',
   wanfubaoPayment: 'wanfubao-payment-v1',
   rechargeFeeWaiver: 'recharge-fee-waiver-v1',
   emailCodeProtection: 'email-code-abuse-protection-v1',

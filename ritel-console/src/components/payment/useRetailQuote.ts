@@ -1,3 +1,4 @@
+import { validDfyCash } from './dfyCheckout'
 import { isGelvAlipayQuote, isCurrentRetailQuote } from './retailQuote'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { paymentAPI } from '@/api/payment'
@@ -33,6 +34,7 @@ export function useRetailQuote(request: Ref<PaymentQuoteRequest | null>) {
       const result = await paymentAPI.quote({ ...input })
       if (requestSequence !== sequence) return
       if (!result.data?.quote_token || !isCurrentRetailQuote(result.data.retail_quote)
+        || (input.payment_type === 'dfy_checkout' && !validDfyCash(result.data.retail_quote))
         || (input.payment_type === 'gelv_alipay' && (!isGelvAlipayQuote(result.data.retail_quote) || result.data.retail_quote.cash_amount_input !== true))
         || (input.payment_type !== 'gelv_alipay' && isGelvAlipayQuote(result.data.retail_quote))
         || (input.payment_type === 'gelv_alipay' ? result.data.retail_quote.pay_amount : result.data.retail_quote.credited_amount_usd) !== input.amount

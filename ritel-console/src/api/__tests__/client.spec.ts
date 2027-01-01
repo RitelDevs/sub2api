@@ -347,6 +347,22 @@ describe('API Client', () => {
       })
     })
 
+    it('DFY checkout never replays a POST through native token refresh', async () => {
+      vi.stubEnv('MODE', 'dfy-preview')
+      localStorage.setItem('auth_token', 'expired')
+      localStorage.setItem('refresh_token', 'old')
+      localStorage.setItem('auth_user', JSON.stringify({ id: 7 }))
+      const refresh = vi.spyOn(axios, 'post').mockResolvedValue({ data: { code: 0, data: { access_token: 'rotated', refresh_token: 'next', expires_in: 3600 } } })
+      const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
+        throw { config, response: { status: 401, data: {}, headers: {} } }
+      })
+      apiClient.defaults.adapter = adapter
+      const { paymentAPI } = await import('@/api/payment')
+      await expect(paymentAPI.createOrder({ payment_type: 'dfy_checkout', amount: 10, order_type: 'balance' })).rejects.toMatchObject({ status: 401 })
+      expect(adapter).toHaveBeenCalledTimes(1)
+      expect(refresh).not.toHaveBeenCalled()
+    })
+
     it('有 refresh_token 时刷新并重试原请求', async () => {
       localStorage.setItem('auth_token', 'expired-token')
       localStorage.setItem('refresh_token', 'refresh-token')

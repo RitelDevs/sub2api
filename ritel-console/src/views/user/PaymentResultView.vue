@@ -150,7 +150,7 @@ const checking = computed(() => !!confirmation.value && !!order.value && !hasOrd
 const needsRefresh = computed(() => lookupPending.value || isPending.value || paidHold.value || checking.value)
 const waitsForCompletion = computed(() => fulfilling.value || isRetailOrder.value || isGelvPaymentType(order.value?.payment_type))
 const paused = computed(() => !waitsForCompletion.value && refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS)
-const reviewing = computed(() => !!order.value && !completed.value && (
+const reviewing = computed(() => !!order.value && (!completed.value || order.value.payment_type === 'dfy_checkout') && (
   (fullOrder.value && needsReview(fullOrder.value)) ||
   ('refund_reconciliation_pending' in order.value && order.value.refund_reconciliation_pending === true)
 ))
@@ -177,6 +177,7 @@ const statusHint = computed(() => {
   if (fullOrder.value?.coupon?.review_required) return t('coupon.reviewRequired')
   if (reviewing.value) return isGelvPaymentType(order.value.payment_type) ? t('gelv.alipayHoldHint') : copy('reviewHint')
   if (needsRefresh.value && paused.value) return t('billing.checkAgain')
+  if (order.value.payment_type === 'dfy_checkout' && order.value.status === 'PENDING' && !fulfilling.value) return t('payment.dfy.pending')
   if (checking.value) return t('payment.result.processingHint')
   if (order.value.status === 'FAILED') return copy('failedHint')
   if (order.value.status === 'REFUND_FAILED') return copy('refundHint')
@@ -387,7 +388,7 @@ async function refreshStatus(mode: 'auto' | 'owned' | 'reopen' = 'auto') {
 onMounted(() => {
   window.addEventListener('storage', onRecoveryChanged)
   removePageReturnListener = onPaymentPageReturn(() => {
-    if (isGelvPaymentType(order.value?.payment_type)) void refreshStatus('owned')
+    if (isGelvPaymentType(order.value?.payment_type) || order.value?.payment_type === 'dfy_checkout') void refreshStatus('owned')
     else if (fulfilling.value || checking.value || paidHold.value || lookupPending.value) retryStatus()
   })
   void loadResult()

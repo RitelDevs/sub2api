@@ -49,6 +49,7 @@ export const PROVIDER_INFO: Record<string, { label: string; notice?: string; hin
   stripe: { label: 'admin.settings.payment.providerStripe' },
   airwallex: { label: 'admin.settings.payment.providerAirwallex' },
   squarespace: { label: 'squarespaceProvider.name' },
+  dfy_checkout: { label: 'payment.dfy.provider', hint: 'payment.dfy.adminHint', notice: NEW_FEATURE_NOTICES.dfyCheckout },
   gelv: { label: 'gelv.name' },
 }
 
@@ -93,6 +94,7 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
   stripe: ['card', 'alipay', 'wxpay', 'link'],
   airwallex: ['airwallex'],
   squarespace: ['squarespace'],
+  dfy_checkout: ['dfy_checkout'],
   gelv: ['gelv', 'gelv_alipay'],
 }
 
@@ -110,7 +112,7 @@ export function getDefaultSupportedTypes(providerKey: string): string[] {
 
 /** Only expose online refunds for gateways that support them in this integration. */
 export function providerSupportsRefunds(providerKey: string): boolean {
-  return !['squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay', 'qufu'].includes(providerKey)
+  return !['dfy_checkout', 'squarespace', 'gelv', 'bepusdt', 'binance_pay', 'okx_pay', 'qufu'].includes(providerKey)
 }
 
 export function isBuiltInAlipayMethod(type: string): boolean {
@@ -124,7 +126,7 @@ export function isBuiltInWxpayMethod(type: string): boolean {
 /** Payment mode constants */
 export const PAYMENT_MODE_QRCODE = 'qrcode'
 export const PAYMENT_MODE_POPUP = 'popup'
-/** Alipay-only: skip FACE_TO_FACE_PAYMENT precreate and open the Alipay
+/** Hosted checkout uses redirect only. For Alipay skip FACE_TO_FACE_PAYMENT precreate and open the Alipay
  * checkout page in a new tab instead. Backend `alipay.go` matches on this
  * literal (case-insensitive); other values fall back to the default
  * precreate→pagepay flow. */
@@ -194,6 +196,9 @@ export const PROVIDER_CALLBACK_PATHS: Record<string, CallbackPaths> = {
 
 /** Per-provider config fields (excludes notifyUrl/returnUrl which are handled separately). */
 export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
+  dfy_checkout: [
+    { key: 'partnerSecret', label: '', labelKey: 'payment.dfy.secret', sensitive: true },
+  ],
   gelv: [
     { key: 'alipayFeeRateBps', label: '', labelKey: 'gelv.alipayFeeRateBps', hintKey: 'gelv.alipayFeeRateHelp', sensitive: false, optional: true, clearable: true },
     { key: 'partnerId', label: 'Partner ID', sensitive: false },

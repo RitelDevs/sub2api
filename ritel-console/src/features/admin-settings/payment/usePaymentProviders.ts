@@ -1,3 +1,4 @@
+import { isPaymentTypeVisible } from '@/utils/dfyPreview'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api'
@@ -22,8 +23,9 @@ const paymentTypes = [
   { value: 'wxpay', label: 'payment.methods.wxpay', provider: 'admin.settings.payment.providerWxpay' },
   { value: 'stripe', label: 'payment.methods.stripe', provider: 'admin.settings.payment.providerStripe' },
   { value: 'airwallex', label: 'payment.methods.airwallex', provider: 'admin.settings.payment.providerAirwallex' },
+  { value: 'dfy_checkout', label: 'payment.dfy.provider', notice: NEW_FEATURE_NOTICES.dfyCheckout },
   { value: 'squarespace', label: 'squarespaceProvider.name' },
-]
+].filter(({ value }) => isPaymentTypeVisible(value))
 
 type ProviderField = 'enabled' | 'refund_enabled' | 'allow_user_refund'
 
@@ -67,7 +69,7 @@ export function usePaymentProviders(form: SettingsForm, active: () => boolean) {
     try {
       const { data } = await adminAPI.payment.getProviders()
       // Empty Go slices can arrive as null. Provider cards always need an array.
-      providers.value = (data ?? []).map(provider => ({
+      providers.value = (data ?? []).filter(provider => isPaymentTypeVisible(provider.provider_key)).map(provider => ({
         ...provider,
         supported_types: Array.isArray(provider.supported_types) ? provider.supported_types : [],
       }))

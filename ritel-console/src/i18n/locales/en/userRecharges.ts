@@ -50,6 +50,7 @@ export default {
     "bepusdt": "BEpusdt cryptocurrency",
     "easypay": "EasyPay",
     "alipay": "Alipay",
+    "dfy_checkout": "@:payment.methods.dfy_checkout",
     "wxpay": "WeChat Pay",
     "stripe": "Stripe",
     "airwallex": "Airwallex",

@@ -1,3 +1,4 @@
+import { allowsDfy } from '@/components/payment/dfyCheckout'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
@@ -27,7 +28,9 @@ type Notice = { kind: 'success' | 'error'; key: string }
 
 async function fetchCheckout() {
   const { data } = await paymentAPI.getCheckoutInfo()
-  return { ...data, methods: getVisibleMethods(data.methods) }
+  const methods = getVisibleMethods(data.methods)
+  if (methods.dfy_checkout && !allowsDfy(data)) delete methods.dfy_checkout
+  return { ...data, plans: data.plans ?? [], methods }
 }
 
 export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router: Router) {
@@ -69,7 +72,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   const currency = computed(() => normalizePaymentCurrency(checkout.value?.methods[choice.value.method]?.currency))
   const returnPlan = computed(() => subscriptionEnabled.value
     ? checkout.value?.plans.find(plan => plan.id === returnPlanId.value && planAvailable(plan)) : undefined)
-  const browsing = computed(() => loadState.value === 'ready' && !gateway.order.value && selection.value.step !== 'review')
+  const browsing = computed(() => loadState.value === 'ready' && !gateway.lookupOnly.value && !gateway.order.value && selection.value.step !== 'review')
 
   function switchTab(next: Tab) {
     selection.value = { step: next === 'recharge' ? 'recharge' : 'plans' }
@@ -113,7 +116,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
     const info = checkout.value
     if (!info || info.balance_disabled || busy.value || credit.pending.value || selection.value.step !== 'review') return
     const { plan, renewalMode } = selection.value
-    const method = info.methods.squarespace ? 'squarespace' : Object.keys(info.methods)[0] ?? ''
+    const method = info.methods.squarespace ? 'squarespace' : Object.keys(info.methods).find(key => key !== 'dfy_checkout') ?? ''
     const missing = plan.price - (user.value?.balance ?? 0)
     amount.value = Math.ceil(Math.max(rechargeBounds(info, method).min, missing) * 100) / 100
     choice.value = { ...choice.value, method }
@@ -146,7 +149,9 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
   }
 
   function submit(intent: OrderIntent, refreshQuote?: () => Promise<void>) {
-    if (!checkout.value || busy.value || !user.value?.id) return
+    if (!checkout.value || busy.value || !user.value?.id || gateway.lookupOnly.value) return
+    if (intent.paymentType === 'dfy_checkout' && (choice.value.method !== intent.paymentType
+      || selection.value.step !== 'recharge' || couponId.value)) return
     if (intent.orderType === 'balance' && intent.paymentType === 'wxpay' && wechatOpenid) {
       intent = { ...intent, openid: wechatOpenid }
     }
@@ -279,7 +284,7 @@ export function useCheckoutFeature(route: RouteLocationNormalizedLoaded, router:
     returnPlanId.value = undefined
     switchTab(tab.value)
     subscriptions.clear()
-    if (oldId !== id) checkout.value = undefined
+    if (oldId !== id || checkout.value?.methods.dfy_checkout) checkout.value = undefined
     if (loadState.value !== 'ready') {
       loadState.value = 'failed'
       return

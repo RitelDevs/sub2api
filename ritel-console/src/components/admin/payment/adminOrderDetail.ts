@@ -13,7 +13,7 @@ export function isUnfulfilledRestart(order: PaymentOrder | null): boolean {
 }
 
 export function canApproveRefund(order: PaymentOrder): boolean {
-  if (order.payment_type === 'squarespace' || order.payment_type === 'balance') return false
+  if (order.payment_type === 'dfy_checkout' || order.payment_type === 'squarespace' || order.payment_type === 'balance') return false
   return ['COMPLETED', 'REFUND_REQUESTED', 'REFUND_FAILED'].includes(order.status)
     || (order.status === 'FAILED' && !!order.paid_at && isUnfulfilledRestart(order))
 }

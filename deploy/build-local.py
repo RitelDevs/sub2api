@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -214,6 +215,8 @@ def main():
     mode.add_argument('--console', type=Path, help='embed this prebuilt console directory without Node or pnpm')
     mode.add_argument('--check-console', type=Path, help='verify a console directory and its pairing without writing files')
     parser.add_argument('--ritel', action='store_true', help='use the public account.ritel.si / dash.ritel.si origins')
+    parser.add_argument('--wrapped-skill-ready', action='store_true',
+                        help='enable the annual summary skill in a new --ritel console build')
     parser.add_argument('--account-origin', type=origin)
     parser.add_argument('--console-origin', type=origin)
     parser.add_argument('--go', default=os.environ.get('GO', 'go'))
@@ -224,6 +227,10 @@ def main():
     parser.add_argument('--offline', action='store_true', help='require dependencies already in local caches')
     parser.add_argument('--plan', action='store_true', help='show the plan without building')
     args = parser.parse_args()
+    if args.wrapped_skill_ready:
+        # Keep argparse abbreviations for existing options, but require this opt-in in full.
+        if '--wrapped-skill-ready' not in sys.argv[1:] or not args.ritel or args.console or args.check_console:
+            parser.error('use --wrapped-skill-ready only with --ritel when building the console from source')
     origins = dict(RITEL) if args.ritel else {'account': '', 'console': ''}
     for key, value in [('account', args.account_origin), ('console', args.console_origin)]:
         if value is not None:
@@ -238,7 +245,7 @@ def main():
         parser.error(str(error))
 
 
-def build_console(command, output, directory, release, env, package):
+def build_console(command, output, directory, release, env, package, *, wrapped_skill_ready=False):
     origins = release['public_origins']
     env = dict(env, VITE_RITEL_ACCOUNT_ORIGIN=origins['account'], VITE_RITEL_CONSOLE_ORIGIN=origins['console'])
     tools = {'node': capture(['node', '--version'], env), 'pnpm': capture([command[0], '--version'], env)}
@@ -247,6 +254,8 @@ def build_console(command, output, directory, release, env, package):
 
     if directory != output:
         directory.mkdir()
+    if wrapped_skill_ready:
+        env['VITE_WRAPPED_SKILL_READY'] = 'true'
     run(output, 'frontend', command, ROOT, env)
     check_frontend()
     assets = dist_files(directory/'dist')
@@ -347,6 +356,8 @@ def build(args, origins):
     cache = Path(os.environ.get('XDG_CACHE_HOME', Path.home()/'.cache'))/'sub2api-build'/before['commit']
     variant = console['artifact_sha256'] if external else digest([version, epoch, origins])
     target = 'console' if args.console_only else args.arch
+    if args.wrapped_skill_ready:
+        target += '-wrapped'
     output = (args.output or cache/f'{target}-{variant}').expanduser().absolute()
     if output.is_symlink() or output.resolve().is_relative_to(ROOT):
         raise ValueError('keep release artifacts outside the source tree and avoid symlinks')
@@ -368,7 +379,9 @@ def build(args, origins):
                    '-o', str(output/'sub2api'), './cmd/server']
         steps.append(backend)
     if args.plan:
+        options = {'wrapped_skill_ready': True} if args.wrapped_skill_ready else {}
         print(json.dumps({'source': before, 'version': version, 'date': date, 'output': str(output),
+                          **options,
                           'public_origins': origins, 'console': str(directory), 'contract': CONTRACT,
                           'contract_sha256': (console['inputs'] if external else recorded)[CONTRACT],
                           'console_manifest_sha256': console['manifest_sha256'] if external else None,
@@ -383,7 +396,8 @@ def build(args, origins):
         env.update(GOPROXY='off', GOSUMDB='off', npm_config_offline='true', COREPACK_ENABLE_NETWORK='0')
     output.mkdir(parents=True, mode=0o700)
     if not external:
-        console = build_console(frontend, output, directory, dict(release, inputs=recorded), env, package)
+        console = build_console(frontend, output, directory, dict(release, inputs=recorded), env, package,
+                                wrapped_skill_ready=args.wrapped_skill_ready)
         if args.console_only:
             print_console(directory, console)
             return

@@ -51,6 +51,7 @@ func TestAPIContracts(t *testing.T) {
 					"id": 1,
 					"email": "alice@example.com",
 					"email_bound": true,
+					"usage_wrapped_enabled": true,
 					"username": "alice",
 						"role": "user",
 						"balance": 12.5,
@@ -1847,6 +1848,7 @@ func newContractDeps(t *testing.T) *contractDeps {
 			UserID:      1,
 			Concurrency: 5,
 		})
+		c.Set(middleware.ContextKeyJWTMainSiteUserID, int64(1))
 		c.Set(string(middleware.ContextKeyUserRole), service.RoleUser)
 		c.Next()
 	}

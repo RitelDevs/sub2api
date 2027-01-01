@@ -186,3 +186,45 @@ func loadSliceCached[T any](cache *snapshotCache, ctx context.Context, key strin
 	items, err := snapshotPayloadAs[[]T](entry.Payload)
 	return slices.Clone(items), hit, err
 }
+
+func (c *UsageStatsReadCache) GetOrLoadWrapped(
+	ctx context.Context,
+	userID int64,
+	year int,
+	tz string,
+	start, end time.Time,
+	load func(context.Context) (*usagestats.UserAnnualWrapped, error),
+) (*usagestats.UserAnnualWrapped, bool, error) {
+	target := c.selectWindowCache(end)
+	if target == nil {
+		res, err := load(ctx)
+		return res.Clone(), false, err
+	}
+	key := mustMarshalDashboardCacheKey(struct {
+		Kind      string `json:"kind"`
+		UserID    int64  `json:"user_id"`
+		Year      int    `json:"year"`
+		Timezone  string `json:"timezone"`
+		StartTime string `json:"start_time"`
+		EndTime   string `json:"end_time"`
+	}{
+		Kind:      "wrapped",
+		UserID:    userID,
+		Year:      year,
+		Timezone:  tz,
+		StartTime: start.UTC().Format(time.RFC3339Nano),
+		EndTime:   end.UTC().Format(time.RFC3339Nano),
+	})
+	entry, hit, err := target.GetOrLoadShared(ctx, sharedUsageStatsLoadTimeout, key, func(loadCtx context.Context) (any, error) {
+		res, err := load(loadCtx)
+		if err != nil {
+			return nil, err
+		}
+		return res.Clone(), nil
+	})
+	if err != nil {
+		return nil, hit, err
+	}
+	val, err := snapshotPayloadAs[*usagestats.UserAnnualWrapped](entry.Payload)
+	return val.Clone(), hit, err
+}

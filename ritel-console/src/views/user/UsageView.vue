@@ -71,18 +71,23 @@ watch(guide, open => {
                 :required-columns="columns.required" @toggle="columns.toggleColumn" @reorder="columns.setColumnOrder" @reset="columns.resetColumns" />
             </div>
           </template>
-          <MoreActions data-testid="usage-tools">
-            <button v-if="query.task === 'usage'" type="button" class="btn btn-ghost usage-tool" data-testid="export-csv"
-              :disabled="auth.isSessionPending || csv.progress.show || logs.loading || !total" @click="csv.start">
-              <Icon name="download" size="sm" aria-hidden="true" />{{ t(csv.progress.show ? 'usage.exporting' : 'usage.exportCsv') }}
-            </button>
-            <RouterLink v-if="showTeam" to="/teams?tab=usage" class="btn btn-ghost usage-tool" data-testid="team-usage-shortcut">
-              <Icon name="users" size="sm" aria-hidden="true" />{{ words.teamUsage }}
-            </RouterLink>
-            <button type="button" class="btn btn-ghost usage-tool" data-testid="open-api" @click="changeTab('api')">
-              <Icon name="document" size="sm" aria-hidden="true" />{{ t('usageApi.title') }}
-            </button>
-          </MoreActions>
+          <template #default="links">
+            <MoreActions data-testid="usage-tools">
+              <RouterLink v-if="links?.hasWrapped" to="/usage/wrapped" class="btn btn-ghost usage-tool">
+                <Icon name="calendar" size="sm" aria-hidden="true" />{{ t('usageWrapped.nav') }}
+              </RouterLink>
+              <button v-if="query.task === 'usage'" type="button" class="btn btn-ghost usage-tool" data-testid="export-csv"
+                :disabled="auth.isSessionPending || csv.progress.show || logs.loading || !total" @click="csv.start">
+                <Icon name="download" size="sm" aria-hidden="true" />{{ t(csv.progress.show ? 'usage.exporting' : 'usage.exportCsv') }}
+              </button>
+              <RouterLink v-if="showTeam" to="/teams?tab=usage" class="btn btn-ghost usage-tool" data-testid="team-usage-shortcut">
+                <Icon name="users" size="sm" aria-hidden="true" />{{ words.teamUsage }}
+              </RouterLink>
+              <button type="button" class="btn btn-ghost usage-tool" data-testid="open-api" @click="changeTab('api')">
+                <Icon name="document" size="sm" aria-hidden="true" />{{ t('usageApi.title') }}
+              </button>
+            </MoreActions>
+          </template>
         </UsageFilters>
       </template>
       <template #table>

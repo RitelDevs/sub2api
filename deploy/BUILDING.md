@@ -69,6 +69,15 @@ version, epoch and origins. Reuse builds include the target architecture and the
 console's `artifact_sha256` so different consoles can be paired with one backend.
 The final JSON line reports the manifest path, its SHA-256 and the console directory.
 
+Once the annual summary skill is available on the main site, use
+`./ritel build --wrapped-skill-ready` (optionally with `--console-only`).
+Only a fresh `--ritel` console build accepts this flag. It sets
+`VITE_WRAPPED_SKILL_READY=true` for the frontend command after environment
+cleanup. By default the variable stays unset. With the flag, `--plan` shows
+`"wrapped_skill_ready": true` and the default output path includes `-wrapped`.
+Omit the flag for `--console DIR` and `--check-console DIR`. These modes use
+the console as built and cannot change its features.
+
 Server builds replace `backend/internal/web/dist` with a verified copy, run the
 embedded web tests on the host and compile for `linux/amd64` by default with
 `CGO_ENABLED=0`, `-tags embed`, `-trimpath` and `-mod=readonly`. Run server

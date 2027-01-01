@@ -14,6 +14,9 @@ const routerHarness = vi.hoisted(() => ({
 }))
 
 const authStore = vi.hoisted(() => ({
+  user: { id: 7, usage_wrapped_enabled: true as boolean | undefined },
+  refreshUserIfCurrent: vi.fn(),
+  sessionIdentity: 'central:7:1',
   checkAuth: vi.fn(),
   isAuthenticated: true,
   isAdmin: false,
@@ -28,6 +31,7 @@ const appStore = vi.hoisted(() => ({
   backendModeEnabled: false,
   publicSettingsLoaded: false,
   cachedPublicSettings: null as null | {
+    subsite_id?: number | null
     catfk_enabled?: boolean
     payment_enabled?: boolean
     risk_control_enabled?: boolean
@@ -93,7 +97,7 @@ function createDeferred<T>() {
   return { promise, resolve }
 }
 
-function runGuard(meta: Record<string, unknown>, path: string, name = 'FeatureRoute') {
+function runGuard(meta: Record<string, unknown>, path: string, name = 'FeatureRoute', from = '/') {
   if (!routerHarness.guard) {
     throw new Error('router guard was not registered')
   }
@@ -107,7 +111,7 @@ function runGuard(meta: Record<string, unknown>, path: string, name = 'FeatureRo
       params: {},
       meta: { requiresAuth: true, ...meta },
     },
-    {},
+    { path: from },
     next
   )
   return { navigation, next }
@@ -119,6 +123,8 @@ describe('feature route guard', () => {
   })
 
   beforeEach(() => {
+    authStore.refreshUserIfCurrent.mockReset()
+    authStore.user.usage_wrapped_enabled = true
     authStore.isAuthenticated = true
     authStore.isAdmin = false
     authStore.isObserver = false
@@ -129,6 +135,45 @@ describe('feature route guard', () => {
     appStore.cachedPublicSettings = null
     appStore.fetchPublicSettings.mockReset()
     getPaymentConfig.mockReset().mockResolvedValue({ data: { enabled: false, merchant_test_access: false } })
+  })
+
+  it('waits for the missing sign-in grant before returning to a protected annual link', async () => {
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { subsite_id: null }
+    authStore.user.usage_wrapped_enabled = undefined
+    const pending = createDeferred<void>()
+    authStore.refreshUserIfCurrent.mockImplementationOnce(async () => {
+      await pending.promise
+      authStore.user.usage_wrapped_enabled = true
+    })
+    const route = runGuard({}, '/usage/wrapped', 'UsageWrapped', '/login')
+    await vi.waitFor(() => expect(authStore.refreshUserIfCurrent).toHaveBeenCalledWith(7))
+    expect(route.next).not.toHaveBeenCalled()
+    pending.resolve()
+    await route.navigation
+    expect(route.next).toHaveBeenCalledWith()
+    expect(authStore.refreshUserIfCurrent).toHaveBeenCalledOnce()
+  })
+
+  it('waits for the account and requires both a known main site and a current grant', async () => {
+    const direct = (meta = {}) => runGuard(meta, '/usage/wrapped', 'UsageWrapped')
+    const unknown = direct()
+    await unknown.navigation
+    expect(unknown.next).toHaveBeenCalledWith('/usage')
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { subsite_id: 41 }
+    const subsite = direct()
+    await subsite.navigation
+    expect(subsite.next).toHaveBeenCalledWith('/usage')
+    appStore.cachedPublicSettings = { subsite_id: null }
+    authStore.user.usage_wrapped_enabled = false
+    const other = direct()
+    await other.navigation
+    expect(other.next).toHaveBeenCalledWith('/usage')
+    const initialProfile = Promise.resolve().then(() => { authStore.user.usage_wrapped_enabled = true })
+    const main = direct({ initialProfile })
+    await main.navigation
+    expect(main.next).toHaveBeenCalledWith()
   })
 
   it('allows a server-authorized merchant test account while the global payment switch is off', async () => {

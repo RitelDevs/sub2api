@@ -249,6 +249,8 @@ export const useAuthStore = defineStore('auth', () => {
       try {
         token.value = savedToken
         user.value = JSON.parse(savedUser)
+        // Wait for the current profile before showing a site-specific annual report.
+        if (user.value) delete user.value.usage_wrapped_enabled
         refreshTokenValue.value = savedRefreshToken
         tokenExpiresAt.value = savedExpiresAt ? parseInt(savedExpiresAt, 10) : null
 

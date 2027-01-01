@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -96,12 +95,12 @@ func captchaProof(turnstileToken, tencentTicket, tencentRandstr string) service.
 
 // AuthResponse 认证响应格式（匹配前端期望）
 type AuthResponse struct {
-	RefreshExpiresAt int64     `json:"refresh_expires_at,omitempty"`
-	AccessToken      string    `json:"access_token"`
-	RefreshToken     string    `json:"refresh_token,omitempty"` // 新增：Refresh Token
-	ExpiresIn        int       `json:"expires_in,omitempty"`    // 新增：Access Token有效期（秒）
-	TokenType        string    `json:"token_type"`
-	User             *dto.User `json:"user"`
+	RefreshExpiresAt int64                `json:"refresh_expires_at,omitempty"`
+	AccessToken      string               `json:"access_token"`
+	RefreshToken     string               `json:"refresh_token,omitempty"` // 新增：Refresh Token
+	ExpiresIn        int                  `json:"expires_in,omitempty"`    // 新增：Access Token有效期（秒）
+	TokenType        string               `json:"token_type"`
+	User             *sessionUserResponse `json:"user"`
 }
 
 func ensureLoginUserActive(user *service.User) error {
@@ -138,7 +137,7 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 		response.Success(c, AuthResponse{
 			AccessToken: token,
 			TokenType:   "Bearer",
-			User:        dto.UserFromService(user),
+			User:        sessionUserFromService(c, user),
 		})
 		return
 	}
@@ -148,7 +147,7 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 		RefreshExpiresAt: tokenPair.RefreshExpiresAt,
 		ExpiresIn:        tokenPair.ExpiresIn,
 		TokenType:        "Bearer",
-		User:             dto.UserFromService(user),
+		User:             sessionUserFromService(c, user),
 	})
 }
 
@@ -506,7 +505,7 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 	}
 
 	response.Success(c, UserResponse{
-		userProfileResponse: userProfileResponseFromService(user, identities),
+		userProfileResponse: userProfileResponseFromService(c, user, identities),
 		RunMode:             runMode,
 	})
 }

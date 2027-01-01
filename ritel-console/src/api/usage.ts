@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import type { UserAnnualWrapped } from './admin/console.generated'
 import type {
   ApiKey,
   UsageLog,
@@ -413,6 +414,27 @@ export async function getMyErrorDetail(id: number, config: { signal?: AbortSigna
   return data
 }
 
+export type {
+  UserAnnualWrapped, UserAnnualWrappedSummary, UserAnnualWrappedMonth, UserAnnualWrappedModel
+} from './admin/console.generated'
+
+export interface UserAnnualWrappedParams {
+  year?: number
+  timezone?: string
+  nocache?: number
+}
+
+export async function getUserAnnualWrapped(
+  params: UserAnnualWrappedParams = {},
+  config: { signal?: AbortSignal } = {}
+): Promise<UserAnnualWrapped> {
+  const { data } = await apiClient.get<UserAnnualWrapped>('/usage/wrapped', {
+    ...config,
+    params
+  })
+  return data
+}
+
 export const usageAPI = {
   list,
   query,
@@ -430,7 +452,8 @@ export const usageAPI = {
   getDashboardApiKeysUsage,
   // Error requests
   listMyErrorRequests,
-  getMyErrorDetail
+  getMyErrorDetail,
+  getUserAnnualWrapped
 }
 
 export default usageAPI

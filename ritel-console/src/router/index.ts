@@ -3,6 +3,7 @@ import { resolveAffiliateReferralCode } from '@/utils/oauthAffiliate'
 import { centralLogin, consoleReturnPath, type RegistrationEntryField } from '@/utils/centralAccount'
 import { finishRouteLocale, prepareRouteLocale } from '@/i18n'
 import { resolveRouteLocaleScopes } from '@/i18n/scopes'
+import { canViewWrapped } from '@/features/user-wrapped/access'
 import { supplierSection } from '@/navigation/supplierNavigation'
 import { settingsLocation } from '@/utils/settingsSearch'
 /**
@@ -290,6 +291,18 @@ const routes: RouteRecordRaw[] = [
       title: 'Usage Records',
       titleKey: 'usage.title',
       descriptionKey: 'usage.description'
+    }
+  },
+  {
+    path: '/usage/wrapped',
+    name: 'UsageWrapped',
+    component: () => import('@/views/user/UsageWrappedView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Annual Site Summary',
+      titleKey: 'usageWrapped.title',
+      descriptionKey: 'usageWrapped.description'
     }
   },
   {
@@ -1129,6 +1142,15 @@ router.beforeEach(async (to, _from, next) => {
     }
     authInitialized = true
   }
+  // Native sign-in can return a compact user. Share the first profile read with the
+  // destination (including balance panels) and keep unrelated navigation non-blocking.
+  if (!centralAccountEnabled && authStore.isAuthenticated && authStore.user?.id && !authStore.user.supplier_id &&
+    authStore.user.usage_wrapped_enabled === undefined && !entry.meta.initialProfile && to.meta.requiresAuth &&
+    (isCentralAuthRoute(_from.path ?? '') || to.name === 'UsageWrapped')) {
+    const profile = authStore.refreshUserIfCurrent(authStore.user.id).then(() => {})
+    profile.catch(() => {}) // The annual route stays closed on a failed profile read.
+    entry.meta.initialProfile = profile
+  }
   if (to.redirectedFrom) to.meta.initialProfile = entry.meta.initialProfile
 
   const prepareLocale = () => prepareRouteLocale(resolveRouteLocaleScopes(
@@ -1149,7 +1171,7 @@ router.beforeEach(async (to, _from, next) => {
 
   const portal = to.name === 'SupplierPortal'
   const appStore = useAppStore()
-  if (portal && centralAccountEnabled && authStore.isSessionPending) await authStore.initializeCentralAuth()
+  if ((portal || to.name === 'UsageWrapped') && centralAccountEnabled && authStore.isSessionPending) await authStore.initializeCentralAuth()
   if (authStore.isAuthenticated && authStore.user?.supplier_id) {
     // Backend-only mode also blocks supplier logins. Never bounce between login and the portal.
     if (appStore.backendModeEnabled) {
@@ -1376,12 +1398,19 @@ router.beforeEach(async (to, _from, next) => {
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.name === 'CatfkRecharge' || to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription || to.meta.requiresSupportTickets) && !appStore.publicSettingsLoaded) {
+  if ((to.name === 'UsageWrapped' || to.name === 'CatfkRecharge' || to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription || to.meta.requiresSupportTickets) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
       console.warn('Failed to load public settings in route guard', error)
     }
+  }
+
+  if (to.name === 'UsageWrapped') {
+    const profile = to.meta.initialProfile
+    if (profile && profile !== 'loaded') await profile.catch(() => {})
+    if (to !== pendingNavigation) return next(false)
+    if (!canViewWrapped(authStore, appStore)) return next('/usage')
   }
 
   if (to.name === 'CatfkRecharge' && appStore.cachedPublicSettings?.catfk_enabled !== true) {

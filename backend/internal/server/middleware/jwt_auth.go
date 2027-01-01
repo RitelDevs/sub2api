@@ -10,6 +10,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// ContextKeyJWTMainSiteUserID records account ownership from the current JWT
+// lookup. It does not change AuthSubject or grant access on a subsite host.
+const ContextKeyJWTMainSiteUserID = "jwt_main_site_user_id"
+
 // NewJWTAuthMiddleware 创建 JWT 认证中间件
 func NewJWTAuthMiddleware(
 	authService *service.AuthService,
@@ -37,6 +41,10 @@ func jwtAuth(
 	auditService *service.AuditLogService,
 ) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// Include early authentication failures on this private report endpoint.
+		if c.FullPath() == "/api/v1/usage/wrapped" {
+			c.Header("Cache-Control", "private, no-store")
+		}
 		// 从Authorization header中提取token
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
@@ -117,6 +125,9 @@ func jwtAuth(
 			UserID:      user.ID,
 			Concurrency: user.Concurrency,
 		})
+		if user.SubsiteID == nil {
+			c.Set(ContextKeyJWTMainSiteUserID, user.ID)
+		}
 		c.Set(string(ContextKeyUserRole), user.Role)
 		c.Set(ContextKeyAuthEmail, user.Email)
 		c.Set(ContextKeySessionID, claims.SessionID)

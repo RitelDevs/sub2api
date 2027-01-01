@@ -2,10 +2,12 @@ package handler
 
 import (
 	"context"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
@@ -18,9 +20,17 @@ const minWrappedYear = 2024
 // Wrapped returns the authenticated user's site-only annual usage summary.
 // GET /api/v1/usage/wrapped?year=2026&timezone=Asia/Shanghai
 func (h *UsageHandler) Wrapped(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
-	if !ok {
+	if !ok || subject.UserID <= 0 {
 		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+
+	// A subsite account may use the main API for other purposes. Require both
+	// the current account and the resolved request domain before cache lookup.
+	if !wrappedMainSite(c, subject) {
+		middleware2.AbortWithError(c, http.StatusForbidden, "SITE_ACCESS_DENIED", "Annual usage is available only on the main site")
 		return
 	}
 
@@ -69,6 +79,10 @@ func (h *UsageHandler) Wrapped(c *gin.Context) {
 	} else {
 		wrapped, hit, err = h.statsCache.GetOrLoadWrapped(c.Request.Context(), subject.UserID, year, tzName, startTime, endTime, load)
 	}
+	if c.Request.Context().Err() == context.Canceled {
+		c.AbortWithStatus(httputil.StatusClientClosedRequest)
+		return
+	}
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -82,7 +96,7 @@ func resolveWrappedTimezone(raw string) (*time.Location, string, bool) {
 		ctx := timezone.WithUserDay(context.Background(), "")
 		return timezone.UserLocation(ctx), timezone.UserTimezone(ctx), true
 	}
-	if strings.EqualFold(raw, "local") {
+	if strings.EqualFold(raw, "local") || strings.HasPrefix(raw, "right/") || strings.HasPrefix(raw, "posix/") {
 		return nil, "", false
 	}
 	loc, err := time.LoadLocation(raw)

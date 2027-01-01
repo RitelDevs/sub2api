@@ -1,4 +1,3 @@
-import usageWrapped from './usageWrapped'
 import personal from './personal'
 import overview from './admin/overview'
 import resources from './admin/resources'
@@ -268,6 +267,5 @@ export default {
   ...channelMonitorV2,
   ...channelMonitorV3,
   admin: { ...overview, ...resources, ...channels },
-  ...usageWrapped,
   ...misc,
 }

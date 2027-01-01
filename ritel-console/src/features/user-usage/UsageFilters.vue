@@ -7,6 +7,7 @@ import RefreshButton from '@/components/common/RefreshButton.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import type { ModelUsage } from '@/components/user/usageAnalytics'
+import { useConsoleDestination } from '@/navigation/consoleContext'
 import { useAppStore } from '@/stores/app'
 import type { UserErrorRequest } from '@/types'
 import { COMMON_ERROR_STATUS_CODES, formatErrorStatusLabel } from '@/utils/errorBadges'
@@ -32,6 +33,7 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const appStore = useAppStore()
+const hasWrapped = useConsoleDestination('/usage/wrapped')
 const filters = computed(() => props.query.filters)
 const errors = computed(() => props.query.task === 'errors')
 const guide = computed(() => props.query.task === 'api')
@@ -174,7 +176,7 @@ function retryOptions(event: MouseEvent) {
       </template>
       <template v-if="!guide" #tools>
         <RefreshButton :spinning="busy" :disabled="busy" @click="emit('refresh')" />
-        <slot />
+        <slot :has-wrapped="hasWrapped" />
       </template>
     </FilterBar>
     <div v-if="!guide && applied.length" class="filter-controls" role="group" :aria-label="t('common.filter')">

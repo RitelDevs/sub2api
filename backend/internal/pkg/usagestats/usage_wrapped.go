@@ -27,13 +27,17 @@ type UserAnnualWrappedSummary struct {
 	ActiveDays          int     `json:"active_days"`
 	LongestStreak       int     `json:"longest_streak"`
 	TotalCost           float64 `json:"total_cost"`
-	ActualCost          float64 `json:"actual_cost"`
-	ImageCount          int64   `json:"image_count"`
-	VideoCount          int64   `json:"video_count"`
-	FirstRequestAt      *string `json:"first_request_at"`
-	PeakDay             *string `json:"peak_day"`
-	PeakDayTokens       int64   `json:"peak_day_tokens"`
-	PeakMonth           int     `json:"peak_month"`
+	ActualCost          float64 `json:"actual_cost"` // Recorded usage cost, including plans and team charges.
+	// Personal debit receipts and plan usage do not partition ActualCost:
+	// historical, team and unsettled rows can lack personal debit evidence.
+	WalletDebit      float64 `json:"wallet_debit"`
+	SubscriptionCost float64 `json:"subscription_cost"`
+	ImageCount       int64   `json:"image_count"`
+	VideoCount       int64   `json:"video_count"`
+	FirstRequestAt   *string `json:"first_request_at"`
+	PeakDay          *string `json:"peak_day"`
+	PeakDayTokens    int64   `json:"peak_day_tokens"`
+	PeakMonth        int     `json:"peak_month"`
 }
 
 type UserAnnualWrappedMonth struct {

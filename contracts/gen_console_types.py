@@ -8,9 +8,23 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / 'console.openapi.json'
 TARGET = HERE.parent / 'ritel-console/src/api/admin/console.generated.ts'
-SCALARS = {'boolean': 'boolean', 'integer': 'number', 'number': 'number', 'string': 'string'}
+SCALARS = {'boolean': 'boolean', 'integer': 'number', 'number': 'number', 'string': 'string', 'null': 'null'}
+WRAPPED = ('UserAnnualWrappedSummary', 'UserAnnualWrappedMonth', 'UserAnnualWrappedModel')
 REFERENCES = {f'#/components/schemas/{name}': name
-              for name in ('RealtimeMetricStatus', 'RealtimeAvailability')}
+              for name in ('RealtimeMetricStatus', 'RealtimeAvailability', *WRAPPED)}
+
+
+def field_type(field):
+    if '$ref' in field:
+        return REFERENCES[field['$ref']]
+    if 'enum' in field:
+        return ' | '.join(json.dumps(value) for value in field['enum'])
+    kind = field['type']
+    if kind == 'array':
+        return f"Array<{field_type(field['items'])}>"
+    if isinstance(kind, list):
+        return ' | '.join(SCALARS[item] for item in kind)
+    return SCALARS[kind]
 
 
 def schema_name(body):
@@ -47,7 +61,8 @@ def render(document):
     ]
     for name in (retail, 'RealtimeAvailability', response_data(realtime['get']), cancel,
                  'OrderReviewFlags', schema_name(refund['requestBody']), response_data(refund),
-                 'PriorityScopeFields', 'ProviderMember', 'ProviderAccountResult', 'SupplierInvite', 'SupplierImportResult'):
+                 'PriorityScopeFields', 'ProviderMember', 'ProviderAccountResult', 'SupplierInvite', 'SupplierImportResult',
+                 *WRAPPED, response_data(document['paths']['/api/v1/usage/wrapped']['get'])):
         schema = schemas[name]
         fields = schema['properties']
         required = set(schema.get('required', []))
@@ -56,9 +71,7 @@ def render(document):
         lines.extend(['', f'export interface {name} {{'])
         for key, field in fields.items():
             optional = '' if key in required else '?'
-            kind = REFERENCES[field['$ref']] if '$ref' in field else SCALARS[field['type']]
-            if 'enum' in field:
-                kind = ' | '.join(json.dumps(value) for value in field['enum'])
+            kind = field_type(field)
             lines.append(f'  {key}{optional}: {kind}')
         lines.append('}')
     failover = document['paths']['/api/v1/admin/settings/request-failover']

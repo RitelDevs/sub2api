@@ -1,3 +1,4 @@
+import { useWrappedAccess } from '@/features/user-wrapped/access'
 import { ConsoleNavSourceKey } from './consoleContext'
 import { ADMIN_LINKS, adminOrdersAvailable, securityAuditItems } from './adminNavigation'
 import { supplierSections } from './supplierNavigation'
@@ -75,6 +76,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
   const router = useRouter()
   const appStore = useAppStore()
   const authStore = useAuthStore()
+  const wrappedAccess = useWrappedAccess(authStore, appStore)
   const adminSettingsStore = useAdminSettingsStore()
   const supportTicketStore = useSupportTicketStore()
   const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
@@ -153,7 +155,7 @@ export function provideConsoleNav({ deferMenu = false } = {}) {
       { path: '/model-plaza?embedded=1', label: navText.value.models, icon: GalleryIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
       { path: '/usage?view=analysis', label: navText.value.analysis, icon: ChartIcon, hideInSimpleMode: !authStore.isObserver },
       { ...usageRecords.value, icon: OrderListIcon, hideInSimpleMode: !authStore.isObserver },
-      { path: '/usage/wrapped', label: t('usageWrapped.nav'), icon: ChartIcon, hideInSimpleMode: !authStore.isObserver, featureFlag: () => hasRoute('/usage/wrapped') },
+      { path: '/usage/wrapped', label: t('usageWrapped.nav'), icon: ChartIcon, hideInSimpleMode: !authStore.isObserver, featureFlag: () => wrappedAccess.value && hasRoute('/usage/wrapped') },
       ...channelNavItems(),
       { path: '/pelican-showcase', label: t('nav.pelicanShowcase'), icon: GalleryIcon, featureFlag: flagPelicanShowcase },
       { path: '/catfk', label: navText.value.catfk, icon: TicketIcon, featureFlag: () => appStore.cachedPublicSettings?.catfk_enabled === true },

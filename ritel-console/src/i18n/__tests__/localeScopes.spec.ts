@@ -78,7 +78,7 @@ describe('locale scope loading', () => {
       expect(Object.keys(labels).filter(key => labels[key] !== all[key])).toEqual([])
       for (const key of [
         'admin.usage.group', 'admin.groups.failedToLoad', 'admin.groups.rateLabel', 'admin.dashboard.tokenUsageTrend',
-        'usage.errors.http200StreamFailure', 'keys.title', 'apiKeyModelPolicy.title', 'ipAudit.keyRisk.ackConfirm',
+        'usage.errors.http200StreamFailure', 'usageWrapped.nav', 'keys.title', 'apiKeyModelPolicy.title', 'ipAudit.keyRisk.ackConfirm',
         'consoleFields.probePenaltyAdjustment', 'lottery.notificationsWithDraws', 'lottery.pendingPool',
         'mcp.title', 'securityRecords.title', 'supportTickets.title', 'teams.title', 'videoTasks.title',
         'supportTickets.form.subject', 'supportTickets.errors.SUPPORT_TICKET_TOO_MANY_OPEN', 'supportTickets.actionFailed',

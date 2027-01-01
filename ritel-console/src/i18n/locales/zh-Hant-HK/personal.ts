@@ -1,3 +1,4 @@
+import usageWrapped from './usageWrapped'
 import pelicanKey from './pelicanKey'
 import admin from './admin/shared'
 import ipAudit from './keyNotices'
@@ -16,6 +17,7 @@ import usageApi from './usageApi'
 // Includes navigation and dialog labels reachable without leaving the personal pages.
 export default {
   ...personalPages,
+  ...usageWrapped,
   pelicanTests: { self: pelicanKey },
   ...navigation,
   admin,

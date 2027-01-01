@@ -56,6 +56,7 @@ type UsageStats struct {
 
 // UsageService 使用统计服务
 type UsageService struct {
+	wrappedSlots         chan struct{}
 	discountDisabled     bool
 	usageRepo            UsageLogRepository
 	userRepo             UserRepository
@@ -66,6 +67,7 @@ type UsageService struct {
 // NewUsageService 创建使用统计服务实例
 func NewUsageService(usageRepo UsageLogRepository, userRepo UserRepository, entClient *dbent.Client, authCacheInvalidator APIKeyAuthCacheInvalidator) *UsageService {
 	return &UsageService{
+		wrappedSlots:         make(chan struct{}, maxWrappedQueries),
 		usageRepo:            usageRepo,
 		userRepo:             userRepo,
 		entClient:            entClient,

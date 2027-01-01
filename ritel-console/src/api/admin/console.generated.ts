@@ -93,6 +93,56 @@ export interface SupplierImportResult {
   schedulable: boolean
 }
 
+export interface UserAnnualWrappedSummary {
+  total_tokens: number
+  input_tokens: number
+  cache_read_tokens: number
+  cache_creation_tokens: number
+  output_tokens: number
+  cache_hit_rate: number
+  requests: number
+  active_days: number
+  longest_streak: number
+  total_cost: number
+  actual_cost: number
+  wallet_debit: number
+  subscription_cost: number
+  image_count: number
+  video_count: number
+  first_request_at: string | null
+  peak_day: string | null
+  peak_day_tokens: number
+  peak_month: number
+}
+
+export interface UserAnnualWrappedMonth {
+  month: number
+  tokens: number
+  requests: number
+  total_cost: number
+  actual_cost: number
+  top_model: string
+}
+
+export interface UserAnnualWrappedModel {
+  model: string
+  tokens: number
+  share: number
+  requests: number
+  total_cost: number
+  actual_cost: number
+}
+
+export interface UserAnnualWrapped {
+  scope: "site_only"
+  year: number
+  timezone: string
+  generated_at: string
+  summary: UserAnnualWrappedSummary
+  monthly: Array<UserAnnualWrappedMonth>
+  top_models: Array<UserAnnualWrappedModel>
+}
+
 export interface RequestFailoverSettings {
   enabled: boolean
   first_output_seconds: number

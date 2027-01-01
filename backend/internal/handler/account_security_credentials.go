@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -91,5 +90,5 @@ func (h *AuthHandler) respondAccountCredentialChange(c *gin.Context, result *ser
 		return
 	}
 	// No legacy AT-only fallback and no second token mint from a reloaded user.
-	response.Success(c, AuthResponse{AccessToken: result.AccessToken, RefreshToken: result.RefreshToken, ExpiresIn: result.ExpiresIn, RefreshExpiresAt: result.RefreshExpiresAt, TokenType: "Bearer", User: dto.UserFromService(result.User)})
+	response.Success(c, AuthResponse{AccessToken: result.AccessToken, RefreshToken: result.RefreshToken, ExpiresIn: result.ExpiresIn, RefreshExpiresAt: result.RefreshExpiresAt, TokenType: "Bearer", User: sessionUserFromService(c, result.User)})
 }

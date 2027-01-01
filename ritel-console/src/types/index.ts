@@ -67,6 +67,7 @@ export interface UserProfileSourceContext {
 }
 
 export interface User {
+  usage_wrapped_enabled?: boolean
   supplier_id?: number | null
   id: number
   username: string

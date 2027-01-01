@@ -78,7 +78,7 @@ export default ({ path, method, query, body, response }) => {
     if (year <= 2024) {
       return {
         scope: 'site_only', year, timezone: tz, generated_at: ago(0),
-        summary: { total_tokens: 0, input_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 0, cache_hit_rate: 0, requests: 0, active_days: 0, longest_streak: 0, total_cost: 0, actual_cost: 0, image_count: 0, video_count: 0, first_request_at: null, peak_day: null, peak_day_tokens: 0, peak_month: 0 },
+        summary: { total_tokens: 0, input_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, output_tokens: 0, cache_hit_rate: 0, requests: 0, active_days: 0, longest_streak: 0, total_cost: 0, actual_cost: 0, wallet_debit: 0, subscription_cost: 0, image_count: 0, video_count: 0, first_request_at: null, peak_day: null, peak_day_tokens: 0, peak_month: 0 },
         monthly: Array.from({ length: 12 }, (_, idx) => ({ month: idx + 1, tokens: 0, requests: 0, total_cost: 0, actual_cost: 0, top_model: '' })),
         top_models: [],
       }
@@ -99,7 +99,7 @@ export default ({ path, method, query, body, response }) => {
     ]
     return {
       scope: 'site_only', year, timezone: tz, generated_at: ago(0),
-      summary: { total_tokens: 24085000000, input_tokens: 1412000000, cache_read_tokens: 22190000000, cache_creation_tokens: 345000000, output_tokens: 138000000, cache_hit_rate: 92.7, requests: 142860, active_days: 218, longest_streak: 64, total_cost: 16420.85, actual_cost: 5912.4, image_count: 184, video_count: 0, first_request_at: `${year}-01-12T04:22:10Z`, peak_day: `${year}-12-23`, peak_day_tokens: 1185000000, peak_month: 12 },
+      summary: { total_tokens: 24085000000, input_tokens: 1412000000, cache_read_tokens: 22190000000, cache_creation_tokens: 345000000, output_tokens: 138000000, cache_hit_rate: 92.7, requests: 142860, active_days: 218, longest_streak: 64, total_cost: 16420.85, actual_cost: 5912.4, wallet_debit: year === 2025 ? 0 : 3128.125, subscription_cost: 2104.8, image_count: 184, video_count: 0, first_request_at: `${year}-01-12T04:22:10Z`, peak_day: `${year}-12-23`, peak_day_tokens: 1185000000, peak_month: 12 },
       monthly,
       top_models: [
         { model: 'gpt-6.3-astra', tokens: 7820000000, share: 32.5, requests: 41820, total_cost: 5420.1, actual_cost: 1680.4 },

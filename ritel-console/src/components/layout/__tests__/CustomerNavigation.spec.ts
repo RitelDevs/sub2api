@@ -13,7 +13,7 @@ import type { CustomMenuItem, PublicSettings, User } from '@/types'
 
 const services = vi.hoisted(() => ({ keys: vi.fn(), payment: vi.fn(), settings: vi.fn() }))
 const auth = reactive({
-  user: { id: 1177, role: 'user' } as Pick<User, 'id' | 'role' | 'supplier_id'>,
+  user: { id: 1177, role: 'user' } as Pick<User, 'id' | 'role' | 'supplier_id' | 'usage_wrapped_enabled'>,
   isAuthenticated: true, sessionIdentity: 'test', isSimpleMode: false,
   get isAdmin() { return this.user.role === 'admin' },
   get isObserver() { return this.user.role === 'observer' },
@@ -86,6 +86,23 @@ async function search(query = '') {
 const notice = (path: string) => `a[href="${path}"] + .tab-notice button, .nav-item[href="${path}"] + [data-testid="new-feature-badge"]`
 
 describe('2027 console navigation', () => {
+  it('updates the annual rail and search together when the site or account changes', async () => {
+    const path = '/usage/wrapped'
+    await setup('/dashboard', [...optional, path])
+    expect([...rail(), ...directory()]).not.toContain(path)
+    auth.user.usage_wrapped_enabled = true
+    await flushPromises()
+    expect(rail()).toContain(path)
+    expect(directory()).toContain(path)
+    app.cachedPublicSettings.subsite_id = 9
+    await flushPromises()
+    expect([...rail(), ...directory()]).not.toContain(path)
+    app.cachedPublicSettings.subsite_id = null
+    auth.user = { id: 511, role: 'user', usage_wrapped_enabled: false }
+    await flushPromises()
+    expect([...rail(), ...directory()]).not.toContain(path)
+  })
+
   it('keeps hidden custom pages addressable and retains their workspace and title', async () => {
     auth.user.role = 'admin'
     const item = { id: 'docs', label: 'Docs', visibility: 'user' as const, icon_svg: '', url: 'https://example.com', sort_order: 1 }

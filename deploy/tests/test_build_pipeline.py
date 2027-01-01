@@ -135,6 +135,36 @@ class BuildPipelineTests(unittest.TestCase):
         self.cli('--console-only', '--output', self.artifact, *args)
         return json.loads((self.artifact/'console.json').read_bytes())
 
+    def test_wrapped_requires_explicit_opt_in_and_only_reaches_the_console_build(self):
+        for mode in [('--console-only',), ()]:
+            self.env['VITE_WRAPPED_SKILL_READY'] = 'true'
+            plain = self.cli('--ritel', *mode)
+            self.assertNotIn('VITE_WRAPPED_SKILL_READY', self.commands[0][1])
+            self.env['VITE_WRAPPED_SKILL_READY'] = 'false'
+            args = ('--ritel', '--wrapped-skill-ready', *mode)
+            plan = self.cli('--plan', *args)
+            self.assertTrue(plan['wrapped_skill_ready'])
+            self.assertFalse(Path(plan['output']).exists())
+            receipt = self.cli(*args)
+            self.assertEqual(receipt['console'], plan['console'])
+            self.assertNotEqual(receipt['console'], plain['console'])
+            vite = self.commands[0][1]
+            self.assertEqual(vite['VITE_WRAPPED_SKILL_READY'], 'true')
+            self.assertNotIn('VITE_UNRELATED', vite)
+            for _, env in self.commands[1:]:
+                self.assertFalse(any(key.startswith('VITE_') for key in env))
+
+    def test_wrapped_rejects_non_ritel_external_and_abbreviated_requests_before_build(self):
+        self.portable('--ritel')
+        flag = '--wrapped-skill-ready'
+        for args in [(flag,), (flag, '--account-origin', build.RITEL['account'],
+                               '--console-origin', build.RITEL['console']),
+                     ('--ritel', flag, '--console', self.artifact), ('--ritel', flag, '--check-console', self.artifact),
+                     ('--ritel', '--wrapped')]:
+            with self.subTest(args=args):
+                self.cli(*args, '--plan', error='use --wrapped-skill-ready')
+                self.assertFalse(self.probes or self.commands)
+
     def test_original_command_builds_ritel_before_host_tests_and_linux_release(self):
         version = '2.21.5.13-ritel.forwarding1'
         receipt = self.cli('--ritel', '--version', version, '--output', self.output)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 type wrappedSQLPayload struct {
@@ -27,34 +28,49 @@ func (r *usageLogRepository) GetUserAnnualWrapped(
 ) (*usagestats.UserAnnualWrapped, error) {
 	modelExpr := resolveModelDimensionExpressionWithAlias(usagestats.ModelSourceRequested, "ul")
 
+	// Fold by day and model before reusing the rows for each breakdown. Look up
+	// wallet evidence by its unique request/key pair only for balance charges.
+	// Refunds and releases are separate ledger events, not negative requests.
 	query := fmt.Sprintf(`
 WITH base AS (
 	SELECT
 		(ul.created_at AT TIME ZONE $4)::date AS local_day,
-		EXTRACT(MONTH FROM (ul.created_at AT TIME ZONE $4))::int AS local_month,
 		%s AS display_model,
-		ul.input_tokens::bigint AS input_tokens,
-		ul.output_tokens::bigint AS output_tokens,
-		ul.cache_creation_tokens::bigint AS cache_creation_tokens,
-		ul.cache_read_tokens::bigint AS cache_read_tokens,
-		(ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens)::bigint AS row_tokens,
-		ul.total_cost,
-		ul.actual_cost,
-		COALESCE(ul.image_count, 0)::bigint AS image_count,
-		COALESCE(ul.video_count, 0)::bigint AS video_count,
-		ul.created_at
+		COUNT(*) AS requests,
+		SUM(ul.input_tokens) AS input_tokens,
+		SUM(ul.output_tokens) AS output_tokens,
+		SUM(ul.cache_creation_tokens) AS cache_creation_tokens,
+		SUM(ul.cache_read_tokens) AS cache_read_tokens,
+		SUM(ul.total_cost) AS total_cost,
+		SUM(ul.actual_cost) AS actual_cost,
+		SUM(ul.actual_cost) FILTER (WHERE ul.billing_type = %d) AS subscription_cost,
+		SUM((SELECT q.wallet_debit FROM usage_billing_quotes q
+			 WHERE q.request_id = ul.request_id AND q.api_key_id = ul.api_key_id
+			   AND q.debited_user_id = $1 AND q.debited_team_id IS NULL AND q.wallet_debit > 0))
+			 FILTER (WHERE ul.billing_type = %d AND ul.actual_cost > 0) AS wallet_debit,
+		SUM(ul.image_count) AS image_count,
+		SUM(ul.video_count) AS video_count,
+		MIN(ul.created_at) AS created_at
 	FROM usage_logs ul
 	WHERE ul.user_id = $1
 	  AND ul.created_at >= $2
 	  AND ul.created_at <  $3
-	  AND (ul.actual_cost > 0 OR (ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens) > 0)
+	  AND (ul.actual_cost > 0 OR ul.total_cost > 0 OR ul.input_tokens > 0 OR ul.output_tokens > 0
+	       OR ul.cache_creation_tokens > 0 OR ul.cache_read_tokens > 0 OR ul.image_count > 0
+	       OR ul.video_count > 0 OR ul.image_input_tokens > 0 OR ul.image_output_tokens > 0)
+	GROUP BY local_day, display_model
+),
+buckets AS (
+	SELECT *, EXTRACT(MONTH FROM local_day)::int AS local_month,
+		input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens AS row_tokens
+	FROM base
 ),
 daily AS (
 	SELECT
 		local_day,
 		SUM(row_tokens) AS day_tokens,
 		local_day - (ROW_NUMBER() OVER (ORDER BY local_day))::int AS streak_grp
-	FROM base
+	FROM buckets
 	GROUP BY local_day
 ),
 streaks AS (
@@ -71,20 +87,20 @@ monthly_models AS (
 	SELECT
 		local_month,
 		display_model,
-		ROW_NUMBER() OVER (PARTITION BY local_month ORDER BY SUM(row_tokens) DESC, COUNT(*) DESC, display_model ASC) AS rn
-	FROM base
+		ROW_NUMBER() OVER (PARTITION BY local_month ORDER BY SUM(row_tokens) DESC, SUM(requests) DESC, display_model ASC) AS rn
+	FROM buckets
 	GROUP BY local_month, display_model
 ),
 monthly_agg AS (
 	SELECT
 		m.month,
 		COALESCE(SUM(b.row_tokens), 0)::bigint AS tokens,
-		COALESCE(COUNT(b.created_at), 0)::bigint AS requests,
-		COALESCE(SUM(b.total_cost), 0)::float8 AS total_cost,
-		COALESCE(SUM(b.actual_cost), 0)::float8 AS actual_cost,
+		COALESCE(SUM(b.requests), 0)::bigint AS requests,
+		COALESCE(SUM(b.total_cost), 0) AS total_cost,
+		COALESCE(SUM(b.actual_cost), 0) AS actual_cost,
 		COALESCE(mm.display_model, '') AS top_model
 	FROM generate_series(1, 12) AS m(month)
-	LEFT JOIN base b ON b.local_month = m.month
+	LEFT JOIN buckets b ON b.local_month = m.month
 	LEFT JOIN monthly_models mm ON mm.local_month = m.month AND mm.rn = 1
 	GROUP BY m.month, mm.display_model
 	ORDER BY m.month
@@ -93,10 +109,10 @@ top_m AS (
 	SELECT
 		display_model AS model,
 		SUM(row_tokens)::bigint AS tokens,
-		COUNT(*)::bigint AS requests,
-		COALESCE(SUM(total_cost), 0)::float8 AS total_cost,
-		COALESCE(SUM(actual_cost), 0)::float8 AS actual_cost
-	FROM base
+		SUM(requests)::bigint AS requests,
+		COALESCE(SUM(total_cost), 0) AS total_cost,
+		COALESCE(SUM(actual_cost), 0) AS actual_cost
+	FROM buckets
 	GROUP BY display_model
 	ORDER BY tokens DESC, requests DESC, display_model ASC
 	LIMIT 5
@@ -109,23 +125,25 @@ SELECT jsonb_build_object(
 			'cache_read_tokens', COALESCE(SUM(cache_read_tokens), 0)::bigint,
 			'cache_creation_tokens', COALESCE(SUM(cache_creation_tokens), 0)::bigint,
 			'output_tokens', COALESCE(SUM(output_tokens), 0)::bigint,
-			'requests', COUNT(*)::bigint,
+			'requests', COALESCE(SUM(requests), 0)::bigint,
 			'active_days', (SELECT COUNT(*)::int FROM daily),
 			'longest_streak', (SELECT longest_streak FROM streaks),
-			'total_cost', COALESCE(SUM(total_cost), 0)::float8,
-			'actual_cost', COALESCE(SUM(actual_cost), 0)::float8,
+			'total_cost', COALESCE(SUM(total_cost), 0),
+			'actual_cost', COALESCE(SUM(actual_cost), 0),
+			'wallet_debit', COALESCE(SUM(wallet_debit), 0),
+			'subscription_cost', COALESCE(SUM(subscription_cost), 0),
 			'image_count', COALESCE(SUM(image_count), 0)::bigint,
 			'video_count', COALESCE(SUM(video_count), 0)::bigint,
 			'first_request_at', CASE WHEN MIN(created_at) IS NOT NULL THEN to_char(MIN(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') ELSE NULL END,
 			'peak_day', (SELECT to_char(local_day, 'YYYY-MM-DD') FROM peak_d),
 			'peak_day_tokens', COALESCE((SELECT day_tokens::bigint FROM peak_d), 0)
 		)
-		FROM base
+		FROM buckets
 	),
 	'monthly', COALESCE((SELECT jsonb_agg(monthly_agg ORDER BY month) FROM monthly_agg), '[]'::jsonb),
-	'top_models', COALESCE((SELECT jsonb_agg(top_m) FROM top_m), '[]'::jsonb)
+	'top_models', COALESCE((SELECT jsonb_agg(top_m ORDER BY tokens DESC, requests DESC, model) FROM top_m), '[]'::jsonb)
 )::text
-`, modelExpr)
+`, modelExpr, service.BillingTypeSubscription, service.BillingTypeBalance)
 
 	rows, err := r.sql.QueryContext(ctx, query, userID, startTime, endTime, tz)
 	if err != nil {

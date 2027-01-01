@@ -1,6 +1,29 @@
 # Ritel.SI 控制台接口契约
 
-[console.openapi.json](console.openapi.json) 使用 OpenAPI 3.1。`1.2.0` 共登记 28 个操作，仅约束本项目使用的字段。路径含 `/api/v1`，调用 `apiClient` 时省略前缀。有 `code` 的成功响应由客户端解包，供应商接口直接返回 JSON 或空响应。
+[console.openapi.json](console.openapi.json) 使用 OpenAPI 3.1。`1.3.1` 共登记 30 个操作，仅约束本项目使用的字段。路径含 `/api/v1`，调用 `apiClient` 时省略前缀。有 `code` 的成功响应由客户端解包，供应商接口直接返回 JSON 或空响应。
+
+## 本人年度用量
+
+`GET /api/v1/auth/me` 在本人资料 `data` 下增加可选布尔值 `usage_wrapped_enabled`。沿用控制台 `User` 与继承它的 `CurrentUserResponse`，不另生成资料类型。仅在当前会话已确认、主站设置已加载且本人最新资料显式为 `true` 时展示入口。分站入口、分站账号、缺省、`false` 或仅有本地缓存时关闭。切换身份后重查。此字段不属于公开设置，也不能代替接口鉴权。
+
+`GET /api/v1/usage/wrapped` 仅供主站账号在主站入口只读查询本人。服务端先核对请求站点和登录账号归属，再读缓存或汇总。分站入口（含同分站账号）和分站账号（含从主站访问）均不得取得年报。`scope` 固定为 `site_only`，仅表示统计范围，不能用来授权。客户端不传用户、站点、分组或密钥 ID。
+
+用量记录中，标准费用、记录费用、输入或输出 Token、缓存创建或读取 Token、图片或视频计数、图片输入或输出 Token 任一为正即计入。免费图片和视频也可能使请求数大于零。
+
+`summary` 的以下三项均为必填 JSON 数字，空年均为 0。按月和按模型的 `actual_cost` 同样是用量记录费用，不含钱包或套餐拆分字段。
+
+| 字段 | 金额口径 |
+| --- | --- |
+| `actual_cost` | 汇总用量记录的费用，包含套餐、团队及其他计费。 |
+| `wallet_debit` | 仅对 `actual_cost` 为正的余额计费记录，按请求和密钥匹配回执，汇总扣款人为本人、未扣团队且大于零的 `wallet_debit`。无回执的历史记录、扣款人为他人或团队的记录均不计入。 |
+| `subscription_cost` | 单列套餐计费记录的 `actual_cost` 合计。 |
+
+三项不能相互差减推算。旧响应缺少拆分字段时，隐藏相应金额，禁止用记录费用或零补值。充值退款不冲减历史请求的扣款回执。
+
+- `year` 从 2024 至所选时区的当年，默认当年，一月默认上一年（最早 2024）。`timezone` 为空时兼容 `tz`，均为空时沿用服务端默认时区。按当地元旦零点至次年元旦零点前统计。
+- 例如 `GET /api/v1/usage/wrapped?year=2026&timezone=Asia%2FShanghai&nocache=1`。`nocache=1` 仅跳过本次读缓存，兼容 `refresh=1`。响应标记 `Cache-Control: private, no-store`。服务端读缓存按本人、年份、时区及时间范围隔离，`X-Usage-Stats-Cache` 返回 `hit`、`miss` 或 `bypass`。
+- `code=0` 时解包 `data` 为 `UserAnnualWrapped`。`monthly` 按 1 至 12 月补齐，空月 `top_model` 为空字符串，`top_models` 至多五项。`cache_hit_rate` 与 `share` 均为百分数，保留一位小数。`first_request_at` 为 UTC 时间，`peak_day` 为当地日期，两项无记录时均须返回 `null`。无正 Token 时 `peak_month` 为 0，判断空年看 `summary.requests`，有实扣的零 Token 请求仍计入。
+- 未登录返回 401，站点或账号无权访问返回 403，站点不可用时可能返回 404。年份或时区无效返回 400。旧版可能由 `/usage/:id` 返回 400 `Invalid usage ID`，也可能返回 404。缺少读取能力或查询超时分别返回 503 `WRAPPED_UNAVAILABLE`、`WRAPPED_TIMEOUT`。以上情况均不展示零用量，不回退到其他账号或管理端查询。
 
 ## v2.32.6 增量
 
@@ -44,6 +67,6 @@ python3 contracts/gen_console_types.py --check
 (cd ritel-console && node node_modules/vitest/vitest.mjs run --no-cache --maxWorkers=1 --minWorkers=1 src/api/admin/__tests__/consoleContract.spec.ts src/api/admin/__tests__/dashboardRealtime.spec.ts)
 ```
 
-- 生成器处理已登记的基本类型、枚举和扁平对象，覆盖切换规则、性能范围、共享成员、逐条处理结果、邀请和供应商回执。`SystemSettings` 与 `UpdateSettingsRequest` 继承生成的零售字段，`dashboard.ts` 复用并导出 `DashboardRealtimeMetrics`。数值范围和格式由契约及服务端校验。`--check` 只比较生成结果，文件缺失或过期会返回非零退出码。
+- 生成器处理已登记的基本类型、可空标量、枚举、数组和对象引用，覆盖切换规则、性能范围、共享成员、逐条处理结果、邀请和供应商回执。`SystemSettings` 与 `UpdateSettingsRequest` 继承生成的零售字段，`dashboard.ts` 复用并导出 `DashboardRealtimeMetrics`。数值范围和格式由契约及服务端校验。`--check` 只比较生成结果，文件缺失或过期会返回非零退出码。
 - [Go 契约测试](../backend/internal/handler/admin/ritel_console_contract_test.go) 按操作从文档编译请求与响应 schema，复用内存设置夹具，检查 HTTP 响应、写入后回读和可选字段。使用 `-count=1` 保证只改仓库根目录的契约也会执行测试。
 - [控制台行为测试](../ritel-console/src/api/admin/__tests__/consoleContract.spec.ts) 用本地适配器替代网络，核对实际请求路径、方法、JSON、解包后的缺失值、取消结果、退款参数、独立切换设置、调度快照、共享账号和两种供应商回执。运行上述命令只需要已有的 Go 模块缓存和 `ritel-console` 本地依赖。
